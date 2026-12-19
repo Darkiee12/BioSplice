@@ -48,11 +48,15 @@ import dev.biosplice.menu.DnaAnalyzerMenu;
 import dev.biosplice.menu.DnaSplicerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.menu.VialPurifierMenu;
+import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.BloodExtractorTogglePayload;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
+import dev.biosplice.network.PlayerDisguiseRequestPayload;
+import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.network.PodStartPayload;
 import dev.biosplice.network.UseMobAbilityPayload;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
@@ -268,9 +272,12 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(MobMorphSyncPayload.TYPE, MobMorphSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BloodExtractorStatePayload.TYPE, BloodExtractorStatePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(LeashSyncPayload.TYPE, LeashSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PlayerDisguiseSyncPayload.TYPE, PlayerDisguiseSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PlayerDisguiseFeedbackPayload.TYPE, PlayerDisguiseFeedbackPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BloodExtractorTogglePayload.TYPE, BloodExtractorTogglePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
@@ -287,6 +294,10 @@ public final class BioSpliceRegistries {
 
         ServerPlayNetworking.registerGlobalReceiver(BloodExtractorTogglePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> BloodExtractorBlockEntity.toggleForPlayer(context.player()))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(PlayerDisguiseRequestPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> PlayerDisguiseManager.handleClientRequest(context.player(), payload))
         );
 
         ServerPlayNetworking.registerGlobalReceiver(UseMobAbilityPayload.TYPE, (payload, context) ->

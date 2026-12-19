@@ -2,6 +2,7 @@ package dev.biosplice;
 
 import dev.biosplice.block.AirlockDoorBlock;
 import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
+import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.morph.MorphEcologyHandler;
 import dev.biosplice.morph.MorphInteractionManager;
 import dev.biosplice.morph.MorphManager;
@@ -22,6 +23,7 @@ public final class BioSpliceMod implements ModInitializer {
         MorphManager.init();
         MorphInteractionManager.init();
         MorphEcologyHandler.init();
+        PlayerDisguiseManager.init();
         ServerTickEvents.END_LEVEL_TICK.register(AirlockDoorBlock::tickProximitySensors);
         LOGGER.info("BioSplice initialized for Minecraft 26.3");
     }

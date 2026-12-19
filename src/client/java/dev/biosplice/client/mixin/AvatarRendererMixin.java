@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.morph.MorphPhase;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
@@ -13,8 +14,10 @@ import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.entity.player.PlayerSkin;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -35,6 +38,16 @@ public abstract class AvatarRendererMixin {
 
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("TAIL"))
     private void biosplice$applyDisguisedPlayerSkin(Avatar entity, AvatarRenderState state, float partialTicks, CallbackInfo ci) {
+        UUID entityUuid = entity.getUUID();
+        PlayerSkin customDisguiseSkin = ClientDisguiseCache.getCustomSkin(entityUuid, state.skin);
+        if (customDisguiseSkin != null) {
+            state.skin = customDisguiseSkin;
+        }
+        String overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
+        if (overrideName != null && state.nameTag != null) {
+            state.nameTag = Component.literal(overrideName);
+        }
+
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || entity.getId() != mc.player.getId()) {
             return;

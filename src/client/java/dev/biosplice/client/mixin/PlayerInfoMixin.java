@@ -1,0 +1,42 @@
+package dev.biosplice.client.mixin;
+
+import com.mojang.authlib.GameProfile;
+import dev.biosplice.client.identity.ClientDisguiseCache;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.PlayerSkin;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(PlayerInfo.class)
+public abstract class PlayerInfoMixin {
+    @Shadow
+    public abstract GameProfile getProfile();
+
+    @Inject(method = "getSkin", at = @At("RETURN"), cancellable = true)
+    private void biosplice$overrideDisguisedSkin(CallbackInfoReturnable<PlayerSkin> cir) {
+        GameProfile profile = this.getProfile();
+        if (profile == null) {
+            return;
+        }
+        PlayerSkin custom = ClientDisguiseCache.getCustomSkin(profile.id(), cir.getReturnValue());
+        if (custom != null) {
+            cir.setReturnValue(custom);
+        }
+    }
+
+    @Inject(method = "getTabListDisplayName", at = @At("RETURN"), cancellable = true)
+    private void biosplice$overrideDisguisedTabName(CallbackInfoReturnable<Component> cir) {
+        GameProfile profile = this.getProfile();
+        if (profile == null) {
+            return;
+        }
+        String overrideName = ClientDisguiseCache.getOverrideName(profile.id());
+        if (overrideName != null) {
+            cir.setReturnValue(Component.literal(overrideName));
+        }
+    }
+}

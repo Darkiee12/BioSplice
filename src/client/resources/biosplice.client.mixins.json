@@ -6,6 +6,7 @@
     "AvatarRendererMixin",
     "LivingEntityRendererMixin",
     "PlayerModelMixin",
+    "PlayerInfoMixin",
     "CameraMixin",
     "MinecraftMixin"
   ],

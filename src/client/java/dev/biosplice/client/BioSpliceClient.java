@@ -2,11 +2,13 @@ package dev.biosplice.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.BioSpliceMod;
+import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.client.screen.BioConveyorControllerScreen;
 import dev.biosplice.client.screen.CryoFreezerScreen;
 import dev.biosplice.client.screen.DnaAnalyzerScreen;
 import dev.biosplice.client.screen.DnaSplicerScreen;
 import dev.biosplice.client.screen.LabManualScreen;
+import dev.biosplice.client.screen.PlayerDisguiseScreen;
 import dev.biosplice.client.screen.PodControllerScreen;
 import dev.biosplice.client.screen.VialPurifierScreen;
 import dev.biosplice.item.DnaVialItem;
@@ -16,6 +18,8 @@ import dev.biosplice.network.BloodExtractorTogglePayload;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
+import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -33,6 +37,7 @@ import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 
 public final class BioSpliceClient implements ClientModInitializer {
     private static KeyMapping bloodArmKey;
+    private static KeyMapping disguiseMenuKey;
 
     @Override
     public void onInitializeClient() {
@@ -44,12 +49,24 @@ public final class BioSpliceClient implements ClientModInitializer {
                 context.client().execute(() -> ClientMorphState.updateBloodExtractor(payload)));
         ClientPlayNetworking.registerGlobalReceiver(LeashSyncPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientMorphState.updateLeashes(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(PlayerDisguiseSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientDisguiseCache.onSync(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(PlayerDisguiseFeedbackPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientDisguiseCache.onFeedback(payload)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                client.execute(() -> ClientMorphState.reset(client)));
+                client.execute(() -> {
+                    ClientMorphState.reset(client);
+                    ClientDisguiseCache.reset();
+                }));
 
         bloodArmKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.biosplice.blood_arm",
                 InputConstants.KEY_V,
+                KeyMapping.Category.GAMEPLAY
+        ));
+        disguiseMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.biosplice.disguise_menu",
+                InputConstants.KEY_K,
                 KeyMapping.Category.GAMEPLAY
         ));
 
@@ -60,6 +77,9 @@ public final class BioSpliceClient implements ClientModInitializer {
             ClientMorphState.clientTick(client);
             while (bloodArmKey.consumeClick()) {
                 ClientPlayNetworking.send(new BloodExtractorTogglePayload());
+            }
+            while (disguiseMenuKey.consumeClick()) {
+                client.setScreenAndShow(new PlayerDisguiseScreen());
             }
         });
 
