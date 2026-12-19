@@ -31,8 +31,8 @@ public abstract class AvatarRendererMixin {
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("HEAD"))
     private void biosplice$syncClientShapeBeforeRender(Avatar entity, AvatarRenderState state, float partialTicks, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && entity.getId() == mc.player.getId()) {
-            ClientMorphState.ensureClientShapeSynced(mc);
+        if (entity instanceof net.minecraft.world.entity.player.Player player) {
+            ClientMorphState.ensureClientShapeSynced(mc, player, partialTicks);
         }
     }
 

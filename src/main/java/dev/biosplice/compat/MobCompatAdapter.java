@@ -34,6 +34,23 @@ public interface MobCompatAdapter {
         syncClientShape(level, entity, variant, extraData);
     }
 
+    default void syncClientShape(Level level, LivingEntity entity, LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
+        syncClientShape(level, entity, sourcePlayer, variant, extraData);
+    }
+
+    default boolean renderCustomDissolveOverlay(
+            LivingEntity entity,
+            Object renderer,
+            Object renderState,
+            Object poseStack,
+            Object collector,
+            int packedLight,
+            Identifier dissolveTexture,
+            float dissolveProgress
+    ) {
+        return false;
+    }
+
     default Optional<MobArchetype> inferArchetype(LivingEntity entity) {
         return Optional.empty();
     }

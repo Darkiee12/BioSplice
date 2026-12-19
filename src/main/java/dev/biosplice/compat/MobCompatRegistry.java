@@ -90,11 +90,60 @@ public final class MobCompatRegistry {
         return new CompoundTag();
     }
 
+    public static void syncUniversalEntityState(LivingEntity shape, LivingEntity sourcePlayer, float partialTicks) {
+        if (shape == null || sourcePlayer == null) {
+            return;
+        }
+        boolean newTick = shape.tickCount != sourcePlayer.tickCount;
+        float pt = Math.max(0.0f, Math.min(1.0f, partialTicks));
+        float bodyRot = net.minecraft.util.Mth.rotLerp(pt, sourcePlayer.yBodyRotO, sourcePlayer.yBodyRot);
+        float headRot = net.minecraft.util.Mth.rotLerp(pt, sourcePlayer.yHeadRotO, sourcePlayer.yHeadRot);
+        float yRot = net.minecraft.util.Mth.rotLerp(pt, sourcePlayer.yRotO, sourcePlayer.getYRot());
+        float xRot = net.minecraft.util.Mth.lerp(pt, sourcePlayer.xRotO, sourcePlayer.getXRot());
+
+        shape.xo = sourcePlayer.xo;
+        shape.yo = sourcePlayer.yo;
+        shape.zo = sourcePlayer.zo;
+        shape.xOld = sourcePlayer.xOld;
+        shape.yOld = sourcePlayer.yOld;
+        shape.zOld = sourcePlayer.zOld;
+        shape.setPosRaw(sourcePlayer.getX(), sourcePlayer.getY(), sourcePlayer.getZ());
+        shape.setDeltaMovement(sourcePlayer.getDeltaMovement());
+        shape.setOnGround(sourcePlayer.onGround());
+
+        shape.yBodyRot = bodyRot;
+        shape.yBodyRotO = bodyRot;
+        shape.setYHeadRot(headRot);
+        shape.yHeadRotO = headRot;
+        shape.setYRot(yRot);
+        shape.yRotO = yRot;
+        shape.setXRot(xRot);
+        shape.xRotO = xRot;
+
+        shape.hurtTime = sourcePlayer.hurtTime;
+        shape.hurtDuration = sourcePlayer.hurtDuration;
+        shape.deathTime = sourcePlayer.deathTime;
+
+        shape.setPose(sourcePlayer.getPose());
+        shape.setSprinting(sourcePlayer.isSprinting());
+        shape.setShiftKeyDown(sourcePlayer.isShiftKeyDown());
+        shape.setSwimming(sourcePlayer.isSwimming());
+        shape.tickCount = sourcePlayer.tickCount;
+
+        if (newTick) {
+            shape.walkAnimation.update(sourcePlayer.walkAnimation.speed(), 1.0f, 1.0f);
+        }
+    }
+
     public static void syncClientShape(Level level, LivingEntity living, String variant, CompoundTag extraData) {
-        syncClientShape(level, living, null, variant, extraData);
+        syncClientShape(level, living, null, variant, extraData, 1.0f);
     }
 
     public static void syncClientShape(Level level, LivingEntity living, LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
+        syncClientShape(level, living, sourcePlayer, variant, extraData, 1.0f);
+    }
+
+    public static void syncClientShape(Level level, LivingEntity living, LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
         if (level == null || living == null) {
             return;
         }
@@ -103,9 +152,34 @@ public final class MobCompatRegistry {
         String safeVariant = variant == null ? "" : variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
-                adapter.syncClientShape(level, living, sourcePlayer, safeVariant, safeExtra);
+                adapter.syncClientShape(level, living, sourcePlayer, safeVariant, safeExtra, partialTicks);
             }
         }
+    }
+
+    public static boolean renderCustomDissolveOverlay(
+            LivingEntity entity,
+            Object renderer,
+            Object renderState,
+            Object poseStack,
+            Object collector,
+            int packedLight,
+            Identifier dissolveTexture,
+            float dissolveProgress
+    ) {
+        if (entity == null || renderer == null || dissolveTexture == null || dissolveProgress <= 0.02f) {
+            return false;
+        }
+        Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        for (MobCompatAdapter adapter : ADAPTERS) {
+            if (adapter.supports(mobId)) {
+                if (adapter.renderCustomDissolveOverlay(
+                        entity, renderer, renderState, poseStack, collector, packedLight, dissolveTexture, dissolveProgress)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static void applyToEntity(Level level, LivingEntity living, String variant, CompoundTag extraData) {

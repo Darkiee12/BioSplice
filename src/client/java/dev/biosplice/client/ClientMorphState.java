@@ -135,25 +135,35 @@ public final class ClientMorphState {
     }
 
     public static void ensureClientShapeSynced(Minecraft mc) {
-        if (mc == null || mc.player == null || mc.level == null) {
+        if (mc == null || mc.player == null) {
             return;
         }
-        LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player);
+        ensureClientShapeSynced(mc, mc.player, 1.0f);
+    }
+
+    public static void ensureClientShapeSynced(Minecraft mc, net.minecraft.world.entity.player.Player targetPlayer, float partialTicks) {
+        if (mc == null || mc.level == null || targetPlayer == null) {
+            return;
+        }
+        boolean isLocal = mc.player != null && targetPlayer.getId() == mc.player.getId();
+        LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(targetPlayer);
         if (shape == null) {
-            if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED) {
+            if (isLocal && (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED)) {
                 activeShapeVariant = "";
             }
             return;
         }
-        boolean preSwapPhase = phase == MorphPhase.LOCKING
-                || phase == MorphPhase.INJECTING
-                || phase == MorphPhase.PARTIAL_MORPH;
-        String variantToSync = preSwapPhase
-                ? activeShapeVariant
-                : (!targetVariant.isEmpty() ? targetVariant : activeShapeVariant);
-        if (!variantToSync.isEmpty()) {
-            MobCompatRegistry.syncClientShape(mc.level, shape, mc.player, variantToSync, null);
+        MobCompatRegistry.syncUniversalEntityState(shape, targetPlayer, partialTicks);
+        String variantToSync = "";
+        if (isLocal) {
+            boolean preSwapPhase = phase == MorphPhase.LOCKING
+                    || phase == MorphPhase.INJECTING
+                    || phase == MorphPhase.PARTIAL_MORPH;
+            variantToSync = preSwapPhase
+                    ? activeShapeVariant
+                    : (!targetVariant.isEmpty() ? targetVariant : activeShapeVariant);
         }
+        MobCompatRegistry.syncClientShape(mc.level, shape, targetPlayer, variantToSync, null, partialTicks);
     }
 
     public static void updateLeashes(LeashSyncPayload payload) {
@@ -414,7 +424,7 @@ public final class ClientMorphState {
     }
 
     public static boolean isQuadrupedSource() {
-        return isQuadrupedMobId(sourceMobId, false, "");
+        return isQuadrupedMobId(sourceMobId, false, activeShapeVariant);
     }
 
     public static boolean isWingedTarget() {
