@@ -113,6 +113,10 @@ public abstract class AvatarRendererMixin {
             boolean sleeve,
             CallbackInfo ci
     ) {
+        if (ClientMorphState.isBloodExtractorLocked()) {
+            ci.cancel();
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (ClientMorphState.phase() == MorphPhase.MORPHED
                 && mc.player != null

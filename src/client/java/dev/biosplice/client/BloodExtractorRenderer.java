@@ -4,8 +4,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
-import org.joml.Matrix4f;
 import dev.biosplice.registry.BioSpliceRegistries;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
@@ -16,12 +18,21 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.PlayerModelPart;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 
 public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodExtractorBlockEntity, BloodExtractorRenderer.ExtractorState> {
     private static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
 
+    private final PlayerModel classicModel;
+    private final PlayerModel slimModel;
+
     public BloodExtractorRenderer(BlockEntityRendererProvider.Context context) {
+        this.classicModel = new PlayerModel(context.bakeLayer(ModelLayers.PLAYER), false);
+        this.slimModel = new PlayerModel(context.bakeLayer(ModelLayers.PLAYER_SLIM), true);
     }
 
     @Override
@@ -44,6 +55,26 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         state.facing = be.getBlockState().hasProperty(BloodExtractorBlock.FACING)
                 ? be.getBlockState().getValue(BloodExtractorBlock.FACING)
                 : Direction.NORTH;
+        Minecraft mc = Minecraft.getInstance();
+        boolean showArm = state.locked
+                && ClientMorphState.isBloodExtractorLocked()
+                && mc.player != null
+                && mc.options != null
+                && mc.options.getCameraType().isFirstPerson()
+                && be.getBlockPos().distToCenterSqr(mc.player.position()) < 6.25;
+        state.showFirstPersonArm = showArm;
+        if (showArm) {
+            PlayerSkin skin = mc.player.getSkin();
+            state.playerSkin = skin.body().texturePath();
+            state.slimArm = skin.model() == PlayerModelType.SLIM;
+            state.showSleeve = mc.options.isModelPartEnabled(PlayerModelPart.RIGHT_SLEEVE);
+            state.hurtProgress = mc.player.hurtTime > 0
+                    ? mc.player.hurtTime / (float) Math.max(1, mc.player.hurtDuration)
+                    : 0.0f;
+        } else {
+            state.playerSkin = null;
+            state.hurtProgress = 0.0f;
+        }
     }
 
     @Override
@@ -60,6 +91,34 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         long now = System.currentTimeMillis();
         float pulse = state.locked ? (float) Math.abs(Math.sin(now / 220.0)) : 0.0f;
         float flowT = (now % 520L) / 520.0f;
+
+        if (state.showFirstPersonArm && state.playerSkin != null) {
+            PlayerModel model = state.slimArm ? this.slimModel : this.classicModel;
+            model.rightArm.resetPose();
+            model.rightArm.setPos(0.0f, 0.0f, 0.0f);
+            model.rightArm.visible = true;
+            model.rightSleeve.resetPose();
+            model.rightSleeve.visible = state.showSleeve;
+
+            float flinch = state.hurtProgress > 0.0f
+                    ? (float) Math.sin(state.hurtProgress * Math.PI) * 0.014f
+                    : 0.0f;
+            float tremble = (float) Math.sin(now / 55.0) * 0.004f;
+            poseStack.pushPose();
+            poseStack.translate(tremble, 1.155f + flinch, -0.50f);
+            poseStack.mulPose(new Matrix4f().rotationX((float) Math.toRadians(92.0f)));
+            poseStack.scale(0.92f, 1.05f, 0.72f);
+            poseStack.translate(state.slimArm ? 0.03125f : 0.0625f, 0.0f, 0.0f);
+            collector.submitModelPart(
+                    model.rightArm,
+                    poseStack,
+                    RenderTypes.entityTranslucent(state.playerSkin),
+                    state.lightCoords,
+                    OverlayTexture.NO_OVERLAY,
+                    null
+            );
+            poseStack.popPose();
+        }
 
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
             drawBox(pose, vc, -0.22f, 0.96f, -0.44f, 0.22f, 1.04f, 0.14f, 0xFF1E293B);
@@ -141,5 +200,10 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         int purity;
         boolean locked;
         Direction facing = Direction.NORTH;
+        boolean showFirstPersonArm;
+        Identifier playerSkin;
+        boolean slimArm;
+        boolean showSleeve;
+        float hurtProgress;
     }
 }

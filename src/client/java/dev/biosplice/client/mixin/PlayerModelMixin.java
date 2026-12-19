@@ -69,8 +69,8 @@ public abstract class PlayerModelMixin {
         self.rightPants.visible = true;
 
         if (ClientMorphState.isBloodExtractorLocked()) {
-            self.rightArm.xRot = -1.08f;
-            self.rightArm.yRot = -0.06f;
+            self.rightArm.xRot = -1.26f;
+            self.rightArm.yRot = -0.04f;
             self.rightArm.zRot = 0.0f;
             self.rightSleeve.xRot = self.rightArm.xRot;
             self.rightSleeve.yRot = self.rightArm.yRot;

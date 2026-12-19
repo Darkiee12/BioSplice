@@ -168,7 +168,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         double sz = this.worldPosition.getZ() + 0.5 + facing.getStepZ() * 0.72 + leftShift.getStepZ() * 0.30;
         this.lockedPos = new Vec3(sx, sy, sz);
         float yaw = facing.getOpposite().toYRot();
-        player.connection.teleport(sx, sy, sz, yaw, 18.0f);
+        player.connection.teleport(sx, sy, sz, yaw, 40.0f);
         this.jabTimer = 10;
         ACTIVE_PLAYERS.put(player.getUUID(), this.worldPosition);
         if (this.level != null) {
