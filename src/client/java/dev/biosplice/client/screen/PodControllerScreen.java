@@ -79,8 +79,8 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         if (comp != null) {
             leftLabel = comp.source().displayLabel();
             rightLabel = comp.target().displayLabel();
-            LivingEntity srcEnt = ClientMobTextureCache.getPreviewEntity(comp.source().mobId(), comp.source().isBaby(), comp.source().variant());
-            LivingEntity dstEnt = ClientMobTextureCache.getPreviewEntity(comp.target().mobId(), comp.target().isBaby(), comp.target().variant());
+            LivingEntity srcEnt = ClientMobTextureCache.getPreviewEntity(comp.source());
+            LivingEntity dstEnt = ClientMobTextureCache.getPreviewEntity(comp.target());
             int srcScale = (comp.source().isHuman() && comp.source().isBaby()) ? 11 : 17;
             int dstScale = (comp.target().isHuman() && comp.target().isBaby()) ? 11 : 17;
             if (srcEnt != null) {

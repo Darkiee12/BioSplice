@@ -36,6 +36,7 @@ import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.animal.rabbit.Rabbit;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -57,6 +58,27 @@ public final class ClientMobTextureCache {
 
     public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby) {
         return getPreviewEntity(mobId, isBaby, "");
+    }
+
+    public static LivingEntity getPreviewEntity(DnaVialComponent dna) {
+        if (dna == null) {
+            return null;
+        }
+        if (dna.isHuman()) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) {
+                return null;
+            }
+            int levelHash = System.identityHashCode(mc.level);
+            if (levelHash != cachedLevelHash) {
+                PREVIEW_CACHE.clear();
+                TEXTURE_CACHE.clear();
+                cachedLevelHash = levelHash;
+            }
+            String skinRef = dna.hasCustomSkinUrl() ? dna.customSkinUrl() : dna.variant();
+            return getHumanPreviewEntity(mc, skinRef, dna.isCustomSkinSlim());
+        }
+        return getPreviewEntity(dna.mobId(), dna.isBaby(), dna.variant());
     }
 
     public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby, String variant) {
@@ -95,8 +117,24 @@ public final class ClientMobTextureCache {
     }
 
     private static LivingEntity getHumanPreviewEntity(Minecraft mc, String targetUuidStr) {
+        return getHumanPreviewEntity(mc, targetUuidStr, false);
+    }
+
+    private static LivingEntity getHumanPreviewEntity(Minecraft mc, String targetUuidStr, boolean slim) {
         if (mc.level == null || mc.player == null) {
             return null;
+        }
+        if (targetUuidStr != null && (targetUuidStr.startsWith("https://") || targetUuidStr.startsWith("http://"))) {
+            String cacheKey = "human#url#" + (slim ? "slim#" : "wide#") + targetUuidStr;
+            UUID previewUuid = UUID.nameUUIDFromBytes(("biosplice-preview:" + (slim ? "slim:" : "wide:") + targetUuidStr).getBytes(StandardCharsets.UTF_8));
+            ClientDisguiseCache.registerPreviewSkin(previewUuid, targetUuidStr, slim);
+            LivingEntity cached = PREVIEW_CACHE.get(cacheKey);
+            if (cached != null) {
+                return cached;
+            }
+            RemotePlayer dummy = new RemotePlayer(mc.level, new GameProfile(previewUuid, "Preview"));
+            PREVIEW_CACHE.put(cacheKey, dummy);
+            return dummy;
         }
         GameProfile profile = mc.player.getGameProfile();
         String cacheKey = "human#" + profile.id();
@@ -183,10 +221,7 @@ public final class ClientMobTextureCache {
             return null;
         }
         if (targetSkinUuid != null && (targetSkinUuid.startsWith("https://") || targetSkinUuid.startsWith("http://"))) {
-            Identifier customTex = ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
-            if (customTex != null) {
-                return customTex;
-            }
+            return ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
         }
         if (targetSkinUuid != null && !targetSkinUuid.isEmpty() && mc.getConnection() != null) {
             try {

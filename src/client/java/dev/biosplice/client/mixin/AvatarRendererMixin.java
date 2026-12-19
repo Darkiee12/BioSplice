@@ -223,14 +223,7 @@ public abstract class AvatarRendererMixin {
         if (!ClientMorphState.isTransforming()) {
             return;
         }
-        Identifier liveTex = ClientMobTextureCache.resolveFilledMobSkin(
-                ClientMorphState.mobId(),
-                ClientMorphState.targetBaby(),
-                ClientMorphState.targetVariant()
-        );
-        if (liveTex == null) {
-            liveTex = ClientMorphState.dissolveTexture();
-        }
+        Identifier liveTex = ClientMorphState.resolveTargetSkinTexture();
         if (liveTex == null) {
             return;
         }

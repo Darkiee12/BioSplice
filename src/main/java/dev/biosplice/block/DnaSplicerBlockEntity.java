@@ -2,6 +2,7 @@ package dev.biosplice.block;
 
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.dna.PurityMath;
 import dev.biosplice.item.SplicedVialItem;
 import dev.biosplice.menu.DnaSplicerMenu;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -73,7 +74,13 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
         DnaVialComponent a = getVial(0);
         DnaVialComponent b = getVial(1);
         if (a == null || b == null || this.level == null) return 0;
-        return Math.min(a.effectivePurity(this.level.getGameTime()), b.effectivePurity(this.level.getGameTime()));
+        long now = this.level.getGameTime();
+        int pA = a.effectivePurity(now);
+        int pB = b.effectivePurity(now);
+        if (a.canRefineWith(b, now)) {
+            return PurityMath.refinePurity(pA, pB);
+        }
+        return Math.min(pA, pB);
     }
 
     public static boolean isValidInputVial(ItemStack stack) {
@@ -162,11 +169,14 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
         }
         DnaVialComponent src = getVial(0);
         DnaVialComponent dst = getVial(1);
-        boolean willWaste = src != null && dst != null && (!src.isValid() || !dst.isValid() || src.isSameTargetAs(dst));
+        long now = this.level.getGameTime();
+        boolean canRefine = src != null && dst != null && src.canRefineWith(dst, now);
+        boolean sameAtMax = src != null && dst != null && src.isSameTargetAs(dst) && !canRefine;
+        boolean willWaste = src != null && dst != null && (!src.isValid() || !dst.isValid());
         ItemStack out2 = items.get(2);
         boolean canOut2 = out2.isEmpty() || (willWaste && out2.is(BioSpliceRegistries.WASTED_VIAL) && out2.getCount() < 16);
         boolean canOutput = canOut2 && (items.get(3).isEmpty() || (items.get(3).is(BioSpliceRegistries.DIRTY_VIAL) && items.get(3).getCount() < 16));
-        if (src == null || dst == null || !canOutput) {
+        if (src == null || dst == null || sameAtMax || !canOutput) {
             if (this.progress > 0) {
                 this.progress = 0;
                 setChanged();
@@ -188,7 +198,12 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
             this.progress = 0;
             items.set(0, ItemStack.EMPTY);
             items.set(1, ItemStack.EMPTY);
-            if (willWaste) {
+            if (canRefine) {
+                ItemStack refined = new ItemStack(BioSpliceRegistries.DNA_VIAL);
+                refined.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, src.refineWith(dst, now));
+                items.set(2, refined);
+                this.level.playSound(null, worldPosition, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.85f, 1.35f);
+            } else if (willWaste) {
                 if (out2.isEmpty()) {
                     items.set(2, new ItemStack(BioSpliceRegistries.WASTED_VIAL));
                 } else {
@@ -196,7 +211,7 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
                 }
                 this.level.playSound(null, worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.75f, 0.85f);
             } else {
-                items.set(2, SplicedVialItem.create(src, dst, this.level.getGameTime()));
+                items.set(2, SplicedVialItem.create(src, dst, now));
                 this.level.playSound(null, worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.7f, 1.5f);
             }
             VialPurifierBlockEntity purifier = findConnectedPurifier();

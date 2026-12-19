@@ -129,4 +129,15 @@ class PurityMathTest {
         assertEquals(100, PurityMath.purityPercent(PurityMath.unitsForPurity(100, 64.0), 64.0));
         assertEquals(0.0, PurityMath.unitsForPurity(0, 64.0));
     }
+
+    @Test
+    void refinePurityCombinesLowVialsWithDiminishingBoostAndCapsAt100() {
+        assertEquals(58, PurityMath.refinePurity(40, 40));
+        assertEquals(76, PurityMath.refinePurity(58, 40));
+        assertEquals(96, PurityMath.refinePurity(76, 45));
+        assertEquals(100, PurityMath.refinePurity(80, 50));
+        assertEquals(100, PurityMath.refinePurity(95, 35));
+        assertEquals(PurityMath.refinePurity(35, 70), PurityMath.refinePurity(70, 35));
+        assertEquals(100, PurityMath.refinePurity(100, 40));
+    }
 }

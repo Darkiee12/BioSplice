@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.MobDnaProfile;
@@ -75,6 +76,9 @@ public final class ClientMorphState {
         mobId = payload.mobId();
         targetName = payload.targetName();
         targetSkinUuid = payload.targetSkinUuid();
+        if (targetSkinUuid != null && (targetSkinUuid.startsWith("https://") || targetSkinUuid.startsWith("http://"))) {
+            ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
+        }
         targetVariant = payload.targetVariant();
         targetBaby = payload.targetBaby();
         purity = payload.purity();
@@ -376,6 +380,14 @@ public final class ClientMorphState {
     public static String sourceName() { return sourceName; }
     public static String mobId() { return mobId; }
     public static String targetName() { return targetName; }
+    public static Identifier resolveTargetSkinTexture() {
+        if ("human".equals(mobPath())) {
+            return ClientMobTextureCache.resolveHumanSkin(targetSkinUuid);
+        }
+        Identifier live = ClientMobTextureCache.resolveFilledMobSkin(mobId, targetBaby, targetVariant);
+        return live != null ? live : dissolveTexture();
+    }
+
     public static String targetSkinUuid() { return targetSkinUuid; }
     public static String targetVariant() { return targetVariant; }
     public static boolean targetBaby() { return targetBaby; }

@@ -48,14 +48,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         MobMorphRigLayer.markPlayerRigRendered();
 
         if (ClientMorphState.isTransforming()) {
-            Identifier liveMobTex = ClientMobTextureCache.resolveFilledMobSkin(
-                    ClientMorphState.mobId(),
-                    ClientMorphState.targetBaby(),
-                    ClientMorphState.targetVariant()
-            );
-            if (liveMobTex == null) {
-                liveMobTex = ClientMorphState.dissolveTexture();
-            }
+            Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
             if (liveMobTex != null) {
                 PlayerModel pm = getParentModel();
                 float armFrac = ClientMorphState.limbDissolveAlpha(0.00f, 0.36f);

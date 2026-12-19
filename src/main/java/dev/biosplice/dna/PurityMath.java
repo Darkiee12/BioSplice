@@ -62,6 +62,21 @@ public final class PurityMath {
         return supportsBaby && random.nextDouble() < DISSOLUTION_BABY_CHANCE;
     }
 
+    public static int refinePurity(int purityA, int purityB) {
+        int a = Math.max(0, Math.min(100, purityA));
+        int b = Math.max(0, Math.min(100, purityB));
+        if (a <= 0 || b <= 0) {
+            return Math.max(a, b);
+        }
+        int hi = Math.max(a, b);
+        int lo = Math.min(a, b);
+        if (hi >= 100) {
+            return 100;
+        }
+        int boost = Math.max(1, (int) Math.round(lo * 0.45));
+        return Math.min(100, hi + boost);
+    }
+
     public static double failChance(int purity) {
         if (purity >= 99) {
             return 0.0;

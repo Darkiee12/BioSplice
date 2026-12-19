@@ -45,6 +45,7 @@ public final class ClientDisguiseCache {
     });
 
     private static final Map<UUID, PlayerDisguiseState> ACTIVE = new ConcurrentHashMap<>();
+    private static final Map<UUID, PlayerDisguiseState> PREVIEW_SKINS = new ConcurrentHashMap<>();
     private static final Map<String, Identifier> SKIN_TEXTURES = new ConcurrentHashMap<>();
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
     private static final Map<String, String> FAILED_URLS = new ConcurrentHashMap<>();
@@ -111,8 +112,21 @@ public final class ClientDisguiseCache {
         return texId;
     }
 
+    public static void registerPreviewSkin(UUID previewUuid, String skinUrl, boolean slim) {
+        if (previewUuid == null || skinUrl == null || skinUrl.isBlank()) {
+            return;
+        }
+        PREVIEW_SKINS.put(previewUuid, new PlayerDisguiseState(previewUuid, "", skinUrl, slim, false));
+        if (!FAILED_URLS.containsKey(skinUrl)) {
+            ensureSkinDownloaded(skinUrl);
+        }
+    }
+
     public static PlayerSkin getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
         PlayerDisguiseState state = getActiveDisguise(playerUuid);
+        if (state == null && playerUuid != null) {
+            state = PREVIEW_SKINS.get(playerUuid);
+        }
         if (state == null || state.skinUrl() == null || state.skinUrl().isBlank()) {
             return null;
         }
@@ -140,6 +154,7 @@ public final class ClientDisguiseCache {
 
     public static void reset() {
         ACTIVE.clear();
+        PREVIEW_SKINS.clear();
         lastFeedbackMessage = "";
         lastFeedbackSuccess = true;
     }

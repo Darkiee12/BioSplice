@@ -181,6 +181,35 @@ public record DnaVialComponent(
                 && this.extraData.equals(other.extraData);
     }
 
+    public boolean canRefineWith(DnaVialComponent other, long currentGameTime) {
+        if (other == null || !this.isValid() || !other.isValid() || !this.isSameTargetAs(other)) {
+            return false;
+        }
+        int pA = this.effectivePurity(currentGameTime);
+        int pB = other.effectivePurity(currentGameTime);
+        return Math.max(pA, pB) < 100;
+    }
+
+    public DnaVialComponent refineWith(DnaVialComponent other, long currentGameTime) {
+        int pA = this.effectivePurity(currentGameTime);
+        int pB = other.effectivePurity(currentGameTime);
+        int refinedPurity = PurityMath.refinePurity(pA, pB);
+        DnaVialComponent primary = pA >= pB ? this : other;
+        double target90 = isHuman() ? PLAYER_TARGET_90 : MobCompatRegistry.resolveTarget90(primary.mobId);
+        double nextUnits = Math.max(Math.max(this.sampleUnits, other.sampleUnits), PurityMath.unitsForPurity(refinedPurity, target90));
+        long nextTick = isHuman() ? Math.max(this.extractedAtTick, other.extractedAtTick) : 0L;
+        return new DnaVialComponent(
+                primary.mobId,
+                nextUnits,
+                refinedPurity,
+                primary.variant,
+                primary.stage,
+                nextTick,
+                primary.ownerName,
+                primary.extraData
+        );
+    }
+
     public String displayLabel() {
         if (isHuman()) {
             return (ownerName != null && !ownerName.isEmpty()) ? ownerName : "Player";
