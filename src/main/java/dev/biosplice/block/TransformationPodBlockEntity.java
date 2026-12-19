@@ -78,7 +78,8 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             "Remove Wolf Armor",
             "Remove Horse Armor",
             "Empty Saddlebag",
-            "Dismount / Unleash"
+            "Dismount / Unleash",
+            "Multiple Subjects Inside"
     };
 
     private final NonNullList<ItemStack> slots = NonNullList.withSize(1, ItemStack.EMPTY);
@@ -201,6 +202,11 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         if (validation.layout() == null) {
             return;
         }
+        int subjectCount = countLivingSubjectsInside(sl, validation.layout());
+        if (subjectCount > 1) {
+            failStart("MULTIPLE SUBJECTS (" + subjectCount + ")", 23, 0.4f);
+            return;
+        }
         ServerPlayer subject = findSubjectInside(sl, validation.layout());
         if (subject != null) {
             startSequence(subject);
@@ -230,6 +236,11 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             return false;
         }
         ChamberLayout chamber = validation.layout();
+        int subjectCount = countLivingSubjectsInside(sl, chamber);
+        if (subjectCount > 1) {
+            failStart("MULTIPLE SUBJECTS (" + subjectCount + ")", 23, 0.4f);
+            return false;
+        }
         ServerPlayer subject = findSubjectInside(sl, chamber);
         if (subject == null) {
             LivingEntity mobSubject = findMobSubjectInside(sl, chamber);
@@ -346,6 +357,14 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             this.level.playSound(null, this.worldPosition, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.75f, pitch);
         }
         setChanged();
+    }
+
+    private static int countLivingSubjectsInside(ServerLevel level, ChamberLayout chamber) {
+        return level.getEntitiesOfClass(
+                LivingEntity.class,
+                chamber.interiorBounds(),
+                e -> e.isAlive() && !e.isSpectator()
+        ).size();
     }
 
     private static ServerPlayer findSubjectInside(ServerLevel level, ChamberLayout chamber) {

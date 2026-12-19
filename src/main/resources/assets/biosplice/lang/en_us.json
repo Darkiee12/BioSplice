@@ -69,5 +69,7 @@
   "block.biosplice.dissolution_booth_core": "Dissolution Booth Core",
   "item.biosplice.dissolution_booth_core": "Dissolution Booth Core",
   "block.biosplice.bio_conveyor_controller": "Bio-Conveyor Controller",
-  "item.biosplice.bio_conveyor_controller": "Bio-Conveyor Controller"
+  "item.biosplice.bio_conveyor_controller": "Bio-Conveyor Controller",
+  "block.biosplice.bio_fusion_controller": "Bio-Fusion Controller",
+  "item.biosplice.bio_fusion_controller": "Bio-Fusion Controller"
 }

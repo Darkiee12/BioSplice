@@ -27,6 +27,7 @@ public class LabManualScreen extends Screen {
             "DNA Extractor",
             "Blood Rig",
             "Transform Pod",
+            "Bio-Fusion",
             "Conveyor",
             "Water & Lab",
             "Mob Samples"
@@ -68,6 +69,7 @@ public class LabManualScreen extends Screen {
         legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
         legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
         legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
+        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Front-center of the 7x4x3 Twin-Bay Bio-Fusion Assembly. Fuses 2 subjects across Bay A & Bay B."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial & titration droplets render here."));
     }
@@ -154,7 +156,7 @@ public class LabManualScreen extends Screen {
                                 "CCDCC"
                         }, new String[]{
                                 "Place Pod Controller (O) & modular 1x1 Airlock Doors (D) in any size (2x2, 3x3, 3x4).",
-                                "Pipe (P) from a Water Pump so the chamber fills with fluid during morph."
+                                "Pipe (P) from a Water Pump so the chamber fills with fluid during transformation."
                         }),
                         new Layer("Layer 3 — Mid Walls & 4 Arms (Y+2)", new String[]{
                                 "CGGGC",
@@ -164,7 +166,7 @@ public class LabManualScreen extends Screen {
                                 "CCDCC"
                         }, new String[]{
                                 "Mount 4 flush Restraint Arm blocks (A) in the walls — arms extend up to 10 blocks.",
-                                "Glowing DNA fluid pulses flow through the 4 arms and helmet tether during morph."
+                                "Glowing DNA fluid pulses flow through the 4 arms and helmet tether during transformation."
                         }),
                         new Layer("Layer 4 — Upper Walls & Helmet (Y+3)", new String[]{
                                 "CGGGC",
@@ -185,6 +187,57 @@ public class LabManualScreen extends Screen {
                         }, new String[]{
                                 "Seal the top completely with Bio-Lab Casing or Containment Glass.",
                                 "Load a Spliced Vial in the Pod Controller, step inside, and start!"
+                        })
+                )
+        ));
+
+        blueprints.add(new Blueprint(
+                "Bio-Fusion Assembly (7x4x3)",
+                List.of(
+                        new Layer("Layer 1 — Twin-Bay Floor (Y+0)", new String[]{
+                                "CCCCCCC",
+                                "CCCCCCC",
+                                "CCCDCCC",
+                                "...N..."
+                        }, new String[]{
+                                "7x3 Bio-Lab Casing/Glass floor with Bio-Fusion Controller (N) in front center.",
+                                "Left Bay A (X-2) and Right Bay B (X+2) each hold exactly 1 living subject."
+                        }),
+                        new Layer("Layer 2 — Lower Bay Walls (Y+1)", new String[]{
+                                "CGGGGGC",
+                                "G.....G",
+                                "CGCDGCG",
+                                "......."
+                        }, new String[]{
+                                "Enclose the 5x1 twin-bay hall with Containment Glass/Casing & center Airlock Door (D).",
+                                "Shift+Right-Click any Airlock Door from outside to lock/unlock it manually."
+                        }),
+                        new Layer("Layer 3 — Upper Bay Walls (Y+2)", new String[]{
+                                "CGGGGGC",
+                                "G.....G",
+                                "CGCDGCG",
+                                "......."
+                        }, new String[]{
+                                "Match the 2-high Airlock Door (D) and glass walls so subjects are visible during orbit.",
+                                "Subjects lock in Bay A & B, then lift and orbit at the center convergence pad."
+                        }),
+                        new Layer("Layer 4 — Twin-Bay Roof (Y+3)", new String[]{
+                                "CCCCCCC",
+                                "CGGGGGC",
+                                "CCCCCCC",
+                                "......."
+                        }, new String[]{
+                                "Seal the top completely with Casing or Containment Glass.",
+                                "Place the 5-pipe Bio-Fluid Conduit Arch directly above the roof (Layer 5)."
+                        }),
+                        new Layer("Layer 5 — Conduit Arch (Y+4)", new String[]{
+                                ".......",
+                                ".PPPPP.",
+                                ".......",
+                                "......."
+                        }, new String[]{
+                                "Run 5 Bio-Fluid Pipes (P) across the roof center linking Bay A, Center, and Bay B.",
+                                "Right-click Controller (N) to fuse a Player + Mob or convert Mob + Mob live!"
                         })
                 )
         ));
@@ -334,17 +387,17 @@ public class LabManualScreen extends Screen {
         g.outline(sideX, sideY, SIDEBAR_W, PANEL_H - 34, 0xFF1E293B);
 
         for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 4 + i * 25;
+            int ty = sideY + 3 + i * 23;
             boolean selected = (i == activeTab);
-            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, 21);
+            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, 20);
             int bg = selected ? 0xFF0E7490 : (hover ? 0xFF162436 : 0xFF0F172A);
             int border = selected ? 0xFF67E8F9 : 0xFF1E293B;
-            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + 21, bg);
-            g.outline(sideX + 3, ty, SIDEBAR_W - 6, 21, border);
+            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + 20, bg);
+            g.outline(sideX + 3, ty, SIDEBAR_W - 6, 20, border);
             if (selected) {
-                g.fill(sideX + 3, ty + 2, sideX + 5, ty + 19, 0xFF67E8F9);
+                g.fill(sideX + 3, ty + 2, sideX + 5, ty + 18, 0xFF67E8F9);
             }
-            g.text(this.font, TABS[i], sideX + 10, ty + 7, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
+            g.text(this.font, TABS[i], sideX + 10, ty + 6, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
         }
 
         int cx = sideX + SIDEBAR_W + 6;
@@ -557,8 +610,8 @@ public class LabManualScreen extends Screen {
         int sideX = x0 + 6;
         int sideY = y0 + 28;
         for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 4 + i * 25;
-            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, 21)) {
+            int ty = sideY + 3 + i * 23;
+            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, 20)) {
                 activeTab = i;
                 activeLayer = 0;
                 return true;

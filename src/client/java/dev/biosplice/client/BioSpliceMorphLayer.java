@@ -650,29 +650,30 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     ? target[5]
                     : (verticalCuff ? 0.135f : (target[1] > 0.7f ? 0.14f : 0.12f));
             float cuffH = target.length > 5 && target[5] > 0.01f
-                    ? Math.max(0.045f, Math.min(0.085f, cuffHalf * 0.65f))
+                    ? Math.max(0.045f, Math.min(0.24f, cuffHalf * 0.55f))
                     : 0.085f;
+            float trim = Math.max(0.022f, cuffH * 0.32f);
             float openGap = limbP < 0.94f ? Math.min(0.085f, (0.94f - limbP) * 0.16f) : 0.0f;
             if (verticalCuff) {
                 if (openGap > 0.005f) {
                     float jawW = cuffHalf * 0.55f;
                     drawBox(pose, vc, tx - cuffH, ty - cuffHalf - openGap, tz - cuffHalf, tx + cuffH, ty - openGap, tz + cuffHalf, 0xEE0F172A);
                     drawBox(pose, vc, tx - cuffH, ty + openGap, tz - cuffHalf, tx + cuffH, ty + cuffHalf + openGap, tz + cuffHalf, 0xEE0F172A);
-                    drawBox(pose, vc, tx - 0.025f, ty - cuffHalf - openGap - 0.01f, tz - cuffHalf - 0.01f, tx + 0.025f, ty - openGap - jawW * 0.1f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
-                    drawBox(pose, vc, tx - 0.025f, ty + openGap + jawW * 0.1f, tz - cuffHalf - 0.01f, tx + 0.025f, ty + cuffHalf + openGap + 0.01f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
+                    drawBox(pose, vc, tx - trim, ty - cuffHalf - openGap - 0.01f, tz - cuffHalf - 0.01f, tx + trim, ty - openGap - jawW * 0.1f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
+                    drawBox(pose, vc, tx - trim, ty + openGap + jawW * 0.1f, tz - cuffHalf - 0.01f, tx + trim, ty + cuffHalf + openGap + 0.01f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
                 } else {
                     drawBox(pose, vc, tx - cuffH, ty - cuffHalf, tz - cuffHalf, tx + cuffH, ty + cuffHalf, tz + cuffHalf, 0xEE0F172A);
-                    drawBox(pose, vc, tx - 0.025f, ty - cuffHalf - 0.012f, tz - cuffHalf - 0.012f, tx + 0.025f, ty + cuffHalf + 0.012f, tz + cuffHalf + 0.012f, 0xDD22D3EE);
+                    drawBox(pose, vc, tx - trim, ty - cuffHalf - 0.012f, tz - cuffHalf - 0.012f, tx + trim, ty + cuffHalf + 0.012f, tz + cuffHalf + 0.012f, 0xDD22D3EE);
                 }
             } else if (openGap > 0.005f) {
                 float jawW = cuffHalf * 0.55f;
                 drawBox(pose, vc, tx - cuffHalf - openGap, ty - cuffH, tz - cuffHalf, tx - openGap, ty + cuffH, tz + cuffHalf, 0xEE0F172A);
                 drawBox(pose, vc, tx + openGap, ty - cuffH, tz - cuffHalf, tx + cuffHalf + openGap, ty + cuffH, tz + cuffHalf, 0xEE0F172A);
-                drawBox(pose, vc, tx - cuffHalf - openGap - 0.01f, ty - 0.025f, tz - cuffHalf - 0.01f, tx - openGap - jawW * 0.1f, ty + 0.025f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
-                drawBox(pose, vc, tx + openGap + jawW * 0.1f, ty - 0.025f, tz - cuffHalf - 0.01f, tx + cuffHalf + openGap + 0.01f, ty + 0.025f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
+                drawBox(pose, vc, tx - cuffHalf - openGap - 0.01f, ty - trim, tz - cuffHalf - 0.01f, tx - openGap - jawW * 0.1f, ty + trim, tz + cuffHalf + 0.01f, 0xDD22D3EE);
+                drawBox(pose, vc, tx + openGap + jawW * 0.1f, ty - trim, tz - cuffHalf - 0.01f, tx + cuffHalf + openGap + 0.01f, ty + trim, tz + cuffHalf + 0.01f, 0xDD22D3EE);
             } else {
                 drawBox(pose, vc, tx - cuffHalf, ty - cuffH, tz - cuffHalf, tx + cuffHalf, ty + cuffH, tz + cuffHalf, 0xEE0F172A);
-                drawBox(pose, vc, tx - cuffHalf - 0.012f, ty - 0.025f, tz - cuffHalf - 0.012f, tx + cuffHalf + 0.012f, ty + 0.025f, tz + cuffHalf + 0.012f, 0xDD22D3EE);
+                drawBox(pose, vc, tx - cuffHalf - 0.012f, ty - trim, tz - cuffHalf - 0.012f, tx + cuffHalf + 0.012f, ty + trim, tz + cuffHalf + 0.012f, 0xDD22D3EE);
             }
 
             if (injecting && limbP > 0.65f) {

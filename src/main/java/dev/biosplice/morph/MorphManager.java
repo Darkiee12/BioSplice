@@ -1,6 +1,7 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.block.AirlockDoorBlock;
+import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
@@ -13,11 +14,13 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +32,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -112,9 +116,10 @@ public final class MorphManager {
             }
             MorphSession breakerSession = SESSIONS.get(player.getUUID());
             if (breakerSession != null && breakerSession.phase != MorphPhase.MORPHED && breakerSession.phase != MorphPhase.IDLE) {
-                if (breakerSession.chamber.structureBlocks().contains(pos) || breakerSession.podPos.equals(pos)) {
-                    return false;
-                }
+                return false;
+            }
+            if (isPlayerLockedInsideSealedChamber(serverLevel, player)) {
+                return false;
             }
             for (var entry : SESSIONS.entrySet()) {
                 MorphSession active = entry.getValue();
@@ -141,6 +146,50 @@ public final class MorphManager {
             }
             return true;
         });
+    }
+
+    public static boolean isDoorLockedBySequence(BlockPos doorPos) {
+        if (doorPos == null) {
+            return false;
+        }
+        for (MorphSession session : SESSIONS.values()) {
+            if (session.phase != MorphPhase.IDLE && session.phase != MorphPhase.MORPHED
+                    && session.chamber != null && session.chamber.doorBlocks().contains(doorPos)) {
+                return true;
+            }
+        }
+        for (MobMorphSession session : MOB_SESSIONS.values()) {
+            if (session.chamber != null && session.chamber.doorBlocks().contains(doorPos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPlayerLockedInsideSealedChamber(ServerLevel level, net.minecraft.world.entity.player.Player player) {
+        BlockPos origin = player.blockPosition();
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dz = -6; dz <= 6; dz++) {
+                    BlockPos p = origin.offset(dx, dy, dz);
+                    BlockState st = level.getBlockState(p);
+                    if (st.getBlock() instanceof AirlockDoorBlock && st.getValue(AirlockDoorBlock.SEALED)) {
+                        net.minecraft.core.Direction facing = st.getValue(AirlockDoorBlock.FACING);
+                        Vec3 rel = player.position().subtract(Vec3.atCenterOf(p));
+                        double dot = rel.x * facing.getStepX() + rel.z * facing.getStepZ();
+                        if (dot < -0.2) {
+                            return true;
+                        }
+                    }
+                    if (level.getBlockEntity(p) instanceof BioFusionControllerBlockEntity fusion && fusion.isActive()) {
+                        if (p.distToCenterSqr(player.getX(), player.getY(), player.getZ()) <= 36.0) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     public static boolean isSubjectActive(UUID playerId) {
@@ -274,6 +323,55 @@ public final class MorphManager {
         return CopperGolemMorphHandler.tryScrape(level, actor, target, held, SESSIONS.get(target.getUUID()));
     }
 
+    public static void applyFusionTransformation(ServerLevel level, ServerPlayer player, DnaVialComponent targetDna) {
+        if (player == null || targetDna == null || !targetDna.isValid()) {
+            return;
+        }
+        MorphInteractionManager.onPlayerUnmorphed(player);
+        MorphShapeApplier.resetPehkui(player);
+        MorphSession session = new MorphSession(null, null, targetDna, targetDna, 100);
+        session.phase = MorphPhase.MORPHED;
+        session.morphedTicks = 0;
+        session.stability = 1.0f;
+        SESSIONS.put(player.getUUID(), session);
+        MorphShapeApplier.applyWoodwalkersShape(level, player, session, targetDna.isBaby());
+        saveMorphedState(level.getServer(), player.getUUID(), session);
+        MorphNetworkSync.sync(player, session);
+    }
+
+    private static void ejectIntruders(ServerLevel level, TransformationPodBlockEntity.ChamberLayout chamber, UUID activeSubjectId) {
+        if (chamber == null) {
+            return;
+        }
+        Vec3 center = chamber.center();
+        for (LivingEntity other : level.getEntitiesOfClass(
+                LivingEntity.class,
+                chamber.interiorBounds(),
+                e -> e.isAlive() && !e.isSpectator() && !e.getUUID().equals(activeSubjectId)
+        )) {
+            Vec3 away = other.position().subtract(center);
+            double horiz = Math.hypot(away.x, away.z);
+            double dx = horiz > 0.05 ? away.x / horiz : 1.0;
+            double dz = horiz > 0.05 ? away.z / horiz : 0.0;
+            BlockPos door = chamber.doorBlocks().isEmpty() ? null : chamber.doorBlocks().iterator().next();
+            if (door != null) {
+                Vec3 doorOut = Vec3.atBottomCenterOf(door).subtract(center);
+                double dh = Math.hypot(doorOut.x, doorOut.z);
+                if (dh > 0.05) {
+                    dx = doorOut.x / dh;
+                    dz = doorOut.z / dh;
+                }
+                other.teleportTo(door.getX() + 0.5 + dx * 1.4, door.getY() + 0.1, door.getZ() + 0.5 + dz * 1.4);
+            } else {
+                other.teleportTo(center.x + dx * 2.6, center.y + 0.2, center.z + dz * 2.6);
+            }
+            other.setDeltaMovement(dx * 0.45, 0.2, dz * 0.45);
+            if (other instanceof ServerPlayer intruder) {
+                intruder.sendOverlayMessage(Component.literal("Containment interlock active — chamber sealed to 1 subject").withStyle(ChatFormatting.RED));
+            }
+        }
+    }
+
     private static void restoreMobControls(LivingEntity subject, MobMorphSession session) {
         subject.setNoGravity(session.wasNoGravity);
         if (subject instanceof Mob mob) {
@@ -386,6 +484,9 @@ public final class MorphManager {
             subject.teleportTo(c.x, c.y + lift, c.z);
             subject.setDeltaMovement(Vec3.ZERO);
             subject.fallDistance = 0.0f;
+            if (t % 4 == 0) {
+                ejectIntruders(level, session.chamber, subject.getUUID());
+            }
         } else {
             subject.setNoGravity(session.wasNoGravity);
         }
@@ -433,7 +534,7 @@ public final class MorphManager {
                 if (sample != null) {
                     float targetH = Math.max(0.25f, sample.getBbHeight());
                     float curH = Math.max(0.25f, subject.getBbHeight());
-                    targetScale = Math.max(0.35f, Math.min(2.5f, targetH / curH));
+                    targetScale = Math.max(0.28f, Math.min(6.0f, targetH / curH));
                 } else {
                     Identifier targetId = (session.targetDna.isBaby() && "frog".equals(session.targetDna.mobId().getPath()))
                             ? Identifier.withDefaultNamespace("tadpole")
@@ -442,7 +543,7 @@ public final class MorphManager {
                     if (typeOpt.isPresent()) {
                         float targetH = typeOpt.get().getDimensions().height() * (session.targetDna.isBaby() ? 0.5f : 1.0f);
                         float curH = Math.max(0.25f, subject.getBbHeight());
-                        targetScale = Math.max(0.35f, Math.min(2.5f, targetH / curH));
+                        targetScale = Math.max(0.28f, Math.min(6.0f, targetH / curH));
                     }
                 }
                 MorphShapeApplier.applyPehkuiScale(subject, targetScale, Math.max(60, partEnd - injEnd - 20));
@@ -562,6 +663,9 @@ public final class MorphManager {
             player.setNoGravity(t < neuEnd || lift > 0.01);
             player.teleportTo(c.x, c.y + lift, c.z);
             player.setDeltaMovement(Vec3.ZERO);
+            if (t % 4 == 0) {
+                ejectIntruders(level, session.chamber, player.getUUID());
+            }
         } else {
             player.setNoGravity(false);
         }
@@ -605,12 +709,23 @@ public final class MorphManager {
             if (session.phase != MorphPhase.PARTIAL_MORPH) {
                 session.phase = MorphPhase.PARTIAL_MORPH;
                 LivingEntity sample = MorphShapeApplier.createSampleEntity(level, session.targetDna);
-                float targetScale = session.targetDna.isHuman()
-                        ? 1.0f
-                        : MobCompatRegistry.resolveTargetScale(session.targetDna.mobId(), sample);
-                if (session.targetDna.isBaby()) {
-                    targetScale *= 0.58f;
+                LivingEntity currentShape = PlayerShape.getCurrentShape(player);
+                float curH = currentShape != null
+                        ? Math.max(0.25f, currentShape.getBbHeight())
+                        : Math.max(0.25f, player.getBbHeight());
+                float targetH;
+                if (session.targetDna.isHuman()) {
+                    targetH = session.targetDna.isBaby() ? (1.8f * 0.52f) : 1.8f;
+                } else if (sample != null) {
+                    targetH = Math.max(0.25f, sample.getBbHeight());
+                    if (session.targetDna.isBaby() && !(sample instanceof AgeableMob)) {
+                        targetH *= 0.58f;
+                    }
+                } else {
+                    float rel = MobCompatRegistry.resolveTargetScale(session.targetDna.mobId(), null);
+                    targetH = 1.8f * rel * (session.targetDna.isBaby() ? 0.58f : 1.0f);
                 }
+                float targetScale = Math.max(0.28f, Math.min(6.0f, targetH / curH));
                 MorphShapeApplier.applyPehkuiScale(player, targetScale, Math.max(60, partEnd - injEnd - 20));
                 player.addEffect(new MobEffectInstance(MobEffects.NAUSEA, Math.max(80, partEnd - injEnd), 0, false, false, false));
                 level.playSound(null, session.podPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 0.7f);

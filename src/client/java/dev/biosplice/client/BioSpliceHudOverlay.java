@@ -1,6 +1,7 @@
 package dev.biosplice.client;
 
 import dev.biosplice.block.BioFluidPumpBlockEntity;
+import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.BioIntakePortBlockEntity;
 import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
@@ -254,6 +255,11 @@ public final class BioSpliceHudOverlay implements HudElement {
             lines.add("Pod Controller");
             lines.add("Status: " + pod.statusText());
             lines.add(pod.hasVial() ? "Loaded Purity: " + pod.loadedPurity() + "%" : "Load Spliced Vial (or Redstone Start)");
+        } else if (be instanceof BioFusionControllerBlockEntity fusion) {
+            lines.add("Bio-Fusion Controller");
+            lines.add(fusion.getStatusSummary().replace("Bio-Fusion: ", ""));
+            lines.add(fusion.isStructureValid() ? "Right-Click to Start Fusion" : "See Lab Manual: Bio-Fusion");
+            if (!fusion.isStructureValid()) border = 0xFFF87171;
         } else if (be instanceof BioFluidPumpBlockEntity pump) {
             lines.add("Bio-Fluid Pump");
             int pct = Math.round(pump.fillRatio() * 100.0f);

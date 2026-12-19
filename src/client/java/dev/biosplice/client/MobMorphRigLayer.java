@@ -356,7 +356,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             float frontW = finalQuadHalfW + (finalHalfW - finalQuadHalfW) * s;
                             float frontY = finalQuadLegY + (finalUpperY - finalQuadLegY) * s;
                             float frontZ = finalQuadFrontZ + (finalBodyZ - finalQuadFrontZ) * s;
-                            float c = Math.max(0.065f, Math.min(0.13f, finalQuadHalfW * 0.45f));
+                            float c = Math.max(0.065f, Math.min(0.48f, finalQuadHalfW * 0.42f));
                             activeTargets.add(new float[]{-frontW, frontY, frontZ, finalWristP, s, c});
                             activeTargets.add(new float[]{frontW, frontY, frontZ, finalWristP, s, c});
                         }
@@ -369,7 +369,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             float backW = finalQuadHalfW + (finalHalfW * 0.85f - finalQuadHalfW) * s;
                             float backY = finalQuadLegY + (finalLowerY - finalQuadLegY) * s;
                             float backZ = finalQuadBackZ + (finalBodyZ - finalQuadBackZ) * s;
-                            float c = Math.max(0.065f, Math.min(0.13f, finalQuadHalfW * 0.45f));
+                            float c = Math.max(0.065f, Math.min(0.48f, finalQuadHalfW * 0.42f));
                             activeTargets.add(new float[]{-backW, backY, backZ, finalAnkleP, 0.0f, c});
                             activeTargets.add(new float[]{backW, backY, backZ, finalAnkleP, 0.0f, c});
                         }
@@ -380,8 +380,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, 1.0f, finalFr[3]});
                             activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, 1.0f, finalFl[3]});
                         } else {
-                            activeTargets.add(new float[]{-finalHalfW, finalUpperY, finalBodyZ, finalWristP, 1.0f});
-                            activeTargets.add(new float[]{finalHalfW, finalUpperY, finalBodyZ, finalWristP, 1.0f});
+                            float c = Math.max(0.08f, Math.min(0.48f, finalHalfW * 0.36f));
+                            activeTargets.add(new float[]{-finalHalfW, finalUpperY, finalBodyZ, finalWristP, 1.0f, c});
+                            activeTargets.add(new float[]{finalHalfW, finalUpperY, finalBodyZ, finalWristP, 1.0f, c});
                         }
                     }
                     if (finalAnkleP > 0.05f) {
@@ -389,8 +390,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
                             activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
                         } else {
-                            activeTargets.add(new float[]{-finalHalfW * 0.85f, finalLowerY, finalBodyZ, finalAnkleP, 0.0f});
-                            activeTargets.add(new float[]{finalHalfW * 0.85f, finalLowerY, finalBodyZ, finalAnkleP, 0.0f});
+                            float c = Math.max(0.08f, Math.min(0.48f, finalHalfW * 0.36f));
+                            activeTargets.add(new float[]{-finalHalfW * 0.85f, finalLowerY, finalBodyZ, finalAnkleP, 0.0f, c});
+                            activeTargets.add(new float[]{finalHalfW * 0.85f, finalLowerY, finalBodyZ, finalAnkleP, 0.0f, c});
                         }
                     }
                 }
@@ -434,7 +436,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         float cy = b[1] + (b[4] - b[1]) * 0.68f;
         float cz = (b[2] + b[5]) * 0.5f;
         float span = Math.max(b[3] - b[0], b[5] - b[2]);
-        float cuffHalf = Math.max(0.055f, Math.min(0.145f / Math.max(0.4f, pehkuiW), span * 0.5f + 0.018f));
+        float cuffHalf = Math.max(0.055f, Math.min(0.65f, span * 0.5f + 0.025f));
         return new float[]{cx, cy, cz, cuffHalf};
     }
 }

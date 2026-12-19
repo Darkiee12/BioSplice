@@ -1,9 +1,13 @@
 package dev.biosplice.block;
 
+import dev.biosplice.morph.MorphManager;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -148,8 +152,37 @@ public class AirlockDoorBlock extends Block {
         if (level.isClientSide()) {
             return InteractionResult.SUCCESS;
         }
+        if (player.isShiftKeyDown()) {
+            if (MorphManager.isDoorLockedBySequence(pos)) {
+                level.playSound(null, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
+                if (player instanceof ServerPlayer sp) {
+                    sp.sendOverlayMessage(Component.literal("Airlock sealed by active sequence").withStyle(ChatFormatting.RED));
+                }
+                return InteractionResult.SUCCESS;
+            }
+            Direction facing = state.getValue(FACING);
+            boolean fromOutside = hitResult.getDirection() == facing;
+            if (!fromOutside) {
+                level.playSound(null, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
+                if (player instanceof ServerPlayer sp) {
+                    sp.sendOverlayMessage(Component.literal("Airlock lock can only be toggled from outside").withStyle(ChatFormatting.GOLD));
+                }
+                return InteractionResult.SUCCESS;
+            }
+            boolean nextSealed = !state.getValue(SEALED);
+            setDoorState(level, pos, false, nextSealed, false);
+            level.playSound(null, pos, nextSealed ? SoundEvents.IRON_DOOR_CLOSE : SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 0.95f, nextSealed ? 0.65f : 1.15f);
+            if (player instanceof ServerPlayer sp) {
+                sp.sendOverlayMessage(Component.literal(nextSealed ? "Airlock Locked (Outside)" : "Airlock Unlocked")
+                        .withStyle(nextSealed ? ChatFormatting.RED : ChatFormatting.GREEN));
+            }
+            return InteractionResult.SUCCESS;
+        }
         if (state.getValue(SEALED)) {
             level.playSound(null, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
+            if (player instanceof ServerPlayer sp) {
+                sp.sendOverlayMessage(Component.literal("Airlock locked from outside").withStyle(ChatFormatting.RED));
+            }
             return InteractionResult.SUCCESS;
         }
         boolean nextOpen = !state.getValue(OPEN);

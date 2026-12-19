@@ -72,6 +72,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         BlockEntityRenderers.register(BioSpliceRegistries.CRYO_FREEZER_BE, CryoFreezerRenderer::new);
         BlockEntityRenderers.register(BioSpliceRegistries.BLOOD_EXTRACTOR_BE, BloodExtractorRenderer::new);
         BlockEntityRenderers.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BE, BioConveyorControllerRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BE, BioFusionControllerRenderer::new);
 
         MenuScreens.register(BioSpliceRegistries.CRYO_FREEZER_MENU, CryoFreezerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_ANALYZER_MENU, DnaAnalyzerScreen::new);

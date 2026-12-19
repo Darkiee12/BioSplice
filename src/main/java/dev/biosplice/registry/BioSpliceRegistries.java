@@ -5,6 +5,8 @@ import dev.biosplice.block.AirlockDoorBlock;
 import dev.biosplice.block.BioConveyorBeltBlock;
 import dev.biosplice.block.BioConveyorControllerBlock;
 import dev.biosplice.block.BioConveyorControllerBlockEntity;
+import dev.biosplice.block.BioFusionControllerBlock;
+import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.BioEmitterArmBlock;
 import dev.biosplice.block.BioFluidPumpBlock;
 import dev.biosplice.block.BioFluidPumpBlockEntity;
@@ -142,6 +144,7 @@ public final class BioSpliceRegistries {
     public static final Block BIO_EMITTER_ARM_BLOCK = registerBlock("bio_emitter_arm", p -> new BioEmitterArmBlock(p.strength(3.5f).noOcclusion()));
     public static final Block DISSOLUTION_BOOTH_CORE_BLOCK = registerBlock("dissolution_booth_core", p -> new DissolutionBoothCoreBlock(p.strength(4.0f).noOcclusion()));
     public static final Block BIO_CONVEYOR_CONTROLLER_BLOCK = registerBlock("bio_conveyor_controller", p -> new BioConveyorControllerBlock(p.strength(4.0f)));
+    public static final Block BIO_FUSION_CONTROLLER_BLOCK = registerBlock("bio_fusion_controller", p -> new BioFusionControllerBlock(p.strength(4.0f)));
 
     public static final BlockEntityType<DnaAnalyzerBlockEntity> DNA_ANALYZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_analyzer"), FabricBlockEntityTypeBuilder.create(DnaAnalyzerBlockEntity::new, DNA_ANALYZER_BLOCK).build());
     public static final BlockEntityType<DnaSplicerBlockEntity> DNA_SPLICER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_splicer"), FabricBlockEntityTypeBuilder.create(DnaSplicerBlockEntity::new, DNA_SPLICER_BLOCK).build());
@@ -153,6 +156,7 @@ public final class BioSpliceRegistries {
     public static final BlockEntityType<BioIntakePortBlockEntity> BIO_INTAKE_PORT_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_intake_port"), FabricBlockEntityTypeBuilder.create(BioIntakePortBlockEntity::new, BIO_INTAKE_PORT_BLOCK).build());
     public static final BlockEntityType<CryoFreezerBlockEntity> CRYO_FREEZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("cryo_freezer"), FabricBlockEntityTypeBuilder.create(CryoFreezerBlockEntity::new, CRYO_FREEZER_BLOCK).build());
     public static final BlockEntityType<BioConveyorControllerBlockEntity> BIO_CONVEYOR_CONTROLLER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_conveyor_controller"), FabricBlockEntityTypeBuilder.create(BioConveyorControllerBlockEntity::new, BIO_CONVEYOR_CONTROLLER_BLOCK).build());
+    public static final BlockEntityType<BioFusionControllerBlockEntity> BIO_FUSION_CONTROLLER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_fusion_controller"), FabricBlockEntityTypeBuilder.create(BioFusionControllerBlockEntity::new, BIO_FUSION_CONTROLLER_BLOCK).build());
 
     public static final MenuType<CryoFreezerMenu> CRYO_FREEZER_MENU = Registry.register(BuiltInRegistries.MENU, id("cryo_freezer"), new MenuType<>(CryoFreezerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaAnalyzerMenu> DNA_ANALYZER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_analyzer"), new MenuType<>(DnaAnalyzerMenu::new, FeatureFlags.VANILLA_SET));
@@ -184,6 +188,7 @@ public final class BioSpliceRegistries {
                         output.accept(VIAL_PURIFIER_BLOCK);
                         output.accept(TRANSFORMATION_POD_BLOCK);
                         output.accept(BIO_CONVEYOR_CONTROLLER_BLOCK);
+                        output.accept(BIO_FUSION_CONTROLLER_BLOCK);
                         output.accept(DISSOLUTION_BOOTH_CORE_BLOCK);
                         output.accept(BIO_CONVEYOR_BELT_BLOCK);
                         output.accept(BIO_EMITTER_ARM_BLOCK);

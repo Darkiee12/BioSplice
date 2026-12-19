@@ -42,6 +42,7 @@ import java.util.UUID;
 
 public final class MorphInteractionManager {
     private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> BRUSH_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, SimpleContainer> SADDLEBAGS = new HashMap<>();
     private static final Map<UUID, UUID> LEASHES = new HashMap<>();
     private static final Map<UUID, ItemStack> EQUIPPED_SADDLES = new HashMap<>();
@@ -129,6 +130,27 @@ public final class MorphInteractionManager {
             if (held.is(ItemTags.AXES) && MorphManager.tryScrapeCopperGolem(level, actor, target, held)) {
                 return InteractionResult.SUCCESS;
             }
+        }
+
+        if ("armadillo".equals(mob) && held.is(Items.BRUSH)) {
+            long now = level.getGameTime();
+            long until = BRUSH_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
+            if (now < until) {
+                int sec = (int) Math.ceil((until - now) / 20.0);
+                actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before brushing again").withStyle(ChatFormatting.YELLOW));
+                return InteractionResult.FAIL;
+            }
+            BRUSH_COOLDOWNS.put(target.getUUID(), now + 600L);
+            if (!actor.isCreative()) {
+                held.hurtAndBreak(16, actor, EquipmentSlot.MAINHAND);
+            }
+            ItemStack scute = new ItemStack(Items.ARMADILLO_SCUTE);
+            if (!actor.getInventory().add(scute)) {
+                actor.spawnAtLocation(level, scute);
+            }
+            level.playSound(null, target.blockPosition(), SoundEvents.ARMADILLO_BRUSH, SoundSource.PLAYERS, 1.0f, 1.0f);
+            level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + 0.4, target.getZ(), 8, 0.25, 0.2, 0.25, 0.04);
+            return InteractionResult.SUCCESS;
         }
 
         if ("cow".equals(mob) && held.is(Items.BUCKET)) {

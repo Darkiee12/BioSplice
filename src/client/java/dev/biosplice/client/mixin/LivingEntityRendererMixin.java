@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import virtuoel.pehkui.api.ScaleTypes;
 
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin {
@@ -36,6 +37,18 @@ public abstract class LivingEntityRendererMixin {
         LivingEntity shape = ClientMorphState.matchPlayerShapeForRenderState(state, mc);
         if (shape != null) {
             matched = true;
+            if (mc.player != null) {
+                float delta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(mc.player).getScale(delta));
+                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(mc.player).getScale(delta));
+                float shapeW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(shape).getScale(delta));
+                float shapeH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(shape).getScale(delta));
+                float relW = playerW / shapeW;
+                float relH = playerH / shapeH;
+                if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
+                    poseStack.scale(relW, relH, relW);
+                }
+            }
             growth = ClientMorphState.anatomyGrowthProgress();
             MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
             sourceQuad = srcArch == MobArchetype.QUADRUPED

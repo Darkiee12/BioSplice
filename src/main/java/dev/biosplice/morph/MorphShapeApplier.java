@@ -89,7 +89,7 @@ final class MorphShapeApplier {
             mob.setPersistenceRequired();
             mob.setNoAi(true);
         }
-        BioSpliceMod.LOGGER.info("BioSplice morphed mob {} into {} (baby={}, {}% purity)",
+        BioSpliceMod.LOGGER.info("BioSplice transformed mob {} into {} (baby={}, {}% purity)",
                 EntityType.getKey(original.getType()), session.targetDna.mobId(), asBaby, session.purity);
         return living;
     }
@@ -126,7 +126,7 @@ final class MorphShapeApplier {
                     : session.targetDna.variant();
             MobCompatRegistry.applyToEntity(level, living, variant, session.targetDna.extraData());
             PlayerShape.updateShapes(player, living);
-            BioSpliceMod.LOGGER.info("BioSplice morphed {} into {} (baby={}, {}% purity)",
+            BioSpliceMod.LOGGER.info("BioSplice transformed {} into {} (baby={}, {}% purity)",
                     player.getName().getString(), session.targetDna.mobId(), asBaby, session.purity);
         }
     }
