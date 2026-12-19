@@ -63,11 +63,11 @@ public class LabManualScreen extends Screen {
         legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Pipe to a DNA Extractor (or load local vial), stand in front, press [V] to draw blood."));
         legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Freezer", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice, Bottom out."));
         legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Place next to any machine to view live purity and status holograms."));
-        legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Front console. Load empty vials & collect 100%-pure DNA vials. Hopper-compatible."));
-        legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Booth Core", "Directly behind Controller. Enclose left, right, and top with Glass or Casing."));
-        legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line behind Booth Core. Carries captured mobs or players into the booth."));
-        legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Back entrance of the belt. Mobs or players stepping in get pulled onto the track."));
-        legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right beside the belt). Fires dissolution lasers into the booth."));
+        legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect 100%-pure DNA. Hopper-compatible."));
+        legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Booth Core", "Center floor pad inside the 5x6x4 Booth. Hydraulic presses squeeze subjects above it."));
+        legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
+        legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
+        legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial & titration droplets render here."));
     }
@@ -190,30 +190,50 @@ public class LabManualScreen extends Screen {
         ));
 
         blueprints.add(new Blueprint(
-                "Bio-Dissolution Conveyor (3x6x3)",
+                "Bio-Dissolution Conveyor (5x6x4)",
                 List.of(
-                        new Layer("Layer 1 — Solid Deck & Track (Y+0)", new String[]{
-                                "CCCCCC",
-                                "KRTTTI",
-                                "CCCCCC"
+                        new Layer("Layer 1 — 5x6 Solid Deck & Track (Y+0)", new String[]{
+                                "CCCCC",
+                                "CCRCC",
+                                "CCTCC",
+                                "CCTCC",
+                                "CCTCC",
+                                "CCICC"
                         }, new String[]{
-                                "Build a solid 3x6 Casing (C) deck flanking Controller (K), Booth Core (R), 3x Belt (T), Gate (I).",
-                                "Load empty vials in Controller (K) — yield scales with mob size (100% pure)."
+                                "Build a solid 5x6 Bio-Lab Casing (C) deck with Booth Core (R), 3x Belt (T), and Intake Gate (I).",
+                                "Compact 3x6x3 legacy layouts are also still supported automatically."
                         }),
-                        new Layer("Layer 2 — Enclosed Booth & Emitters (Y+1)", new String[]{
-                                "CGCL..",
-                                "C_....",
-                                "CGCL.."
+                        new Layer("Layer 2 — Side Console, Windows & Emitters (Y+1)", new String[]{
+                                "CCCCC",
+                                "GL_LG",
+                                "C___C",
+                                "K....",
+                                ".....",
+                                "....."
                         }, new String[]{
-                                "Frame Booth Core (R) with Casing (C) pillars/back and Containment Glass (G) side windows.",
-                                "Mount 2x Bio-Emitter Arms (L) on the deck flanking the belt entrance."
+                                "Place Controller (K) on the left deck facing forward (toward Gate I), and 2x Emitter Arms (L) inside.",
+                                "Frame the booth with Casing (C) back wall/pillars and Containment Glass (G) side viewing bays."
                         }),
-                        new Layer("Layer 3 — Armored Booth Roof (Y+2)", new String[]{
-                                "CCC...",
-                                "CGC...",
-                                "CCC..."
+                        new Layer("Layer 3 — Upper Glass Bay & Portal Arch (Y+2)", new String[]{
+                                "CCCCC",
+                                "G___G",
+                                "C___C",
+                                ".....",
+                                ".....",
+                                "....."
                         }, new String[]{
-                                "Seal the 3x3 Booth Roof with Casing (C) and a center Glass (G) extraction skylight.",
+                                "Extend the 2-tall Containment Glass (G) side windows and front Casing (C) portal pillars.",
+                                "Keep the 3-wide booth interior and portal opening clear so mobs ride smoothly into the presses."
+                        }),
+                        new Layer("Layer 4 — Armored Booth Roof & Skylight (Y+3)", new String[]{
+                                "CCCCC",
+                                "CCGCC",
+                                "CCCCC",
+                                ".....",
+                                ".....",
+                                "....."
+                        }, new String[]{
+                                "Cap the 5x3 booth roof with Bio-Lab Casing (C) and a center Containment Glass (G) skylight.",
                                 "Hydraulic presses slowly squeeze mobs or players (fatal) into 100%-pure DNA vials."
                         })
                 )

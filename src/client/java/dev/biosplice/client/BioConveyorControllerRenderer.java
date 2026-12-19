@@ -49,6 +49,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.structureValid = be.isStructureValid();
+        state.largeBooth = be.isLargeBooth();
         state.stage = be.getStage();
         state.progress = be.getProgressRatio();
         state.squeezeProgress = be.getSqueezeProgress();
@@ -56,7 +57,14 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         state.facing = be.getBlockState().hasProperty(BioConveyorControllerBlock.FACING)
                 ? be.getBlockState().getValue(BioConveyorControllerBlock.FACING)
                 : Direction.NORTH;
+        state.trackDir = be.getTrackDirection() != null ? be.getTrackDirection() : state.facing.getOpposite();
         state.origin = be.getBlockPos();
+        BlockPos boothCore = be.getBoothCorePos() != null
+                ? be.getBoothCorePos()
+                : be.getBlockPos().relative(state.trackDir, 1);
+        state.boothRelX = boothCore.getX() - be.getBlockPos().getX() + 0.5f;
+        state.boothRelY = boothCore.getY() - be.getBlockPos().getY();
+        state.boothRelZ = boothCore.getZ() - be.getBlockPos().getZ() + 0.5f;
         state.subjectRelX = (float) (be.getClientSubjectX() - be.getBlockPos().getX());
         state.subjectRelY = (float) (be.getClientSubjectY() - be.getBlockPos().getY());
         state.subjectRelZ = (float) (be.getClientSubjectZ() - be.getBlockPos().getZ());
@@ -84,27 +92,46 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         if (!state.structureValid) {
             return;
         }
-        Direction back = state.facing.getOpposite();
-        float bx = back.getStepX();
-        float bz = back.getStepZ();
-        float px = state.facing.getClockWise().getStepX();
-        float pz = state.facing.getClockWise().getStepZ();
+        Direction trackDir = state.trackDir != null ? state.trackDir : state.facing.getOpposite();
+        float tx = trackDir.getStepX();
+        float tz = trackDir.getStepZ();
+        float sx = trackDir.getClockWise().getStepX();
+        float sz = trackDir.getClockWise().getStepZ();
         long now = System.currentTimeMillis();
         boolean active = state.stage != BioConveyorControllerBlockEntity.STAGE_IDLE;
+
+        float boothX = state.boothRelX;
+        float boothY = state.boothRelY;
+        float boothZ = state.boothRelZ;
 
         poseStack.pushPose();
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
             float speed = active ? 0.0045f : 0.0012f;
             float offset = (now * speed) % 1.0f;
-            int chevronColor = active ? 0xDD22D3EE : 0x7738BDF8;
+            int chevronColor = active ? 0xDD22D3EE : 0x8838BDF8;
             for (int i = 0; i < 6; i++) {
-                float dist = 4.85f - ((i * 0.62f + offset * 0.62f) % 3.6f);
-                if (dist < 1.35f || dist > 4.65f) {
+                float dist = 3.85f - ((i * 0.62f + offset * 0.62f) % 3.6f);
+                if (dist < 0.35f || dist > 3.65f) {
                     continue;
                 }
-                float cx = 0.5f + bx * dist;
-                float cz = 0.5f + bz * dist;
-                drawOrientedBar(pose, vc, cx, 0.265f, cz, px * 0.30f, pz * 0.30f, bx * 0.045f, bz * 0.045f, 0.012f, chevronColor);
+                float cx = boothX + tx * dist;
+                float cz = boothZ + tz * dist;
+                drawOrientedBar(pose, vc, cx, boothY + 0.265f, cz, sx * 0.30f, sz * 0.30f, tx * 0.045f, tz * 0.045f, 0.012f, chevronColor);
+            }
+
+            int padGlow = active ? 0xEE22D3EE : 0x9938BDF8;
+            drawOrientedBar(pose, vc, boothX, boothY + 0.258f, boothZ, sx * 0.42f, sz * 0.42f, tx * 0.42f, tz * 0.42f, 0.008f, padGlow);
+            drawOrientedBar(pose, vc, boothX, boothY + 0.264f, boothZ, sx * 0.26f, sz * 0.26f, tx * 0.26f, tz * 0.26f, 0.008f, 0xFF0F172A);
+
+            if (state.largeBooth) {
+                float stair1X = boothX + tx * 4.62f;
+                float stair1Z = boothZ + tz * 4.62f;
+                float stair2X = boothX + tx * 4.96f;
+                float stair2Z = boothZ + tz * 4.96f;
+                drawOrientedBar(pose, vc, stair1X, boothY + 0.14f, stair1Z, sx * 0.56f, sz * 0.56f, tx * 0.18f, tz * 0.18f, 0.14f, 0xFF0F172A);
+                drawOrientedBar(pose, vc, stair1X, boothY + 0.285f, stair1Z, sx * 0.44f, sz * 0.44f, tx * 0.05f, tz * 0.05f, 0.014f, 0xCC22D3EE);
+                drawOrientedBar(pose, vc, stair2X, boothY + 0.07f, stair2Z, sx * 0.56f, sz * 0.56f, tx * 0.16f, tz * 0.16f, 0.07f, 0xFF1E293B);
+                drawOrientedBar(pose, vc, stair2X, boothY + 0.145f, stair2Z, sx * 0.44f, sz * 0.44f, tx * 0.05f, tz * 0.05f, 0.014f, 0xAA38BDF8);
             }
 
             if (active && state.hasArms && (state.stage == BioConveyorControllerBlockEntity.STAGE_BEAM
@@ -122,54 +149,70 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
                         state.subjectRelX, state.subjectRelY, state.subjectRelZ, pulse * 0.45f, beamCore);
             }
 
-            float boothX = 0.5f + bx;
-            float boothZ = 0.5f + bz;
-            float portalX = 0.5f + bx * 1.98f;
-            float portalZ = 0.5f + bz * 1.98f;
-            int archColor = active ? 0xEE22D3EE : 0xAA0EA5E9;
-            drawOrientedBar(pose, vc, portalX - px * 0.62f, 1.12f, portalZ - pz * 0.62f, px * 0.032f, pz * 0.032f, bx * 0.032f, bz * 0.032f, 0.86f, archColor);
-            drawOrientedBar(pose, vc, portalX + px * 0.62f, 1.12f, portalZ + pz * 0.62f, px * 0.032f, pz * 0.032f, bx * 0.032f, bz * 0.032f, 0.86f, archColor);
-            drawOrientedBar(pose, vc, portalX, 1.96f, portalZ, px * 0.65f, pz * 0.65f, bx * 0.032f, bz * 0.032f, 0.032f, archColor);
+            float portalDist = state.largeBooth ? 1.50f : 0.98f;
+            float portalHalfW = state.largeBooth ? 1.50f : 0.62f;
+            float portalTopY = state.largeBooth ? (boothY + 2.98f) : (boothY + 1.96f);
+            float portalMidY = (boothY + 0.26f + portalTopY) * 0.5f;
+            float portalHalfH = (portalTopY - (boothY + 0.26f)) * 0.5f;
+            float portalX = boothX + tx * portalDist;
+            float portalZ = boothZ + tz * portalDist;
+            int archColor = active ? 0xEE22D3EE : 0xBB0EA5E9;
+            float archThick = state.largeBooth ? 0.045f : 0.032f;
+            drawOrientedBar(pose, vc, portalX - sx * portalHalfW, portalMidY, portalZ - sz * portalHalfW,
+                    sx * archThick, sz * archThick, tx * archThick, tz * archThick, portalHalfH, archColor);
+            drawOrientedBar(pose, vc, portalX + sx * portalHalfW, portalMidY, portalZ + sz * portalHalfW,
+                    sx * archThick, sz * archThick, tx * archThick, tz * archThick, portalHalfH, archColor);
+            drawOrientedBar(pose, vc, portalX, portalTopY, portalZ,
+                    sx * (portalHalfW + archThick), sz * (portalHalfW + archThick), tx * archThick, tz * archThick, archThick, archColor);
 
-            int emitterColor = active ? 0xEE38BDF8 : 0x990EA5E9;
-            drawOrientedBar(pose, vc, boothX, 1.96f, boothZ, px * 0.24f, pz * 0.24f, bx * 0.24f, bz * 0.24f, 0.055f, 0xEE0F172A);
-            drawOrientedBar(pose, vc, boothX, 1.90f, boothZ, px * 0.16f, pz * 0.16f, bx * 0.16f, bz * 0.16f, 0.025f, emitterColor);
+            float ceilY = state.largeBooth ? (boothY + 2.96f) : (boothY + 1.96f);
+            int emitterColor = active ? 0xEE38BDF8 : 0xAA0EA5E9;
+            drawOrientedBar(pose, vc, boothX, ceilY, boothZ, sx * 0.28f, sz * 0.28f, tx * 0.28f, tz * 0.28f, 0.06f, 0xEE0F172A);
+            drawOrientedBar(pose, vc, boothX, ceilY - 0.06f, boothZ, sx * 0.18f, sz * 0.18f, tx * 0.18f, tz * 0.18f, 0.025f, emitterColor);
 
             float sq = state.squeezeProgress;
-            float wallOff = 0.92f;
-            float plateOff = 0.80f - 0.56f * sq;
-            float lx = boothX - px * plateOff;
-            float lz = boothZ - pz * plateOff;
-            float rx = boothX + px * plateOff;
-            float rz = boothZ + pz * plateOff;
-            float lWallX = boothX - px * wallOff;
-            float lWallZ = boothZ - pz * wallOff;
-            float rWallX = boothX + px * wallOff;
-            float rWallZ = boothZ + pz * wallOff;
-            drawOrientedBar(pose, vc, lWallX, 1.05f, lWallZ, px * 0.07f, pz * 0.07f, bx * 0.22f, bz * 0.22f, 0.42f, 0xFF0F172A);
-            drawOrientedBar(pose, vc, rWallX, 1.05f, rWallZ, px * 0.07f, pz * 0.07f, bx * 0.22f, bz * 0.22f, 0.42f, 0xFF0F172A);
-            drawBeam(pose, vc, lWallX, 0.72f, lWallZ, lx, 0.72f, lz, 0.055f, 0xFF64748B);
-            drawBeam(pose, vc, lWallX, 1.38f, lWallZ, lx, 1.38f, lz, 0.055f, 0xFF64748B);
-            drawBeam(pose, vc, rWallX, 0.72f, rWallZ, rx, 0.72f, rz, 0.055f, 0xFF64748B);
-            drawBeam(pose, vc, rWallX, 1.38f, rWallZ, rx, 1.38f, rz, 0.055f, 0xFF64748B);
-            drawOrientedBar(pose, vc, lx, 1.05f, lz, px * 0.055f, pz * 0.055f, bx * 0.36f, bz * 0.36f, 0.62f, 0xEE1E293B);
-            drawOrientedBar(pose, vc, rx, 1.05f, rz, px * 0.055f, pz * 0.055f, bx * 0.36f, bz * 0.36f, 0.62f, 0xEE1E293B);
-            float glowOff = Math.max(0.18f, plateOff - 0.055f);
-            int plateGlow = sq > 0.01f ? 0xEE22D3EE : 0x770EA5E9;
-            drawOrientedBar(pose, vc, boothX - px * glowOff, 1.05f, boothZ - pz * glowOff, px * 0.016f, pz * 0.016f, bx * 0.32f, bz * 0.32f, 0.54f, plateGlow);
-            drawOrientedBar(pose, vc, boothX + px * glowOff, 1.05f, boothZ + pz * glowOff, px * 0.016f, pz * 0.016f, bx * 0.32f, bz * 0.32f, 0.54f, plateGlow);
+            float wallOff = state.largeBooth ? 1.42f : 0.92f;
+            float plateOff = state.largeBooth ? (1.14f - 0.88f * sq) : (0.80f - 0.56f * sq);
+            float pressMidY = state.largeBooth ? (boothY + 1.22f) : (boothY + 1.05f);
+            float pressHalfH = state.largeBooth ? 0.72f : 0.62f;
+            float rodLowY = pressMidY - pressHalfH * 0.52f;
+            float rodHighY = pressMidY + pressHalfH * 0.52f;
+            float lx = boothX - sx * plateOff;
+            float lz = boothZ - sz * plateOff;
+            float rx = boothX + sx * plateOff;
+            float rz = boothZ + sz * plateOff;
+            float lWallX = boothX - sx * wallOff;
+            float lWallZ = boothZ - sz * wallOff;
+            float rWallX = boothX + sx * wallOff;
+            float rWallZ = boothZ + sz * wallOff;
+            drawOrientedBar(pose, vc, lWallX, pressMidY, lWallZ, sx * 0.08f, sz * 0.08f, tx * 0.28f, tz * 0.28f, pressHalfH * 0.72f, 0xFF0F172A);
+            drawOrientedBar(pose, vc, rWallX, pressMidY, rWallZ, sx * 0.08f, sz * 0.08f, tx * 0.28f, tz * 0.28f, pressHalfH * 0.72f, 0xFF0F172A);
+            drawBeam(pose, vc, lWallX, rodLowY, lWallZ, lx, rodLowY, lz, 0.062f, 0xFF64748B);
+            drawBeam(pose, vc, lWallX, rodHighY, lWallZ, lx, rodHighY, lz, 0.062f, 0xFF64748B);
+            drawBeam(pose, vc, rWallX, rodLowY, rWallZ, rx, rodLowY, rz, 0.062f, 0xFF64748B);
+            drawBeam(pose, vc, rWallX, rodHighY, rWallZ, rx, rodHighY, rz, 0.062f, 0xFF64748B);
+            drawOrientedBar(pose, vc, lx, pressMidY, lz, sx * 0.06f, sz * 0.06f, tx * 0.40f, tz * 0.40f, pressHalfH, 0xEE1E293B);
+            drawOrientedBar(pose, vc, rx, pressMidY, rz, sx * 0.06f, sz * 0.06f, tx * 0.40f, tz * 0.40f, pressHalfH, 0xEE1E293B);
+            float glowOff = Math.max(0.18f, plateOff - 0.06f);
+            int plateGlow = sq > 0.01f ? 0xEE22D3EE : 0x880EA5E9;
+            drawOrientedBar(pose, vc, boothX - sx * glowOff, pressMidY, boothZ - sz * glowOff, sx * 0.018f, sz * 0.018f, tx * 0.36f, tz * 0.36f, pressHalfH * 0.88f, plateGlow);
+            drawOrientedBar(pose, vc, boothX + sx * glowOff, pressMidY, boothZ + sz * glowOff, sx * 0.018f, sz * 0.018f, tx * 0.36f, tz * 0.36f, pressHalfH * 0.88f, plateGlow);
 
+            float beamTopY = ceilY - 0.06f;
+            float beamBotY = boothY + 0.26f;
             if (state.stage == BioConveyorControllerBlockEntity.STAGE_BEAM) {
-                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.055f, 0x6622D3EE);
-                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.024f, 0xCCECFEFF);
+                drawBeam(pose, vc, boothX, beamTopY, boothZ, boothX, beamBotY, boothZ, 0.065f, 0x6622D3EE);
+                drawBeam(pose, vc, boothX, beamTopY, boothZ, boothX, beamBotY, boothZ, 0.028f, 0xCCECFEFF);
             } else if (state.stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING) {
-                float scanY = 0.30f + 1.55f * (0.5f + 0.5f * (float) Math.sin(now * 0.008));
+                float spanY = Math.max(0.5f, beamTopY - beamBotY - 0.08f);
+                float scanY = beamBotY + 0.04f + spanY * (0.5f + 0.5f * (float) Math.sin(now * 0.008));
                 int fieldArgb = (state.accentColor & 0x00FFFFFF) | 0x38000000;
                 int ringArgb = 0xCC67E8F9;
-                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.12f, 0x8810B981);
-                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.052f, 0xEEECFEFF);
-                drawBox(pose, vc, boothX - 0.44f, 0.26f, boothZ - 0.44f, boothX + 0.44f, 1.90f, boothZ + 0.44f, fieldArgb);
-                drawBox(pose, vc, boothX - 0.46f, scanY - 0.035f, boothZ - 0.46f, boothX + 0.46f, scanY + 0.035f, boothZ + 0.46f, ringArgb);
+                float fieldHalf = state.largeBooth ? 0.56f : 0.44f;
+                drawBeam(pose, vc, boothX, beamTopY, boothZ, boothX, beamBotY, boothZ, 0.14f, 0x8810B981);
+                drawBeam(pose, vc, boothX, beamTopY, boothZ, boothX, beamBotY, boothZ, 0.058f, 0xEEECFEFF);
+                drawBox(pose, vc, boothX - fieldHalf, beamBotY, boothZ - fieldHalf, boothX + fieldHalf, beamTopY, boothZ + fieldHalf, fieldArgb);
+                drawBox(pose, vc, boothX - fieldHalf - 0.02f, scanY - 0.035f, boothZ - fieldHalf - 0.02f, boothX + fieldHalf + 0.02f, scanY + 0.035f, boothZ + fieldHalf + 0.02f, ringArgb);
             }
         });
         poseStack.popPose();
@@ -268,12 +311,17 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
 
     public static final class ConveyorState extends BlockEntityRenderState {
         boolean structureValid;
+        boolean largeBooth;
         int stage;
         float progress;
         float squeezeProgress;
         int accentColor = 0xFF22D3EE;
         Direction facing = Direction.NORTH;
+        Direction trackDir = Direction.SOUTH;
         BlockPos origin = BlockPos.ZERO;
+        float boothRelX;
+        float boothRelY;
+        float boothRelZ;
         float subjectRelX;
         float subjectRelY;
         float subjectRelZ;
