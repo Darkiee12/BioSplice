@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -63,7 +64,10 @@ public abstract class LivingEntityRendererMixin {
                 matched = true;
                 growth = match.visual().anatomyGrowthProgress();
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(match.entity());
-                sourceQuad = srcArch == MobArchetype.QUADRUPED || srcArch == MobArchetype.AQUATIC;
+                String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(match.entity().getType()).toString();
+                sourceQuad = srcArch == MobArchetype.QUADRUPED
+                        || srcArch == MobArchetype.AQUATIC
+                        || ClientMorphState.isQuadrupedMobId(srcId, false, "");
                 targetQuad = ClientMorphState.isQuadrupedMobId(
                         match.visual().targetMobId(),
                         match.visual().targetBaby(),

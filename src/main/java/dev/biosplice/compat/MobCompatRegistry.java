@@ -185,7 +185,9 @@ public final class MobCompatRegistry {
         }
         float w = entity.getBbWidth();
         float h = entity.getBbHeight();
-        if (w > h * 1.05f || (entity instanceof Animal && w >= h * 0.90f)) {
+        String path = mobId.getPath();
+        boolean nonQuadAnimal = "chicken".equals(path) || "parrot".equals(path);
+        if (w > h * 1.05f || (entity instanceof Animal && !nonQuadAnimal && w >= h * 0.50f)) {
             return MobArchetype.QUADRUPED;
         }
         return MobArchetype.BIPED;
