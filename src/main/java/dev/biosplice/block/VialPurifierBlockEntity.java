@@ -18,6 +18,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -321,6 +322,14 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
         if (slot == 0) return isPurifiableVial(stack);
         if (slot == 1) return stack.is(Items.WATER_BUCKET);
         return false;
+    }
+
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level != null) {
+            Containers.dropContents(this.level, pos, this);
+        }
+        super.preRemoveSideEffects(pos, state);
     }
 
     @Override

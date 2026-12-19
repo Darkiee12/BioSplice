@@ -257,6 +257,14 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     private record PipeRoute(DnaAnalyzerBlockEntity analyzer, List<BlockPos> pipePath) {}
 
     @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level != null) {
+            net.minecraft.world.Containers.dropContents(this.level, pos, this);
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
+
+    @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
         if (this.buffer.isEmpty()) {

@@ -113,12 +113,14 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         try {
             Class<?> posableStateClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableState");
             updateAgeMethod = posableStateClass.getMethod("updateAge", int.class);
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon PosableState.updateAge not available", ex);
         }
         try {
             Class<?> clientDelegateClass = Class.forName("com.cobblemon.mod.common.client.entity.PokemonClientDelegate");
             tickMethod = clientDelegateClass.getMethod("tick", pokemonEntityClass);
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon PokemonClientDelegate.tick lookup fallback", ex);
             try {
                 Class<?> sideDelegateClass = Class.forName("com.cobblemon.mod.common.api.entity.EntitySideDelegate");
                 for (Method m : sideDelegateClass.getMethods()) {
@@ -127,7 +129,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                         break;
                     }
                 }
-            } catch (Throwable ignored2) {
+            } catch (Throwable ex2) {
+                BioSpliceMod.LOGGER.debug("Cobblemon EntitySideDelegate.tick not available", ex2);
             }
         }
 
@@ -521,7 +524,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             if (canSwim && !canWalk) {
                 return Optional.of(MobArchetype.AQUATIC);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon archetype lookup failed", ex);
         }
         return Optional.empty();
     }
@@ -547,7 +551,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     }
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon targetScale lookup failed", ex);
         }
         return Optional.empty();
     }
@@ -571,7 +576,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                         return Optional.of(0xFF000000 | (hue & 0xFFFFFF));
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable ex) {
+                BioSpliceMod.LOGGER.debug("Cobblemon accentColor lookup failed", ex);
             }
         }
         return Optional.empty();
@@ -630,7 +636,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 }
                 return speciesByName.invoke(null, token.toLowerCase(Locale.ROOT));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon species lookup failed for variant {}", variant, ex);
         }
         return null;
     }
@@ -648,7 +655,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             if (raw instanceof String str && !str.isBlank()) {
                 return str;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon species displayName lookup failed", ex);
         }
         return null;
     }

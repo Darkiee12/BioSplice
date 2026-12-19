@@ -162,14 +162,16 @@ public final class ClientMobTextureCache {
                     if (res instanceof Identifier id) {
                         tex = id;
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable ex) {
+                    dev.biosplice.BioSpliceMod.LOGGER.debug("Reflective getTextureLocation failed for {}", mobIdStr, ex);
                 }
             }
             if (tex != null) {
                 TEXTURE_CACHE.put(key, tex);
                 return tex;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            dev.biosplice.BioSpliceMod.LOGGER.debug("Mob texture resolution failed for {}", mobIdStr, ex);
         }
         return null;
     }
@@ -276,7 +278,8 @@ public final class ClientMobTextureCache {
             mc.getTextureManager().register(filledId, new DynamicTexture(() -> "biosplice_mob_skin_" + safeHash, filled));
             FILLED_SKIN_CACHE.put(key, filledId);
             return filledId;
-        } catch (Throwable ignored) {
+        } catch (Throwable ex) {
+            dev.biosplice.BioSpliceMod.LOGGER.debug("Dynamic filled mob skin generation failed for {}", key, ex);
             FILLED_SKIN_CACHE.put(key, rawTex);
             return rawTex;
         }

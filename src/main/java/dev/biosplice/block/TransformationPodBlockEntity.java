@@ -24,6 +24,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -699,6 +700,14 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     @Override public void setItem(int slot, ItemStack stack) { if (activePhase != MorphPhase.IDLE) return; slots.set(slot, stack); syncFromSlot(); }
     @Override public boolean stillValid(Player player) { return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0; }
     @Override public void clearContent() { slots.clear(); syncFromSlot(); }
+
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level != null) {
+            Containers.dropContents(this.level, pos, this);
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
 
     @Override
     protected void saveAdditional(ValueOutput output) {

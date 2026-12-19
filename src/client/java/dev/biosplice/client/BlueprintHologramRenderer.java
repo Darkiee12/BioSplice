@@ -190,31 +190,71 @@ public final class BlueprintHologramRenderer {
         poseStack.popPose();
     }
 
-    private static void renderPipePulses(Level level, BlockPos playerPos, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
-        List<PipePulse> pulses = new ArrayList<>();
-        long now = System.currentTimeMillis();
-        float t = (now % 900L) / 900.0f;
+    private static Level cachedPipeLevel;
+    private static BlockPos cachedPipeCenter;
+    private static long cachedPipeTick = Long.MIN_VALUE;
+    private static List<CachedPipeEmitter> cachedPipeEmitters = List.of();
 
+    private static List<CachedPipeEmitter> getCachedPipeEmitters(Level level, BlockPos playerPos) {
+        long gameTime = level.getGameTime();
+        if (level == cachedPipeLevel
+                && playerPos.equals(cachedPipeCenter)
+                && gameTime >= cachedPipeTick
+                && (gameTime - cachedPipeTick) < 20L) {
+            return cachedPipeEmitters;
+        }
+        List<CachedPipeEmitter> found = new ArrayList<>();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int px = playerPos.getX();
+        int py = playerPos.getY();
+        int pz = playerPos.getZ();
         for (int dx = -8; dx <= 8; dx++) {
             for (int dy = -4; dy <= 5; dy++) {
                 for (int dz = -8; dz <= 8; dz++) {
-                    BlockPos p = playerPos.offset(dx, dy, dz);
-                    BlockState st = level.getBlockState(p);
+                    cursor.set(px + dx, py + dy, pz + dz);
+                    BlockState st = level.getBlockState(cursor);
                     if (!(st.getBlock() instanceof BioPipeBlock)) continue;
-                    int color = resolvePipeColor(level, p);
-                    float cx = p.getX() + 0.5f;
-                    float cy = p.getY() + 0.5f;
-                    float cz = p.getZ() + 0.5f;
-                    if (st.getValue(BioPipeBlock.EAST)) {
-                        pulses.add(new PipePulse(cx + (t - 0.5f) * 0.85f, cy, cz, color));
-                    }
-                    if (st.getValue(BioPipeBlock.SOUTH)) {
-                        pulses.add(new PipePulse(cx, cy, cz + (t - 0.5f) * 0.85f, color));
-                    }
-                    if (st.getValue(BioPipeBlock.UP)) {
-                        pulses.add(new PipePulse(cx, cy + (t - 0.5f) * 0.85f, cz, color));
-                    }
+                    boolean east = st.getValue(BioPipeBlock.EAST);
+                    boolean south = st.getValue(BioPipeBlock.SOUTH);
+                    boolean up = st.getValue(BioPipeBlock.UP);
+                    if (!east && !south && !up) continue;
+                    int color = resolvePipeColor(level, cursor.immutable());
+                    found.add(new CachedPipeEmitter(
+                            cursor.getX() + 0.5f,
+                            cursor.getY() + 0.5f,
+                            cursor.getZ() + 0.5f,
+                            east,
+                            south,
+                            up,
+                            color
+                    ));
                 }
+            }
+        }
+        cachedPipeLevel = level;
+        cachedPipeCenter = playerPos.immutable();
+        cachedPipeTick = gameTime;
+        cachedPipeEmitters = List.copyOf(found);
+        return cachedPipeEmitters;
+    }
+
+    private static void renderPipePulses(Level level, BlockPos playerPos, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        List<CachedPipeEmitter> emitters = getCachedPipeEmitters(level, playerPos);
+        if (emitters.isEmpty()) return;
+
+        long now = System.currentTimeMillis();
+        float t = (now % 900L) / 900.0f;
+        float delta = (t - 0.5f) * 0.85f;
+        List<PipePulse> pulses = new ArrayList<>(emitters.size() * 2);
+        for (CachedPipeEmitter e : emitters) {
+            if (e.east()) {
+                pulses.add(new PipePulse(e.cx() + delta, e.cy(), e.cz(), e.argb()));
+            }
+            if (e.south()) {
+                pulses.add(new PipePulse(e.cx(), e.cy(), e.cz() + delta, e.argb()));
+            }
+            if (e.up()) {
+                pulses.add(new PipePulse(e.cx(), e.cy() + delta, e.cz(), e.argb()));
             }
         }
         if (pulses.isEmpty()) return;
@@ -551,6 +591,7 @@ public final class BlueprintHologramRenderer {
 
     private record GhostCell(int dx, int dy, int dz, char code) {}
     private record GhostRender(BlockPos pos, int argb, boolean isAirGap) {}
+    private record CachedPipeEmitter(float cx, float cy, float cz, boolean east, boolean south, boolean up, int argb) {}
     private record PipePulse(float x, float y, float z, int argb) {}
     private record ChamberFluidRender(net.minecraft.world.phys.AABB bounds, float fill) {}
 }

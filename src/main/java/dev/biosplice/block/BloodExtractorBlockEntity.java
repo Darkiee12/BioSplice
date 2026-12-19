@@ -283,6 +283,24 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     }
 
     @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level instanceof ServerLevel sl && this.lockedPlayerId != null) {
+            ServerPlayer locked = sl.getServer().getPlayerList().getPlayer(this.lockedPlayerId);
+            if (locked != null) {
+                releasePlayer(locked);
+            } else {
+                ACTIVE_PLAYERS.remove(this.lockedPlayerId);
+                this.lockedPlayerId = null;
+            }
+        }
+        if (this.level != null && !this.vialSlot.isEmpty()) {
+            net.minecraft.world.Containers.dropItemStack(this.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, this.vialSlot);
+            this.vialSlot = ItemStack.EMPTY;
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
+
+    @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
         output.putBoolean("has_vial", !vialSlot.isEmpty());

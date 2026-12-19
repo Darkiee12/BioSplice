@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -166,16 +167,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         return movedAny;
     }
 
-    private record LayoutMatch(
-            int code,
-            boolean largeBooth,
-            BlockPos boothCore,
-            BlockPos gatePos,
-            Direction trackToIntake,
-            BlockPos leftArm,
-            BlockPos rightArm
-    ) {}
-
     public void revalidateStructure() {
         if (this.level == null) {
             return;
@@ -183,9 +174,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         Direction front = getBlockState().hasProperty(BioConveyorControllerBlock.FACING)
                 ? getBlockState().getValue(BioConveyorControllerBlock.FACING)
                 : Direction.NORTH;
-        Direction back = front.getOpposite();
-        Direction left = front.getCounterClockWise();
-        Direction right = front.getClockWise();
 
         int prevCode = this.structureCode;
         boolean prevLarge = this.largeBooth;
@@ -195,20 +183,11 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         BlockPos prevLeft = this.leftArmPos;
         BlockPos prevRight = this.rightArmPos;
 
-        LayoutMatch largeLeft = evaluateLargeBooth(front, back, left);
-        LayoutMatch largeRight = evaluateLargeBooth(front, back, right);
-        LayoutMatch compact = evaluateCompactBooth(back, left, right);
-
-        LayoutMatch chosen;
-        if (largeLeft.code() == STRUCT_VALID) {
-            chosen = largeLeft;
-        } else if (largeRight.code() == STRUCT_VALID) {
-            chosen = largeRight;
-        } else if (compact.code() == STRUCT_VALID) {
-            chosen = compact;
-        } else {
-            chosen = pickBestIncomplete(largeLeft, largeRight, compact);
-        }
+        BioConveyorStructureValidator.LayoutMatch chosen = BioConveyorStructureValidator.validate(
+                this.worldPosition,
+                front,
+                this::classifyBlock
+        );
 
         this.structureCode = chosen.code();
         this.largeBooth = chosen.largeBooth();
@@ -230,122 +209,24 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         }
     }
 
-    private static LayoutMatch pickBestIncomplete(LayoutMatch a, LayoutMatch b, LayoutMatch c) {
-        LayoutMatch best = a;
-        if (b.code() > best.code()) {
-            best = b;
+    private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
+        Block block = this.level.getBlockState(pos).getBlock();
+        if (block == BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK) {
+            return BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
         }
-        if (c.code() > best.code()) {
-            best = c;
+        if (block == BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK || block == BioSpliceRegistries.LAB_CASING_BLOCK) {
+            return BioConveyorStructureValidator.BlockKind.ENCLOSURE;
         }
-        return best;
-    }
-
-    private LayoutMatch evaluateLargeBooth(Direction front, Direction back, Direction centerSide) {
-        BlockPos boothCore = worldPosition.below().relative(centerSide, 2).relative(back, 2);
-        BlockPos gate = boothCore.relative(front, 4);
-        if (!level.getBlockState(boothCore).is(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK)) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_CORE, true, boothCore, gate, front, null, null);
+        if (block == BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK) {
+            return BioConveyorStructureValidator.BlockKind.CONVEYOR_BELT;
         }
-        Direction sideA = front.getCounterClockWise();
-        Direction sideB = front.getClockWise();
-        if (!isLargeBoothEnclosed(boothCore, front, back, sideA, sideB)) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_WALLS, true, boothCore, gate, front, null, null);
+        if (block == BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK) {
+            return BioConveyorStructureValidator.BlockKind.INTAKE_GATE;
         }
-        if (!level.getBlockState(boothCore.relative(front, 1)).is(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK)
-                || !level.getBlockState(boothCore.relative(front, 2)).is(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK)
-                || !level.getBlockState(boothCore.relative(front, 3)).is(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK)) {
-            return new LayoutMatch(STRUCT_NO_BELT, true, boothCore, gate, front, null, null);
+        if (block == BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK) {
+            return BioConveyorStructureValidator.BlockKind.EMITTER_ARM;
         }
-        if (!level.getBlockState(gate).is(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK)) {
-            return new LayoutMatch(STRUCT_NO_GATE, true, boothCore, gate, front, null, null);
-        }
-        BlockPos foundLeft = findArmRelative(boothCore, front, sideA, 0, 3);
-        BlockPos foundRight = findArmRelative(boothCore, front, sideB, 0, 3);
-        if (foundLeft == null || foundRight == null) {
-            return new LayoutMatch(STRUCT_NO_ARMS, true, boothCore, gate, front, foundLeft, foundRight);
-        }
-        return new LayoutMatch(STRUCT_VALID, true, boothCore, gate, front, foundLeft, foundRight);
-    }
-
-    private boolean isLargeBoothEnclosed(BlockPos boothCore, Direction front, Direction back, Direction sideA, Direction sideB) {
-        for (int s = -2; s <= 2; s++) {
-            BlockPos backBase = shiftSide(boothCore.relative(back, 1), sideA, sideB, s);
-            if (!isBoothEnclosure(backBase.above(1)) || !isBoothEnclosure(backBase.above(2))) {
-                return false;
-            }
-            for (int r = -1; r <= 1; r++) {
-                BlockPos roofBase = shiftSide(r < 0 ? boothCore.relative(back, 1) : (r > 0 ? boothCore.relative(front, 1) : boothCore), sideA, sideB, s);
-                if (!isBoothEnclosure(roofBase.above(3))) {
-                    return false;
-                }
-            }
-        }
-        for (int r = 0; r <= 1; r++) {
-            BlockPos rowBase = r == 0 ? boothCore : boothCore.relative(front, 1);
-            for (int dy = 1; dy <= 2; dy++) {
-                if (!isBoothEnclosure(rowBase.relative(sideA, 2).above(dy))
-                        || !isBoothEnclosure(rowBase.relative(sideB, 2).above(dy))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private static BlockPos shiftSide(BlockPos base, Direction negDir, Direction posDir, int offset) {
-        if (offset < 0) {
-            return base.relative(negDir, -offset);
-        }
-        if (offset > 0) {
-            return base.relative(posDir, offset);
-        }
-        return base;
-    }
-
-    private LayoutMatch evaluateCompactBooth(Direction back, Direction left, Direction right) {
-        BlockPos boothCore = worldPosition.relative(back, 1);
-        BlockPos gate = worldPosition.relative(back, 5);
-        if (!level.getBlockState(boothCore).is(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK)) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_CORE, false, boothCore, gate, back, null, null);
-        }
-        if (!isBoothEnclosure(boothCore.relative(left).above())
-                || !isBoothEnclosure(boothCore.relative(right).above())
-                || !isBoothEnclosure(worldPosition.above())
-                || !isBoothEnclosure(boothCore.above(2))) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_WALLS, false, boothCore, gate, back, null, null);
-        }
-        if (!level.getBlockState(worldPosition.relative(back, 2)).is(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK)
-                || !level.getBlockState(worldPosition.relative(back, 3)).is(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK)
-                || !level.getBlockState(worldPosition.relative(back, 4)).is(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK)) {
-            return new LayoutMatch(STRUCT_NO_BELT, false, boothCore, gate, back, null, null);
-        }
-        if (!level.getBlockState(gate).is(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK)) {
-            return new LayoutMatch(STRUCT_NO_GATE, false, boothCore, gate, back, null, null);
-        }
-        BlockPos foundLeft = findArmRelative(boothCore, back, left, 0, 3);
-        BlockPos foundRight = findArmRelative(boothCore, back, right, 0, 3);
-        if (foundLeft == null || foundRight == null) {
-            return new LayoutMatch(STRUCT_NO_ARMS, false, boothCore, gate, back, foundLeft, foundRight);
-        }
-        return new LayoutMatch(STRUCT_VALID, false, boothCore, gate, back, foundLeft, foundRight);
-    }
-
-    private boolean isBoothEnclosure(BlockPos pos) {
-        Block block = level.getBlockState(pos).getBlock();
-        return block == BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK || block == BioSpliceRegistries.LAB_CASING_BLOCK;
-    }
-
-    private BlockPos findArmRelative(BlockPos boothCore, Direction trackDir, Direction side, int minDist, int maxDist) {
-        for (int dist = minDist; dist <= maxDist; dist++) {
-            for (int dy = 1; dy >= 0; dy--) {
-                BlockPos candidate = boothCore.relative(trackDir, dist).relative(side, 1).above(dy);
-                if (level.getBlockState(candidate).is(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK)) {
-                    return candidate;
-                }
-            }
-        }
-        return null;
+        return BioConveyorStructureValidator.BlockKind.OTHER;
     }
 
     public String getStatusSummary() {
@@ -743,6 +624,17 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level instanceof ServerLevel sl) {
+            abortActive(sl);
+        }
+        if (this.level != null) {
+            Containers.dropContents(this.level, pos, this);
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
+
+    @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
         ContainerHelper.saveAllItems(output, items);
@@ -761,6 +653,13 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         } else {
             output.putBoolean("has_gate_pos", false);
         }
+        if (activeSubjectUuid != null) {
+            output.putBoolean("has_subject_uuid", true);
+            output.putString("subject_uuid", activeSubjectUuid.toString());
+        } else {
+            output.putBoolean("has_subject_uuid", false);
+        }
+        output.putBoolean("shrink_applied", shrinkApplied);
         output.putInt("stage", stage);
         output.putInt("progress", progressTicks);
         output.putInt("est_yield", estimatedYield);
@@ -792,6 +691,17 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         this.trackDirection = Direction.from2DDataValue(input.getIntOr("track_dir", Direction.SOUTH.get2DDataValue()));
         this.boothCorePos = input.getBooleanOr("has_booth_core", false) ? BlockPos.of(input.getLongOr("booth_core", 0L)) : null;
         this.gatePos = input.getBooleanOr("has_gate_pos", false) ? BlockPos.of(input.getLongOr("gate_pos", 0L)) : null;
+        if (input.getBooleanOr("has_subject_uuid", false)) {
+            String rawUuid = input.getStringOr("subject_uuid", "");
+            try {
+                this.activeSubjectUuid = rawUuid.isEmpty() ? null : UUID.fromString(rawUuid);
+            } catch (IllegalArgumentException ex) {
+                this.activeSubjectUuid = null;
+            }
+        } else {
+            this.activeSubjectUuid = null;
+        }
+        this.shrinkApplied = input.getBooleanOr("shrink_applied", false);
         this.stage = input.getIntOr("stage", STAGE_IDLE);
         this.progressTicks = input.getIntOr("progress", 0);
         this.estimatedYield = input.getIntOr("est_yield", 0);

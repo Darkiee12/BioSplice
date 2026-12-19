@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -474,6 +475,14 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     public boolean canPlaceItem(int slot, ItemStack stack) {
         if (slot == 0) return stack.is(Items.GOLDEN_DANDELION);
         return !this.hasVial && (stack.is(BioSpliceRegistries.EMPTY_VIAL) || stack.is(BioSpliceRegistries.DNA_VIAL));
+    }
+
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level != null) {
+            Containers.dropContents(this.level, pos, this);
+        }
+        super.preRemoveSideEffects(pos, state);
     }
 
     @Override
