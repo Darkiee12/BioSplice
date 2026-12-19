@@ -245,8 +245,8 @@ public final class BioSpliceHudOverlay implements HudElement {
             }
         } else if (be instanceof VialPurifierBlockEntity purifier) {
             lines.add("Vial Purifier");
-            lines.add("Water: " + purifier.getWaterLevel() + "%  |  Dirty: " + purifier.getDirtyCount() + "  Clean: " + purifier.getCleanCount());
-            lines.add(purifier.getProgressPercent() > 0 ? "Sterilizing: " + purifier.getProgressPercent() + "%" : "Shift-Click: Dirty Vial / Water / Take");
+            lines.add("Water: " + purifier.getWaterLevel() + "%  |  Vials: " + purifier.getDirtyCount() + "  Clean: " + purifier.getCleanCount());
+            lines.add(purifier.getProgressPercent() > 0 ? "Sterilizing: " + purifier.getProgressPercent() + "%" : "Shift-Click: Vial / Water / Take");
         } else if (be instanceof CryoFreezerBlockEntity cryo) {
             lines.add("Cryo-Freezer Vault");
             lines.add("Coolant: " + cryo.getCoolantPercent() + "%  |  Vials: " + cryo.storedCount() + "/9");

@@ -86,7 +86,10 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
     }
 
     public static boolean isPurifiableVial(ItemStack stack) {
-        return stack.is(BioSpliceRegistries.DIRTY_VIAL) || stack.is(BioSpliceRegistries.WASTED_VIAL);
+        return stack.is(BioSpliceRegistries.DIRTY_VIAL)
+                || stack.is(BioSpliceRegistries.WASTED_VIAL)
+                || stack.is(BioSpliceRegistries.DNA_VIAL)
+                || stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL);
     }
 
     public boolean quickInsertDirty(ItemStack stack) {

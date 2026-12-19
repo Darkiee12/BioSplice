@@ -43,12 +43,6 @@ public class BioConveyorControllerScreen extends AbstractContainerScreen<BioConv
             drawRecessedSlot(g, sx, sy, 0xFF0E7490, 0xFF15293A);
         }
 
-        int badgeX = x + 114;
-        int badgeY = y + 17;
-        g.fill(badgeX, badgeY, badgeX + 30, badgeY + 7, 0xFF38BDF8);
-        g.fill(badgeX + 1, badgeY + 1, badgeX + 29, badgeY + 7, 0xFF0F2536);
-        g.centeredText(font, "RNG%", badgeX + 15, badgeY - 1, 0xFF67E8F9);
-
         g.fill(x + 92, y + 23, x + 166, y + 79, 0xFF22C55E);
         for (int i = 0; i < BioConveyorControllerBlockEntity.OUTPUT_SLOTS; i++) {
             int sx = x + 93 + (i % 4) * 18;

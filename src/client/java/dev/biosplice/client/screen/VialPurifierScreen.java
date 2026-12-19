@@ -27,7 +27,7 @@ public class VialPurifierScreen extends AbstractContainerScreen<VialPurifierMenu
         g.blit(RenderPipelines.GUI_TEXTURED, BG, x, y, 0, 0, imageWidth, imageHeight, imageWidth, imageHeight);
         g.text(font, "Vial Purifier", x + 10, y + 5, 0xFF67E8F9);
 
-        g.centeredText(font, "Dirty", x + 42, y + 22, 0xFF94A3B8);
+        g.centeredText(font, "Vial", x + 42, y + 22, 0xFF94A3B8);
         g.centeredText(font, "Clean", x + 134, y + 22, 0xFF4ADE80);
         g.text(font, "Water", x + 42, y + 60, 0xFF38BDF8);
 
