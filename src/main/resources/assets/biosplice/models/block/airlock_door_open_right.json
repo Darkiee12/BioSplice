@@ -1,0 +1,41 @@
+{
+  "textures": {
+    "particle": "biosplice:block/airlock_closed",
+    "door": "biosplice:block/airlock_closed",
+    "edge": "biosplice:block/lab_casing"
+  },
+  "elements": [
+    {
+      "from": [
+        13,
+        0,
+        6
+      ],
+      "to": [
+        16,
+        16,
+        10
+      ],
+      "faces": {
+        "down": {
+          "texture": "#edge"
+        },
+        "up": {
+          "texture": "#edge"
+        },
+        "north": {
+          "texture": "#door"
+        },
+        "south": {
+          "texture": "#door"
+        },
+        "west": {
+          "texture": "#edge"
+        },
+        "east": {
+          "texture": "#edge"
+        }
+      }
+    }
+  ]
+}

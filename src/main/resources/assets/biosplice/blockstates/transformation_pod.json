@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/transformation_pod"
+    },
+    "facing=south": {
+      "model": "biosplice:block/transformation_pod",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/transformation_pod",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "biosplice:block/transformation_pod",
+      "y": 90
+    }
+  }
+}

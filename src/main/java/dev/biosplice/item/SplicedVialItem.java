@@ -1,0 +1,73 @@
+package dev.biosplice.item;
+
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.dna.PurityMath;
+import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.registry.BioSpliceRegistries;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
+
+import java.util.function.Consumer;
+
+public class SplicedVialItem extends Item {
+    public SplicedVialItem(Properties properties) {
+        super(properties);
+    }
+
+    public static ItemStack create(DnaVialComponent source, DnaVialComponent target) {
+        return create(source, target, 0L);
+    }
+
+    public static ItemStack create(DnaVialComponent source, DnaVialComponent target, long splicedAtTick) {
+        ItemStack stack = new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL);
+        stack.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, new SplicedVialComponent(source, target, splicedAtTick));
+        return stack;
+    }
+
+    @Override
+    public Component getName(ItemStack stack) {
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        if (comp == null) {
+            return super.getName(stack);
+        }
+        return Component.literal("Spliced Vial: " + comp.source().displayLabel() + " -> " + comp.target().displayLabel());
+    }
+
+    @Override
+    public void appendHoverText(
+            ItemStack stack,
+            TooltipContext context,
+            TooltipDisplay tooltipDisplay,
+            Consumer<Component> tooltipAdder,
+            TooltipFlag flag
+    ) {
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        if (comp == null) {
+            tooltipAdder.accept(Component.literal("Empty Spliced Vial").withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        long gameTime = DnaVialItem.clientGameTimeSupplier.getAsLong();
+        int basePurity = comp.basePurity();
+        int effective = gameTime > 0L ? comp.combinedPurity(gameTime) : basePurity;
+        int decay = Math.max(0, basePurity - effective);
+        ChatFormatting col = switch (PurityMath.riskTier(effective)) {
+            case PURE -> ChatFormatting.AQUA;
+            case LOW -> ChatFormatting.GREEN;
+            case CAUTION, RISKY -> ChatFormatting.YELLOW;
+            case CRITICAL -> ChatFormatting.RED;
+        };
+        ChatFormatting decayColor = decay == 0 ? ChatFormatting.GREEN : (decay <= 5 ? ChatFormatting.YELLOW : ChatFormatting.RED);
+        tooltipAdder.accept(Component.literal("Origin: " + comp.source().displayLabel() + " (" + comp.source().purity() + "%)").withStyle(ChatFormatting.YELLOW));
+        tooltipAdder.accept(Component.literal("Target: " + comp.target().displayLabel() + " (" + comp.target().purity() + "%)").withStyle(ChatFormatting.GREEN));
+        tooltipAdder.accept(Component.literal("Splice Purity: " + effective + "%").withStyle(col));
+        boolean preserved = comp.splicedAtTick() <= 0L
+                && (!comp.source().isHuman() || comp.source().extractedAtTick() <= 0L)
+                && (!comp.target().isHuman() || comp.target().extractedAtTick() <= 0L);
+        String decayLabel = preserved ? "Decay: 0% (Preserved)" : "Decay: " + decay + "%";
+        tooltipAdder.accept(Component.literal(decayLabel).withStyle(decayColor));
+    }
+}

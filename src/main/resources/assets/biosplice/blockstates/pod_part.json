@@ -1,0 +1,70 @@
+{
+  "variants": {
+    "part=floor,sealed=false": {
+      "model": "biosplice:block/pod_floor"
+    },
+    "part=floor,sealed=true": {
+      "model": "biosplice:block/pod_floor"
+    },
+    "part=roof,sealed=false": {
+      "model": "biosplice:block/pod_roof"
+    },
+    "part=roof,sealed=true": {
+      "model": "biosplice:block/pod_roof"
+    },
+    "part=pillar,sealed=false": {
+      "model": "biosplice:block/pod_pillar"
+    },
+    "part=pillar,sealed=true": {
+      "model": "biosplice:block/pod_pillar"
+    },
+    "part=wall_north,sealed=false": {
+      "model": "biosplice:block/pod_wall_north"
+    },
+    "part=wall_north,sealed=true": {
+      "model": "biosplice:block/pod_wall_north"
+    },
+    "part=wall_south,sealed=false": {
+      "model": "biosplice:block/pod_wall_south"
+    },
+    "part=wall_south,sealed=true": {
+      "model": "biosplice:block/pod_wall_south"
+    },
+    "part=wall_east,sealed=false": {
+      "model": "biosplice:block/pod_wall_east"
+    },
+    "part=wall_east,sealed=true": {
+      "model": "biosplice:block/pod_wall_east"
+    },
+    "part=wall_west,sealed=false": {
+      "model": "biosplice:block/pod_wall_west"
+    },
+    "part=wall_west,sealed=true": {
+      "model": "biosplice:block/pod_wall_west"
+    },
+    "part=door_north,sealed=true": {
+      "model": "biosplice:block/pod_door_north"
+    },
+    "part=door_south,sealed=true": {
+      "model": "biosplice:block/pod_door_south"
+    },
+    "part=door_east,sealed=true": {
+      "model": "biosplice:block/pod_door_east"
+    },
+    "part=door_west,sealed=true": {
+      "model": "biosplice:block/pod_door_west"
+    },
+    "part=door_north,sealed=false": {
+      "model": "biosplice:block/pod_open"
+    },
+    "part=door_south,sealed=false": {
+      "model": "biosplice:block/pod_open"
+    },
+    "part=door_east,sealed=false": {
+      "model": "biosplice:block/pod_open"
+    },
+    "part=door_west,sealed=false": {
+      "model": "biosplice:block/pod_open"
+    }
+  }
+}

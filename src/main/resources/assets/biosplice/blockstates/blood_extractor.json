@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/blood_extractor"
+    },
+    "facing=east": {
+      "model": "biosplice:block/blood_extractor",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/blood_extractor",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/blood_extractor",
+      "y": 270
+    }
+  }
+}

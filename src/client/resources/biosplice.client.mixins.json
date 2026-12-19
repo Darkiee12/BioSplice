@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "dev.biosplice.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "AvatarRendererMixin",
+    "LivingEntityRendererMixin",
+    "PlayerModelMixin",
+    "CameraMixin",
+    "MinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

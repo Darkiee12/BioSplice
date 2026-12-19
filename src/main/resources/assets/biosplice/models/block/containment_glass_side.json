@@ -1,0 +1,19 @@
+{
+  "textures": {
+    "glass": "biosplice:block/containment_glass",
+    "particle": "biosplice:block/containment_glass"
+  },
+  "elements": [
+    {
+      "from": [6, 0, 0],
+      "to": [10, 16, 6],
+      "faces": {
+        "north": { "uv": [6, 0, 10, 16], "texture": "#glass" },
+        "east": { "uv": [0, 0, 6, 16], "texture": "#glass" },
+        "west": { "uv": [10, 0, 16, 16], "texture": "#glass" },
+        "up": { "uv": [6, 0, 10, 6], "texture": "#glass" },
+        "down": { "uv": [6, 10, 10, 16], "texture": "#glass" }
+      }
+    }
+  ]
+}

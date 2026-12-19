@@ -1,0 +1,103 @@
+package dev.biosplice.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.biosplice.BioSpliceMod;
+import dev.biosplice.client.screen.BioConveyorControllerScreen;
+import dev.biosplice.client.screen.CryoFreezerScreen;
+import dev.biosplice.client.screen.DnaAnalyzerScreen;
+import dev.biosplice.client.screen.DnaSplicerScreen;
+import dev.biosplice.client.screen.LabManualScreen;
+import dev.biosplice.client.screen.PodControllerScreen;
+import dev.biosplice.client.screen.VialPurifierScreen;
+import dev.biosplice.item.DnaVialItem;
+import dev.biosplice.item.LabManualItem;
+import dev.biosplice.network.BloodExtractorStatePayload;
+import dev.biosplice.network.BloodExtractorTogglePayload;
+import dev.biosplice.network.LeashSyncPayload;
+import dev.biosplice.network.MobMorphSyncPayload;
+import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.registry.BioSpliceRegistries;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+
+public final class BioSpliceClient implements ClientModInitializer {
+    private static KeyMapping bloodArmKey;
+
+    @Override
+    public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(MorphSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientMorphState.update(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(MobMorphSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientMorphState.updateMobMorph(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(BloodExtractorStatePayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientMorphState.updateBloodExtractor(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(LeashSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientMorphState.updateLeashes(payload)));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                client.execute(() -> ClientMorphState.reset(client)));
+
+        bloodArmKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.biosplice.blood_arm",
+                InputConstants.KEY_V,
+                KeyMapping.Category.GAMEPLAY
+        ));
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player == null) {
+                return;
+            }
+            ClientMorphState.clientTick(client);
+            while (bloodArmKey.consumeClick()) {
+                ClientPlayNetworking.send(new BloodExtractorTogglePayload());
+            }
+        });
+
+        HudElementRegistry.addLast(BioSpliceRegistries.id("morph_visor"), new BioSpliceHudOverlay());
+        LevelRenderEvents.COLLECT_SUBMITS.register(BlueprintHologramRenderer::collectSubmits);
+        BlockEntityRenderers.register(BioSpliceRegistries.LAB_MONITOR_BE, LabMonitorRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.DNA_ANALYZER_BE, DnaAnalyzerRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.BIO_INTAKE_PORT_BE, BioIntakePortRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.DNA_SPLICER_BE, DnaSplicerRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.CRYO_FREEZER_BE, CryoFreezerRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.BLOOD_EXTRACTOR_BE, BloodExtractorRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BE, BioConveyorControllerRenderer::new);
+
+        MenuScreens.register(BioSpliceRegistries.CRYO_FREEZER_MENU, CryoFreezerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.DNA_ANALYZER_MENU, DnaAnalyzerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.DNA_SPLICER_MENU, DnaSplicerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.VIAL_PURIFIER_MENU, VialPurifierScreen::new);
+        MenuScreens.register(BioSpliceRegistries.POD_CONTROLLER_MENU, PodControllerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
+        LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
+        DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getGameTime() : 0L;
+
+        LivingEntityRenderLayerRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
+            if (entityRenderer instanceof AvatarRenderer<?> avatarRenderer) {
+                registrationHelper.register(new BioSpliceMorphLayer(avatarRenderer));
+            } else {
+                registerMobRigLayer(entityRenderer, registrationHelper);
+            }
+        });
+
+        BioSpliceMod.LOGGER.info("BioSplice client initialized");
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void registerMobRigLayer(
+            net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?, ?> renderer,
+            LivingEntityRenderLayerRegistrationCallback.RegistrationHelper helper
+    ) {
+        helper.register(new MobMorphRigLayer(renderer));
+    }
+}

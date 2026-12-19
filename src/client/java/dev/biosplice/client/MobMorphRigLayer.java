@@ -1,0 +1,450 @@
+package dev.biosplice.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import dev.biosplice.compat.MobArchetype;
+import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.morph.MorphPhase;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import virtuoel.pehkui.api.ScaleTypes;
+
+import java.util.Locale;
+
+public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends EntityModel<? super S>> extends RenderLayer<S, M> {
+    private static volatile long lastPlayerRigRenderMs = 0L;
+
+    public static void markPlayerRigRendered() {
+        lastPlayerRigRenderMs = System.currentTimeMillis();
+    }
+
+    public static long lastPlayerRigRenderMs() {
+        return lastPlayerRigRenderMs;
+    }
+
+    public MobMorphRigLayer(RenderLayerParent<S, M> parent) {
+        super(parent);
+    }
+
+    @Override
+    public void submit(
+            PoseStack poseStack,
+            SubmitNodeCollector collector,
+            int packedLight,
+            S state,
+            float yRot,
+            float xRot
+    ) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) {
+            return;
+        }
+        net.minecraft.world.entity.LivingEntity subjectEntity = null;
+        net.minecraft.world.entity.LivingEntity renderedShape = null;
+        MorphPhase phase = MorphPhase.IDLE;
+        float helmetP = 0.0f;
+        float wristP = 0.0f;
+        float ankleP = 0.0f;
+        int ticks = 0;
+        double helmetWorldY = 0.0;
+        boolean restrained = false;
+        Identifier liveMobTex = null;
+        float dissolveP = 0.0f;
+        float growthP = 0.0f;
+        boolean targetIsQuad = false;
+
+        if (mc.player != null && ClientMorphState.isInsideChamber()) {
+            var shape = PlayerShape.getCurrentShape(mc.player);
+            if (shape != null) {
+                double dx = state.x - mc.player.getX();
+                double dy = state.y - mc.player.getY();
+                double dz = state.z - mc.player.getZ();
+                if (dx * dx + dy * dy + dz * dz <= 0.16
+                        && Math.abs(state.boundingBoxHeight - shape.getBbHeight()) <= 0.25f
+                        && Math.abs(state.boundingBoxWidth - shape.getBbWidth()) <= 0.25f) {
+                    subjectEntity = mc.player;
+                    renderedShape = shape;
+                    markPlayerRigRendered();
+                    phase = ClientMorphState.phase();
+                    helmetP = ClientMorphState.helmetProgress();
+                    wristP = ClientMorphState.wristRestraintProgress();
+                    ankleP = ClientMorphState.ankleRestraintProgress();
+                    ticks = ClientMorphState.elapsedTicks();
+                    helmetWorldY = ClientMorphState.helmetY();
+                    restrained = ClientMorphState.isRestrained();
+                    liveMobTex = ClientMorphState.dissolveTexture();
+                    dissolveP = ClientMorphState.dissolveProgress();
+                    growthP = ClientMorphState.anatomyGrowthProgress();
+                    targetIsQuad = ClientMorphState.isQuadrupedTarget();
+                }
+            }
+        }
+
+        if (subjectEntity == null) {
+            ClientMorphState.MobMorphMatch match = ClientMorphState.findMobMorphForRenderState(state, mc);
+            if (match == null) {
+                return;
+            }
+            subjectEntity = match.entity();
+            renderedShape = match.entity();
+            ClientMorphState.MobMorphVisual vis = match.visual();
+            phase = vis.phase();
+            helmetP = vis.helmetProgress();
+            wristP = vis.wristRestraintProgress();
+            ankleP = vis.ankleRestraintProgress();
+            ticks = vis.elapsedTicks();
+            helmetWorldY = vis.helmetY();
+            restrained = vis.isRestrained();
+            liveMobTex = vis.dissolveTexture();
+            dissolveP = vis.dissolveProgress();
+            growthP = vis.anatomyGrowthProgress();
+            targetIsQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
+        }
+
+        if (phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH) {
+            if (liveMobTex != null && dissolveP > 0.02f) {
+                boolean opaque = dissolveP >= 0.94f;
+                int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(dissolveP * 245.0f)));
+                int tint = (alpha << 24) | 0xFFFFFF;
+                poseStack.pushPose();
+                float midY = 1.50f - Math.max(0.45f, state.boundingBoxHeight) * 0.5f;
+                poseStack.translate(0.0f, midY, 0.0f);
+                poseStack.scale(1.045f, 1.045f, 1.045f);
+                poseStack.translate(0.0f, -midY, 0.0f);
+                collector.submitModel(
+                        getParentModel(),
+                        state,
+                        poseStack,
+                        opaque ? RenderTypes.entitySolidZOffsetForward(liveMobTex) : RenderTypes.entityTranslucent(liveMobTex),
+                        packedLight,
+                        OverlayTexture.NO_OVERLAY,
+                        tint,
+                        null,
+                        0
+                );
+                poseStack.popPose();
+            }
+        }
+
+        boolean injecting = phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH;
+        float pulsePos = (ticks % 20) / 20.0f;
+
+        float bbH = Math.max(0.45f, Math.min(3.2f, state.boundingBoxHeight));
+        float bbW = Math.max(0.35f, Math.min(1.6f, state.boundingBoxWidth));
+
+        float[] headBounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        float[] bodyBounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        float[][] limbBounds = new float[4][6];
+        for (int i = 0; i < 4; i++) {
+            limbBounds[i][0] = Float.POSITIVE_INFINITY;
+            limbBounds[i][1] = Float.POSITIVE_INFINITY;
+            limbBounds[i][2] = Float.POSITIVE_INFINITY;
+            limbBounds[i][3] = Float.NEGATIVE_INFINITY;
+            limbBounds[i][4] = Float.NEGATIVE_INFINITY;
+            limbBounds[i][5] = Float.NEGATIVE_INFINITY;
+        }
+        boolean[] foundHead = {false};
+        boolean[] foundBody = {false};
+        boolean[] foundLimb = {false, false, false, false};
+
+        getParentModel().root().visit(new PoseStack(), (pose, path, index, cube) -> {
+            String low = path.toLowerCase(Locale.ROOT);
+            boolean isHead = low.contains("head")
+                    && !low.contains("ear")
+                    && !low.contains("horn")
+                    && !low.contains("mane")
+                    && !low.contains("hat");
+            int limbIdx = classifyLimbPart(low);
+            Matrix4f mat = pose.pose();
+            float[] xs = {cube.minX / 16.0f, cube.maxX / 16.0f};
+            float[] ys = {cube.minY / 16.0f, cube.maxY / 16.0f};
+            float[] zs = {cube.minZ / 16.0f, cube.maxZ / 16.0f};
+            Vector4f v = new Vector4f();
+            for (float cx : xs) {
+                for (float cy : ys) {
+                    for (float cz : zs) {
+                        v.set(cx, cy, cz, 1.0f).mul(mat);
+                        foundBody[0] = true;
+                        if (v.x < bodyBounds[0]) bodyBounds[0] = v.x;
+                        if (v.y < bodyBounds[1]) bodyBounds[1] = v.y;
+                        if (v.z < bodyBounds[2]) bodyBounds[2] = v.z;
+                        if (v.x > bodyBounds[3]) bodyBounds[3] = v.x;
+                        if (v.y > bodyBounds[4]) bodyBounds[4] = v.y;
+                        if (v.z > bodyBounds[5]) bodyBounds[5] = v.z;
+                        if (isHead) {
+                            foundHead[0] = true;
+                            if (v.x < headBounds[0]) headBounds[0] = v.x;
+                            if (v.y < headBounds[1]) headBounds[1] = v.y;
+                            if (v.z < headBounds[2]) headBounds[2] = v.z;
+                            if (v.x > headBounds[3]) headBounds[3] = v.x;
+                            if (v.y > headBounds[4]) headBounds[4] = v.y;
+                            if (v.z > headBounds[5]) headBounds[5] = v.z;
+                        }
+                        if (limbIdx >= 0) {
+                            foundLimb[limbIdx] = true;
+                            float[] lb = limbBounds[limbIdx];
+                            if (v.x < lb[0]) lb[0] = v.x;
+                            if (v.y < lb[1]) lb[1] = v.y;
+                            if (v.z < lb[2]) lb[2] = v.z;
+                            if (v.x > lb[3]) lb[3] = v.x;
+                            if (v.y > lb[4]) lb[4] = v.y;
+                            if (v.z > lb[5]) lb[5] = v.z;
+                        }
+                    }
+                }
+            }
+        });
+
+        float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subjectEntity).getScale());
+        float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subjectEntity).getScale());
+
+        float bodyWidth = foundBody[0] ? Math.max(0.20f, bodyBounds[3] - bodyBounds[0]) : bbW;
+        float bodyHeight = foundBody[0] ? Math.max(0.20f, bodyBounds[4] - bodyBounds[1]) : bbH;
+        float bodyDepth = foundBody[0] ? Math.max(0.20f, bodyBounds[5] - bodyBounds[2]) : bbW;
+
+        boolean wholeBodyHead = !foundHead[0];
+        if (foundHead[0] && foundBody[0]) {
+            float rawHeadW = headBounds[3] - headBounds[0];
+            float rawHeadH = headBounds[4] - headBounds[1];
+            float rawHeadD = headBounds[5] - headBounds[2];
+            if ((rawHeadW >= bodyWidth * 0.85f && rawHeadD >= bodyDepth * 0.78f)
+                    || (rawHeadH >= bodyHeight * 0.72f && rawHeadD >= bodyDepth * 0.70f)) {
+                wholeBodyHead = true;
+            }
+        }
+
+        float headX = 0.0f;
+        float headZ = 0.0f;
+        float headHalfX = Math.max(0.20f, Math.min(0.36f, bbW * 0.48f));
+        float headHalfZ = headHalfX;
+        float headTopY = 1.50f - bbH - 0.04f;
+        float headH = Math.max(0.26f, Math.min(0.52f, bbH * 0.42f));
+        if (!wholeBodyHead) {
+            headX = (headBounds[0] + headBounds[3]) * 0.5f;
+            headZ = (headBounds[2] + headBounds[5]) * 0.5f;
+            headHalfX = Math.max(0.12f, (headBounds[3] - headBounds[0]) * 0.5f + 0.022f);
+            headHalfZ = Math.max(0.12f, (headBounds[5] - headBounds[2]) * 0.5f + 0.022f);
+            headTopY = headBounds[1] - 0.02f;
+            headH = Math.max(0.18f, Math.min((headBounds[4] - headBounds[1]) + 0.035f, bodyHeight * 0.58f));
+        } else if (foundBody[0]) {
+            headX = (bodyBounds[0] + bodyBounds[3]) * 0.5f;
+            headZ = bodyBounds[2] + Math.min(bodyDepth * 0.28f, 0.22f);
+            headHalfX = Math.max(0.11f, Math.min(0.24f, bodyWidth * 0.36f));
+            headHalfZ = Math.max(0.11f, Math.min(0.22f, bodyDepth * 0.30f));
+            headH = Math.max(0.16f, Math.min(0.28f, bodyHeight * 0.44f));
+            headTopY = bodyBounds[1] - 0.03f;
+        }
+        headHalfX = Math.min(headHalfX, 0.38f / pehkuiW);
+        headHalfZ = Math.min(headHalfZ, 0.38f / pehkuiW);
+        headH = Math.min(headH, 0.56f / pehkuiH);
+
+        float halfW = foundBody[0]
+                ? Math.max(0.16f, (bodyBounds[3] - bodyBounds[0]) * 0.5f + 0.04f)
+                : Math.max(0.24f, bbW * 0.56f);
+        float upperArmY = foundBody[0]
+                ? bodyBounds[1] + (bodyBounds[4] - bodyBounds[1]) * 0.36f
+                : 1.50f - bbH * 0.56f;
+        float lowerArmY = foundBody[0]
+                ? bodyBounds[1] + (bodyBounds[4] - bodyBounds[1]) * 0.78f
+                : 1.50f - bbH * 0.18f;
+        float bodyCenterZ = foundBody[0] ? (bodyBounds[2] + bodyBounds[5]) * 0.5f : 0.0f;
+        MobArchetype arch = renderedShape != null ? MobCompatRegistry.inferArchetype(renderedShape) : MobArchetype.BIPED;
+        boolean quadruped = arch == MobArchetype.QUADRUPED || (foundBody[0] && bodyDepth > bodyHeight * 0.90f);
+        float standBlend = (quadruped && !targetIsQuad) ? growthP : 0.0f;
+        float quadLegY = foundBody[0]
+                ? bodyBounds[1] + bodyHeight * 0.80f
+                : 1.50f - bbH * 0.22f;
+        float quadFrontZ = foundBody[0]
+                ? bodyBounds[2] + bodyDepth * 0.24f
+                : -bbW * 0.35f;
+        float quadBackZ = foundBody[0]
+                ? bodyBounds[2] + bodyDepth * 0.78f
+                : bbW * 0.35f;
+        float quadHalfW = foundBody[0]
+                ? Math.max(0.14f, (bodyBounds[3] - bodyBounds[0]) * 0.42f)
+                : Math.max(0.18f, bbW * 0.42f);
+
+        float relHelmet = helmetWorldY > 0.0
+                ? (float) (helmetWorldY - subjectEntity.getY())
+                : 2.6f;
+        float ceilingY = Math.min(headTopY - 0.35f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f) / pehkuiH);
+        final float finalHeadX = headX;
+        final float finalHeadZ = headZ;
+        final float finalHeadHalfX = headHalfX;
+        final float finalHeadHalfZ = headHalfZ;
+        final float finalHeadTopY = headTopY;
+        final float finalHeadH = headH;
+        final float finalHalfW = halfW;
+        final float finalUpperY = upperArmY;
+        final float finalLowerY = lowerArmY;
+        final float finalBodyZ = bodyCenterZ;
+        final boolean finalQuadruped = quadruped;
+        final float finalStandBlend = standBlend;
+        final float finalQuadLegY = quadLegY;
+        final float finalQuadFrontZ = quadFrontZ;
+        final float finalQuadBackZ = quadBackZ;
+        final float finalQuadHalfW = quadHalfW;
+        float[] flAnchor = foundLimb[0] ? limbAnchorFromBounds(limbBounds[0], pehkuiW) : null;
+        float[] frAnchor = foundLimb[1] ? limbAnchorFromBounds(limbBounds[1], pehkuiW) : null;
+        float[] blAnchor = foundLimb[2] ? limbAnchorFromBounds(limbBounds[2], pehkuiW) : null;
+        float[] brAnchor = foundLimb[3] ? limbAnchorFromBounds(limbBounds[3], pehkuiW) : null;
+        final float[] finalFl = flAnchor;
+        final float[] finalFr = frAnchor;
+        final float[] finalBl = blAnchor;
+        final float[] finalBr = brAnchor;
+        final float finalScanTop = foundBody[0] ? bodyBounds[1] : (1.50f - bbH);
+        final float finalScanSpan = Math.max(0.45f, bodyHeight);
+        final int finalTicks = ticks;
+        final net.minecraft.world.entity.LivingEntity finalSubject = subjectEntity;
+        final boolean finalRestrained = restrained;
+        final MorphPhase finalPhase = phase;
+        final float finalHelmetP = helmetP;
+        final float finalWristP = wristP;
+        final float finalAnkleP = ankleP;
+
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(BioSpliceMorphLayer.RIG_TEX), (pose, vc) -> {
+            if (finalPhase == MorphPhase.PARTIAL_MORPH) {
+                float scanY = finalScanTop + (float) (Math.sin(finalTicks * 0.08) * 0.5 + 0.5) * finalScanSpan;
+                float ringR = Math.max(0.42f, finalHalfW + 0.22f);
+                BioSpliceMorphLayer.drawBox(pose, vc, -ringR, scanY, -ringR, ringR, scanY + 0.03f, -ringR + 0.04f, 0xCC22D3EE);
+                BioSpliceMorphLayer.drawBox(pose, vc, -ringR, scanY, ringR - 0.04f, ringR, scanY + 0.03f, ringR, 0xCC22D3EE);
+                BioSpliceMorphLayer.drawBox(pose, vc, -ringR, scanY, -ringR + 0.04f, -ringR + 0.04f, scanY + 0.03f, ringR - 0.04f, 0xCC22D3EE);
+                BioSpliceMorphLayer.drawBox(pose, vc, ringR - 0.04f, scanY, -ringR + 0.04f, ringR, scanY + 0.03f, ringR - 0.04f, 0xCC22D3EE);
+            }
+
+            if (!finalRestrained && finalPhase != MorphPhase.STABILIZING) {
+                return;
+            }
+
+            if (finalHelmetP > 0.01f) {
+                float dropSpan = Math.max(0.85f, finalHeadTopY - ceilingY);
+                float dropOffset = (1.0f - finalHelmetP) * dropSpan;
+                float top = finalHeadTopY - dropOffset;
+                float bot = top + finalHeadH;
+                float rim = Math.max(0.03f, Math.min(0.055f, finalHeadH * 0.12f));
+                BioSpliceMorphLayer.drawBox(pose, vc, finalHeadX - finalHeadHalfX, top, finalHeadZ - finalHeadHalfZ, finalHeadX + finalHeadHalfX, top + rim, finalHeadZ + finalHeadHalfZ, 0xEE111827);
+                BioSpliceMorphLayer.drawBox(pose, vc, finalHeadX - finalHeadHalfX, bot - rim, finalHeadZ - finalHeadHalfZ, finalHeadX + finalHeadHalfX, bot, finalHeadZ + finalHeadHalfZ, 0xEE111827);
+                BioSpliceMorphLayer.drawBox(pose, vc, finalHeadX - finalHeadHalfX + 0.01f, top + rim, finalHeadZ - finalHeadHalfZ + 0.01f, finalHeadX + finalHeadHalfX - 0.01f, bot - rim, finalHeadZ + finalHeadHalfZ - 0.01f, 0x8822D3EE);
+                float elbowX = finalHeadX * 0.45f;
+                float elbowY = ceilingY + (top - ceilingY) * 0.52f;
+                float elbowZ = finalHeadZ * 0.45f;
+                BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, ceilingY, 0.0f, elbowX, elbowY, elbowZ, 0.042f, 0xCC1E293B);
+                BioSpliceMorphLayer.drawBeam(pose, vc, elbowX, elbowY, elbowZ, finalHeadX, top + 0.02f, finalHeadZ, 0.042f, 0xCC1E293B);
+                if (injecting) {
+                    float t0 = pulsePos;
+                    float t1 = Math.min(1.0f, t0 + 0.14f);
+                    float px0 = t0 < 0.5f ? elbowX * (t0 * 2.0f) : elbowX + (finalHeadX - elbowX) * ((t0 - 0.5f) * 2.0f);
+                    float py0 = t0 < 0.5f ? ceilingY + (elbowY - ceilingY) * (t0 * 2.0f) : elbowY + (top - elbowY) * ((t0 - 0.5f) * 2.0f);
+                    float pz0 = t0 < 0.5f ? elbowZ * (t0 * 2.0f) : elbowZ + (finalHeadZ - elbowZ) * ((t0 - 0.5f) * 2.0f);
+                    float px1 = t1 < 0.5f ? elbowX * (t1 * 2.0f) : elbowX + (finalHeadX - elbowX) * ((t1 - 0.5f) * 2.0f);
+                    float py1 = t1 < 0.5f ? ceilingY + (elbowY - ceilingY) * (t1 * 2.0f) : elbowY + (top - elbowY) * ((t1 - 0.5f) * 2.0f);
+                    float pz1 = t1 < 0.5f ? elbowZ * (t1 * 2.0f) : elbowZ + (finalHeadZ - elbowZ) * ((t1 - 0.5f) * 2.0f);
+                    BioSpliceMorphLayer.drawBeam(pose, vc, px0, py0, pz0, px1, py1, pz1, 0.058f, 0xEE38BDF8);
+                }
+            }
+
+            if (finalWristP > 0.05f || finalAnkleP > 0.05f) {
+                java.util.List<float[]> activeTargets = new java.util.ArrayList<>();
+                if (finalQuadruped) {
+                    float s = finalStandBlend;
+                    if (finalWristP > 0.05f) {
+                        if (finalFl != null && finalFr != null) {
+                            activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, s, finalFr[3]});
+                            activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, s, finalFl[3]});
+                        } else {
+                            float frontW = finalQuadHalfW + (finalHalfW - finalQuadHalfW) * s;
+                            float frontY = finalQuadLegY + (finalUpperY - finalQuadLegY) * s;
+                            float frontZ = finalQuadFrontZ + (finalBodyZ - finalQuadFrontZ) * s;
+                            float c = Math.max(0.065f, Math.min(0.13f, finalQuadHalfW * 0.45f));
+                            activeTargets.add(new float[]{-frontW, frontY, frontZ, finalWristP, s, c});
+                            activeTargets.add(new float[]{frontW, frontY, frontZ, finalWristP, s, c});
+                        }
+                    }
+                    if (finalAnkleP > 0.05f) {
+                        if (finalBl != null && finalBr != null) {
+                            activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
+                            activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
+                        } else {
+                            float backW = finalQuadHalfW + (finalHalfW * 0.85f - finalQuadHalfW) * s;
+                            float backY = finalQuadLegY + (finalLowerY - finalQuadLegY) * s;
+                            float backZ = finalQuadBackZ + (finalBodyZ - finalQuadBackZ) * s;
+                            float c = Math.max(0.065f, Math.min(0.13f, finalQuadHalfW * 0.45f));
+                            activeTargets.add(new float[]{-backW, backY, backZ, finalAnkleP, 0.0f, c});
+                            activeTargets.add(new float[]{backW, backY, backZ, finalAnkleP, 0.0f, c});
+                        }
+                    }
+                } else {
+                    if (finalWristP > 0.05f) {
+                        if (finalFl != null && finalFr != null) {
+                            activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, 1.0f, finalFr[3]});
+                            activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, 1.0f, finalFl[3]});
+                        } else {
+                            activeTargets.add(new float[]{-finalHalfW, finalUpperY, finalBodyZ, finalWristP, 1.0f});
+                            activeTargets.add(new float[]{finalHalfW, finalUpperY, finalBodyZ, finalWristP, 1.0f});
+                        }
+                    }
+                    if (finalAnkleP > 0.05f) {
+                        if (finalBl != null && finalBr != null) {
+                            activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
+                            activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
+                        } else {
+                            activeTargets.add(new float[]{-finalHalfW * 0.85f, finalLowerY, finalBodyZ, finalAnkleP, 0.0f});
+                            activeTargets.add(new float[]{finalHalfW * 0.85f, finalLowerY, finalBodyZ, finalAnkleP, 0.0f});
+                        }
+                    }
+                }
+                float armP = Math.max(finalWristP, finalAnkleP);
+                BioSpliceMorphLayer.renderConnectedArms(mc, finalSubject, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, pose, vc);
+            }
+        });
+    }
+
+    private static int classifyLimbPart(String low) {
+        if (low.contains("head") || low.contains("body") || low.contains("tail") || low.contains("ear") || low.contains("tongue") || low.contains("eye")) {
+            return -1;
+        }
+        boolean left = low.contains("left");
+        boolean right = low.contains("right");
+        boolean front = low.contains("front") || low.contains("fore") || low.contains("arm") || low.contains("wing");
+        boolean hind = low.contains("hind") || low.contains("back") || low.contains("rear") || low.contains("leg") || low.contains("foot");
+        if (left && front) {
+            return 0;
+        }
+        if (right && front) {
+            return 1;
+        }
+        if (left && hind) {
+            return 2;
+        }
+        if (right && hind) {
+            return 3;
+        }
+        if (low.contains("leg1") || low.contains("leg2")) {
+            return low.contains("leg2") ? 0 : 1;
+        }
+        if (low.contains("leg0") || low.contains("leg3")) {
+            return low.contains("leg3") ? 2 : 3;
+        }
+        return -1;
+    }
+
+    private static float[] limbAnchorFromBounds(float[] b, float pehkuiW) {
+        float cx = (b[0] + b[3]) * 0.5f;
+        float cy = b[1] + (b[4] - b[1]) * 0.68f;
+        float cz = (b[2] + b[5]) * 0.5f;
+        float span = Math.max(b[3] - b[0], b[5] - b[2]);
+        float cuffHalf = Math.max(0.055f, Math.min(0.145f / Math.max(0.4f, pehkuiW), span * 0.5f + 0.018f));
+        return new float[]{cx, cy, cz, cuffHalf};
+    }
+}

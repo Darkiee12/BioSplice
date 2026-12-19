@@ -1,0 +1,138 @@
+{
+  "textures": {
+    "particle": "biosplice:block/bio_intake_gate",
+    "gate": "biosplice:block/bio_intake_gate",
+    "belt": "biosplice:block/bio_conveyor_belt_top",
+    "casing": "biosplice:block/lab_casing"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        4,
+        16
+      ],
+      "faces": {
+        "down": {
+          "texture": "#casing"
+        },
+        "up": {
+          "texture": "#belt"
+        },
+        "north": {
+          "texture": "#casing"
+        },
+        "south": {
+          "texture": "#casing"
+        },
+        "west": {
+          "texture": "#casing"
+        },
+        "east": {
+          "texture": "#casing"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        4,
+        5
+      ],
+      "to": [
+        3,
+        16,
+        11
+      ],
+      "faces": {
+        "down": {
+          "texture": "#gate"
+        },
+        "up": {
+          "texture": "#gate"
+        },
+        "north": {
+          "texture": "#gate"
+        },
+        "south": {
+          "texture": "#gate"
+        },
+        "west": {
+          "texture": "#gate"
+        },
+        "east": {
+          "texture": "#gate"
+        }
+      }
+    },
+    {
+      "from": [
+        13,
+        4,
+        5
+      ],
+      "to": [
+        16,
+        16,
+        11
+      ],
+      "faces": {
+        "down": {
+          "texture": "#gate"
+        },
+        "up": {
+          "texture": "#gate"
+        },
+        "north": {
+          "texture": "#gate"
+        },
+        "south": {
+          "texture": "#gate"
+        },
+        "west": {
+          "texture": "#gate"
+        },
+        "east": {
+          "texture": "#gate"
+        }
+      }
+    },
+    {
+      "from": [
+        0,
+        13,
+        4
+      ],
+      "to": [
+        16,
+        16,
+        12
+      ],
+      "faces": {
+        "down": {
+          "texture": "#gate"
+        },
+        "up": {
+          "texture": "#gate"
+        },
+        "north": {
+          "texture": "#gate"
+        },
+        "south": {
+          "texture": "#gate"
+        },
+        "west": {
+          "texture": "#gate"
+        },
+        "east": {
+          "texture": "#gate"
+        }
+      }
+    }
+  ]
+}

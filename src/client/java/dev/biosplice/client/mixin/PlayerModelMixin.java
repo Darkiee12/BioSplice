@@ -1,0 +1,399 @@
+package dev.biosplice.client.mixin;
+
+import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.morph.MorphPhase;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(PlayerModel.class)
+public abstract class PlayerModelMixin {
+    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
+    private void biosplice$applyRestraintPoses(AvatarRenderState state, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || state.id != mc.player.getId()) {
+            return;
+        }
+        PlayerModel self = (PlayerModel) (Object) this;
+        self.rightArm.xScale = 1.0f;
+        self.rightArm.yScale = 1.0f;
+        self.rightArm.zScale = 1.0f;
+        self.leftArm.xScale = 1.0f;
+        self.leftArm.yScale = 1.0f;
+        self.leftArm.zScale = 1.0f;
+        self.rightSleeve.xScale = 1.0f;
+        self.rightSleeve.yScale = 1.0f;
+        self.rightSleeve.zScale = 1.0f;
+        self.leftSleeve.xScale = 1.0f;
+        self.leftSleeve.yScale = 1.0f;
+        self.leftSleeve.zScale = 1.0f;
+        self.rightLeg.xScale = 1.0f;
+        self.rightLeg.yScale = 1.0f;
+        self.rightLeg.zScale = 1.0f;
+        self.leftLeg.xScale = 1.0f;
+        self.leftLeg.yScale = 1.0f;
+        self.leftLeg.zScale = 1.0f;
+        self.rightPants.xScale = 1.0f;
+        self.rightPants.yScale = 1.0f;
+        self.rightPants.zScale = 1.0f;
+        self.leftPants.xScale = 1.0f;
+        self.leftPants.yScale = 1.0f;
+        self.leftPants.zScale = 1.0f;
+        self.body.xScale = 1.0f;
+        self.body.yScale = 1.0f;
+        self.body.zScale = 1.0f;
+        self.jacket.xScale = 1.0f;
+        self.jacket.yScale = 1.0f;
+        self.jacket.zScale = 1.0f;
+        self.head.xScale = 1.0f;
+        self.head.yScale = 1.0f;
+        self.head.zScale = 1.0f;
+        self.hat.xScale = 1.0f;
+        self.hat.yScale = 1.0f;
+        self.hat.zScale = 1.0f;
+        self.head.visible = true;
+        self.body.visible = true;
+        self.rightArm.visible = true;
+        self.leftArm.visible = true;
+        self.rightLeg.visible = true;
+        self.leftLeg.visible = true;
+        self.hat.visible = true;
+        self.jacket.visible = true;
+        self.leftSleeve.visible = true;
+        self.rightSleeve.visible = true;
+        self.leftPants.visible = true;
+        self.rightPants.visible = true;
+
+        if (ClientMorphState.isBloodExtractorLocked()) {
+            self.rightArm.xRot = -1.08f;
+            self.rightArm.yRot = -0.06f;
+            self.rightArm.zRot = 0.0f;
+            self.rightSleeve.xRot = self.rightArm.xRot;
+            self.rightSleeve.yRot = self.rightArm.yRot;
+            self.rightSleeve.zRot = self.rightArm.zRot;
+            return;
+        }
+
+        if (!ClientMorphState.isRestrained()) {
+            return;
+        }
+
+        float r = ClientMorphState.restraintProgress();
+        float g = ClientMorphState.anatomyGrowthProgress();
+        float quad = ClientMorphState.isQuadrupedTarget() ? g : 0.0f;
+        int ticks = ClientMorphState.elapsedTicks();
+        float tremor = ClientMorphState.phase() == MorphPhase.PARTIAL_MORPH
+                ? (float) Math.sin(ticks * 1.8f) * 0.07f
+                : 0.0f;
+
+        String mob = ClientMorphState.mobPath();
+        if ("enderman".equals(mob) && g > 0.02f) {
+            float thin = 1.0f - 0.38f * g;
+            float tall = 1.0f + 0.72f * g;
+            self.rightArm.xScale = thin;
+            self.rightArm.yScale = tall;
+            self.rightArm.zScale = thin;
+            self.leftArm.xScale = thin;
+            self.leftArm.yScale = tall;
+            self.leftArm.zScale = thin;
+            self.rightLeg.xScale = thin;
+            self.rightLeg.yScale = tall;
+            self.rightLeg.zScale = thin;
+            self.leftLeg.xScale = thin;
+            self.leftLeg.yScale = tall;
+            self.leftLeg.zScale = thin;
+            self.body.xScale = 1.0f - 0.18f * g;
+            self.body.yScale = 1.0f + 0.35f * g;
+            self.body.zScale = 1.0f - 0.18f * g;
+            self.head.xScale = 1.0f - 0.10f * g;
+            self.head.yScale = 1.0f - 0.05f * g;
+            self.head.zScale = 1.0f - 0.10f * g;
+        } else if ("frog".equals(mob) && g > 0.02f) {
+            self.body.xScale = 1.0f + 0.42f * g;
+            self.body.yScale = 1.0f - 0.42f * g;
+            self.body.zScale = 1.0f + 0.40f * g;
+            self.head.xScale = 1.0f + 0.25f * g;
+            self.head.yScale = 1.0f - 0.22f * g;
+            self.head.zScale = 1.0f + 0.15f * g;
+            float squatLeg = 1.0f - 0.30f * g;
+            self.rightLeg.yScale = squatLeg;
+            self.leftLeg.yScale = squatLeg;
+            self.rightArm.yScale = 1.0f - 0.22f * g;
+            self.leftArm.yScale = 1.0f - 0.22f * g;
+        } else if (("spider".equals(mob) || "cave_spider".equals(mob)) && g > 0.02f) {
+            self.body.xScale = 1.0f + 0.36f * g;
+            self.body.yScale = 1.0f - 0.35f * g;
+            self.body.zScale = 1.0f + 0.55f * g;
+            self.head.xScale = 1.0f + 0.12f * g;
+            self.head.yScale = 1.0f - 0.18f * g;
+            float limbShrink = 1.0f - 0.35f * g;
+            self.rightArm.xScale = limbShrink;
+            self.rightArm.yScale = limbShrink;
+            self.rightArm.zScale = limbShrink;
+            self.leftArm.xScale = limbShrink;
+            self.leftArm.yScale = limbShrink;
+            self.leftArm.zScale = limbShrink;
+            self.rightLeg.yScale = 1.0f - 0.28f * g;
+            self.leftLeg.yScale = 1.0f - 0.28f * g;
+        } else if (("horse".equals(mob) || "donkey".equals(mob) || "camel".equals(mob) || "cow".equals(mob)) && g > 0.02f) {
+            boolean baby = ClientMorphState.targetBaby();
+            float legTall = baby ? (1.0f - 0.18f * g) : (1.0f + 0.42f * g);
+            float legThick = baby ? (1.0f - 0.05f * g) : (1.0f + 0.12f * g);
+            self.body.xScale = 1.0f + (baby ? 0.10f : 0.22f) * g;
+            self.body.yScale = 1.0f + (baby ? -0.10f : 0.20f) * g;
+            self.body.zScale = 1.0f + (baby ? 0.18f : 0.38f) * g;
+            if (baby) {
+                self.head.xScale = 1.0f + 0.24f * g;
+                self.head.yScale = 1.0f + 0.24f * g;
+                self.head.zScale = 1.0f + 0.30f * g;
+            } else {
+                self.head.zScale = 1.0f + 0.32f * g;
+            }
+            self.rightArm.xScale = legThick;
+            self.rightArm.yScale = legTall;
+            self.rightArm.zScale = legThick;
+            self.leftArm.xScale = legThick;
+            self.leftArm.yScale = legTall;
+            self.leftArm.zScale = legThick;
+            self.rightLeg.xScale = legThick;
+            self.rightLeg.yScale = legTall;
+            self.rightLeg.zScale = legThick;
+            self.leftLeg.xScale = legThick;
+            self.leftLeg.yScale = legTall;
+            self.leftLeg.zScale = legThick;
+        } else if (("wolf".equals(mob) || "fox".equals(mob) || "cat".equals(mob)) && g > 0.02f) {
+            self.body.xScale = 1.0f - 0.08f * g;
+            self.body.yScale = 1.0f - 0.12f * g;
+            self.body.zScale = 1.0f + 0.28f * g;
+            self.head.xScale = 1.0f - 0.12f * g;
+            self.head.yScale = 1.0f - 0.12f * g;
+            self.head.zScale = 1.0f + 0.14f * g;
+            float sleek = 1.0f - 0.18f * g;
+            self.rightArm.yScale = sleek;
+            self.leftArm.yScale = sleek;
+            self.rightLeg.yScale = sleek;
+            self.leftLeg.yScale = sleek;
+        } else if ("dolphin".equals(mob) && g > 0.02f) {
+            self.body.xScale = 1.0f - 0.10f * g;
+            self.body.yScale = 1.0f + 0.26f * g;
+            self.body.zScale = 1.0f + 0.24f * g;
+            self.head.zScale = 1.0f + 0.28f * g;
+            self.rightArm.xScale = 1.0f - 0.45f * g;
+            self.rightArm.yScale = 1.0f - 0.25f * g;
+            self.leftArm.xScale = 1.0f - 0.45f * g;
+            self.leftArm.yScale = 1.0f - 0.25f * g;
+            self.rightLeg.xScale = 1.0f - 0.20f * g;
+            self.leftLeg.xScale = 1.0f - 0.20f * g;
+        } else if ("salmon".equals(mob) && g > 0.02f) {
+            self.body.xScale = 1.0f - 0.44f * g;
+            self.body.yScale = 1.0f + 0.28f * g;
+            self.body.zScale = 1.0f + 0.16f * g;
+            self.head.xScale = 1.0f - 0.36f * g;
+            self.head.yScale = 1.0f - 0.16f * g;
+            self.head.zScale = 1.0f + 0.30f * g;
+            self.rightArm.xScale = 1.0f - 0.56f * g;
+            self.rightArm.yScale = 1.0f - 0.42f * g;
+            self.rightArm.zScale = 1.0f - 0.36f * g;
+            self.leftArm.xScale = 1.0f - 0.56f * g;
+            self.leftArm.yScale = 1.0f - 0.42f * g;
+            self.leftArm.zScale = 1.0f - 0.36f * g;
+            self.rightLeg.xScale = 1.0f - 0.38f * g;
+            self.rightLeg.zScale = 1.0f - 0.25f * g;
+            self.leftLeg.xScale = 1.0f - 0.38f * g;
+            self.leftLeg.zScale = 1.0f - 0.25f * g;
+        } else if (("slime".equals(mob) || "magma_cube".equals(mob)) && g > 0.02f) {
+            float pulse = (float) Math.sin(ticks * 0.40f) * 0.08f * g;
+            self.body.xScale = 1.0f + 0.40f * g + pulse;
+            self.body.yScale = Math.max(0.18f, 1.0f - 0.72f * g - pulse);
+            self.body.zScale = 1.0f + 0.40f * g + pulse;
+            self.body.y += 10.0f * g;
+            float headShrink = Math.max(0.05f, 1.0f - 0.95f * g);
+            self.head.xScale = headShrink;
+            self.head.yScale = headShrink;
+            self.head.zScale = headShrink;
+            self.head.y += 14.0f * g;
+            float absorb = Math.max(0.03f, 1.0f - 0.97f * g);
+            self.rightArm.xScale = absorb;
+            self.rightArm.yScale = absorb;
+            self.rightArm.zScale = absorb;
+            self.leftArm.xScale = absorb;
+            self.leftArm.yScale = absorb;
+            self.leftArm.zScale = absorb;
+            self.rightLeg.xScale = absorb;
+            self.rightLeg.yScale = absorb;
+            self.rightLeg.zScale = absorb;
+            self.leftLeg.xScale = absorb;
+            self.leftLeg.yScale = absorb;
+            self.leftLeg.zScale = absorb;
+            if (g >= 0.62f) {
+                self.rightArm.visible = false;
+                self.leftArm.visible = false;
+                self.rightLeg.visible = false;
+                self.leftLeg.visible = false;
+            }
+            if (g >= 0.68f) {
+                self.head.visible = false;
+            }
+            if (g >= 0.74f) {
+                self.body.visible = false;
+            }
+        }
+
+        if (ClientMorphState.isWingedTarget() && g > 0.02f) {
+            float armRemain = Math.max(0.05f, 1.0f - g * 0.95f);
+            self.rightArm.xScale = armRemain;
+            self.rightArm.yScale = armRemain;
+            self.rightArm.zScale = armRemain;
+            self.leftArm.xScale = armRemain;
+            self.leftArm.yScale = armRemain;
+            self.leftArm.zScale = armRemain;
+            self.body.xScale = 1.0f - 0.25f * g;
+            self.body.yScale = 1.0f - 0.38f * g;
+            self.body.zScale = 1.0f - 0.18f * g;
+            float legShort = 1.0f - 0.42f * g;
+            self.rightLeg.yScale = legShort;
+            self.leftLeg.yScale = legShort;
+        }
+
+        self.rightSleeve.xScale = self.rightArm.xScale;
+        self.rightSleeve.yScale = self.rightArm.yScale;
+        self.rightSleeve.zScale = self.rightArm.zScale;
+        self.leftSleeve.xScale = self.leftArm.xScale;
+        self.leftSleeve.yScale = self.leftArm.yScale;
+        self.leftSleeve.zScale = self.leftArm.zScale;
+        self.rightPants.xScale = self.rightLeg.xScale;
+        self.rightPants.yScale = self.rightLeg.yScale;
+        self.rightPants.zScale = self.rightLeg.zScale;
+        self.leftPants.xScale = self.leftLeg.xScale;
+        self.leftPants.yScale = self.leftLeg.yScale;
+        self.leftPants.zScale = self.leftLeg.zScale;
+        self.jacket.xScale = self.body.xScale;
+        self.jacket.yScale = self.body.yScale;
+        self.jacket.zScale = self.body.zScale;
+        self.hat.xScale = self.head.xScale;
+        self.hat.yScale = self.head.yScale;
+        self.hat.zScale = self.head.zScale;
+
+        if ("dolphin".equals(mob) && g > 0.02f) {
+            float swimWave = (float) Math.sin(ticks * 0.32f) * 0.28f * g;
+            self.body.xRot = 1.25f * g;
+            self.jacket.xRot = self.body.xRot;
+            self.head.xRot = -0.85f * g;
+            self.head.yRot = 0.0f;
+            self.hat.xRot = self.head.xRot;
+            self.hat.yRot = 0.0f;
+            self.rightArm.zRot = 0.65f * g + 1.48f * r * (1.0f - g);
+            self.leftArm.zRot = -0.65f * g - 1.48f * r * (1.0f - g);
+            self.rightArm.xRot = 0.45f * g;
+            self.leftArm.xRot = 0.45f * g;
+            self.rightLeg.zRot = -0.06f * g;
+            self.leftLeg.zRot = 0.06f * g;
+            self.rightLeg.xRot = 1.15f * g + swimWave;
+            self.leftLeg.xRot = 1.15f * g + swimWave;
+        } else if ("salmon".equals(mob) && g > 0.02f) {
+            float sideWave = (float) Math.sin(ticks * 0.42f) * 0.32f * g;
+            self.body.xRot = 1.28f * g;
+            self.body.zRot = sideWave * 0.22f;
+            self.jacket.xRot = self.body.xRot;
+            self.jacket.zRot = self.body.zRot;
+            self.head.xRot = -0.92f * g;
+            self.head.yRot = -sideWave * 0.35f;
+            self.hat.xRot = self.head.xRot;
+            self.hat.yRot = self.head.yRot;
+            self.rightArm.zRot = 0.55f * g + 1.48f * r * (1.0f - g);
+            self.leftArm.zRot = -0.55f * g - 1.48f * r * (1.0f - g);
+            self.rightArm.xRot = 0.55f * g;
+            self.leftArm.xRot = 0.55f * g;
+            self.rightLeg.zRot = -0.10f * g + sideWave;
+            self.leftLeg.zRot = 0.10f * g + sideWave;
+            self.rightLeg.xRot = 1.25f * g;
+            self.leftLeg.xRot = 1.25f * g;
+        } else if (quad > 0.02f) {
+            float gait = (float) Math.sin(ticks * 0.35f) * 0.38f * quad;
+            float spinePitch = ("spider".equals(mob) || "cave_spider".equals(mob)) ? 0.35f * quad : 0.22f * quad;
+            self.body.xRot = spinePitch;
+            self.jacket.xRot = spinePitch;
+            self.head.xRot = 0.55f * quad;
+            self.head.yRot = 0.0f;
+            self.hat.xRot = self.head.xRot;
+            self.hat.yRot = 0.0f;
+
+            float tArmZ = 1.48f * r * (1.0f - quad);
+            float frogSplay = "frog".equals(mob) ? 0.48f * quad : 0.14f * quad;
+            self.rightArm.zRot = tArmZ + frogSplay;
+            self.leftArm.zRot = -tArmZ - frogSplay;
+            self.rightArm.xRot = (-0.22f * r * (1.0f - quad)) + (-1.45f * quad + gait);
+            self.leftArm.xRot = (-0.22f * r * (1.0f - quad)) + (-1.45f * quad - gait);
+            self.rightArm.yRot = 0.0f;
+            self.leftArm.yRot = 0.0f;
+
+            float legSplay = "frog".equals(mob) ? 0.58f * quad : 0.10f * quad;
+            self.rightLeg.zRot = 0.18f * r * (1.0f - quad) + legSplay;
+            self.leftLeg.zRot = -0.18f * r * (1.0f - quad) - legSplay;
+            self.rightLeg.xRot = (0.12f * r * (1.0f - quad)) + (-1.25f * quad - gait);
+            self.leftLeg.xRot = (0.12f * r * (1.0f - quad)) + (-1.25f * quad + gait);
+        } else {
+            self.head.xRot = 0.0f;
+            self.head.yRot = 0.0f;
+            self.hat.xRot = 0.0f;
+            self.hat.yRot = 0.0f;
+
+            self.rightArm.zRot = 1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f)) + tremor;
+            self.leftArm.zRot = -1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f)) - tremor;
+            self.rightArm.xRot = -0.22f * r;
+            self.leftArm.xRot = -0.22f * r;
+            self.rightArm.yRot = 0.0f;
+            self.leftArm.yRot = 0.0f;
+
+            self.rightLeg.zRot = 0.18f * r;
+            self.leftLeg.zRot = -0.18f * r;
+            self.rightLeg.xRot = 0.12f * r - tremor * 0.5f;
+            self.leftLeg.xRot = 0.12f * r + tremor * 0.5f;
+        }
+
+        self.rightSleeve.zRot = self.rightArm.zRot;
+        self.leftSleeve.zRot = self.leftArm.zRot;
+        self.rightSleeve.xRot = self.rightArm.xRot;
+        self.leftSleeve.xRot = self.leftArm.xRot;
+        self.rightPants.zRot = self.rightLeg.zRot;
+        self.leftPants.zRot = self.leftLeg.zRot;
+        self.rightPants.xRot = self.rightLeg.xRot;
+        self.leftPants.xRot = self.leftLeg.xRot;
+
+        float strip = ClientMorphState.isTransforming()
+                ? 1.0f
+                : Math.max(0.0f, Math.min(1.0f, (r - 0.70f) / 0.30f));
+        if (strip >= 0.85f) {
+            self.hat.visible = false;
+            self.jacket.visible = false;
+            self.leftSleeve.visible = false;
+            self.rightSleeve.visible = false;
+            self.leftPants.visible = false;
+            self.rightPants.visible = false;
+        } else if (strip > 0.02f) {
+            float keep = 1.0f - strip;
+            self.hat.xScale *= keep;
+            self.hat.yScale *= keep;
+            self.hat.zScale *= keep;
+            self.jacket.xScale *= keep;
+            self.jacket.yScale *= keep;
+            self.jacket.zScale *= keep;
+            self.leftSleeve.xScale *= keep;
+            self.leftSleeve.yScale *= keep;
+            self.leftSleeve.zScale *= keep;
+            self.rightSleeve.xScale *= keep;
+            self.rightSleeve.yScale *= keep;
+            self.rightSleeve.zScale *= keep;
+            self.leftPants.xScale *= keep;
+            self.leftPants.yScale *= keep;
+            self.leftPants.zScale *= keep;
+            self.rightPants.xScale *= keep;
+            self.rightPants.yScale *= keep;
+            self.rightPants.zScale *= keep;
+        }
+    }
+}

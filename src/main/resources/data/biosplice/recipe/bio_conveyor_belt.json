@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "III",
+    "RCR",
+    "   "
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "C": "biosplice:lab_casing"
+  },
+  "result": {
+    "id": "biosplice:bio_conveyor_belt",
+    "count": 3
+  }
+}

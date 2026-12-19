@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GGG",
+    "GRG",
+    "CCC"
+  ],
+  "key": {
+    "G": "minecraft:glass_pane",
+    "R": "minecraft:redstone",
+    "C": "biosplice:lab_casing"
+  },
+  "result": {
+    "id": "biosplice:lab_monitor",
+    "count": 1
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/bio_conveyor_controller"
+    },
+    "facing=east": {
+      "model": "biosplice:block/bio_conveyor_controller",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/bio_conveyor_controller",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/bio_conveyor_controller",
+      "y": 270
+    }
+  }
+}

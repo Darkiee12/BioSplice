@@ -1,0 +1,8 @@
+{
+  "biosplice:client": {
+    "entrypoints": {
+      "client": "dev.biosplice.client.compat.BioSpliceJadeClientPlugin"
+    },
+    "side": "client"
+  }
+}

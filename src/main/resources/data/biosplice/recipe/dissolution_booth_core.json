@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GGG",
+    "RDR",
+    "CCC"
+  ],
+  "key": {
+    "G": "biosplice:containment_glass",
+    "R": "minecraft:redstone",
+    "D": "minecraft:diamond",
+    "C": "biosplice:lab_casing"
+  },
+  "result": {
+    "id": "biosplice:dissolution_booth_core",
+    "count": 1
+  }
+}

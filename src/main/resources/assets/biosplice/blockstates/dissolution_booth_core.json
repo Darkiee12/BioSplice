@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/dissolution_booth_core"
+    },
+    "facing=east": {
+      "model": "biosplice:block/dissolution_booth_core",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/dissolution_booth_core",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/dissolution_booth_core",
+      "y": 270
+    }
+  }
+}

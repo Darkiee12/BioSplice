@@ -1,0 +1,19 @@
+{
+  "textures": {
+    "edge": "biosplice:block/containment_glass_edge",
+    "particle": "biosplice:block/containment_glass"
+  },
+  "elements": [
+    {
+      "from": [6, 15, 6],
+      "to": [10, 16, 10],
+      "faces": {
+        "north": { "texture": "#edge" },
+        "south": { "texture": "#edge" },
+        "east": { "texture": "#edge" },
+        "west": { "texture": "#edge" },
+        "up": { "texture": "#edge" }
+      }
+    }
+  ]
+}

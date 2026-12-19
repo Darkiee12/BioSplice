@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ICI",
+    "CBC",
+    "IRI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "biosplice:lab_casing",
+    "B": "minecraft:bucket",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "biosplice:fluid_pump",
+    "count": 1
+  }
+}

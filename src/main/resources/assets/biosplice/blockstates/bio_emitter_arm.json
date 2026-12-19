@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/bio_emitter_arm"
+    },
+    "facing=east": {
+      "model": "biosplice:block/bio_emitter_arm",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/bio_emitter_arm",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/bio_emitter_arm",
+      "y": 270
+    }
+  }
+}

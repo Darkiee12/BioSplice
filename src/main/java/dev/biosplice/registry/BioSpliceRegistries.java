@@ -1,0 +1,330 @@
+package dev.biosplice.registry;
+
+import dev.biosplice.BioSpliceMod;
+import dev.biosplice.block.AirlockDoorBlock;
+import dev.biosplice.block.BioConveyorBeltBlock;
+import dev.biosplice.block.BioConveyorControllerBlock;
+import dev.biosplice.block.BioConveyorControllerBlockEntity;
+import dev.biosplice.block.BioEmitterArmBlock;
+import dev.biosplice.block.BioFluidPumpBlock;
+import dev.biosplice.block.BioFluidPumpBlockEntity;
+import dev.biosplice.block.BioIntakeGateBlock;
+import dev.biosplice.block.BioIntakePortBlock;
+import dev.biosplice.block.BioIntakePortBlockEntity;
+import dev.biosplice.block.BioPipeBlock;
+import dev.biosplice.block.BloodExtractorBlock;
+import dev.biosplice.block.BloodExtractorBlockEntity;
+import dev.biosplice.block.ContainmentGlassBlock;
+import dev.biosplice.block.CryoFreezerBlock;
+import dev.biosplice.block.CryoFreezerBlockEntity;
+import dev.biosplice.block.DissolutionBoothCoreBlock;
+import dev.biosplice.block.DnaAnalyzerBlock;
+import dev.biosplice.block.DnaAnalyzerBlockEntity;
+import dev.biosplice.block.DnaSplicerBlock;
+import dev.biosplice.block.DnaSplicerBlockEntity;
+import dev.biosplice.block.LabCasingBlock;
+import dev.biosplice.block.LabMonitorBlock;
+import dev.biosplice.block.LabMonitorBlockEntity;
+import dev.biosplice.block.RestraintArmBlock;
+import dev.biosplice.block.StasisHelmetRigBlock;
+import dev.biosplice.block.TransformationPodBlock;
+import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.block.VialPurifierBlock;
+import dev.biosplice.block.VialPurifierBlockEntity;
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.item.BioMaterialItem;
+import dev.biosplice.item.BioSwabItem;
+import dev.biosplice.item.BloodSampleItem;
+import dev.biosplice.item.BloodSyringeItem;
+import dev.biosplice.item.DnaVialItem;
+import dev.biosplice.item.LabManualItem;
+import dev.biosplice.item.SplicedVialItem;
+import dev.biosplice.menu.BioConveyorControllerMenu;
+import dev.biosplice.menu.CryoFreezerMenu;
+import dev.biosplice.menu.DnaAnalyzerMenu;
+import dev.biosplice.menu.DnaSplicerMenu;
+import dev.biosplice.menu.PodControllerMenu;
+import dev.biosplice.menu.VialPurifierMenu;
+import dev.biosplice.network.BloodExtractorStatePayload;
+import dev.biosplice.network.BloodExtractorTogglePayload;
+import dev.biosplice.network.LeashSyncPayload;
+import dev.biosplice.network.MobMorphSyncPayload;
+import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.network.PodStartPayload;
+import dev.biosplice.network.UseMobAbilityPayload;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
+import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ConstantValue;
+
+public final class BioSpliceRegistries {
+    public static final ResourceKey<DamageType> DNA_REJECTION_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE, id("dna_rejection"));
+    public static final ResourceKey<DamageType> CONTAINMENT_BREACH_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE, id("containment_breach"));
+
+    public static final DataComponentType<DnaVialComponent> DNA_VIAL_COMPONENT = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("dna_vial"),
+            DataComponentType.<DnaVialComponent>builder().persistent(DnaVialComponent.CODEC).networkSynchronized(DnaVialComponent.STREAM_CODEC).build()
+    );
+
+    public static final DataComponentType<SplicedVialComponent> SPLICED_VIAL_COMPONENT = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("spliced_vial"),
+            DataComponentType.<SplicedVialComponent>builder().persistent(SplicedVialComponent.CODEC).networkSynchronized(SplicedVialComponent.STREAM_CODEC).build()
+    );
+
+    public static final Item LAB_MANUAL = registerItem("lab_manual", p -> new LabManualItem(p.stacksTo(1)));
+    public static final Item EMPTY_VIAL = registerItem("empty_vial", p -> new BioMaterialItem(p.stacksTo(16), "Sterile container for biological DNA sequencing"));
+    public static final Item DIRTY_VIAL = registerItem("dirty_vial", p -> new BioMaterialItem(p.stacksTo(16), "Contaminated vial — sterilize in a Vial Purifier"));
+    public static final Item WASTED_VIAL = registerItem("wasted_vial", p -> new BioMaterialItem(p.stacksTo(16), "Ruined splice residue — wash in a Vial Purifier to recover an Empty Bio-Vial"));
+    public static final Item DNA_VIAL = registerItem("dna_vial", p -> new DnaVialItem(p.stacksTo(1)));
+    public static final Item SPLICED_DNA_VIAL = registerItem("spliced_dna_vial", p -> new SplicedVialItem(p.stacksTo(1)));
+    public static final Item BLOOD_SAMPLE = registerItem("blood_sample", p -> new BloodSampleItem(p.stacksTo(16)));
+    public static final Item BIO_SWAB = registerItem("bio_swab", p -> new BioSwabItem(p.stacksTo(1)));
+    public static final Item BLOOD_SYRINGE = registerItem("blood_syringe", p -> new BloodSyringeItem(p.stacksTo(1)));
+    public static final Item PARROT_FEATHER = registerItem("parrot_feather", p -> new BioMaterialItem(p.stacksTo(64), "Vibrant tropical plumage suitable for DNA analysis"));
+    public static final Item DOLPHIN_SCALE = registerItem("dolphin_scale", p -> new BioMaterialItem(p.stacksTo(64), "Iridescent marine sample suitable for DNA analysis"));
+    public static final Item HORSE_HAIR = registerItem("horse_hair", p -> new BioMaterialItem(p.stacksTo(64), "Coarse equine mane tuft suitable for DNA analysis"));
+    public static final Item DONKEY_HAIR = registerItem("donkey_hair", p -> new BioMaterialItem(p.stacksTo(64), "Dense donkey hair tuft suitable for DNA analysis"));
+    public static final Item CAMEL_TUFT = registerItem("camel_tuft", p -> new BioMaterialItem(p.stacksTo(64), "Sandy desert camel wool suitable for DNA analysis"));
+    public static final Item CAT_WHISKER = registerItem("cat_whisker", p -> new BioMaterialItem(p.stacksTo(64), "Delicate feline whisker suitable for DNA analysis"));
+    public static final Item WOLF_FUR = registerItem("wolf_fur", p -> new BioMaterialItem(p.stacksTo(64), "Silver-grey wolf fur tuft suitable for DNA analysis"));
+    public static final Item BAT_WING = registerItem("bat_wing", p -> new BioMaterialItem(p.stacksTo(64), "Leathery nocturnal wing sample suitable for DNA analysis"));
+    public static final Item ALLAY_DUST = registerItem("allay_dust", p -> new BioMaterialItem(p.stacksTo(64), "Shimmering allay stardust suitable for DNA analysis"));
+    public static final Item FROG_MUCUS = registerItem("frog_mucus", p -> new BioMaterialItem(p.stacksTo(64), "Bioluminescent amphibian sample suitable for DNA analysis"));
+    public static final Item POLAR_BEAR_FUR = registerItem("polar_bear_fur", p -> new BioMaterialItem(p.stacksTo(64), "Thick arctic bear fur tuft suitable for DNA analysis"));
+    public static final Item PANDA_FUR = registerItem("panda_fur", p -> new BioMaterialItem(p.stacksTo(64), "Monochrome bamboo bear fur tuft suitable for DNA analysis"));
+    public static final Item LLAMA_FUR = registerItem("llama_fur", p -> new BioMaterialItem(p.stacksTo(64), "Coarse highland llama fleece suitable for DNA analysis"));
+    public static final Item GUARDIAN_SPINE = registerItem("guardian_spine", p -> new BioMaterialItem(p.stacksTo(64), "Sharp prismarine guardian spine suitable for DNA analysis"));
+    public static final Item ELDER_GUARDIAN_EYE = registerItem("elder_guardian_eye", p -> new BioMaterialItem(p.stacksTo(64), "Ancient abyssal guardian optic tissue suitable for DNA analysis"));
+    public static final Item VEX_ESSENCE = registerItem("vex_essence", p -> new BioMaterialItem(p.stacksTo(64), "Condensed spectral vex ectoplasm suitable for DNA analysis"));
+    public static final Item ENDERMITE_SHELL = registerItem("endermite_shell", p -> new BioMaterialItem(p.stacksTo(64), "Void-touched endermite carapace suitable for DNA analysis"));
+    public static final Item AXOLOTL_GILL = registerItem("axolotl_gill", p -> new BioMaterialItem(p.stacksTo(64), "Regenerative axolotl gill frill suitable for DNA analysis"));
+
+    public static final Block LAB_CASING_BLOCK = registerBlock("lab_casing", p -> new LabCasingBlock(p.strength(4.0f)));
+    public static final Block CONTAINMENT_GLASS_BLOCK = registerBlock("containment_glass", p -> new ContainmentGlassBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block AIRLOCK_DOOR_BLOCK = registerBlock("airlock_door", p -> new AirlockDoorBlock(p.strength(4.0f).noOcclusion()));
+    public static final Block RESTRAINT_ARM_BLOCK = registerBlock("restraint_arm", p -> new RestraintArmBlock(p.strength(4.0f)));
+    public static final Block STASIS_HELMET_RIG_BLOCK = registerBlock("stasis_helmet_rig", p -> new StasisHelmetRigBlock(p.strength(4.0f)));
+    public static final Block BIO_PIPE_BLOCK = registerBlock("bio_pipe", p -> new BioPipeBlock(p.strength(2.5f).noOcclusion()));
+    public static final Block FLUID_PUMP_BLOCK = registerBlock("fluid_pump", p -> new BioFluidPumpBlock(p.strength(3.5f)));
+    public static final Block LAB_MONITOR_BLOCK = registerBlock("lab_monitor", p -> new LabMonitorBlock(p.strength(3.0f)));
+    public static final Block BIO_INTAKE_PORT_BLOCK = registerBlock("bio_intake_port", p -> new BioIntakePortBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block CRYO_FREEZER_BLOCK = registerBlock("cryo_freezer", p -> new CryoFreezerBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block DNA_ANALYZER_BLOCK = registerBlock("dna_analyzer", p -> new DnaAnalyzerBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block DNA_SPLICER_BLOCK = registerBlock("dna_splicer", p -> new DnaSplicerBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block VIAL_PURIFIER_BLOCK = registerBlock("vial_purifier", p -> new VialPurifierBlock(p.strength(3.5f)));
+    public static final Block BLOOD_EXTRACTOR_BLOCK = registerBlock("blood_extractor", p -> new BloodExtractorBlock(p.strength(3.5f)));
+    public static final Block TRANSFORMATION_POD_BLOCK = registerBlock("transformation_pod", p -> new TransformationPodBlock(p.strength(4.0f)));
+    public static final Block BIO_INTAKE_GATE_BLOCK = registerBlock("bio_intake_gate", p -> new BioIntakeGateBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block BIO_CONVEYOR_BELT_BLOCK = registerBlock("bio_conveyor_belt", p -> new BioConveyorBeltBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block BIO_EMITTER_ARM_BLOCK = registerBlock("bio_emitter_arm", p -> new BioEmitterArmBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block DISSOLUTION_BOOTH_CORE_BLOCK = registerBlock("dissolution_booth_core", p -> new DissolutionBoothCoreBlock(p.strength(4.0f).noOcclusion()));
+    public static final Block BIO_CONVEYOR_CONTROLLER_BLOCK = registerBlock("bio_conveyor_controller", p -> new BioConveyorControllerBlock(p.strength(4.0f)));
+
+    public static final BlockEntityType<DnaAnalyzerBlockEntity> DNA_ANALYZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_analyzer"), FabricBlockEntityTypeBuilder.create(DnaAnalyzerBlockEntity::new, DNA_ANALYZER_BLOCK).build());
+    public static final BlockEntityType<DnaSplicerBlockEntity> DNA_SPLICER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_splicer"), FabricBlockEntityTypeBuilder.create(DnaSplicerBlockEntity::new, DNA_SPLICER_BLOCK).build());
+    public static final BlockEntityType<VialPurifierBlockEntity> VIAL_PURIFIER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("vial_purifier"), FabricBlockEntityTypeBuilder.create(VialPurifierBlockEntity::new, VIAL_PURIFIER_BLOCK).build());
+    public static final BlockEntityType<BloodExtractorBlockEntity> BLOOD_EXTRACTOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("blood_extractor"), FabricBlockEntityTypeBuilder.create(BloodExtractorBlockEntity::new, BLOOD_EXTRACTOR_BLOCK).build());
+    public static final BlockEntityType<TransformationPodBlockEntity> TRANSFORMATION_POD_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("transformation_pod"), FabricBlockEntityTypeBuilder.create(TransformationPodBlockEntity::new, TRANSFORMATION_POD_BLOCK).build());
+    public static final BlockEntityType<BioFluidPumpBlockEntity> FLUID_PUMP_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("fluid_pump"), FabricBlockEntityTypeBuilder.create(BioFluidPumpBlockEntity::new, FLUID_PUMP_BLOCK).build());
+    public static final BlockEntityType<LabMonitorBlockEntity> LAB_MONITOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("lab_monitor"), FabricBlockEntityTypeBuilder.create(LabMonitorBlockEntity::new, LAB_MONITOR_BLOCK).build());
+    public static final BlockEntityType<BioIntakePortBlockEntity> BIO_INTAKE_PORT_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_intake_port"), FabricBlockEntityTypeBuilder.create(BioIntakePortBlockEntity::new, BIO_INTAKE_PORT_BLOCK).build());
+    public static final BlockEntityType<CryoFreezerBlockEntity> CRYO_FREEZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("cryo_freezer"), FabricBlockEntityTypeBuilder.create(CryoFreezerBlockEntity::new, CRYO_FREEZER_BLOCK).build());
+    public static final BlockEntityType<BioConveyorControllerBlockEntity> BIO_CONVEYOR_CONTROLLER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_conveyor_controller"), FabricBlockEntityTypeBuilder.create(BioConveyorControllerBlockEntity::new, BIO_CONVEYOR_CONTROLLER_BLOCK).build());
+
+    public static final MenuType<CryoFreezerMenu> CRYO_FREEZER_MENU = Registry.register(BuiltInRegistries.MENU, id("cryo_freezer"), new MenuType<>(CryoFreezerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<DnaAnalyzerMenu> DNA_ANALYZER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_analyzer"), new MenuType<>(DnaAnalyzerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<DnaSplicerMenu> DNA_SPLICER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_splicer"), new MenuType<>(DnaSplicerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<VialPurifierMenu> VIAL_PURIFIER_MENU = Registry.register(BuiltInRegistries.MENU, id("vial_purifier"), new MenuType<>(VialPurifierMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<PodControllerMenu> POD_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("pod_controller"), new MenuType<>(PodControllerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<BioConveyorControllerMenu> BIO_CONVEYOR_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("bio_conveyor_controller"), new MenuType<>(BioConveyorControllerMenu::new, FeatureFlags.VANILLA_SET));
+
+    public static final CreativeModeTab BIOSPLICE_TAB = Registry.register(
+            BuiltInRegistries.CREATIVE_MODE_TAB, id("main"),
+            FabricCreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.biosplice.main"))
+                    .icon(() -> new ItemStack(DNA_SPLICER_BLOCK))
+                    .displayItems((params, output) -> {
+                        output.accept(LAB_MANUAL);
+                        output.accept(LAB_CASING_BLOCK);
+                        output.accept(CONTAINMENT_GLASS_BLOCK);
+                        output.accept(AIRLOCK_DOOR_BLOCK);
+                        output.accept(RESTRAINT_ARM_BLOCK);
+                        output.accept(STASIS_HELMET_RIG_BLOCK);
+                        output.accept(BIO_PIPE_BLOCK);
+                        output.accept(FLUID_PUMP_BLOCK);
+                        output.accept(LAB_MONITOR_BLOCK);
+                        output.accept(BIO_INTAKE_PORT_BLOCK);
+                        output.accept(CRYO_FREEZER_BLOCK);
+                        output.accept(BLOOD_EXTRACTOR_BLOCK);
+                        output.accept(DNA_ANALYZER_BLOCK);
+                        output.accept(DNA_SPLICER_BLOCK);
+                        output.accept(VIAL_PURIFIER_BLOCK);
+                        output.accept(TRANSFORMATION_POD_BLOCK);
+                        output.accept(BIO_CONVEYOR_CONTROLLER_BLOCK);
+                        output.accept(DISSOLUTION_BOOTH_CORE_BLOCK);
+                        output.accept(BIO_CONVEYOR_BELT_BLOCK);
+                        output.accept(BIO_EMITTER_ARM_BLOCK);
+                        output.accept(BIO_INTAKE_GATE_BLOCK);
+                        output.accept(EMPTY_VIAL);
+                        output.accept(DIRTY_VIAL);
+                        output.accept(WASTED_VIAL);
+                        output.accept(BIO_SWAB);
+                        output.accept(BLOOD_SYRINGE);
+                        output.accept(PARROT_FEATHER);
+                        output.accept(DOLPHIN_SCALE);
+                        output.accept(DONKEY_HAIR);
+                        output.accept(CAMEL_TUFT);
+                        output.accept(CAT_WHISKER);
+                        output.accept(WOLF_FUR);
+                        output.accept(BAT_WING);
+                        output.accept(ALLAY_DUST);
+                        output.accept(FROG_MUCUS);
+                        output.accept(POLAR_BEAR_FUR);
+                        output.accept(PANDA_FUR);
+                        output.accept(LLAMA_FUR);
+                        output.accept(GUARDIAN_SPINE);
+                        output.accept(ELDER_GUARDIAN_EYE);
+                        output.accept(VEX_ESSENCE);
+                        output.accept(ENDERMITE_SHELL);
+                        output.accept(AXOLOTL_GILL);
+                        for (dev.biosplice.dna.MobDnaProfile profile : dev.biosplice.dna.MobDnaProfile.all().values()) {
+                            double pureUnits = profile.target90() * 2.0;
+                            String path = profile.mobId().getPath();
+                            if ("frog".equals(path)) {
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "temperate"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "warm"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "cold"));
+                            } else if ("parrot".equals(path)) {
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "red_blue"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "blue"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "green"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "yellow_blue"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "gray"));
+                            } else if ("copper_golem".equals(path)) {
+                                for (String v : dev.biosplice.dna.MobDnaProfile.COPPER_GOLEM_VARIANTS) {
+                                    output.accept(DnaVialItem.createVial(profile, pureUnits, v));
+                                }
+                            } else if ("axolotl".equals(path)) {
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "lucy"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "wild"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "gold"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "cyan"));
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, "blue"));
+                            } else {
+                                output.accept(DnaVialItem.createVial(profile, pureUnits, ""));
+                            }
+                        }
+                    })
+                    .build()
+    );
+
+    private BioSpliceRegistries() {}
+
+    public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(BioSpliceMod.MOD_ID, path); }
+
+    private static <T extends Item> T registerItem(String name, java.util.function.Function<Item.Properties, T> factory) {
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id(name));
+        return Registry.register(BuiltInRegistries.ITEM, key, factory.apply(new Item.Properties().setId(key)));
+    }
+
+    private static <T extends Block> T registerBlock(String name, java.util.function.Function<BlockBehaviour.Properties, T> factory) {
+        ResourceKey<Block> blockKey = ResourceKey.create(Registries.BLOCK, id(name));
+        T block = Registry.register(BuiltInRegistries.BLOCK, blockKey, factory.apply(BlockBehaviour.Properties.of().setId(blockKey)));
+        ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, id(name));
+        Registry.register(BuiltInRegistries.ITEM, itemKey, new BlockItem(block, new Item.Properties().setId(itemKey).useBlockDescriptionPrefix()));
+        return block;
+    }
+
+    public static void init() {
+        PayloadTypeRegistry.clientboundPlay().register(MorphSyncPayload.TYPE, MorphSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(MobMorphSyncPayload.TYPE, MobMorphSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(BloodExtractorStatePayload.TYPE, BloodExtractorStatePayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(LeashSyncPayload.TYPE, LeashSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(BloodExtractorTogglePayload.TYPE, BloodExtractorTogglePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
+
+        ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    var level = player.level();
+                    if (level.getBlockEntity(payload.pos()) instanceof TransformationPodBlockEntity pod) {
+                        if (player.distanceToSqr(payload.pos().getX() + 0.5, payload.pos().getY() + 0.5, payload.pos().getZ() + 0.5) <= 64.0) {
+                            pod.startSequence(player);
+                        }
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(BloodExtractorTogglePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> BloodExtractorBlockEntity.toggleForPlayer(context.player()))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(UseMobAbilityPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (dev.biosplice.morph.MorphManager.isSubjectActive(player.getUUID())) {
+                        return;
+                    }
+                    var shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(player);
+                    if (shape != null
+                            && dev.tocraft.walkers.ability.AbilityRegistry.has(shape)
+                            && dev.tocraft.walkers.api.PlayerAbilities.canUseAbility(player)) {
+                        dev.tocraft.walkers.api.PlayerAbilities.useAbility(player);
+                    }
+                })
+        );
+
+        LootTableEvents.MODIFY.register((key, tableBuilder, source, registries) -> {
+            Identifier tableId = key.identifier();
+            Item drop = switch (tableId.getPath()) {
+                case "entities/parrot" -> PARROT_FEATHER;
+                case "entities/dolphin" -> DOLPHIN_SCALE;
+                case "entities/donkey" -> DONKEY_HAIR;
+                case "entities/camel" -> CAMEL_TUFT;
+                case "entities/cat" -> CAT_WHISKER;
+                case "entities/wolf" -> WOLF_FUR;
+                case "entities/bat" -> BAT_WING;
+                case "entities/allay" -> ALLAY_DUST;
+                case "entities/frog" -> FROG_MUCUS;
+                case "entities/polar_bear" -> POLAR_BEAR_FUR;
+                case "entities/panda" -> PANDA_FUR;
+                case "entities/llama", "entities/trader_llama" -> LLAMA_FUR;
+                case "entities/guardian" -> GUARDIAN_SPINE;
+                case "entities/elder_guardian" -> ELDER_GUARDIAN_EYE;
+                case "entities/vex" -> VEX_ESSENCE;
+                case "entities/endermite" -> ENDERMITE_SHELL;
+                case "entities/axolotl" -> AXOLOTL_GILL;
+                default -> null;
+            };
+            if (drop != null && "minecraft".equals(tableId.getNamespace())) {
+                tableBuilder.withPool(LootPool.lootPool()
+                        .setRolls(Holder.direct(new ConstantValue(1)))
+                        .add(LootItem.lootTableItem(drop)));
+            }
+        });
+    }
+}

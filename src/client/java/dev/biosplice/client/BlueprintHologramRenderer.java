@@ -1,0 +1,556 @@
+package dev.biosplice.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import dev.biosplice.block.AirlockDoorBlock;
+import dev.biosplice.block.BioConveyorBeltBlock;
+import dev.biosplice.block.BioConveyorControllerBlock;
+import dev.biosplice.block.BioEmitterArmBlock;
+import dev.biosplice.block.BioFluidPumpBlock;
+import dev.biosplice.block.BioIntakeGateBlock;
+import dev.biosplice.block.BioIntakePortBlock;
+import dev.biosplice.block.BioIntakePortBlockEntity;
+import dev.biosplice.block.BioPipeBlock;
+import dev.biosplice.block.BloodExtractorBlock;
+import dev.biosplice.block.BloodExtractorBlockEntity;
+import dev.biosplice.block.ContainmentGlassBlock;
+import dev.biosplice.block.CryoFreezerBlock;
+import dev.biosplice.block.DissolutionBoothCoreBlock;
+import dev.biosplice.block.DnaAnalyzerBlock;
+import dev.biosplice.block.DnaAnalyzerBlockEntity;
+import dev.biosplice.block.DnaSplicerBlock;
+import dev.biosplice.block.LabCasingBlock;
+import dev.biosplice.block.LabMonitorBlock;
+import dev.biosplice.block.RestraintArmBlock;
+import dev.biosplice.block.StasisHelmetRigBlock;
+import dev.biosplice.block.TransformationPodBlock;
+import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.block.VialPurifierBlock;
+import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.registry.BioSpliceRegistries;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Queue;
+import java.util.Set;
+
+public final class BlueprintHologramRenderer {
+    private static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
+
+    private static int activeBlueprint = -1;
+    private static BlockPos origin = null;
+    private static String activeTitle = "";
+    private static List<GhostCell> cells = List.of();
+    private static int lastPlacedCount = 0;
+    private static int lastTotalCount = 0;
+
+    private BlueprintHologramRenderer() {}
+
+    public static void project(int blueprintIdx, String title, List<String[]> layers, BlockPos anchor) {
+        List<GhostCell> built = new ArrayList<>();
+        int gridH = layers.get(0).length;
+        int gridW = layers.get(0)[0].length();
+        int offX = gridW / 2;
+        int offZ = gridH / 2;
+        for (int y = 0; y < layers.size(); y++) {
+            String[] rows = layers.get(y);
+            for (int r = 0; r < rows.length; r++) {
+                for (int c = 0; c < rows[r].length(); c++) {
+                    char code = rows[r].charAt(c);
+                    if (code == '.') continue;
+                    built.add(new GhostCell(c - offX, y, r - offZ, code));
+                }
+            }
+        }
+        activeBlueprint = blueprintIdx;
+        activeTitle = title;
+        origin = anchor;
+        cells = List.copyOf(built);
+        lastPlacedCount = 0;
+        lastTotalCount = cells.size();
+    }
+
+    public static void clear() {
+        activeBlueprint = -1;
+        origin = null;
+        activeTitle = "";
+        cells = List.of();
+        lastPlacedCount = 0;
+        lastTotalCount = 0;
+    }
+
+    public static boolean isActive() {
+        return activeBlueprint >= 0 && origin != null && !cells.isEmpty();
+    }
+
+    public static int activeBlueprintIndex() {
+        return activeBlueprint;
+    }
+
+    public static String activeTitle() {
+        return activeTitle;
+    }
+
+    public static int placedCount() {
+        return lastPlacedCount;
+    }
+
+    public static int totalCount() {
+        return lastTotalCount;
+    }
+
+    public static String expectedBlockNameAt(BlockPos targetPos) {
+        if (!isActive() || origin == null) return null;
+        int dx = targetPos.getX() - origin.getX();
+        int dy = targetPos.getY() - origin.getY();
+        int dz = targetPos.getZ() - origin.getZ();
+        for (GhostCell cell : cells) {
+            if (cell.dx == dx && cell.dy == dy && cell.dz == dz) {
+                return labelForCode(cell.code);
+            }
+        }
+        return null;
+    }
+
+    public static void collectSubmits(LevelRenderContext context) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return;
+        }
+        Vec3 cam = context.levelState().cameraRenderState.pos;
+        PoseStack poseStack = context.poseStack();
+        SubmitNodeCollector collector = context.submitNodeCollector();
+
+        renderPipePulses(mc.level, mc.player.blockPosition(), cam, poseStack, collector);
+        renderChamberFluids(mc.level, cam, poseStack, collector);
+        renderCustomLeashes(mc.level, cam, poseStack, collector);
+        renderFallbackCustomRig(mc, cam, poseStack, collector);
+
+        if (isActive() && origin != null) {
+            renderHologram(mc.level, cam, poseStack, collector);
+        }
+    }
+
+    private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        long now = System.currentTimeMillis();
+        float pulse = 0.75f + 0.25f * (float) Math.sin(now * 0.005);
+        int placed = 0;
+
+        poseStack.pushPose();
+        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        List<GhostRender> toRender = new ArrayList<>();
+        for (GhostCell cell : cells) {
+            BlockPos pos = origin.offset(cell.dx, cell.dy, cell.dz);
+            BlockState actual = level.getBlockState(pos);
+            if (matches(actual, cell.code)) {
+                placed++;
+                continue;
+            }
+            boolean wrongBlock = !actual.isAir() && cell.code != '_';
+            int baseColor = wrongBlock ? 0x00EF4444 : colorForCode(cell.code);
+            int alpha = Math.round((wrongBlock ? 115 : (cell.code == '_' ? 42 : 76)) * pulse);
+            int argb = (alpha << 24) | (baseColor & 0x00FFFFFF);
+            toRender.add(new GhostRender(pos, argb, cell.code == '_'));
+        }
+        lastPlacedCount = placed;
+        lastTotalCount = cells.size();
+
+        if (!toRender.isEmpty()) {
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+                for (GhostRender g : toRender) {
+                    float inset = g.isAirGap ? 0.22f : 0.04f;
+                    float x0 = g.pos.getX() + inset;
+                    float y0 = g.pos.getY() + inset;
+                    float z0 = g.pos.getZ() + inset;
+                    float x1 = g.pos.getX() + 1.0f - inset;
+                    float y1 = g.pos.getY() + 1.0f - inset;
+                    float z1 = g.pos.getZ() + 1.0f - inset;
+                    drawBox(pose, vc, x0, y0, z0, x1, y1, z1, g.argb);
+                }
+            });
+        }
+        poseStack.popPose();
+    }
+
+    private static void renderPipePulses(Level level, BlockPos playerPos, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        List<PipePulse> pulses = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        float t = (now % 900L) / 900.0f;
+
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dy = -4; dy <= 5; dy++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    BlockPos p = playerPos.offset(dx, dy, dz);
+                    BlockState st = level.getBlockState(p);
+                    if (!(st.getBlock() instanceof BioPipeBlock)) continue;
+                    int color = resolvePipeColor(level, p);
+                    float cx = p.getX() + 0.5f;
+                    float cy = p.getY() + 0.5f;
+                    float cz = p.getZ() + 0.5f;
+                    if (st.getValue(BioPipeBlock.EAST)) {
+                        pulses.add(new PipePulse(cx + (t - 0.5f) * 0.85f, cy, cz, color));
+                    }
+                    if (st.getValue(BioPipeBlock.SOUTH)) {
+                        pulses.add(new PipePulse(cx, cy, cz + (t - 0.5f) * 0.85f, color));
+                    }
+                    if (st.getValue(BioPipeBlock.UP)) {
+                        pulses.add(new PipePulse(cx, cy + (t - 0.5f) * 0.85f, cz, color));
+                    }
+                }
+            }
+        }
+        if (pulses.isEmpty()) return;
+
+        poseStack.pushPose();
+        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            for (PipePulse pp : pulses) {
+                float r = 0.085f;
+                drawBox(pose, vc, pp.x - r, pp.y - r, pp.z - r, pp.x + r, pp.y + r, pp.z + r, pp.argb);
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void renderChamberFluids(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        var podPositions = TransformationPodBlockEntity.activeFluidPods();
+        if (podPositions.isEmpty()) {
+            return;
+        }
+        List<ChamberFluidRender> fluids = new ArrayList<>();
+        for (BlockPos pos : podPositions) {
+            if (cam.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 2304.0) {
+                continue;
+            }
+            if (level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
+                float fill = pod.fluidFillLevel();
+                var bounds = pod.activeChamberBounds();
+                if (fill > 0.005f && bounds != null) {
+                    fluids.add(new ChamberFluidRender(bounds, fill));
+                }
+            }
+        }
+        if (fluids.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        float ripple = (float) Math.sin(now * 0.0045) * 0.016f;
+        float bubblePhase = (now % 2600L) / 2600.0f;
+
+        poseStack.pushPose();
+        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            for (ChamberFluidRender cf : fluids) {
+                float x0 = (float) cf.bounds.minX + 0.015f;
+                float z0 = (float) cf.bounds.minZ + 0.015f;
+                float x1 = (float) cf.bounds.maxX - 0.015f;
+                float z1 = (float) cf.bounds.maxZ - 0.015f;
+                float y0 = (float) cf.bounds.minY + 0.015f;
+                float maxH = Math.max(0.05f, (float) (cf.bounds.maxY - cf.bounds.minY) - 0.03f);
+                float h = maxH * Math.max(0.01f, Math.min(1.0f, cf.fill));
+                float y1 = Math.min((float) cf.bounds.maxY - 0.015f, y0 + h + (cf.fill < 0.99f ? ripple : 0.0f));
+                if (y1 <= y0 + 0.01f) {
+                    continue;
+                }
+                drawBox(pose, vc, x0, y0, z0, x1, y1, z1, 0x3038BDF8);
+                float surfBottom = Math.max(y0, y1 - 0.045f);
+                drawBox(pose, vc, x0 + 0.005f, surfBottom, z0 + 0.005f, x1 - 0.005f, y1 + 0.002f, z1 - 0.005f, 0x587DD3FC);
+
+                float spanX = Math.max(0.2f, (x1 - x0) - 0.24f);
+                float spanZ = Math.max(0.2f, (z1 - z0) - 0.24f);
+                float fluidH = y1 - y0;
+                if (fluidH > 0.25f) {
+                    for (int i = 0; i < 12; i++) {
+                        float fx = ((i * 37 + 13) % 100) / 100.0f;
+                        float fz = ((i * 53 + 29) % 100) / 100.0f;
+                        float rise = (bubblePhase + (i * 0.17f)) % 1.0f;
+                        float bx = x0 + 0.12f + fx * spanX;
+                        float bz = z0 + 0.12f + fz * spanZ;
+                        float by = y0 + 0.06f + rise * (fluidH - 0.14f);
+                        float r = 0.045f;
+                        drawBox(pose, vc, bx - r, by - r, bz - r, bx + r, by + r, bz + r, 0x66BAE6FD);
+                    }
+                }
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void renderCustomLeashes(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        var links = ClientMorphState.activeLeashes();
+        if (links.isEmpty()) return;
+
+        List<float[]> segments = new ArrayList<>();
+        for (var link : links) {
+            Entity holder = level.getEntity(link.holderEntityId());
+            Entity leashed = level.getEntity(link.leashedEntityId());
+            if (holder == null || leashed == null) continue;
+            Vec3 p0 = new Vec3(holder.getX(), holder.getY() + holder.getBbHeight() * 0.55, holder.getZ());
+            Vec3 p1 = new Vec3(leashed.getX(), leashed.getY() + leashed.getBbHeight() * 0.62, leashed.getZ());
+            double dist = p0.distanceTo(p1);
+            double sag = Math.min(0.85, Math.max(0.08, (6.5 - dist) * 0.14));
+            int steps = 14;
+            for (int i = 0; i <= steps; i++) {
+                float u = i / (float) steps;
+                double x = p0.x + (p1.x - p0.x) * u;
+                double y = p0.y + (p1.y - p0.y) * u - Math.sin(u * Math.PI) * sag;
+                double z = p0.z + (p1.z - p0.z) * u;
+                segments.add(new float[]{(float) x, (float) y, (float) z, (i & 1)});
+            }
+        }
+        if (segments.isEmpty()) return;
+
+        poseStack.pushPose();
+        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            for (float[] seg : segments) {
+                float r = 0.036f;
+                int color = seg[3] > 0.5f ? 0xFF9C7248 : 0xFF7A5632;
+                drawBox(pose, vc, seg[0] - r, seg[1] - r, seg[2] - r, seg[0] + r, seg[1] + r, seg[2] + r, color);
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void renderFallbackCustomRig(Minecraft mc, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        if (mc.player == null || !ClientMorphState.isInsideChamber()) {
+            return;
+        }
+        MorphPhase phase = ClientMorphState.phase();
+        if (!ClientMorphState.isRestrained() && phase != MorphPhase.STABILIZING) {
+            return;
+        }
+        var shape = PlayerShape.getCurrentShape(mc.player);
+        if (shape == null) {
+            return;
+        }
+        if (System.currentTimeMillis() - MobMorphRigLayer.lastPlayerRigRenderMs() < 120L) {
+            return;
+        }
+        float helmetP = ClientMorphState.helmetProgress();
+        float wristP = ClientMorphState.wristRestraintProgress();
+        float ankleP = ClientMorphState.ankleRestraintProgress();
+        if (helmetP <= 0.01f && wristP <= 0.05f && ankleP <= 0.05f) {
+            return;
+        }
+        int ticks = ClientMorphState.elapsedTicks();
+        boolean injecting = phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH;
+        float pulsePos = (ticks % 20) / 20.0f;
+        float bbH = Math.max(0.45f, Math.min(3.2f, Math.max(shape.getBbHeight(), mc.player.getBbHeight())));
+        float bbW = Math.max(0.35f, Math.min(1.6f, Math.max(shape.getBbWidth(), mc.player.getBbWidth())));
+        float headHalf = Math.max(0.22f, Math.min(0.42f, bbW * 0.54f));
+        float headTopY = 1.50f - bbH - 0.04f;
+        float headH = Math.max(0.30f, Math.min(0.58f, bbH * 0.44f));
+        float halfW = Math.max(0.22f, bbW * 0.56f);
+        float upperArmY = 1.50f - bbH * 0.56f;
+        float lowerArmY = 1.50f - bbH * 0.18f;
+        double helmetWorldY = ClientMorphState.helmetY();
+        float relHelmet = helmetWorldY > 0.0
+                ? (float) (helmetWorldY - mc.player.getY())
+                : 2.6f;
+        float ceilingY = Math.min(headTopY - 0.35f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f));
+        float bodyRot = mc.player.yBodyRot;
+
+        poseStack.pushPose();
+        poseStack.translate(mc.player.getX() - cam.x, mc.player.getY() - cam.y, mc.player.getZ() - cam.z);
+        poseStack.mulPose(new org.joml.Matrix4f().rotate(Axis.YP.rotationDegrees(180.0f - bodyRot)));
+        poseStack.scale(-1.0f, -1.0f, 1.0f);
+        poseStack.translate(0.0f, -1.501f, 0.0f);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            if (helmetP > 0.01f) {
+                float dropSpan = Math.max(0.85f, headTopY - ceilingY);
+                float dropOffset = (1.0f - helmetP) * dropSpan;
+                float top = headTopY - dropOffset;
+                float bot = top + headH;
+                float rim = Math.max(0.045f, Math.min(0.08f, headH * 0.16f));
+                BioSpliceMorphLayer.drawBox(pose, vc, -headHalf, top, -headHalf, headHalf, top + rim, headHalf, 0xEE111827);
+                BioSpliceMorphLayer.drawBox(pose, vc, -headHalf, bot - rim, -headHalf, headHalf, bot, headHalf, 0xEE111827);
+                BioSpliceMorphLayer.drawBox(pose, vc, -headHalf + 0.01f, top + rim, -headHalf + 0.01f, headHalf - 0.01f, bot - rim, headHalf - 0.01f, 0x8822D3EE);
+                BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, ceilingY, 0.0f, 0.0f, top + 0.02f, 0.0f, 0.045f, 0xCC1E293B);
+                if (injecting) {
+                    float t0 = pulsePos;
+                    float t1 = Math.min(1.0f, t0 + 0.14f);
+                    float py0 = ceilingY + (top - ceilingY) * t0;
+                    float py1 = ceilingY + (top - ceilingY) * t1;
+                    BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, py0, 0.0f, 0.0f, py1, 0.0f, 0.062f, 0xEE38BDF8);
+                }
+            }
+            if (wristP > 0.05f || ankleP > 0.05f) {
+                List<float[]> activeTargets = new ArrayList<>();
+                if (wristP > 0.05f) {
+                    activeTargets.add(new float[]{-halfW, upperArmY, 0.0f, wristP});
+                    activeTargets.add(new float[]{halfW, upperArmY, 0.0f, wristP});
+                }
+                if (ankleP > 0.05f) {
+                    activeTargets.add(new float[]{-halfW * 0.85f, lowerArmY, 0.0f, ankleP});
+                    activeTargets.add(new float[]{halfW * 0.85f, lowerArmY, 0.0f, ankleP});
+                }
+                float armP = Math.max(wristP, ankleP);
+                BioSpliceMorphLayer.renderConnectedArms(mc, mc.player, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, pose, vc);
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static int resolvePipeColor(Level level, BlockPos pos) {
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        queue.add(pos);
+        visited.add(pos);
+        int inspected = 0;
+        int fallbackColor = 0;
+        while (!queue.isEmpty() && inspected < 18) {
+            BlockPos cur = queue.poll();
+            inspected++;
+            for (Direction d : Direction.values()) {
+                BlockPos next = cur.relative(d);
+                if (!visited.add(next)) {
+                    continue;
+                }
+                var be = level.getBlockEntity(next);
+                if (be instanceof BloodExtractorBlockEntity) {
+                    return 0xEEEF4444;
+                }
+                if (fallbackColor == 0) {
+                    if (be instanceof BioIntakePortBlockEntity grinder && !grinder.getDisplayBuffer().isEmpty()) {
+                        fallbackColor = (grinder.getLiquidColor() & 0x00FFFFFF) | 0xDD000000;
+                    } else if (be instanceof DnaAnalyzerBlockEntity analyzer && analyzer.hasVial()) {
+                        fallbackColor = (analyzer.liquidColor() & 0x00FFFFFF) | 0xDD000000;
+                    }
+                }
+                if (level.getBlockState(next).getBlock() instanceof BioPipeBlock) {
+                    queue.add(next);
+                }
+            }
+        }
+        return fallbackColor != 0 ? fallbackColor : 0xCC38BDF8;
+    }
+
+    private static boolean matches(BlockState state, char code) {
+        Block b = state.getBlock();
+        return switch (code) {
+            case 'C', 'G' -> b instanceof LabCasingBlock
+                    || b instanceof ContainmentGlassBlock
+                    || b instanceof AirlockDoorBlock
+                    || b instanceof TransformationPodBlock
+                    || b instanceof BioPipeBlock
+                    || b instanceof LabMonitorBlock;
+            case 'D' -> b instanceof AirlockDoorBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock;
+            case 'O' -> b instanceof TransformationPodBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock;
+            case 'A' -> b instanceof RestraintArmBlock;
+            case 'H' -> b instanceof StasisHelmetRigBlock;
+            case 'P' -> b instanceof BioPipeBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock;
+            case 'U' -> b instanceof BioFluidPumpBlock;
+            case 'E' -> b instanceof DnaAnalyzerBlock;
+            case 'B' -> b instanceof BioIntakePortBlock;
+            case 'S' -> b instanceof DnaSplicerBlock;
+            case 'V' -> b instanceof VialPurifierBlock;
+            case 'X' -> b instanceof BloodExtractorBlock;
+            case 'F' -> b instanceof CryoFreezerBlock;
+            case 'M' -> b instanceof LabMonitorBlock;
+            case 'K' -> b instanceof BioConveyorControllerBlock;
+            case 'R' -> b instanceof DissolutionBoothCoreBlock;
+            case 'T' -> b instanceof BioConveyorBeltBlock;
+            case 'I' -> b instanceof BioIntakeGateBlock;
+            case 'L' -> b instanceof BioEmitterArmBlock;
+            case 'W' -> state.is(Blocks.WATER);
+            case '_' -> state.isAir();
+            default -> true;
+        };
+    }
+
+    private static int colorForCode(char code) {
+        return switch (code) {
+            case 'C' -> 0x38BDF8;
+            case 'G' -> 0x67E8F9;
+            case 'D' -> 0x4ADE80;
+            case 'O', 'B', 'K' -> 0xFACC15;
+            case 'A', 'H', 'L' -> 0xC084FC;
+            case 'R' -> 0xF43F5E;
+            case 'T', 'I' -> 0x34D399;
+            case 'W', 'U' -> 0x0EA5E9;
+            case '_' -> 0x22D3EE;
+            default -> 0x7DD3FC;
+        };
+    }
+
+    private static String labelForCode(char code) {
+        return switch (code) {
+            case 'C' -> "Bio-Lab Casing (or Glass)";
+            case 'G' -> "Containment Glass (or Casing)";
+            case 'D' -> "Containment Airlock Door";
+            case 'O' -> "Pod Controller";
+            case 'A' -> "Robotic Restraint Arm";
+            case 'H' -> "Stasis Helmet Rig";
+            case 'P' -> "Bio-Fluid Pipe";
+            case 'U' -> "Bio-Fluid Pump";
+            case 'E' -> "DNA Extractor";
+            case 'B' -> "Bio-Grinder Press";
+            case 'S' -> "DNA Fusion Splicer";
+            case 'V' -> "Vial Purifier";
+            case 'X' -> "Blood Extractor Station";
+            case 'F' -> "Cryo-Freezer";
+            case 'M' -> "Lab Console Monitor";
+            case 'K' -> "Bio-Conveyor Controller";
+            case 'R' -> "Dissolution Booth Core";
+            case 'T' -> "Bio-Conveyor Belt";
+            case 'I' -> "Bio-Intake Gate";
+            case 'L' -> "Bio-Emitter Arm";
+            case 'W' -> "Water Source";
+            case '_' -> "Keep Open Air Gap!";
+            default -> "Lab Block";
+        };
+    }
+
+    private static void drawBox(PoseStack.Pose pose, VertexConsumer vc, float x0, float y0, float z0, float x1, float y1, float z1, int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        quad(pose, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a, 0, 0, 1);
+        quad(pose, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, r, g, b, a, 0, 0, -1);
+        quad(pose, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a, -1, 0, 0);
+        quad(pose, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a, 1, 0, 0);
+        quad(pose, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a, 0, 1, 0);
+        quad(pose, vc, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, a, 0, -1, 0);
+    }
+
+    private static void quad(
+            PoseStack.Pose pose, VertexConsumer vc,
+            float x0, float y0, float z0,
+            float x1, float y1, float z1,
+            float x2, float y2, float z2,
+            float x3, float y3, float z3,
+            int r, int g, int b, int a,
+            float nx, float ny, float nz
+    ) {
+        int light = 0xF000F0;
+        vc.addVertex(pose, x0, y0, z0).setColor(r, g, b, a).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x1, y1, z1).setColor(r, g, b, a).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x2, y2, z2).setColor(r, g, b, a).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x3, y3, z3).setColor(r, g, b, a).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+    }
+
+    private record GhostCell(int dx, int dy, int dz, char code) {}
+    private record GhostRender(BlockPos pos, int argb, boolean isAirGap) {}
+    private record PipePulse(float x, float y, float z, int argb) {}
+    private record ChamberFluidRender(net.minecraft.world.phys.AABB bounds, float fill) {}
+}

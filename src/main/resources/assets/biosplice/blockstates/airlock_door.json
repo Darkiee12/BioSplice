@@ -1,0 +1,129 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "open": "false"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_closed"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true",
+        "part": "single|left"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_left"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "open": "true",
+        "part": "right"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_right"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "false"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_closed",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true",
+        "part": "single|left"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_left",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "open": "true",
+        "part": "right"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_right",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "false"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_closed",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true",
+        "part": "single|left"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_left",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "open": "true",
+        "part": "right"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_right",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "false"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_closed",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true",
+        "part": "single|left"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_left",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "open": "true",
+        "part": "right"
+      },
+      "apply": {
+        "model": "biosplice:block/airlock_door_open_right",
+        "y": 270
+      }
+    }
+  ]
+}

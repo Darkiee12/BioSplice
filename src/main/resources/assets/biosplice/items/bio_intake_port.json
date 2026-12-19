@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "biosplice:block/bio_intake_port"
+  }
+}

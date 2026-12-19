@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CCC",
+    "CGC",
+    "CRC"
+  ],
+  "key": {
+    "C": "biosplice:lab_casing",
+    "G": "minecraft:blue_ice",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "biosplice:cryo_freezer",
+    "count": 1
+  }
+}

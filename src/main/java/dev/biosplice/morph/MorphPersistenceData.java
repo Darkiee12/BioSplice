@@ -1,0 +1,77 @@
+package dev.biosplice.morph;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.registry.BioSpliceRegistries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+public final class MorphPersistenceData extends SavedData {
+    public record SavedMorph(
+            DnaVialComponent targetDna,
+            int purity,
+            boolean isCurrentlyBaby,
+            int morphedTicks,
+            String copperWeatherState,
+            boolean copperWaxed,
+            long nextWeatheringTick
+    ) {
+        public static final Codec<SavedMorph> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                DnaVialComponent.CODEC.fieldOf("target_dna").forGetter(SavedMorph::targetDna),
+                Codec.INT.optionalFieldOf("purity", 100).forGetter(SavedMorph::purity),
+                Codec.BOOL.optionalFieldOf("is_currently_baby", false).forGetter(SavedMorph::isCurrentlyBaby),
+                Codec.INT.optionalFieldOf("morphed_ticks", 0).forGetter(SavedMorph::morphedTicks),
+                Codec.STRING.optionalFieldOf("copper_weather_state", "unaffected").forGetter(SavedMorph::copperWeatherState),
+                Codec.BOOL.optionalFieldOf("copper_waxed", false).forGetter(SavedMorph::copperWaxed),
+                Codec.LONG.optionalFieldOf("next_weathering_tick", -1L).forGetter(SavedMorph::nextWeatheringTick)
+        ).apply(instance, SavedMorph::new));
+    }
+
+    public static final Codec<MorphPersistenceData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.unboundedMap(Codec.STRING, SavedMorph.CODEC)
+                    .optionalFieldOf("players", Map.of())
+                    .forGetter(d -> d.players)
+    ).apply(instance, MorphPersistenceData::new));
+
+    public static final SavedDataType<MorphPersistenceData> TYPE = new SavedDataType<>(
+            BioSpliceRegistries.id("morph_state"),
+            MorphPersistenceData::new,
+            CODEC,
+            null
+    );
+
+    private final Map<String, SavedMorph> players;
+
+    public MorphPersistenceData() {
+        this.players = new HashMap<>();
+    }
+
+    private MorphPersistenceData(Map<String, SavedMorph> loaded) {
+        this.players = new HashMap<>(loaded);
+    }
+
+    public static MorphPersistenceData get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
+    }
+
+    public SavedMorph getMorph(UUID playerId) {
+        return players.get(playerId.toString());
+    }
+
+    public void setMorph(UUID playerId, SavedMorph morph) {
+        players.put(playerId.toString(), morph);
+        setDirty();
+    }
+
+    public void clearMorph(UUID playerId) {
+        if (players.remove(playerId.toString()) != null) {
+            setDirty();
+        }
+    }
+}

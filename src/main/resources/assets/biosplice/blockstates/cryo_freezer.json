@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/cryo_freezer"
+    },
+    "facing=east": {
+      "model": "biosplice:block/cryo_freezer",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/cryo_freezer",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/cryo_freezer",
+      "y": 270
+    }
+  }
+}

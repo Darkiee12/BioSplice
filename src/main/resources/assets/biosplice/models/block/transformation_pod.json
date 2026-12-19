@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "biosplice:block/lab_casing",
+    "front": "biosplice:block/pod_controller",
+    "side": "biosplice:block/lab_casing"
+  }
+}

@@ -1,0 +1,793 @@
+package dev.biosplice.block;
+
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.menu.PodControllerMenu;
+import dev.biosplice.morph.MorphInteractionManager;
+import dev.biosplice.morph.MorphManager;
+import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.registry.BioSpliceRegistries;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.NonNullList;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Container;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class TransformationPodBlockEntity extends BlockEntity implements Container, MenuProvider {
+    private static final Set<BlockPos> ACTIVE_FLUID_PODS = ConcurrentHashMap.newKeySet();
+
+    private static final String[] STATUS_LABELS = {
+            "Standby",
+            "Ready",
+            "Insert Spliced Vial",
+            "Need Air Chamber",
+            "Chamber Too Large",
+            "Wall Gap Detected",
+            "Need Airlock Door",
+            "No Water Pump",
+            "Engaging Restraints",
+            "Injecting",
+            "Transforming",
+            "Neural Remap",
+            "Stabilizing",
+            "No Subject Inside",
+            "DNA Mismatch",
+            "Need 4 Restraint Arms",
+            "Need Helmet Rig",
+            "Remove Armor",
+            "Remove Saddle",
+            "Remove Wolf Armor",
+            "Remove Horse Armor",
+            "Empty Saddlebag",
+            "Dismount / Unleash"
+    };
+
+    private final NonNullList<ItemStack> slots = NonNullList.withSize(1, ItemStack.EMPTY);
+    private SplicedVialComponent splicedVial;
+    private MorphPhase activePhase = MorphPhase.IDLE;
+    private int activeElapsedTicks;
+    private int activeTotalTicks = MorphPhase.TOTAL_DURATION_TICKS;
+    private String statusText = "STANDBY";
+    private int statusCode = 0;
+    private AABB activeChamberBounds;
+    private float fluidFillLevel = 0.0f;
+
+    public static Set<BlockPos> activeFluidPods() {
+        return Collections.unmodifiableSet(ACTIVE_FLUID_PODS);
+    }
+
+    public static void clearActiveFluidPods() {
+        ACTIVE_FLUID_PODS.clear();
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        ACTIVE_FLUID_PODS.remove(this.worldPosition);
+    }
+
+    private final ContainerData data = new ContainerData() {
+        @Override
+        public int get(int index) {
+            return switch (index) {
+                case 0 -> activePhase.ordinal();
+                case 1 -> Math.min(100, (int) Math.round((activeElapsedTicks * 100.0) / Math.max(1, activeTotalTicks)));
+                case 2 -> loadedPurity();
+                case 3 -> Math.round(connectedPumpRatio() * 100.0f);
+                case 4 -> statusCode;
+                case 5 -> validateChamberDetailed().layout() != null ? 1 : 0;
+                case 6 -> worldPosition.getX();
+                case 7 -> worldPosition.getY();
+                case 8 -> worldPosition.getZ();
+                default -> 0;
+            };
+        }
+
+        @Override public void set(int index, int value) {}
+        @Override public int getCount() { return 9; }
+    };
+
+    public TransformationPodBlockEntity(BlockPos pos, BlockState state) {
+        super(BioSpliceRegistries.TRANSFORMATION_POD_BE, pos, state);
+    }
+
+    public static String statusFromCode(int code) {
+        if (code < 0 || code >= STATUS_LABELS.length) return "STANDBY";
+        return STATUS_LABELS[code];
+    }
+
+    public static boolean isValidSplicedStack(ItemStack stack) {
+        if (!stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL)) return false;
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        return comp != null && comp.source().isValid() && comp.target().isValid();
+    }
+
+    private void syncFromSlot() {
+        ItemStack s = slots.get(0);
+        this.splicedVial = isValidSplicedStack(s) ? s.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT) : null;
+        if (this.activePhase == MorphPhase.IDLE) {
+            if (this.splicedVial != null) {
+                this.statusText = "READY";
+                this.statusCode = 1;
+            } else {
+                this.statusText = "STANDBY";
+                this.statusCode = 0;
+            }
+        }
+        setChanged();
+        if (this.level != null) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+        }
+    }
+
+    private void rebuildSlot() {
+        if (this.splicedVial != null) {
+            ItemStack s = new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL);
+            s.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, this.splicedVial);
+            this.slots.set(0, s);
+        } else {
+            this.slots.set(0, ItemStack.EMPTY);
+        }
+    }
+
+    public boolean loadVial(ServerPlayer player, ItemStack stack) {
+        if (this.activePhase != MorphPhase.IDLE || this.splicedVial != null) return false;
+        if (!isValidSplicedStack(stack)) return false;
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        if (comp == null) return false;
+        this.slots.set(0, stack.split(1));
+        syncFromSlot();
+        if (this.level != null) {
+            this.level.playSound(null, this.worldPosition, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.7f, 1.5f);
+        }
+        return true;
+    }
+
+    public ItemStack ejectLastVial() {
+        if (this.activePhase != MorphPhase.IDLE || this.slots.get(0).isEmpty()) return ItemStack.EMPTY;
+        ItemStack out = this.slots.get(0).copy();
+        this.slots.set(0, ItemStack.EMPTY);
+        syncFromSlot();
+        if (this.level != null) {
+            this.level.playSound(null, this.worldPosition, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.6f, 1.4f);
+        }
+        return out;
+    }
+
+    public void startFromRedstone() {
+        if (!(this.level instanceof ServerLevel sl) || this.activePhase != MorphPhase.IDLE || this.splicedVial == null) {
+            return;
+        }
+        ValidationResult validation = validateChamberDetailed();
+        if (validation.layout() == null) {
+            return;
+        }
+        ServerPlayer subject = findSubjectInside(sl, validation.layout());
+        if (subject != null) {
+            startSequence(subject);
+            return;
+        }
+        LivingEntity mobSubject = findMobSubjectInside(sl, validation.layout());
+        if (mobSubject != null) {
+            startSequence(null);
+        }
+    }
+
+    public boolean startSequence(ServerPlayer operator) {
+        if (!(this.level instanceof ServerLevel sl)) return false;
+        if (this.activePhase != MorphPhase.IDLE) {
+            if (operator != null && MorphManager.tryAbort(operator)) {
+                return true;
+            }
+            return MorphManager.tryAbortAtPod(sl, this.worldPosition);
+        }
+        if (this.splicedVial == null) {
+            failStart("NEED SPLICED VIAL", 2, 0.6f);
+            return false;
+        }
+        ValidationResult validation = validateChamberDetailed();
+        if (validation.layout() == null) {
+            failStart(validation.errorText(), validation.errorCode(), 0.5f);
+            return false;
+        }
+        ChamberLayout chamber = validation.layout();
+        ServerPlayer subject = findSubjectInside(sl, chamber);
+        if (subject == null) {
+            LivingEntity mobSubject = findMobSubjectInside(sl, chamber);
+            if (mobSubject == null) {
+                failStart("NO SUBJECT INSIDE", 13, 0.55f);
+                return false;
+            }
+            return startMobSequence(sl, mobSubject, chamber);
+        }
+        if (!matchesSubjectDna(subject, this.splicedVial.source())) {
+            failStart("DNA MISMATCH", 14, 0.45f);
+            return false;
+        }
+        if (hasPlayerArmorEquipped(subject)) {
+            failStart("REMOVE ARMOR", 17, 0.5f);
+            return false;
+        }
+        if (MorphInteractionManager.hasEquippedBodyArmor(subject.getUUID())) {
+            if (MorphInteractionManager.hasWolfArmor(subject.getUUID())) {
+                failStart("REMOVE WOLF ARMOR", 19, 0.5f);
+            } else {
+                failStart("REMOVE HORSE ARMOR", 20, 0.5f);
+            }
+            return false;
+        }
+        if (MorphInteractionManager.hasEquippedSaddle(subject.getUUID())) {
+            failStart("REMOVE SADDLE", 18, 0.5f);
+            return false;
+        }
+        if (MorphInteractionManager.hasNonEmptySaddlebag(subject.getUUID())) {
+            failStart("EMPTY SADDLEBAG", 21, 0.5f);
+            return false;
+        }
+        if (MorphInteractionManager.isLeashed(subject.getUUID())
+                || !subject.getPassengers().isEmpty()
+                || subject.isPassenger()) {
+            failStart("DISMOUNT / UNLEASH", 22, 0.5f);
+            return false;
+        }
+        BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
+        if (pump == null || !pump.consumeWater(1)) {
+            failStart("NO WATER PUMP", 7, 0.7f);
+            return false;
+        }
+        int effectivePurity = this.splicedVial.combinedPurity(this.level.getGameTime());
+        boolean started = MorphManager.startPodSequence(
+                subject,
+                this.worldPosition,
+                chamber,
+                this.splicedVial.source(),
+                this.splicedVial.target(),
+                effectivePurity
+        );
+        if (started) {
+            this.activePhase = MorphPhase.LOCKING;
+            this.activeElapsedTicks = 0;
+            this.activeChamberBounds = chamber.interiorBounds();
+            this.fluidFillLevel = 0.02f;
+            this.statusText = "LOCKING";
+            this.statusCode = 8;
+            setChanged();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+        }
+        return started;
+    }
+
+    private boolean startMobSequence(ServerLevel sl, LivingEntity mobSubject, ChamberLayout chamber) {
+        if (!matchesMobSubjectDna(mobSubject, this.splicedVial.source())) {
+            failStart("DNA MISMATCH", 14, 0.45f);
+            return false;
+        }
+        if (this.splicedVial.target().isHuman()) {
+            failStart("MOBS CANNOT TURN HUMAN", 14, 0.45f);
+            return false;
+        }
+        if ((mobSubject instanceof Mob mob && mob.isLeashed())
+                || !mobSubject.getPassengers().isEmpty()
+                || mobSubject.isPassenger()) {
+            failStart("DISMOUNT / UNLEASH", 22, 0.5f);
+            return false;
+        }
+        BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
+        if (pump == null || !pump.consumeWater(1)) {
+            failStart("NO WATER PUMP", 7, 0.7f);
+            return false;
+        }
+        int effectivePurity = this.splicedVial.combinedPurity(this.level.getGameTime());
+        boolean started = MorphManager.startMobPodSequence(
+                sl,
+                mobSubject,
+                this.worldPosition,
+                chamber,
+                this.splicedVial.source(),
+                this.splicedVial.target(),
+                effectivePurity
+        );
+        if (started) {
+            this.activePhase = MorphPhase.LOCKING;
+            this.activeElapsedTicks = 0;
+            this.activeChamberBounds = chamber.interiorBounds();
+            this.fluidFillLevel = 0.02f;
+            this.statusText = "LOCKING";
+            this.statusCode = 8;
+            setChanged();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+        }
+        return started;
+    }
+
+    private void failStart(String text, int code, float pitch) {
+        this.statusText = text;
+        this.statusCode = code;
+        if (this.level != null) {
+            this.level.playSound(null, this.worldPosition, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.75f, pitch);
+        }
+        setChanged();
+    }
+
+    private static ServerPlayer findSubjectInside(ServerLevel level, ChamberLayout chamber) {
+        List<ServerPlayer> inside = level.getEntitiesOfClass(ServerPlayer.class, chamber.interiorBounds());
+        return inside.isEmpty() ? null : inside.get(0);
+    }
+
+    private static LivingEntity findMobSubjectInside(ServerLevel level, ChamberLayout chamber) {
+        List<LivingEntity> inside = level.getEntitiesOfClass(
+                LivingEntity.class,
+                chamber.interiorBounds(),
+                e -> !(e instanceof Player) && e.isAlive() && !MorphManager.isMobSubjectActive(e.getUUID())
+        );
+        return inside.isEmpty() ? null : inside.get(0);
+    }
+
+    private static boolean matchesMobSubjectDna(LivingEntity subject, DnaVialComponent expectedSource) {
+        if (expectedSource.isHuman()) {
+            return false;
+        }
+        Identifier currentId = EntityType.getKey(subject.getType());
+        return currentId.equals(expectedSource.mobId());
+    }
+
+    private static boolean hasPlayerArmorEquipped(ServerPlayer subject) {
+        return !subject.getItemBySlot(EquipmentSlot.HEAD).isEmpty()
+                || !subject.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+                || !subject.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
+                || !subject.getItemBySlot(EquipmentSlot.FEET).isEmpty();
+    }
+
+    private static boolean matchesSubjectDna(ServerPlayer subject, DnaVialComponent expectedSource) {
+        LivingEntity currentShape = PlayerShape.getCurrentShape(subject);
+        if (currentShape == null) {
+            return expectedSource.isHuman();
+        }
+        if (expectedSource.isHuman()) {
+            return false;
+        }
+        Identifier currentId = EntityType.getKey(currentShape.getType());
+        return currentId.equals(expectedSource.mobId());
+    }
+
+    public ChamberLayout validateChamber() { return validateChamberDetailed().layout(); }
+
+    public ValidationResult validateChamberDetailed() {
+        if (this.level == null) return new ValidationResult(null, "NEED AIR ROOM", 3);
+        Direction facing = getBlockState().hasProperty(TransformationPodBlock.FACING)
+                ? getBlockState().getValue(TransformationPodBlock.FACING)
+                : Direction.SOUTH;
+
+        List<BlockPos> candidates = new ArrayList<>();
+        candidates.add(this.worldPosition.relative(facing.getOpposite()));
+        candidates.add(this.worldPosition.relative(facing.getOpposite()).above());
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                candidates.add(this.worldPosition.offset(dx, 0, dz));
+                candidates.add(this.worldPosition.offset(dx, 1, dz));
+            }
+        }
+
+        ValidationResult bestError = new ValidationResult(null, "NEED AIR ROOM", 3);
+        Set<BlockPos> triedSeeds = new HashSet<>();
+        for (BlockPos seed : candidates) {
+            if (!triedSeeds.add(seed) || !isInteriorSeed(seed)) continue;
+            ValidationResult attempt = validateFromSeed(seed);
+            if (attempt.layout() != null) return attempt;
+            if (attempt.errorCode() > bestError.errorCode()) bestError = attempt;
+        }
+        return bestError;
+    }
+
+    private boolean isInteriorSeed(BlockPos pos) {
+        BlockState st = this.level.getBlockState(pos);
+        if (st.isAir()) return true;
+        Block b = st.getBlock();
+        return b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock;
+    }
+
+    private boolean canExpandInterior(BlockPos pos, Direction dir) {
+        BlockState st = this.level.getBlockState(pos);
+        if (st.isAir()) return true;
+        Block b = st.getBlock();
+        if (b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock) {
+            Block beyond = this.level.getBlockState(pos.relative(dir)).getBlock();
+            return isSolidShellBlock(beyond);
+        }
+        return false;
+    }
+
+    private static boolean isSolidShellBlock(Block b) {
+        return b instanceof LabCasingBlock
+                || b instanceof ContainmentGlassBlock
+                || b instanceof AirlockDoorBlock
+                || b instanceof TransformationPodBlock
+                || b instanceof LabMonitorBlock
+                || b instanceof BioPipeBlock
+                || b instanceof BioFluidPumpBlock;
+    }
+
+    private ValidationResult validateFromSeed(BlockPos seed) {
+        int minX = seed.getX(), maxX = seed.getX();
+        int minY = seed.getY(), maxY = seed.getY();
+        int minZ = seed.getZ(), maxZ = seed.getZ();
+
+        while (minX > seed.getX() - 10 && canExpandInterior(new BlockPos(minX - 1, seed.getY(), seed.getZ()), Direction.WEST)) minX--;
+        while (maxX < seed.getX() + 10 && canExpandInterior(new BlockPos(maxX + 1, seed.getY(), seed.getZ()), Direction.EAST)) maxX++;
+        while (minZ > seed.getZ() - 10 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), minZ - 1), Direction.NORTH)) minZ--;
+        while (maxZ < seed.getZ() + 10 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), maxZ + 1), Direction.SOUTH)) maxZ++;
+        while (minY > seed.getY() - 10 && canExpandInterior(new BlockPos(seed.getX(), minY - 1, seed.getZ()), Direction.DOWN)) minY--;
+        while (maxY < seed.getY() + 10 && canExpandInterior(new BlockPos(seed.getX(), maxY + 1, seed.getZ()), Direction.UP)) maxY++;
+
+        int innerW = maxX - minX + 1;
+        int innerH = maxY - minY + 1;
+        int innerD = maxZ - minZ + 1;
+        if (innerW < 1 || innerD < 1 || innerH < 2) return new ValidationResult(null, "NEED AIR ROOM", 3);
+        if (innerW > 9 || innerD > 9 || innerH > 9) return new ValidationResult(null, "CHAMBER TOO BIG", 4);
+
+        Set<BlockPos> structure = new HashSet<>();
+        List<BlockPos> doors = new ArrayList<>();
+        List<BlockPos> arms = new ArrayList<>();
+        BlockPos helmetPos = null;
+        boolean foundController = false;
+
+        for (int x = minX - 1; x <= maxX + 1; x++) {
+            for (int y = minY - 1; y <= maxY + 1; y++) {
+                for (int z = minZ - 1; z <= maxZ + 1; z++) {
+                    boolean inside = x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+                    BlockPos p = new BlockPos(x, y, z);
+                    BlockState st = this.level.getBlockState(p);
+                    Block b = st.getBlock();
+                    if (inside) {
+                        if (b instanceof RestraintArmBlock) {
+                            arms.add(p);
+                            structure.add(p);
+                        } else if (b instanceof StasisHelmetRigBlock) {
+                            helmetPos = p;
+                            structure.add(p);
+                        } else if (!st.isAir()) {
+                            return new ValidationResult(null, "Need Air Chamber", 3);
+                        }
+                    } else {
+                        if (!isValidChamberBlock(b)) return new ValidationResult(null, "Wall Gap Detected", 5);
+                        structure.add(p);
+                        if (b instanceof AirlockDoorBlock) doors.add(p);
+                        if (b instanceof RestraintArmBlock) arms.add(p);
+                        if (b instanceof StasisHelmetRigBlock) helmetPos = p;
+                        if (p.equals(this.worldPosition)) foundController = true;
+                    }
+                }
+            }
+        }
+        if (!foundController) return new ValidationResult(null, "Wall Gap Detected", 5);
+        int hwErr = validateHardwareCounts(doors.size(), arms.size(), helmetPos != null);
+        if (hwErr != 0) return new ValidationResult(null, statusFromCode(hwErr), hwErr);
+        Vec3 center = new Vec3((minX + maxX + 1) / 2.0, minY, (minZ + maxZ + 1) / 2.0);
+        AABB bounds = new AABB(minX, minY, minZ, maxX + 1.0, maxY + 1.0, maxZ + 1.0);
+        return new ValidationResult(new ChamberLayout(center, bounds, structure, doors, arms, helmetPos), "Ready", 1);
+    }
+
+    private static boolean isValidChamberBlock(Block b) {
+        return isSolidShellBlock(b)
+                || b instanceof RestraintArmBlock
+                || b instanceof StasisHelmetRigBlock;
+    }
+
+    public BioFluidPumpBlockEntity findConnectedPump(Set<BlockPos> seeds) {
+        if (this.level == null) return null;
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        Set<BlockPos> origins = new HashSet<>(seeds);
+        origins.add(this.worldPosition);
+        visited.addAll(origins);
+        for (BlockPos origin : origins) {
+            for (Direction dir : Direction.values()) {
+                BlockPos next = origin.relative(dir);
+                if (!visited.add(next)) continue;
+                BlockEntity be = this.level.getBlockEntity(next);
+                if (be instanceof BioFluidPumpBlockEntity pump) return pump;
+                if (isPipeConduit(this.level.getBlockState(next).getBlock())) {
+                    queue.add(next);
+                }
+            }
+        }
+        int steps = 0;
+        while (!queue.isEmpty() && steps < 256) {
+            BlockPos cur = queue.poll();
+            steps++;
+            for (Direction dir : Direction.values()) {
+                BlockPos next = cur.relative(dir);
+                if (!visited.add(next)) continue;
+                BlockEntity be = this.level.getBlockEntity(next);
+                if (be instanceof BioFluidPumpBlockEntity pump) return pump;
+                if (isPipeConduit(this.level.getBlockState(next).getBlock())) {
+                    queue.add(next);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPipeConduit(Block b) {
+        return b instanceof BioPipeBlock
+                || b instanceof LabCasingBlock
+                || b instanceof ContainmentGlassBlock
+                || b instanceof LabMonitorBlock
+                || b instanceof BioIntakePortBlock
+                || b instanceof TransformationPodBlock
+                || b instanceof RestraintArmBlock
+                || b instanceof StasisHelmetRigBlock;
+    }
+
+    public float connectedPumpRatio() {
+        ChamberLayout layout = validateChamber();
+        Set<BlockPos> seeds = layout != null ? layout.structureBlocks() : Set.of(this.worldPosition);
+        BioFluidPumpBlockEntity pump = findConnectedPump(seeds);
+        return pump == null ? 0.0f : pump.fillRatio();
+    }
+
+    public static int validateHardwareCounts(int doorCount, int armCount, boolean hasHelmetRig) {
+        return ChamberRules.validateHardwareCounts(doorCount, armCount, hasHelmetRig);
+    }
+
+    public void updateRuntimeState(MorphPhase phase, int elapsedTicks, int totalTicks) {
+        MorphPhase prev = this.activePhase;
+        this.activePhase = phase;
+        this.activeElapsedTicks = elapsedTicks;
+        this.activeTotalTicks = Math.max(1, totalTicks);
+        if (this.activeChamberBounds == null && phase != MorphPhase.IDLE && phase != MorphPhase.FAILED) {
+            ChamberLayout layout = validateChamber();
+            if (layout != null) {
+                this.activeChamberBounds = layout.interiorBounds();
+            }
+        }
+        this.fluidFillLevel = computeFluidFill(phase, elapsedTicks, this.activeTotalTicks);
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED) {
+            this.activeChamberBounds = null;
+            this.fluidFillLevel = 0.0f;
+            ACTIVE_FLUID_PODS.remove(this.worldPosition);
+        }
+        this.statusText = phase.name().replace('_', ' ');
+        this.statusCode = switch (phase) {
+            case LOCKING -> 8;
+            case INJECTING -> 9;
+            case PARTIAL_MORPH -> 10;
+            case NEURAL_LOCK -> 11;
+            case STABILIZING -> 12;
+            default -> 0;
+        };
+        setChanged();
+        if (this.level != null && (prev != phase || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+        }
+    }
+
+    private static float computeFluidFill(MorphPhase phase, int elapsedTicks, int totalTicks) {
+        return switch (phase) {
+            case LOCKING -> Math.max(0.02f, Math.min(1.0f, elapsedTicks / (float) Math.max(1, MorphPhase.lockingEnd(totalTicks))));
+            case INJECTING, PARTIAL_MORPH, NEURAL_LOCK -> 1.0f;
+            case STABILIZING -> {
+                int start = MorphPhase.neuralEnd(totalTicks);
+                float frac = (elapsedTicks - start) / (float) Math.max(1, totalTicks - start);
+                yield Math.max(0.0f, Math.min(1.0f, 1.0f - frac));
+            }
+            default -> 0.0f;
+        };
+    }
+
+    public void consumeVialsAndReset() {
+        ChamberLayout layout = validateChamber();
+        Set<BlockPos> seeds = layout != null ? layout.structureBlocks() : Set.of(this.worldPosition);
+        VialPurifierBlockEntity purifier = findConnectedPurifier(seeds);
+        if (purifier != null) {
+            purifier.acceptDirtyVial(1);
+        }
+        this.splicedVial = null;
+        this.slots.set(0, ItemStack.EMPTY);
+        this.activePhase = MorphPhase.IDLE;
+        this.activeElapsedTicks = 0;
+        this.activeTotalTicks = MorphPhase.TOTAL_DURATION_TICKS;
+        this.activeChamberBounds = null;
+        this.fluidFillLevel = 0.0f;
+        ACTIVE_FLUID_PODS.remove(this.worldPosition);
+        this.statusText = "STANDBY";
+        this.statusCode = 0;
+        setChanged();
+        if (this.level != null) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+        }
+    }
+
+    private VialPurifierBlockEntity findConnectedPurifier(Set<BlockPos> seeds) {
+        if (this.level == null) return null;
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>(seeds);
+        visited.add(this.worldPosition);
+        for (BlockPos origin : new HashSet<>(visited)) {
+            for (Direction dir : Direction.values()) {
+                BlockPos next = origin.relative(dir);
+                if (!visited.add(next)) continue;
+                BlockEntity be = this.level.getBlockEntity(next);
+                if (be instanceof VialPurifierBlockEntity purifier) return purifier;
+                if (isPipeConduit(this.level.getBlockState(next).getBlock())) {
+                    queue.add(next);
+                }
+            }
+        }
+        int steps = 0;
+        while (!queue.isEmpty() && steps < 256) {
+            BlockPos cur = queue.poll();
+            steps++;
+            for (Direction dir : Direction.values()) {
+                BlockPos next = cur.relative(dir);
+                if (!visited.add(next)) continue;
+                BlockEntity be = this.level.getBlockEntity(next);
+                if (be instanceof VialPurifierBlockEntity purifier) return purifier;
+                if (isPipeConduit(this.level.getBlockState(next).getBlock())) {
+                    queue.add(next);
+                }
+            }
+        }
+        return null;
+    }
+
+    public String sourceLabel() { return splicedVial == null ? "EMPTY" : splicedVial.source().displayLabel().toUpperCase(); }
+    public String targetLabel() { return splicedVial == null ? "EMPTY" : splicedVial.target().displayLabel().toUpperCase(); }
+    public String statusText() { return statusText; }
+    public int activeElapsedTicks() { return activeElapsedTicks; }
+    public int loadedPurity() {
+        if (splicedVial == null) return 0;
+        return this.level == null
+                ? Math.min(splicedVial.source().purity(), splicedVial.target().purity())
+                : splicedVial.combinedPurity(this.level.getGameTime());
+    }
+    public boolean hasVial() { return splicedVial != null; }
+    public boolean isRunning() { return activePhase != MorphPhase.IDLE; }
+    public MorphPhase activePhase() { return activePhase; }
+    public float fluidFillLevel() { return fluidFillLevel; }
+    public AABB activeChamberBounds() { return activeChamberBounds; }
+
+    public record ChamberLayout(Vec3 center, AABB interiorBounds, Set<BlockPos> structureBlocks, List<BlockPos> doorBlocks, List<BlockPos> restraintArms, BlockPos helmetRigPos) {}
+    public record ValidationResult(ChamberLayout layout, String errorText, int errorCode) {}
+
+    @Override public Component getDisplayName() { return Component.literal("BioSplice Pod Controller"); }
+    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { rebuildSlot(); return new PodControllerMenu(id, inv, this, this.data); }
+    @Override public int getContainerSize() { return 1; }
+    @Override public boolean isEmpty() { return slots.get(0).isEmpty(); }
+    @Override public ItemStack getItem(int slot) { return slots.get(slot); }
+    @Override public ItemStack removeItem(int slot, int amount) { if (activePhase != MorphPhase.IDLE) return ItemStack.EMPTY; ItemStack o = ContainerHelper.removeItem(slots, slot, amount); if (!o.isEmpty()) syncFromSlot(); return o; }
+    @Override public ItemStack removeItemNoUpdate(int slot) { if (activePhase != MorphPhase.IDLE) return ItemStack.EMPTY; ItemStack o = ContainerHelper.takeItem(slots, slot); syncFromSlot(); return o; }
+    @Override public void setItem(int slot, ItemStack stack) { if (activePhase != MorphPhase.IDLE) return; slots.set(slot, stack); syncFromSlot(); }
+    @Override public boolean stillValid(Player player) { return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0; }
+    @Override public void clearContent() { slots.clear(); syncFromSlot(); }
+
+    @Override
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        output.putBoolean("has_spliced", splicedVial != null);
+        output.putString("status_text", statusText);
+        output.putInt("status_code", statusCode);
+        output.putInt("active_phase", activePhase.ordinal());
+        output.putFloat("fluid_fill", fluidFillLevel);
+        if (activeChamberBounds != null && fluidFillLevel > 0.005f) {
+            output.putBoolean("has_bounds", true);
+            output.putDouble("b_min_x", activeChamberBounds.minX);
+            output.putDouble("b_min_y", activeChamberBounds.minY);
+            output.putDouble("b_min_z", activeChamberBounds.minZ);
+            output.putDouble("b_max_x", activeChamberBounds.maxX);
+            output.putDouble("b_max_y", activeChamberBounds.maxY);
+            output.putDouble("b_max_z", activeChamberBounds.maxZ);
+        } else {
+            output.putBoolean("has_bounds", false);
+        }
+        if (splicedVial != null) {
+            saveDna(output, "src_", splicedVial.source());
+            saveDna(output, "dst_", splicedVial.target());
+        }
+    }
+
+    @Override
+    protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        this.statusText = input.getStringOr("status_text", "STANDBY");
+        this.statusCode = input.getIntOr("status_code", 0);
+        int phaseOrd = input.getIntOr("active_phase", 0);
+        MorphPhase[] phases = MorphPhase.values();
+        this.activePhase = (phaseOrd >= 0 && phaseOrd < phases.length) ? phases[phaseOrd] : MorphPhase.IDLE;
+        this.fluidFillLevel = input.getFloatOr("fluid_fill", 0.0f);
+        if (input.getBooleanOr("has_bounds", false) && this.fluidFillLevel > 0.005f) {
+            this.activeChamberBounds = new AABB(
+                    input.getDoubleOr("b_min_x", 0.0),
+                    input.getDoubleOr("b_min_y", 0.0),
+                    input.getDoubleOr("b_min_z", 0.0),
+                    input.getDoubleOr("b_max_x", 0.0),
+                    input.getDoubleOr("b_max_y", 0.0),
+                    input.getDoubleOr("b_max_z", 0.0)
+            );
+            ACTIVE_FLUID_PODS.add(this.worldPosition.immutable());
+        } else {
+            this.activeChamberBounds = null;
+            ACTIVE_FLUID_PODS.remove(this.worldPosition);
+        }
+        if (input.getBooleanOr("has_spliced", false)) {
+            DnaVialComponent s = loadDna(input, "src_");
+            DnaVialComponent d = loadDna(input, "dst_");
+            this.splicedVial = (s != null && d != null) ? new SplicedVialComponent(s, d) : null;
+        } else {
+            this.splicedVial = null;
+        }
+        rebuildSlot();
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveWithoutMetadata(registries); }
+
+    @Override
+    public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
+
+    private static void saveDna(ValueOutput out, String p, DnaVialComponent c) {
+        out.putString(p + "mob", c.mobId().toString());
+        out.putDouble(p + "units", c.sampleUnits());
+        out.putInt(p + "purity", c.purity());
+        out.putString(p + "var", c.variant());
+        out.putString(p + "owner", c.ownerName());
+        out.putString(p + "stage", c.stage());
+        out.putLong(p + "tick", c.extractedAtTick());
+    }
+
+    private static DnaVialComponent loadDna(ValueInput in, String p) {
+        String raw = in.getStringOr(p + "mob", "");
+        if (raw.isEmpty()) return null;
+        Identifier mob = Identifier.tryParse(raw);
+        if (mob == null || mob.getPath().isEmpty()) return null;
+        DnaVialComponent comp = new DnaVialComponent(
+                mob,
+                in.getDoubleOr(p + "units", 0.0),
+                in.getIntOr(p + "purity", 0),
+                in.getStringOr(p + "var", ""),
+                in.getStringOr(p + "stage", DnaVialComponent.STAGE_ADULT),
+                in.getLongOr(p + "tick", 0L),
+                in.getStringOr(p + "owner", "")
+        );
+        return comp.isValid() ? comp : null;
+    }
+}

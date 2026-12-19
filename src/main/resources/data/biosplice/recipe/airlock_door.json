@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IG",
+    "IG",
+    "IG"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "G": "biosplice:containment_glass"
+  },
+  "result": {
+    "id": "biosplice:airlock_door",
+    "count": 1
+  }
+}

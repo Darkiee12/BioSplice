@@ -1,0 +1,20 @@
+{
+  "replace": false,
+  "values": [
+    "biosplice:lab_casing",
+    "biosplice:containment_glass",
+    "biosplice:airlock_door",
+    "biosplice:restraint_arm",
+    "biosplice:stasis_helmet_rig",
+    "biosplice:bio_pipe",
+    "biosplice:fluid_pump",
+    "biosplice:lab_monitor",
+    "biosplice:bio_intake_port",
+    "biosplice:cryo_freezer",
+    "biosplice:dna_analyzer",
+    "biosplice:dna_splicer",
+    "biosplice:vial_purifier",
+    "biosplice:blood_extractor",
+    "biosplice:transformation_pod"
+  ]
+}

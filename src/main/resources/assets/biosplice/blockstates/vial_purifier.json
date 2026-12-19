@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/vial_purifier"
+    },
+    "facing=east": {
+      "model": "biosplice:block/vial_purifier",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/vial_purifier",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/vial_purifier",
+      "y": 270
+    }
+  }
+}

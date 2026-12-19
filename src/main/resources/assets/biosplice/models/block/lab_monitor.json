@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "biosplice:block/lab_casing",
+    "front": "biosplice:block/lab_monitor",
+    "side": "biosplice:block/lab_casing"
+  }
+}

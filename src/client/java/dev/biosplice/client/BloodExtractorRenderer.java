@@ -1,0 +1,145 @@
+package dev.biosplice.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.biosplice.block.BloodExtractorBlock;
+import dev.biosplice.block.BloodExtractorBlockEntity;
+import org.joml.Matrix4f;
+import dev.biosplice.registry.BioSpliceRegistries;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
+
+public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodExtractorBlockEntity, BloodExtractorRenderer.ExtractorState> {
+    private static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
+
+    public BloodExtractorRenderer(BlockEntityRendererProvider.Context context) {
+    }
+
+    @Override
+    public ExtractorState createRenderState() {
+        return new ExtractorState();
+    }
+
+    @Override
+    public void extractRenderState(
+            BloodExtractorBlockEntity be,
+            ExtractorState state,
+            float partialTicks,
+            Vec3 cameraPos,
+            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+    ) {
+        BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
+        state.hasVial = be.hasVial();
+        state.purity = be.currentPurity();
+        state.locked = be.isLocked();
+        state.facing = be.getBlockState().hasProperty(BloodExtractorBlock.FACING)
+                ? be.getBlockState().getValue(BloodExtractorBlock.FACING)
+                : Direction.NORTH;
+    }
+
+    @Override
+    public void submit(ExtractorState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState cameraState) {
+        poseStack.pushPose();
+        poseStack.translate(0.5, 0.0, 0.5);
+        float yDeg = switch (state.facing) {
+            case SOUTH -> 180.0f;
+            case WEST -> 90.0f;
+            case EAST -> 270.0f;
+            default -> 0.0f;
+        };
+        poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(yDeg)));
+        long now = System.currentTimeMillis();
+        float pulse = state.locked ? (float) Math.abs(Math.sin(now / 220.0)) : 0.0f;
+        float flowT = (now % 520L) / 520.0f;
+
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            drawBox(pose, vc, -0.22f, 0.96f, -0.44f, 0.22f, 1.04f, 0.14f, 0xFF1E293B);
+            drawBox(pose, vc, -0.17f, 1.04f, -0.42f, 0.17f, 1.08f, 0.10f, 0xFF334155);
+            drawBox(pose, vc, -0.23f, 0.98f, -0.44f, -0.20f, 1.02f, 0.14f, 0xCC22D3EE);
+            drawBox(pose, vc, 0.20f, 0.98f, -0.44f, 0.23f, 1.02f, 0.14f, 0xCC22D3EE);
+
+            float clampClose = state.locked ? 0.0f : 0.08f;
+            drawBox(pose, vc, -0.20f - clampClose, 1.06f, -0.34f, -0.15f - clampClose, 1.24f, -0.24f, 0xFF475569);
+            drawBox(pose, vc, 0.15f + clampClose, 1.06f, -0.34f, 0.20f + clampClose, 1.24f, -0.24f, 0xFF475569);
+            drawBox(pose, vc, -0.19f - clampClose, 1.22f, -0.34f, 0.19f + clampClose, 1.27f, -0.24f, state.locked ? 0xEE22D3EE : 0xFF334155);
+
+            drawBox(pose, vc, -0.20f - clampClose, 1.06f, -0.10f, -0.15f - clampClose, 1.24f, 0.00f, 0xFF475569);
+            drawBox(pose, vc, 0.15f + clampClose, 1.06f, -0.10f, 0.20f + clampClose, 1.24f, 0.00f, 0xFF475569);
+            drawBox(pose, vc, -0.19f - clampClose, 1.22f, -0.10f, 0.19f + clampClose, 1.27f, 0.00f, state.locked ? 0xEE22D3EE : 0xFF334155);
+
+            drawBox(pose, vc, -0.07f, 0.98f, 0.18f, 0.07f, 1.38f, 0.32f, 0xFF1E293B);
+            drawBox(pose, vc, -0.05f, 1.32f, -0.18f, 0.05f, 1.42f, 0.24f, 0xFF334155);
+            drawBox(pose, vc, -0.06f, 1.34f, 0.16f, 0.06f, 1.44f, 0.28f, 0xDD22D3EE);
+
+            float drop = state.locked ? 0.12f + pulse * 0.08f : 0.0f;
+            drawBox(pose, vc, -0.055f, 1.22f - drop, -0.22f, 0.055f, 1.40f - drop, -0.11f, 0x66E0F2FE);
+            if (state.locked) {
+                drawBox(pose, vc, -0.038f, 1.23f - drop, -0.205f, 0.038f, 1.36f - drop, -0.125f, 0xEEEF4444);
+            }
+            drawBox(pose, vc, -0.014f, 1.08f - drop, -0.175f, 0.014f, 1.22f - drop, -0.145f, state.locked ? 0xFFEF4444 : 0xFFCBD5E1);
+
+            if (state.locked) {
+                float pz = -0.16f + flowT * 0.44f;
+                drawBox(pose, vc, -0.03f, 1.38f, pz, 0.03f, 1.44f, pz + 0.09f, 0xFFEF4444);
+            }
+
+            if (state.hasVial) {
+                drawBox(pose, vc, -0.12f, 1.02f, 0.26f, 0.12f, 1.06f, 0.48f, 0xFF1E293B);
+                if (state.purity > 0) {
+                    float fillRatio = Math.max(0.06f, Math.min(1.0f, state.purity / 100.0f));
+                    float liquidTop = 1.08f + fillRatio * 0.40f;
+                    drawBox(pose, vc, -0.075f, 1.08f, 0.295f, 0.075f, liquidTop, 0.445f, 0xEEEF4444);
+                }
+                drawBox(pose, vc, -0.095f, 1.06f, 0.275f, 0.095f, 1.52f, 0.465f, 0x55E0F2FE);
+                drawBox(pose, vc, -0.055f, 1.52f, 0.315f, 0.055f, 1.59f, 0.425f, 0xFF64748B);
+                drawBox(pose, vc, -0.075f, 1.59f, 0.295f, 0.075f, 1.64f, 0.445f, 0xFF94A3B8);
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void drawBox(PoseStack.Pose pose, VertexConsumer vc, float x0, float y0, float z0, float x1, float y1, float z1, int argb) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        quad(pose, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a, 0, 0, 1);
+        quad(pose, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, r, g, b, a, 0, 0, -1);
+        quad(pose, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a, -1, 0, 0);
+        quad(pose, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a, 1, 0, 0);
+        quad(pose, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a, 0, 1, 0);
+        quad(pose, vc, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, a, 0, -1, 0);
+    }
+
+    private static void quad(
+            PoseStack.Pose pose, VertexConsumer vc,
+            float x0, float y0, float z0,
+            float x1, float y1, float z1,
+            float x2, float y2, float z2,
+            float x3, float y3, float z3,
+            int r, int g, int b, int a,
+            float nx, float ny, float nz
+    ) {
+        int light = 0xF000F0;
+        vc.addVertex(pose, x0, y0, z0).setColor(r, g, b, a).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x1, y1, z1).setColor(r, g, b, a).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x2, y2, z2).setColor(r, g, b, a).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x3, y3, z3).setColor(r, g, b, a).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+    }
+
+    public static final class ExtractorState extends BlockEntityRenderState {
+        boolean hasVial;
+        int purity;
+        boolean locked;
+        Direction facing = Direction.NORTH;
+    }
+}

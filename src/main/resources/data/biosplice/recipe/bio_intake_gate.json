@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ICI",
+    "I I",
+    "RCR"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "biosplice:lab_casing",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "biosplice:bio_intake_gate",
+    "count": 1
+  }
+}
