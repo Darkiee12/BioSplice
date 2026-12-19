@@ -50,6 +50,7 @@ public class ContainmentGlassBlock extends Block {
         BlockState neighbor = level.getBlockState(neighborPos);
         Block b = neighbor.getBlock();
         return b instanceof ContainmentGlassBlock
+                || b instanceof ContainmentGlassCubeBlock
                 || b instanceof LabCasingBlock
                 || b instanceof AirlockDoorBlock
                 || b instanceof TransformationPodBlock

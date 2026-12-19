@@ -4,11 +4,13 @@ import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -60,14 +62,33 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             return true;
         }
         BlockPos center = player.blockPosition();
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dy = -1; dy <= 2; dy++) {
-                for (int dz = -2; dz <= 2; dz++) {
+        BloodExtractorBlockEntity nearest = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dz = -3; dz <= 3; dz++) {
                     BlockPos p = center.offset(dx, dy, dz);
                     if (player.level().getBlockEntity(p) instanceof BloodExtractorBlockEntity be) {
-                        if (be.engagePlayer(player)) {
-                            return true;
+                        double dSq = p.distSqr(center);
+                        if (dSq < bestDistSq) {
+                            bestDistSq = dSq;
+                            nearest = be;
                         }
+                    }
+                }
+            }
+        }
+        if (nearest != null) {
+            return nearest.engagePlayer(player);
+        }
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dy = -2; dy <= 3; dy++) {
+                for (int dz = -6; dz <= 6; dz++) {
+                    BlockPos p = center.offset(dx, dy, dz);
+                    if (player.level().getBlockEntity(p) instanceof BloodExtractorBlockEntity) {
+                        player.sendSystemMessage(Component.literal("[BioSplice] Move closer to the Blood Extractor Station and press [V].")
+                                .withStyle(ChatFormatting.YELLOW));
+                        return false;
                     }
                 }
             }
@@ -115,15 +136,25 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     public boolean engagePlayer(ServerPlayer player) {
         if (this.lockedPlayerId != null) {
+            player.sendSystemMessage(Component.literal("[BioSplice] Blood Extractor Station is currently in use.")
+                    .withStyle(ChatFormatting.YELLOW));
             return false;
         }
         DnaAnalyzerBlockEntity pipedAnalyzer = findConnectedAnalyzer();
         if (this.vialSlot.isEmpty() && pipedAnalyzer == null) {
-            return false;
+            ItemStack main = player.getMainHandItem();
+            ItemStack off = player.getOffhandItem();
+            if (!insertOrExtractVial(player, main) && !insertOrExtractVial(player, off)) {
+                player.sendSystemMessage(Component.literal("[BioSplice] Load an Empty Bio-Vial into the Blood Extractor (Right-Click with Empty Bio-Vial) or pipe it to a DNA Extractor first!")
+                        .withStyle(ChatFormatting.YELLOW));
+                return false;
+            }
         }
         if (pipedAnalyzer == null && this.vialSlot.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent comp = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (comp != null && comp.isHuman() && !comp.variant().isEmpty() && !comp.variant().equals(player.getUUID().toString())) {
+                player.sendSystemMessage(Component.literal("[BioSplice] Blood Extractor holds another player's DNA vial — Right-Click to remove it first.")
+                        .withStyle(ChatFormatting.YELLOW));
                 return false;
             }
         }

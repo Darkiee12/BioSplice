@@ -459,6 +459,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     private static boolean isSolidShellBlock(Block b) {
         return b instanceof LabCasingBlock
                 || b instanceof ContainmentGlassBlock
+                || b instanceof ContainmentGlassCubeBlock
                 || b instanceof AirlockDoorBlock
                 || b instanceof TransformationPodBlock
                 || b instanceof LabMonitorBlock
@@ -571,6 +572,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         return b instanceof BioPipeBlock
                 || b instanceof LabCasingBlock
                 || b instanceof ContainmentGlassBlock
+                || b instanceof ContainmentGlassCubeBlock
                 || b instanceof LabMonitorBlock
                 || b instanceof BioIntakePortBlock
                 || b instanceof TransformationPodBlock

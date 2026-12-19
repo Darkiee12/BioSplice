@@ -15,13 +15,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class BioFusionLayoutTest {
     @Test
-    void validatesTwinBay7x4x3WithOverheadConduitArch() {
+    void validatesSpacious9x5x5TwinBayFromFrontCenterController() {
         Direction front = Direction.SOUTH;
         Direction back = front.getOpposite();
         Direction left = front.getCounterClockWise();
         Direction right = front.getClockWise();
-        BlockPos controller = new BlockPos(10, 65, 10);
-        BlockPos coreFloor = controller.below().relative(right, 2).relative(back, 2);
+        BlockPos controller = new BlockPos(10, 64, 13);
+        BlockPos coreFloor = controller.relative(back, 3);
 
         Map<BlockPos, BlockKind> world = buildValidFusionChamber(coreFloor, front, back, left, right);
         LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
@@ -40,11 +40,11 @@ class BioFusionLayoutTest {
         Direction back = front.getOpposite();
         Direction left = front.getCounterClockWise();
         Direction right = front.getClockWise();
-        BlockPos controller = new BlockPos(10, 65, 10);
-        BlockPos coreFloor = controller.below().relative(right, 2).relative(back, 2);
+        BlockPos controller = new BlockPos(10, 64, 13);
+        BlockPos coreFloor = controller.relative(back, 3);
 
         Map<BlockPos, BlockKind> world = buildValidFusionChamber(coreFloor, front, back, left, right);
-        world.remove(coreFloor.above(4));
+        world.remove(coreFloor.above(5));
 
         LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
         assertEquals(BioFusionStructureValidator.STRUCT_NO_CONDUIT_ARCH, match.code());
@@ -56,12 +56,13 @@ class BioFusionLayoutTest {
         Direction back = front.getOpposite();
         Direction left = front.getCounterClockWise();
         Direction right = front.getClockWise();
-        BlockPos controller = new BlockPos(10, 65, 10);
-        BlockPos coreFloor = controller.below().relative(right, 2).relative(back, 2);
+        BlockPos controller = new BlockPos(10, 64, 13);
+        BlockPos coreFloor = controller.relative(back, 3);
 
         Map<BlockPos, BlockKind> world = buildValidFusionChamber(coreFloor, front, back, left, right);
-        world.put(coreFloor.relative(front, 1).above(1), BlockKind.ENCLOSURE);
-        world.put(coreFloor.relative(front, 1).above(2), BlockKind.ENCLOSURE);
+        for (int dy = 1; dy <= 3; dy++) {
+            world.put(coreFloor.relative(front, 2).above(dy), BlockKind.ENCLOSURE);
+        }
 
         LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
         assertEquals(BioFusionStructureValidator.STRUCT_NO_AIRLOCK, match.code());
@@ -75,26 +76,26 @@ class BioFusionLayoutTest {
             Direction right
     ) {
         Map<BlockPos, BlockKind> world = new HashMap<>();
-        for (int s = -3; s <= 3; s++) {
-            for (int d = -1; d <= 1; d++) {
+        for (int s = -4; s <= 4; s++) {
+            for (int d = -2; d <= 2; d++) {
                 BlockPos base = shift(coreFloor, front, back, left, right, s, d);
                 world.put(base, BlockKind.ENCLOSURE);
-                world.put(base.above(3), BlockKind.ENCLOSURE);
+                world.put(base.above(4), BlockKind.ENCLOSURE);
             }
         }
-        for (int dy = 1; dy <= 2; dy++) {
-            for (int s = -3; s <= 3; s++) {
-                world.put(shift(coreFloor, front, back, left, right, s, -1).above(dy), BlockKind.ENCLOSURE);
-                BlockPos frontPos = shift(coreFloor, front, back, left, right, s, 1).above(dy);
+        for (int dy = 1; dy <= 3; dy++) {
+            for (int s = -4; s <= 4; s++) {
+                world.put(shift(coreFloor, front, back, left, right, s, -2).above(dy), BlockKind.ENCLOSURE);
+                BlockPos frontPos = shift(coreFloor, front, back, left, right, s, 2).above(dy);
                 world.put(frontPos, s == 0 ? BlockKind.AIRLOCK_DOOR : BlockKind.ENCLOSURE);
             }
-            for (int d = -1; d <= 1; d++) {
-                world.put(shift(coreFloor, front, back, left, right, -3, d).above(dy), BlockKind.ENCLOSURE);
-                world.put(shift(coreFloor, front, back, left, right, 3, d).above(dy), BlockKind.ENCLOSURE);
+            for (int d = -2; d <= 2; d++) {
+                world.put(shift(coreFloor, front, back, left, right, -4, d).above(dy), BlockKind.ENCLOSURE);
+                world.put(shift(coreFloor, front, back, left, right, 4, d).above(dy), BlockKind.ENCLOSURE);
             }
         }
         for (int s = -2; s <= 2; s++) {
-            world.put(shift(coreFloor, front, back, left, right, s, 0).above(4), BlockKind.BIO_PIPE);
+            world.put(shift(coreFloor, front, back, left, right, s, 0).above(5), BlockKind.BIO_PIPE);
         }
         return world;
     }

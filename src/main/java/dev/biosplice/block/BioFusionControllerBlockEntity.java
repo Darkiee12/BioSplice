@@ -127,11 +127,11 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     public String getStatusSummary() {
         if (!isStructureValid()) {
             return switch (structureCode) {
-                case BioFusionStructureValidator.STRUCT_NO_FLOOR -> "Bio-Fusion: Need 7x3 Casing/Glass Floor";
-                case BioFusionStructureValidator.STRUCT_NO_WALLS -> "Bio-Fusion: Need Sealed 7x4x3 Twin-Bay Walls";
+                case BioFusionStructureValidator.STRUCT_NO_FLOOR -> "Bio-Fusion: Need 9x5 Casing/Glass Floor";
+                case BioFusionStructureValidator.STRUCT_NO_WALLS -> "Bio-Fusion: Need Sealed 9x5x5 Twin-Bay Walls (3x3x3 per Bay)";
                 case BioFusionStructureValidator.STRUCT_NO_AIRLOCK -> "Bio-Fusion: Need Front Airlock Door";
-                case BioFusionStructureValidator.STRUCT_NO_ROOF -> "Bio-Fusion: Need Complete 7x3 Roof";
-                case BioFusionStructureValidator.STRUCT_NO_CONDUIT_ARCH -> "Bio-Fusion: Need 5x Overhead Bio-Pipe Conduit Arch";
+                case BioFusionStructureValidator.STRUCT_NO_ROOF -> "Bio-Fusion: Need Complete 9x5 Roof (Y+4)";
+                case BioFusionStructureValidator.STRUCT_NO_CONDUIT_ARCH -> "Bio-Fusion: Need 5x Overhead Bio-Pipe Conduit Arch (Y+5)";
                 default -> "Bio-Fusion: Incomplete Structure";
             };
         }
@@ -179,6 +179,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         BlockState st = this.level.getBlockState(pos);
         if (st.is(BioSpliceRegistries.LAB_CASING_BLOCK)
                 || st.is(BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK)
+                || st.is(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK)
                 || st.is(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK)) {
             return BioFusionStructureValidator.BlockKind.ENCLOSURE;
         }
@@ -269,7 +270,14 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     private List<LivingEntity> findSubjectsInBay(ServerLevel sl, BlockPos bayPos) {
-        AABB box = new AABB(bayPos).inflate(0.85, 0.9, 0.85);
+        AABB box = new AABB(
+                bayPos.getX() - 1.0,
+                bayPos.getY(),
+                bayPos.getZ() - 1.0,
+                bayPos.getX() + 2.0,
+                bayPos.getY() + 3.0,
+                bayPos.getZ() + 2.0
+        );
         return sl.getEntitiesOfClass(LivingEntity.class, box, e -> e.isAlive() && !e.isSpectator());
     }
 

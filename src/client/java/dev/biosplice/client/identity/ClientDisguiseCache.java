@@ -100,6 +100,17 @@ public final class ClientDisguiseCache {
         return state != null && state.hasOverrideName() ? state.displayName() : null;
     }
 
+    public static Identifier getOrDownloadSkinTexture(String skinUrl) {
+        if (skinUrl == null || skinUrl.isBlank()) {
+            return null;
+        }
+        Identifier texId = SKIN_TEXTURES.get(skinUrl);
+        if (texId == null && !FAILED_URLS.containsKey(skinUrl)) {
+            ensureSkinDownloaded(skinUrl);
+        }
+        return texId;
+    }
+
     public static PlayerSkin getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
         PlayerDisguiseState state = getActiveDisguise(playerUuid);
         if (state == null || state.skinUrl() == null || state.skinUrl().isBlank()) {

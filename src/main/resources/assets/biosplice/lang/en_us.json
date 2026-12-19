@@ -72,5 +72,7 @@
   "item.biosplice.bio_conveyor_controller": "Bio-Conveyor Controller",
   "block.biosplice.bio_fusion_controller": "Bio-Fusion Controller",
   "item.biosplice.bio_fusion_controller": "Bio-Fusion Controller",
-  "key.biosplice.disguise_menu": "Open Bio-Identity Disguise"
+  "block.biosplice.containment_glass_cube": "Containment Glass Block",
+  "item.biosplice.containment_glass_cube": "Containment Glass Block",
+  "key.biosplice.disguise_menu": "Open Bio-Identity Sequencer"
 }

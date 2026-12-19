@@ -214,7 +214,9 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         if (block == BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK) {
             return BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
         }
-        if (block == BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK || block == BioSpliceRegistries.LAB_CASING_BLOCK) {
+        if (block == BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK
+                || block == BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK
+                || block == BioSpliceRegistries.LAB_CASING_BLOCK) {
             return BioConveyorStructureValidator.BlockKind.ENCLOSURE;
         }
         if (block == BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK) {

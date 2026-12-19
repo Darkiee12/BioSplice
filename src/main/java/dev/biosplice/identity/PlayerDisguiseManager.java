@@ -1,16 +1,21 @@
 package dev.biosplice.identity;
 
+import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseRequestPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
-import dev.tocraft.walkers.api.PlayerShape;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.Map;
 import java.util.UUID;
@@ -29,29 +34,76 @@ public final class PlayerDisguiseManager {
                 ServerPlayNetworking.send(joining, toSyncPayload(state));
             }
         });
-
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-                PlayerDisguiseCommands.register(dispatcher)
-        );
     }
 
     public static void handleClientRequest(ServerPlayer player, PlayerDisguiseRequestPayload payload) {
         String mode = payload.mode() == null ? "" : payload.mode().trim().toUpperCase();
         switch (mode) {
-            case "NAME" -> applyByUsername(player, payload.input());
-            case "URL" -> applyByUrl(player, payload.input(), payload.slim());
-            case "CLEAR" -> clearDisguise(player);
-            default -> sendFeedback(player, false, "Unknown disguise mode: " + mode);
+            case "NAME" -> imprintByUsername(player, payload.input());
+            case "URL" -> imprintByUrl(player, payload.input(), payload.slim());
+            case "SELF" -> imprintSelfVial(player);
+            default -> sendFeedback(player, false, "Unknown sequencer mode: " + mode);
         }
     }
 
-    public static void applyByUsername(ServerPlayer player, String username) {
+    private static boolean hasValidVialContainer(ServerPlayer player) {
+        if (player.isCreative()) {
+            return true;
+        }
+        ItemStack main = player.getMainHandItem();
+        ItemStack off = player.getOffhandItem();
+        return main.is(BioSpliceRegistries.EMPTY_VIAL)
+                || main.is(BioSpliceRegistries.DNA_VIAL)
+                || off.is(BioSpliceRegistries.EMPTY_VIAL)
+                || off.is(BioSpliceRegistries.DNA_VIAL);
+    }
+
+    private static boolean deliverImprintedVial(ServerPlayer player, DnaVialComponent dna) {
+        ItemStack vial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
+        vial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, dna);
+
+        if (!player.isCreative()) {
+            ItemStack main = player.getMainHandItem();
+            ItemStack off = player.getOffhandItem();
+            if (main.is(BioSpliceRegistries.EMPTY_VIAL)) {
+                main.shrink(1);
+            } else if (main.is(BioSpliceRegistries.DNA_VIAL)) {
+                player.setItemInHand(InteractionHand.MAIN_HAND, vial);
+                playImprintSound(player);
+                return true;
+            } else if (off.is(BioSpliceRegistries.EMPTY_VIAL)) {
+                off.shrink(1);
+            } else if (off.is(BioSpliceRegistries.DNA_VIAL)) {
+                player.setItemInHand(InteractionHand.OFF_HAND, vial);
+                playImprintSound(player);
+                return true;
+            } else {
+                return false;
+            }
+        }
+
+        if (!player.getInventory().add(vial) && player.level() instanceof ServerLevel sl) {
+            player.spawnAtLocation(sl, vial);
+        }
+        playImprintSound(player);
+        return true;
+    }
+
+    private static void playImprintSound(ServerPlayer player) {
+        player.level().playSound(null, player.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.PLAYERS, 0.7f, 1.35f);
+    }
+
+    public static void imprintByUsername(ServerPlayer player, String username) {
         if (!MojangProfileResolver.isValidUsername(username)) {
             sendFeedback(player, false, "Invalid username. Use 3-16 letters, numbers, or underscores.");
             return;
         }
+        if (!hasValidVialContainer(player)) {
+            sendFeedback(player, false, "Hold an Empty Bio-Vial (or DNA Vial) to imprint Player DNA.");
+            return;
+        }
         String cleanName = username.trim();
-        sendFeedback(player, true, "Searching Mojang profile for " + cleanName + "...");
+        sendFeedback(player, true, "Sequencing Mojang DNA for " + cleanName + "...");
         MinecraftServer server = player.level().getServer();
         UUID playerUuid = player.getUUID();
 
@@ -72,25 +124,23 @@ public final class PlayerDisguiseManager {
                     sendFeedback(livePlayer, false, err);
                     return;
                 }
-                if (PlayerShape.getCurrentShape(livePlayer) != null) {
-                    PlayerShape.updateShapes(livePlayer, null);
-                }
-                PlayerDisguiseState state = new PlayerDisguiseState(
-                        playerUuid,
+                DnaVialComponent dna = DnaVialComponent.externalPlayer(
                         resolved.canonicalName(),
                         resolved.skinUrl(),
                         resolved.slim(),
                         true
                 );
-                ACTIVE.put(playerUuid, state);
-                broadcast(server, toSyncPayload(state));
+                if (!deliverImprintedVial(livePlayer, dna)) {
+                    sendFeedback(livePlayer, false, "Hold an Empty Bio-Vial (or DNA Vial) to imprint Player DNA.");
+                    return;
+                }
                 String modelLabel = resolved.slim() ? "Slim" : "Classic";
-                sendFeedback(livePlayer, true, "Disguised as " + resolved.canonicalName() + " (" + modelLabel + ", skin + name).");
+                sendFeedback(livePlayer, true, "Imprinted DNA Vial: " + resolved.canonicalName() + " (" + modelLabel + ", Skin + Name). Splice & use in Pod!");
             });
         });
     }
 
-    public static void applyByUrl(ServerPlayer player, String rawUrl, boolean slim) {
+    public static void imprintByUrl(ServerPlayer player, String rawUrl, boolean slim) {
         String normalizedUrl;
         try {
             normalizedUrl = MojangProfileResolver.validateSkinUrl(rawUrl);
@@ -98,37 +148,60 @@ public final class PlayerDisguiseManager {
             sendFeedback(player, false, ex.getMessage());
             return;
         }
-        MinecraftServer server = player.level().getServer();
-        if (server == null) {
+        if (!hasValidVialContainer(player)) {
+            sendFeedback(player, false, "Hold an Empty Bio-Vial (or DNA Vial) to imprint Skin DNA.");
             return;
         }
-        if (PlayerShape.getCurrentShape(player) != null) {
-            PlayerShape.updateShapes(player, null);
+        DnaVialComponent dna = DnaVialComponent.externalPlayer("", normalizedUrl, slim, false);
+        if (!deliverImprintedVial(player, dna)) {
+            sendFeedback(player, false, "Hold an Empty Bio-Vial (or DNA Vial) to imprint Skin DNA.");
+            return;
+        }
+        String modelLabel = slim ? "Slim" : "Classic";
+        sendFeedback(player, true, "Imprinted Custom Skin Vial (" + modelLabel + ", Name Kept). Splice & use in Pod!");
+    }
+
+    public static void imprintSelfVial(ServerPlayer player) {
+        if (!hasValidVialContainer(player)) {
+            sendFeedback(player, false, "Hold an Empty Bio-Vial (or DNA Vial) to imprint your own DNA.");
+            return;
+        }
+        DnaVialComponent selfDna = DnaVialComponent.playerBlood(
+                player.getStringUUID(),
+                player.getName().getString(),
+                DnaVialComponent.PLAYER_TARGET_90 * 2.0,
+                0L
+        );
+        if (!deliverImprintedVial(player, selfDna)) {
+            sendFeedback(player, false, "Hold an Empty Bio-Vial (or DNA Vial) to imprint your own DNA.");
+            return;
+        }
+        sendFeedback(player, true, "Imprinted Original Identity Vial. Splice & run in Pod to restore!");
+    }
+
+    public static void applyFromTransformation(ServerPlayer player, DnaVialComponent targetDna) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null || targetDna == null || !targetDna.hasCustomSkinUrl()) {
+            return;
         }
         PlayerDisguiseState state = new PlayerDisguiseState(
                 player.getUUID(),
-                "",
-                normalizedUrl,
-                slim,
-                false
+                targetDna.overridesPlayerName() ? targetDna.ownerName() : "",
+                targetDna.customSkinUrl(),
+                targetDna.isCustomSkinSlim(),
+                targetDna.overridesPlayerName()
         );
         ACTIVE.put(player.getUUID(), state);
         broadcast(server, toSyncPayload(state));
-        String modelLabel = slim ? "Slim" : "Classic";
-        sendFeedback(player, true, "Applied custom skin URL (" + modelLabel + ", original name kept).");
     }
 
-    public static void clearDisguise(ServerPlayer player) {
+    public static void clearFromTransformation(ServerPlayer player) {
         MinecraftServer server = player.level().getServer();
         if (server == null) {
             return;
         }
-        PlayerDisguiseState removed = ACTIVE.remove(player.getUUID());
-        broadcast(server, new PlayerDisguiseSyncPayload(player.getUUID(), false, "", "", false, false));
-        if (removed != null) {
-            sendFeedback(player, true, "Restored your original skin and name.");
-        } else {
-            sendFeedback(player, true, "You are already using your original skin and name.");
+        if (ACTIVE.remove(player.getUUID()) != null) {
+            broadcast(server, new PlayerDisguiseSyncPayload(player.getUUID(), false, "", "", false, false));
         }
     }
 

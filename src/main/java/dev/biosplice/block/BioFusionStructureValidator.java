@@ -39,48 +39,47 @@ public final class BioFusionStructureValidator {
         Direction left = front.getCounterClockWise();
         Direction right = front.getClockWise();
 
-        LayoutMatch fromLeft = evaluate(controllerPos, front, back, right, left, right, lookup);
-        if (fromLeft.code() == STRUCT_VALID) {
-            return fromLeft;
+        LayoutMatch floorCenter = evaluate(controllerPos.relative(back, 3), front, back, left, right, lookup);
+        if (floorCenter.code() == STRUCT_VALID) {
+            return floorCenter;
         }
-        LayoutMatch fromRight = evaluate(controllerPos, front, back, left, left, right, lookup);
-        if (fromRight.code() == STRUCT_VALID) {
-            return fromRight;
+        LayoutMatch elevatedCenter = evaluate(controllerPos.below().relative(back, 3), front, back, left, right, lookup);
+        if (elevatedCenter.code() == STRUCT_VALID) {
+            return elevatedCenter;
         }
-        return fromRight.code() > fromLeft.code() ? fromRight : fromLeft;
+        return elevatedCenter.code() > floorCenter.code() ? elevatedCenter : floorCenter;
     }
 
     private static LayoutMatch evaluate(
-            BlockPos controllerPos,
+            BlockPos coreFloor,
             Direction front,
             Direction back,
-            Direction towardCoreSide,
             Direction left,
             Direction right,
             Function<BlockPos, BlockKind> lookup
     ) {
-        BlockPos coreFloor = controllerPos.below().relative(towardCoreSide, 2).relative(back, 2);
         BlockPos leftBay = coreFloor.relative(left, 2).above(1);
         BlockPos rightBay = coreFloor.relative(right, 2).above(1);
         List<BlockPos> doors = new ArrayList<>();
         List<BlockPos> arch = new ArrayList<>();
 
-        for (int s = -3; s <= 3; s++) {
-            for (int d = -1; d <= 1; d++) {
+        for (int s = -4; s <= 4; s++) {
+            for (int d = -2; d <= 2; d++) {
                 BlockPos floorPos = shift(coreFloor, front, back, left, right, s, d);
-                if (lookup.apply(floorPos) != BlockKind.ENCLOSURE) {
+                BlockKind k = lookup.apply(floorPos);
+                if (k != BlockKind.ENCLOSURE && !(d == 2 && k == BlockKind.AIRLOCK_DOOR)) {
                     return new LayoutMatch(STRUCT_NO_FLOOR, coreFloor, leftBay, rightBay, front, doors, arch);
                 }
             }
         }
 
-        for (int dy = 1; dy <= 2; dy++) {
-            for (int s = -3; s <= 3; s++) {
-                BlockPos backWall = shift(coreFloor, front, back, left, right, s, -1).above(dy);
+        for (int dy = 1; dy <= 3; dy++) {
+            for (int s = -4; s <= 4; s++) {
+                BlockPos backWall = shift(coreFloor, front, back, left, right, s, -2).above(dy);
                 if (lookup.apply(backWall) != BlockKind.ENCLOSURE) {
                     return new LayoutMatch(STRUCT_NO_WALLS, coreFloor, leftBay, rightBay, front, doors, arch);
                 }
-                BlockPos frontWall = shift(coreFloor, front, back, left, right, s, 1).above(dy);
+                BlockPos frontWall = shift(coreFloor, front, back, left, right, s, 2).above(dy);
                 BlockKind fk = lookup.apply(frontWall);
                 if (fk == BlockKind.AIRLOCK_DOOR) {
                     doors.add(frontWall);
@@ -88,9 +87,9 @@ public final class BioFusionStructureValidator {
                     return new LayoutMatch(STRUCT_NO_WALLS, coreFloor, leftBay, rightBay, front, doors, arch);
                 }
             }
-            for (int d = -1; d <= 1; d++) {
-                BlockPos leftWall = shift(coreFloor, front, back, left, right, -3, d).above(dy);
-                BlockPos rightWall = shift(coreFloor, front, back, left, right, 3, d).above(dy);
+            for (int d = -2; d <= 2; d++) {
+                BlockPos leftWall = shift(coreFloor, front, back, left, right, -4, d).above(dy);
+                BlockPos rightWall = shift(coreFloor, front, back, left, right, 4, d).above(dy);
                 if (lookup.apply(leftWall) != BlockKind.ENCLOSURE || lookup.apply(rightWall) != BlockKind.ENCLOSURE) {
                     return new LayoutMatch(STRUCT_NO_WALLS, coreFloor, leftBay, rightBay, front, doors, arch);
                 }
@@ -101,9 +100,9 @@ public final class BioFusionStructureValidator {
             return new LayoutMatch(STRUCT_NO_AIRLOCK, coreFloor, leftBay, rightBay, front, doors, arch);
         }
 
-        for (int s = -3; s <= 3; s++) {
-            for (int d = -1; d <= 1; d++) {
-                BlockPos roofPos = shift(coreFloor, front, back, left, right, s, d).above(3);
+        for (int s = -4; s <= 4; s++) {
+            for (int d = -2; d <= 2; d++) {
+                BlockPos roofPos = shift(coreFloor, front, back, left, right, s, d).above(4);
                 if (lookup.apply(roofPos) != BlockKind.ENCLOSURE) {
                     return new LayoutMatch(STRUCT_NO_ROOF, coreFloor, leftBay, rightBay, front, doors, arch);
                 }
@@ -111,7 +110,7 @@ public final class BioFusionStructureValidator {
         }
 
         for (int s = -2; s <= 2; s++) {
-            BlockPos pipePos = shift(coreFloor, front, back, left, right, s, 0).above(4);
+            BlockPos pipePos = shift(coreFloor, front, back, left, right, s, 0).above(5);
             if (lookup.apply(pipePos) != BlockKind.BIO_PIPE) {
                 return new LayoutMatch(STRUCT_NO_CONDUIT_ARCH, coreFloor, leftBay, rightBay, front, doors, arch);
             }

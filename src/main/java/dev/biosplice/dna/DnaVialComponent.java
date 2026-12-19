@@ -28,6 +28,9 @@ public record DnaVialComponent(
     public static final String STAGE_BABY = "BABY";
     public static final String STAGE_ADULT = "ADULT";
     public static final String STAGE_BABY_LOCKED = "BABY_LOCKED";
+    public static final String KEY_SKIN_URL = "skin_url";
+    public static final String KEY_SKIN_SLIM = "skin_slim";
+    public static final String KEY_OVERRIDE_NAME = "override_name";
 
     public DnaVialComponent {
         extraData = extraData == null ? new CompoundTag() : extraData.copy();
@@ -100,6 +103,34 @@ public record DnaVialComponent(
         return playerBlood(ownerUuid, "Subject", 1.0, gameTime);
     }
 
+    public static DnaVialComponent externalPlayer(String displayName, String skinUrl, boolean slim, boolean overrideName) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString(KEY_SKIN_URL, skinUrl == null ? "" : skinUrl);
+        tag.putBoolean(KEY_SKIN_SLIM, slim);
+        tag.putBoolean(KEY_OVERRIDE_NAME, overrideName);
+        String label = (displayName != null && !displayName.isBlank()) ? displayName : "Custom Skin";
+        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl == null ? "" : skinUrl, STAGE_HUMAN, 0L, label, tag);
+    }
+
+    public boolean hasCustomSkinUrl() {
+        return isHuman() && !customSkinUrl().isEmpty();
+    }
+
+    public String customSkinUrl() {
+        if (extraData == null || !extraData.contains(KEY_SKIN_URL)) {
+            return "";
+        }
+        return extraData.getStringOr(KEY_SKIN_URL, "");
+    }
+
+    public boolean isCustomSkinSlim() {
+        return extraData != null && extraData.getBooleanOr(KEY_SKIN_SLIM, false);
+    }
+
+    public boolean overridesPlayerName() {
+        return extraData != null && extraData.getBooleanOr(KEY_OVERRIDE_NAME, false);
+    }
+
     public static DnaVialComponent fromProfile(MobDnaProfile profile, double units, String variant) {
         int p = PurityMath.purityPercent(units, profile.target90());
         String st = computeStage(profile, units, STAGE_ADULT);
@@ -142,7 +173,8 @@ public record DnaVialComponent(
             return this.variant.equals(other.variant)
                     && this.ownerName.equals(other.ownerName)
                     && this.isBaby() == other.isBaby()
-                    && this.isBabyLocked() == other.isBabyLocked();
+                    && this.isBabyLocked() == other.isBabyLocked()
+                    && this.extraData.equals(other.extraData);
         }
         return this.stage.equals(other.stage)
                 && this.variant.equals(other.variant)
@@ -172,7 +204,7 @@ public record DnaVialComponent(
         if (!isHuman()) {
             return this;
         }
-        return new DnaVialComponent(mobId, sampleUnits, purity, variant, stage, currentGameTime, ownerName);
+        return new DnaVialComponent(mobId, sampleUnits, purity, variant, stage, currentGameTime, ownerName, extraData);
     }
 
     public DnaVialComponent addPlayerBlood(double addedUnits, long currentGameTime) {

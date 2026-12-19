@@ -15,6 +15,7 @@ import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
 import dev.biosplice.block.ContainmentGlassBlock;
+import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
 import dev.biosplice.block.DnaAnalyzerBlock;
@@ -489,15 +490,16 @@ public final class BlueprintHologramRenderer {
         return switch (code) {
             case 'C', 'G' -> b instanceof LabCasingBlock
                     || b instanceof ContainmentGlassBlock
+                    || b instanceof ContainmentGlassCubeBlock
                     || b instanceof AirlockDoorBlock
                     || b instanceof TransformationPodBlock
                     || b instanceof BioPipeBlock
                     || b instanceof LabMonitorBlock;
-            case 'D' -> b instanceof AirlockDoorBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock;
-            case 'O' -> b instanceof TransformationPodBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock;
+            case 'D' -> b instanceof AirlockDoorBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock;
+            case 'O' -> b instanceof TransformationPodBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock;
             case 'A' -> b instanceof RestraintArmBlock;
             case 'H' -> b instanceof StasisHelmetRigBlock;
-            case 'P' -> b instanceof BioPipeBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock;
+            case 'P' -> b instanceof BioPipeBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock;
             case 'U' -> b instanceof BioFluidPumpBlock;
             case 'E' -> b instanceof DnaAnalyzerBlock;
             case 'B' -> b instanceof BioIntakePortBlock;

@@ -23,7 +23,7 @@ public class PlayerDisguiseScreen extends Screen {
     private EditBox inputBox;
 
     public PlayerDisguiseScreen() {
-        super(Component.literal("Bio-Identity Disguise"));
+        super(Component.literal("Bio-Identity Sequencer"));
     }
 
     @Override
@@ -67,7 +67,7 @@ public class PlayerDisguiseScreen extends Screen {
         g.fill(x0 + 1, y0 + 1, x0 + PANEL_W - 1, y0 + 22, 0xFF0F1C2E);
         g.fill(x0 + 1, y0 + 22, x0 + PANEL_W - 1, y0 + 23, 0xFF164E63);
 
-        g.text(this.font, "Bio-Identity Disguise", x0 + 12, y0 + 8, 0xFF67E8F9);
+        g.text(this.font, "Bio-Identity DNA Sequencer", x0 + 12, y0 + 8, 0xFF67E8F9);
 
         int closeX = x0 + PANEL_W - 18;
         int closeY = y0 + 4;
@@ -82,8 +82,8 @@ public class PlayerDisguiseScreen extends Screen {
         drawTab(g, x0 + 20 + tabW, tabY, tabW, 20, "Paste Skin URL", urlMode, mouseX, mouseY);
 
         String subtitle = urlMode
-                ? "Changes your skin only — keeps your current username"
-                : "Changes both your skin and displayed name to that player";
+                ? "Imprints Skin DNA Vial (keeps your name after Pod transformation)"
+                : "Imprints Player DNA Vial (changes skin + name after Pod transformation)";
         g.text(this.font, subtitle, x0 + 14, y0 + 58, 0xFF94A3B8);
 
         if (urlMode) {
@@ -97,8 +97,8 @@ public class PlayerDisguiseScreen extends Screen {
         int btnY = y0 + 124;
         int applyW = 144;
         int restoreW = 140;
-        drawActionBtn(g, x0 + 14, btnY, applyW, 20, "Apply Disguise", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
-        drawActionBtn(g, x0 + PANEL_W - 14 - restoreW, btnY, restoreW, 20, "Restore Original", 0xFF1E293B, 0xFF334155, 0xFF94A3B8, mouseX, mouseY);
+        drawActionBtn(g, x0 + 14, btnY, applyW, 20, "Imprint DNA Vial", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
+        drawActionBtn(g, x0 + PANEL_W - 14 - restoreW, btnY, restoreW, 20, "Imprint Self Vial", 0xFF1E293B, 0xFF334155, 0xFF94A3B8, mouseX, mouseY);
 
         int statusY = y0 + 152;
         g.fill(x0 + 14, statusY, x0 + PANEL_W - 14, y0 + PANEL_H - 10, 0xFF09101D);
@@ -118,7 +118,7 @@ public class PlayerDisguiseScreen extends Screen {
 
         String feedback = ClientDisguiseCache.lastFeedbackMessage();
         if (feedback.isEmpty()) {
-            feedback = "Tip: You can also use /biosplice disguise name|url|clear";
+            feedback = "Hold an Empty Bio-Vial, imprint it, splice & run in a Pod!";
             g.text(this.font, fit(feedback, PANEL_W - 40), x0 + 20, statusY + 19, 0xFF64748B);
         } else {
             int color = ClientDisguiseCache.lastFeedbackSuccess() ? 0xFF34D399 : 0xFFF87171;
@@ -164,7 +164,7 @@ public class PlayerDisguiseScreen extends Screen {
     }
 
     private void restoreOriginal() {
-        ClientPlayNetworking.send(new PlayerDisguiseRequestPayload("CLEAR", "", false));
+        ClientPlayNetworking.send(new PlayerDisguiseRequestPayload("SELF", "", false));
     }
 
     @Override

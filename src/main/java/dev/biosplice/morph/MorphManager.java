@@ -6,6 +6,7 @@ import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
+import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -761,6 +762,11 @@ public final class MorphManager {
             session.phase = MorphPhase.NEURAL_LOCK;
             MorphShapeApplier.resetPehkui(player);
             MorphShapeApplier.applyWoodwalkersShape(level, player, session, session.targetDna.isBaby());
+            if (session.targetDna.isHuman() && session.targetDna.hasCustomSkinUrl()) {
+                PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
+            } else {
+                PlayerDisguiseManager.clearFromTransformation(player);
+            }
             player.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false, false));
             level.playSound(null, session.podPos, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 1.0f, 1.4f);
             SoundEvent voice = MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath());
@@ -792,10 +798,14 @@ public final class MorphManager {
             updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
             if (session.targetDna.isHuman()) {
                 String targetUuid = session.targetDna.variant();
-                if (!session.targetDna.isBaby() && (targetUuid.isEmpty() || targetUuid.equals(player.getStringUUID()))) {
+                if (!session.targetDna.hasCustomSkinUrl() && !session.targetDna.isBaby() && (targetUuid.isEmpty() || targetUuid.equals(player.getStringUUID()))) {
+                    PlayerDisguiseManager.clearFromTransformation(player);
                     clearSavedState(level.getServer(), player.getUUID());
                     MorphNetworkSync.syncIdle(player);
                     return false;
+                }
+                if (session.targetDna.hasCustomSkinUrl()) {
+                    PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
                 }
                 session.phase = MorphPhase.MORPHED;
                 session.morphedTicks = 0;
@@ -829,6 +839,11 @@ public final class MorphManager {
             }
             session.pendingShapeRestore = false;
             MorphShapeApplier.applyWoodwalkersShape(level, player, session, session.isCurrentlyBaby);
+            if (session.targetDna.isHuman() && session.targetDna.hasCustomSkinUrl()) {
+                PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
+            } else {
+                PlayerDisguiseManager.clearFromTransformation(player);
+            }
             MorphNetworkSync.sync(player, session);
         }
         session.morphedTicks++;

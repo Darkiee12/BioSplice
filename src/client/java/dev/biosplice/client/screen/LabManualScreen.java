@@ -50,7 +50,7 @@ public class LabManualScreen extends Screen {
 
     private void initLegend() {
         legend.put('C', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_CASING_BLOCK), "Bio-Lab Casing", "Interchangeable with Containment Glass anywhere on the pod shell."));
-        legend.put('G', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK), "Containment Glass", "Interchangeable with Bio-Lab Casing — build all-glass, all-casing, or mixed."));
+        legend.put('G', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Containment Glass (Block / Pane)", "Use Glass Panes for walls and Glass Blocks for roofs/floors — both work anywhere."));
         legend.put('D', new LegendEntry(new ItemStack(BioSpliceRegistries.AIRLOCK_DOOR_BLOCK), "Containment Airlock Door", "Modular 1x1 connectable door. Tile any size (2x2, 3x3, 3x4) for large mobs."));
         legend.put('O', new LegendEntry(new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "Pod Controller", "Place in any pod wall facing outward. Load Spliced Vial & click Start."));
         legend.put('A', new LegendEntry(new ItemStack(BioSpliceRegistries.RESTRAINT_ARM_BLOCK), "Robotic Restraint Arm", "4 required. Flush wall-mount blocks extending up to 10 blocks with DNA fluid pulses."));
@@ -69,7 +69,7 @@ public class LabManualScreen extends Screen {
         legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
         legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
         legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
-        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Front-center of the 7x4x3 Twin-Bay Bio-Fusion Assembly. Fuses 2 subjects across Bay A & Bay B."));
+        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Front-center of the 9x5x5 Twin-Bay Bio-Fusion Assembly (3x3x3 per bay)."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial & titration droplets render here."));
     }
@@ -192,52 +192,73 @@ public class LabManualScreen extends Screen {
         ));
 
         blueprints.add(new Blueprint(
-                "Bio-Fusion Assembly (7x4x3)",
+                "Bio-Fusion Assembly (9x5x5)",
                 List.of(
                         new Layer("Layer 1 — Twin-Bay Floor (Y+0)", new String[]{
-                                "CCCCCCC",
-                                "CCCCCCC",
-                                "CCCDCCC",
-                                "...N..."
+                                "CCCCCCCCC",
+                                "CCCCCCCCC",
+                                "CCCCCCCCC",
+                                "CCCCCCCCC",
+                                "CCCCCCCCC",
+                                "....N...."
                         }, new String[]{
-                                "7x3 Bio-Lab Casing/Glass floor with Bio-Fusion Controller (N) in front center.",
-                                "Left Bay A (X-2) and Right Bay B (X+2) each hold exactly 1 living subject."
+                                "9x5 Bio-Lab Casing/Glass Block floor with Controller (N) at front center.",
+                                "Each bay has a spacious 3x3x3 interior for players & large mobs."
                         }),
                         new Layer("Layer 2 — Lower Bay Walls (Y+1)", new String[]{
-                                "CGGGGGC",
-                                "G.....G",
-                                "CGCDGCG",
-                                "......."
+                                "CGGGGGGGC",
+                                "G.......G",
+                                "G.......G",
+                                "G.......G",
+                                "CGGDDDGGC",
+                                "........."
                         }, new String[]{
-                                "Enclose the 5x1 twin-bay hall with Containment Glass/Casing & center Airlock Door (D).",
-                                "Shift+Right-Click any Airlock Door from outside to lock/unlock it manually."
+                                "Enclose the 7x3 interior with Glass Panes/Casing & front Airlock Doors (D).",
+                                "Shift+Right-Click any Airlock Door from outside to lock/unlock it."
                         }),
-                        new Layer("Layer 3 — Upper Bay Walls (Y+2)", new String[]{
-                                "CGGGGGC",
-                                "G.....G",
-                                "CGCDGCG",
-                                "......."
+                        new Layer("Layer 3 — Mid Bay Walls (Y+2)", new String[]{
+                                "CGGGGGGGC",
+                                "G.......G",
+                                "G.......G",
+                                "G.......G",
+                                "CGGDDDGGC",
+                                "........."
                         }, new String[]{
-                                "Match the 2-high Airlock Door (D) and glass walls so subjects are visible during orbit.",
-                                "Subjects lock in Bay A & B, then lift and orbit at the center convergence pad."
+                                "Left Bay A (left 3x3) and Right Bay B (right 3x3) hold 1 subject each.",
+                                "Any Airlock Door size works (1x2, 3x2, 3x3, or dual bay doors)."
                         }),
-                        new Layer("Layer 4 — Twin-Bay Roof (Y+3)", new String[]{
-                                "CCCCCCC",
-                                "CGGGGGC",
-                                "CCCCCCC",
-                                "......."
+                        new Layer("Layer 4 — Upper Bay Walls (Y+3)", new String[]{
+                                "CGGGGGGGC",
+                                "G.......G",
+                                "G.......G",
+                                "G.......G",
+                                "CGGDDDGGC",
+                                "........."
                         }, new String[]{
-                                "Seal the top completely with Casing or Containment Glass.",
-                                "Place the 5-pipe Bio-Fluid Conduit Arch directly above the roof (Layer 5)."
+                                "3-high interior clearance gives players and tall mobs room to lift & orbit.",
+                                "Keep the 7x3x3 interior clear of blocks."
                         }),
-                        new Layer("Layer 5 — Conduit Arch (Y+4)", new String[]{
-                                ".......",
-                                ".PPPPP.",
-                                ".......",
-                                "......."
+                        new Layer("Layer 5 — Twin-Bay Roof (Y+4)", new String[]{
+                                "CCCCCCCCC",
+                                "CGGGGGGGC",
+                                "CGGGGGGGC",
+                                "CGGGGGGGC",
+                                "CCCCCCCCC",
+                                "........."
                         }, new String[]{
-                                "Run 5 Bio-Fluid Pipes (P) across the roof center linking Bay A, Center, and Bay B.",
-                                "Right-click Controller (N) to fuse a Player + Mob or convert Mob + Mob live!"
+                                "Seal the 9x5 roof using Bio-Lab Casing or full Containment Glass Blocks.",
+                                "Place the 5-pipe Bio-Fluid Conduit Arch directly on top (Layer 6)."
+                        }),
+                        new Layer("Layer 6 — Conduit Arch (Y+5)", new String[]{
+                                ".........",
+                                ".........",
+                                "..PPPPP..",
+                                ".........",
+                                ".........",
+                                "........."
+                        }, new String[]{
+                                "Run 5 Bio-Fluid Pipes (P) across the roof center linking Bay A & Bay B.",
+                                "Right-click Controller (N) to fuse Player + Mob or convert Mob + Mob!"
                         })
                 )
         ));

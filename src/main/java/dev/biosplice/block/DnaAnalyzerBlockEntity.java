@@ -352,7 +352,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     private boolean isFrameBlock(BlockPos pos) {
         if (this.level == null) return false;
         var b = this.level.getBlockState(pos).getBlock();
-        return b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof BioPipeBlock;
+        return b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock || b instanceof BioPipeBlock;
     }
 
     public boolean hasOverheadPipe() {

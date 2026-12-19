@@ -17,6 +17,7 @@ import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
 import dev.biosplice.block.ContainmentGlassBlock;
+import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
@@ -130,6 +131,7 @@ public final class BioSpliceRegistries {
 
     public static final Block LAB_CASING_BLOCK = registerBlock("lab_casing", p -> new LabCasingBlock(p.strength(4.0f)));
     public static final Block CONTAINMENT_GLASS_BLOCK = registerBlock("containment_glass", p -> new ContainmentGlassBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block CONTAINMENT_GLASS_CUBE_BLOCK = registerBlock("containment_glass_cube", p -> new ContainmentGlassCubeBlock(p.strength(3.5f).noOcclusion()));
     public static final Block AIRLOCK_DOOR_BLOCK = registerBlock("airlock_door", p -> new AirlockDoorBlock(p.strength(4.0f).noOcclusion()));
     public static final Block RESTRAINT_ARM_BLOCK = registerBlock("restraint_arm", p -> new RestraintArmBlock(p.strength(4.0f)));
     public static final Block STASIS_HELMET_RIG_BLOCK = registerBlock("stasis_helmet_rig", p -> new StasisHelmetRigBlock(p.strength(4.0f)));
@@ -178,6 +180,7 @@ public final class BioSpliceRegistries {
                         output.accept(LAB_MANUAL);
                         output.accept(LAB_CASING_BLOCK);
                         output.accept(CONTAINMENT_GLASS_BLOCK);
+                        output.accept(CONTAINMENT_GLASS_CUBE_BLOCK);
                         output.accept(AIRLOCK_DOOR_BLOCK);
                         output.accept(RESTRAINT_ARM_BLOCK);
                         output.accept(STASIS_HELMET_RIG_BLOCK);

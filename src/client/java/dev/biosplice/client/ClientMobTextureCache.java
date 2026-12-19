@@ -3,6 +3,7 @@ package dev.biosplice.client;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -180,6 +181,12 @@ public final class ClientMobTextureCache {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
             return null;
+        }
+        if (targetSkinUuid != null && (targetSkinUuid.startsWith("https://") || targetSkinUuid.startsWith("http://"))) {
+            Identifier customTex = ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
+            if (customTex != null) {
+                return customTex;
+            }
         }
         if (targetSkinUuid != null && !targetSkinUuid.isEmpty() && mc.getConnection() != null) {
             try {

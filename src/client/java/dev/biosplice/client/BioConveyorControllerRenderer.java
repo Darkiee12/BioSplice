@@ -106,17 +106,48 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
 
         poseStack.pushPose();
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            float speed = active ? 0.0045f : 0.0012f;
+            float speed = active ? 0.0045f : 0.0014f;
             float offset = (now * speed) % 1.0f;
-            int chevronColor = active ? 0xDD22D3EE : 0x8838BDF8;
+            int chevronColor = active ? 0xEE22D3EE : 0xAA38BDF8;
             for (int i = 0; i < 6; i++) {
-                float dist = 3.85f - ((i * 0.62f + offset * 0.62f) % 3.6f);
-                if (dist < 0.35f || dist > 3.65f) {
+                float dist = 3.95f - ((i * 0.62f + offset * 0.62f) % 3.6f);
+                if (dist < 0.45f || dist > 3.75f) {
                     continue;
                 }
                 float cx = boothX + tx * dist;
                 float cz = boothZ + tz * dist;
-                drawOrientedBar(pose, vc, cx, boothY + 0.265f, cz, sx * 0.30f, sz * 0.30f, tx * 0.045f, tz * 0.045f, 0.012f, chevronColor);
+                float tipX = cx - tx * 0.14f;
+                float tipZ = cz - tz * 0.14f;
+                float leftWingX = cx + sx * 0.28f + tx * 0.10f;
+                float leftWingZ = cz + sz * 0.28f + tz * 0.10f;
+                float rightWingX = cx - sx * 0.28f + tx * 0.10f;
+                float rightWingZ = cz - sz * 0.28f + tz * 0.10f;
+                drawBeam(pose, vc, leftWingX, boothY + 0.272f, leftWingZ, tipX, boothY + 0.272f, tipZ, 0.028f, chevronColor);
+                drawBeam(pose, vc, rightWingX, boothY + 0.272f, rightWingZ, tipX, boothY + 0.272f, tipZ, 0.028f, chevronColor);
+            }
+
+            float railStart = 1.55f;
+            float railEnd = 4.25f;
+            float railMid = (railStart + railEnd) * 0.5f;
+            float railHalfLen = (railEnd - railStart) * 0.5f;
+            float railCenterX = boothX + tx * railMid;
+            float railCenterZ = boothZ + tz * railMid;
+            int edgeGlow = active ? 0xDD22D3EE : 0x990EA5E9;
+            int barrierGlass = active ? 0x4822D3EE : 0x2C38BDF8;
+            for (int side : new int[]{-1, 1}) {
+                float sideOff = side * 0.54f;
+                float rx = railCenterX + sx * sideOff;
+                float rz = railCenterZ + sz * sideOff;
+                drawOrientedBar(pose, vc, rx, boothY + 0.29f, rz, sx * 0.025f, sz * 0.025f, tx * railHalfLen, tz * railHalfLen, 0.025f, edgeGlow);
+                drawOrientedBar(pose, vc, rx, boothY + 0.64f, rz, sx * 0.016f, sz * 0.016f, tx * railHalfLen, tz * railHalfLen, 0.30f, barrierGlass);
+                drawOrientedBar(pose, vc, rx, boothY + 0.96f, rz, sx * 0.032f, sz * 0.032f, tx * railHalfLen, tz * railHalfLen, 0.028f, 0xFF0F172A);
+                drawOrientedBar(pose, vc, rx, boothY + 0.99f, rz, sx * 0.020f, sz * 0.020f, tx * railHalfLen, tz * railHalfLen, 0.012f, edgeGlow);
+                for (float pDist : new float[]{1.68f, 2.52f, 3.36f, 4.18f}) {
+                    float px = boothX + tx * pDist + sx * sideOff;
+                    float pz = boothZ + tz * pDist + sz * sideOff;
+                    drawOrientedBar(pose, vc, px, boothY + 0.62f, pz, sx * 0.048f, sz * 0.048f, tx * 0.048f, tz * 0.048f, 0.36f, 0xFF0F172A);
+                    drawOrientedBar(pose, vc, px, boothY + 0.99f, pz, sx * 0.055f, sz * 0.055f, tx * 0.055f, tz * 0.055f, 0.022f, edgeGlow);
+                }
             }
 
             int padGlow = active ? 0xEE22D3EE : 0x9938BDF8;
@@ -156,19 +187,42 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
             float portalHalfH = (portalTopY - (boothY + 0.26f)) * 0.5f;
             float portalX = boothX + tx * portalDist;
             float portalZ = boothZ + tz * portalDist;
-            int archColor = active ? 0xEE22D3EE : 0xBB0EA5E9;
-            float archThick = state.largeBooth ? 0.045f : 0.032f;
+            int archColor = active ? 0xFF22D3EE : 0xCC0EA5E9;
+            float archThick = state.largeBooth ? 0.052f : 0.036f;
+            float frameThick = state.largeBooth ? 0.11f : 0.075f;
+            drawOrientedBar(pose, vc, portalX - sx * (portalHalfW + 0.05f), portalMidY, portalZ - sz * (portalHalfW + 0.05f),
+                    sx * frameThick, sz * frameThick, tx * frameThick, tz * frameThick, portalHalfH + 0.04f, 0xFF0F172A);
+            drawOrientedBar(pose, vc, portalX + sx * (portalHalfW + 0.05f), portalMidY, portalZ + sz * (portalHalfW + 0.05f),
+                    sx * frameThick, sz * frameThick, tx * frameThick, tz * frameThick, portalHalfH + 0.04f, 0xFF0F172A);
+            drawOrientedBar(pose, vc, portalX, portalTopY + 0.05f, portalZ,
+                    sx * (portalHalfW + frameThick + 0.06f), sz * (portalHalfW + frameThick + 0.06f), tx * frameThick, tz * frameThick, frameThick, 0xFF0F172A);
             drawOrientedBar(pose, vc, portalX - sx * portalHalfW, portalMidY, portalZ - sz * portalHalfW,
                     sx * archThick, sz * archThick, tx * archThick, tz * archThick, portalHalfH, archColor);
             drawOrientedBar(pose, vc, portalX + sx * portalHalfW, portalMidY, portalZ + sz * portalHalfW,
                     sx * archThick, sz * archThick, tx * archThick, tz * archThick, portalHalfH, archColor);
             drawOrientedBar(pose, vc, portalX, portalTopY, portalZ,
                     sx * (portalHalfW + archThick), sz * (portalHalfW + archThick), tx * archThick, tz * archThick, archThick, archColor);
+            float braceLen = state.largeBooth ? 0.42f : 0.22f;
+            drawBeam(pose, vc,
+                    portalX - sx * portalHalfW, portalTopY - braceLen, portalZ - sz * portalHalfW,
+                    portalX - sx * (portalHalfW - braceLen), portalTopY, portalZ - sz * (portalHalfW - braceLen),
+                    0.038f, archColor);
+            drawBeam(pose, vc,
+                    portalX + sx * portalHalfW, portalTopY - braceLen, portalZ + sz * portalHalfW,
+                    portalX + sx * (portalHalfW - braceLen), portalTopY, portalZ + sz * (portalHalfW - braceLen),
+                    0.038f, archColor);
+            float sweepFrac = 0.5f + 0.5f * (float) Math.sin(now * (active ? 0.006 : 0.002));
+            float scanLineY = (boothY + 0.34f) + (portalTopY - (boothY + 0.42f)) * sweepFrac;
+            drawBeam(pose, vc,
+                    portalX - sx * (portalHalfW - 0.06f), scanLineY, portalZ - sz * (portalHalfW - 0.06f),
+                    portalX + sx * (portalHalfW - 0.06f), scanLineY, portalZ + sz * (portalHalfW - 0.06f),
+                    active ? 0.022f : 0.012f, active ? 0xCC67E8F9 : 0x5522D3EE);
 
             float ceilY = state.largeBooth ? (boothY + 2.96f) : (boothY + 1.96f);
-            int emitterColor = active ? 0xEE38BDF8 : 0xAA0EA5E9;
-            drawOrientedBar(pose, vc, boothX, ceilY, boothZ, sx * 0.28f, sz * 0.28f, tx * 0.28f, tz * 0.28f, 0.06f, 0xEE0F172A);
-            drawOrientedBar(pose, vc, boothX, ceilY - 0.06f, boothZ, sx * 0.18f, sz * 0.18f, tx * 0.18f, tz * 0.18f, 0.025f, emitterColor);
+            int emitterColor = active ? 0xFF67E8F9 : 0xCC0EA5E9;
+            drawOrientedBar(pose, vc, boothX, ceilY, boothZ, sx * 0.48f, sz * 0.48f, tx * 0.48f, tz * 0.48f, 0.06f, 0xFF0F172A);
+            drawOrientedBar(pose, vc, boothX, ceilY - 0.055f, boothZ, sx * 0.36f, sz * 0.36f, tx * 0.36f, tz * 0.36f, 0.025f, 0xCC164E63);
+            drawOrientedBar(pose, vc, boothX, ceilY - 0.085f, boothZ, sx * 0.22f, sz * 0.22f, tx * 0.22f, tz * 0.22f, 0.028f, emitterColor);
 
             float sq = state.squeezeProgress;
             float wallOff = state.largeBooth ? 1.42f : 0.92f;

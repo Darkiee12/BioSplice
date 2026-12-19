@@ -106,7 +106,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
                     return be;
                 }
                 BlockState st = this.level.getBlockState(next);
-                if (st.getBlock() instanceof BioPipeBlock || st.getBlock() instanceof LabCasingBlock || st.getBlock() instanceof ContainmentGlassBlock) {
+                if (st.getBlock() instanceof BioPipeBlock || st.getBlock() instanceof LabCasingBlock || st.getBlock() instanceof ContainmentGlassBlock || st.getBlock() instanceof ContainmentGlassCubeBlock) {
                     queue.add(next);
                 }
             }
