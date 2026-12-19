@@ -8,6 +8,7 @@ import dev.biosplice.block.BioConveyorBeltBlock;
 import dev.biosplice.block.BioConveyorControllerBlock;
 import dev.biosplice.block.BioEmitterArmBlock;
 import dev.biosplice.block.BioFluidPumpBlock;
+import dev.biosplice.block.BioFusionControllerBlock;
 import dev.biosplice.block.BioIntakeGateBlock;
 import dev.biosplice.block.BioIntakePortBlock;
 import dev.biosplice.block.BioIntakePortBlockEntity;
@@ -509,6 +510,7 @@ public final class BlueprintHologramRenderer {
             case 'F' -> b instanceof CryoFreezerBlock;
             case 'M' -> b instanceof LabMonitorBlock;
             case 'K' -> b instanceof BioConveyorControllerBlock;
+            case 'N' -> b instanceof BioFusionControllerBlock;
             case 'R' -> b instanceof DissolutionBoothCoreBlock;
             case 'T' -> b instanceof BioConveyorBeltBlock;
             case 'I' -> b instanceof BioIntakeGateBlock;
@@ -524,7 +526,7 @@ public final class BlueprintHologramRenderer {
             case 'C' -> 0x38BDF8;
             case 'G' -> 0x67E8F9;
             case 'D' -> 0x4ADE80;
-            case 'O', 'B', 'K' -> 0xFACC15;
+            case 'O', 'B', 'K', 'N' -> 0xFACC15;
             case 'A', 'H', 'L' -> 0xC084FC;
             case 'R' -> 0xF43F5E;
             case 'T', 'I' -> 0x34D399;
@@ -552,6 +554,7 @@ public final class BlueprintHologramRenderer {
             case 'F' -> "Cryo-Freezer";
             case 'M' -> "Lab Console Monitor";
             case 'K' -> "Bio-Conveyor Controller";
+            case 'N' -> "Bio-Fusion Controller";
             case 'R' -> "Dissolution Booth Core";
             case 'T' -> "Bio-Conveyor Belt";
             case 'I' -> "Bio-Intake Gate";

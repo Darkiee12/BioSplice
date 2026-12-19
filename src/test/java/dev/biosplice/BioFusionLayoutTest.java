@@ -1,5 +1,6 @@
 package dev.biosplice;
 
+import dev.biosplice.block.BioFusionBlueprint;
 import dev.biosplice.block.BioFusionStructureValidator;
 import dev.biosplice.block.BioFusionStructureValidator.BlockKind;
 import dev.biosplice.block.BioFusionStructureValidator.LayoutMatch;
@@ -15,60 +16,163 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class BioFusionLayoutTest {
     @Test
-    void validatesSpacious9x5x5TwinBayFromFrontCenterController() {
-        Direction front = Direction.SOUTH;
-        Direction back = front.getOpposite();
-        Direction left = front.getCounterClockWise();
-        Direction right = front.getClockWise();
-        BlockPos controller = new BlockPos(10, 64, 13);
-        BlockPos coreFloor = controller.relative(back, 3);
+    void blueprintLayersValidateAcrossAllFourFacings() {
+        for (Direction front : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+            Direction back = front.getOpposite();
+            Direction left = front.getCounterClockWise();
+            Direction right = front.getClockWise();
+            BlockPos coreFloor = new BlockPos(20, 64, 20);
+            BlockPos controller = coreFloor.relative(front, 2).above(1);
 
-        Map<BlockPos, BlockKind> world = buildValidFusionChamber(coreFloor, front, back, left, right);
-        LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
+            Map<BlockPos, BlockKind> world = buildFromBlueprint(coreFloor, front, back, left, right);
+            LayoutMatch match = BioFusionStructureValidator.validate(
+                    controller,
+                    front,
+                    pos -> world.getOrDefault(pos, BlockKind.OTHER)
+            );
 
-        assertEquals(BioFusionStructureValidator.STRUCT_VALID, match.code());
-        assertEquals(coreFloor, match.coreFloorPos());
-        assertEquals(coreFloor.relative(left, 2).above(1), match.leftBayPos());
-        assertEquals(coreFloor.relative(right, 2).above(1), match.rightBayPos());
-        assertFalse(match.airlockDoors().isEmpty());
-        assertEquals(5, match.conduitArch().size());
+            assertEquals(BioFusionStructureValidator.STRUCT_VALID, match.code(), "Facing " + front);
+            assertEquals(coreFloor, match.coreFloorPos());
+            assertEquals(coreFloor.relative(left, 2).above(1), match.leftBayPos());
+            assertEquals(coreFloor.relative(right, 2).above(1), match.rightBayPos());
+            assertEquals(coreFloor.relative(left, 2).above(3), match.leftHelmetPos());
+            assertEquals(coreFloor.relative(right, 2).above(3), match.rightHelmetPos());
+            assertEquals(2, match.leftArms().size());
+            assertEquals(2, match.rightArms().size());
+            assertEquals(6, match.airlockDoors().size());
+            assertEquals(7, match.conduitBridge().size());
+        }
     }
 
     @Test
-    void rejectsMissingConduitArch() {
+    void validatesWide3x3DoorsInBothBays() {
         Direction front = Direction.SOUTH;
         Direction back = front.getOpposite();
         Direction left = front.getCounterClockWise();
         Direction right = front.getClockWise();
-        BlockPos controller = new BlockPos(10, 64, 13);
-        BlockPos coreFloor = controller.relative(back, 3);
+        BlockPos coreFloor = new BlockPos(10, 64, 10);
+        BlockPos controller = coreFloor.relative(front, 2).above(1);
 
-        Map<BlockPos, BlockKind> world = buildValidFusionChamber(coreFloor, front, back, left, right);
-        world.remove(coreFloor.above(5));
-
-        LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
-        assertEquals(BioFusionStructureValidator.STRUCT_NO_CONDUIT_ARCH, match.code());
-    }
-
-    @Test
-    void rejectsMissingAirlockDoor() {
-        Direction front = Direction.SOUTH;
-        Direction back = front.getOpposite();
-        Direction left = front.getCounterClockWise();
-        Direction right = front.getClockWise();
-        BlockPos controller = new BlockPos(10, 64, 13);
-        BlockPos coreFloor = controller.relative(back, 3);
-
-        Map<BlockPos, BlockKind> world = buildValidFusionChamber(coreFloor, front, back, left, right);
+        Map<BlockPos, BlockKind> world = buildFromBlueprint(coreFloor, front, back, left, right);
         for (int dy = 1; dy <= 3; dy++) {
-            world.put(coreFloor.relative(front, 2).above(dy), BlockKind.ENCLOSURE);
+            for (int s : new int[]{-3, -2, -1, 1, 2, 3}) {
+                world.put(shift(coreFloor, front, back, left, right, s, 2).above(dy), BlockKind.AIRLOCK_DOOR);
+            }
         }
 
         LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
-        assertEquals(BioFusionStructureValidator.STRUCT_NO_AIRLOCK, match.code());
+        assertEquals(BioFusionStructureValidator.STRUCT_VALID, match.code());
+        assertEquals(18, match.airlockDoors().size());
+        assertFalse(match.conduitBridge().isEmpty());
     }
 
-    private static Map<BlockPos, BlockKind> buildValidFusionChamber(
+    @Test
+    void rejectsMissingCenterDivider() {
+        Direction front = Direction.SOUTH;
+        Direction back = front.getOpposite();
+        Direction left = front.getCounterClockWise();
+        Direction right = front.getClockWise();
+        BlockPos coreFloor = new BlockPos(10, 64, 10);
+        BlockPos controller = coreFloor.relative(front, 2).above(1);
+
+        Map<BlockPos, BlockKind> world = buildFromBlueprint(coreFloor, front, back, left, right);
+        world.remove(coreFloor.above(2));
+
+        LayoutMatch match = BioFusionStructureValidator.validate(controller, front, pos -> world.getOrDefault(pos, BlockKind.OTHER));
+        assertEquals(BioFusionStructureValidator.STRUCT_NO_DIVIDER, match.code());
+    }
+
+    @Test
+    void rejectsMissingBayADoorAndBayBDoorSeparately() {
+        Direction front = Direction.SOUTH;
+        Direction back = front.getOpposite();
+        Direction left = front.getCounterClockWise();
+        Direction right = front.getClockWise();
+        BlockPos coreFloor = new BlockPos(10, 64, 10);
+        BlockPos controller = coreFloor.relative(front, 2).above(1);
+
+        Map<BlockPos, BlockKind> worldA = buildFromBlueprint(coreFloor, front, back, left, right);
+        for (int dy = 1; dy <= 3; dy++) {
+            worldA.put(shift(coreFloor, front, back, left, right, -2, 2).above(dy), BlockKind.ENCLOSURE);
+        }
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_DOOR_A,
+                BioFusionStructureValidator.validate(controller, front, pos -> worldA.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+
+        Map<BlockPos, BlockKind> worldB = buildFromBlueprint(coreFloor, front, back, left, right);
+        for (int dy = 1; dy <= 3; dy++) {
+            worldB.put(shift(coreFloor, front, back, left, right, 2, 2).above(dy), BlockKind.ENCLOSURE);
+        }
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_DOOR_B,
+                BioFusionStructureValidator.validate(controller, front, pos -> worldB.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+    }
+
+    @Test
+    void rejectsMissingRestraintArmsAndHelmetsPerBay() {
+        Direction front = Direction.SOUTH;
+        Direction back = front.getOpposite();
+        Direction left = front.getCounterClockWise();
+        Direction right = front.getClockWise();
+        BlockPos coreFloor = new BlockPos(10, 64, 10);
+        BlockPos controller = coreFloor.relative(front, 2).above(1);
+
+        Map<BlockPos, BlockKind> missingArmA = buildFromBlueprint(coreFloor, front, back, left, right);
+        missingArmA.remove(shift(coreFloor, front, back, left, right, -3, 0).above(1));
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_ARMS_A,
+                BioFusionStructureValidator.validate(controller, front, pos -> missingArmA.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+
+        Map<BlockPos, BlockKind> missingArmB = buildFromBlueprint(coreFloor, front, back, left, right);
+        missingArmB.remove(shift(coreFloor, front, back, left, right, 3, 0).above(1));
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_ARMS_B,
+                BioFusionStructureValidator.validate(controller, front, pos -> missingArmB.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+
+        Map<BlockPos, BlockKind> missingHelmetA = buildFromBlueprint(coreFloor, front, back, left, right);
+        missingHelmetA.remove(shift(coreFloor, front, back, left, right, -2, 0).above(3));
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_HELMET_A,
+                BioFusionStructureValidator.validate(controller, front, pos -> missingHelmetA.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+
+        Map<BlockPos, BlockKind> missingHelmetB = buildFromBlueprint(coreFloor, front, back, left, right);
+        missingHelmetB.remove(shift(coreFloor, front, back, left, right, 2, 0).above(3));
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_HELMET_B,
+                BioFusionStructureValidator.validate(controller, front, pos -> missingHelmetB.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+    }
+
+    @Test
+    void rejectsMissingConduitBridgeOrForwardStem() {
+        Direction front = Direction.SOUTH;
+        Direction back = front.getOpposite();
+        Direction left = front.getCounterClockWise();
+        Direction right = front.getClockWise();
+        BlockPos coreFloor = new BlockPos(10, 64, 10);
+        BlockPos controller = coreFloor.relative(front, 2).above(1);
+
+        Map<BlockPos, BlockKind> missingSpan = buildFromBlueprint(coreFloor, front, back, left, right);
+        missingSpan.remove(coreFloor.above(5));
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_CONDUIT_BRIDGE,
+                BioFusionStructureValidator.validate(controller, front, pos -> missingSpan.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+
+        Map<BlockPos, BlockKind> missingStem = buildFromBlueprint(coreFloor, front, back, left, right);
+        missingStem.remove(shift(coreFloor, front, back, left, right, 0, 2).above(5));
+        assertEquals(
+                BioFusionStructureValidator.STRUCT_NO_CONDUIT_BRIDGE,
+                BioFusionStructureValidator.validate(controller, front, pos -> missingStem.getOrDefault(pos, BlockKind.OTHER)).code()
+        );
+    }
+
+    private static Map<BlockPos, BlockKind> buildFromBlueprint(
             BlockPos coreFloor,
             Direction front,
             Direction back,
@@ -76,28 +180,33 @@ class BioFusionLayoutTest {
             Direction right
     ) {
         Map<BlockPos, BlockKind> world = new HashMap<>();
-        for (int s = -4; s <= 4; s++) {
-            for (int d = -2; d <= 2; d++) {
-                BlockPos base = shift(coreFloor, front, back, left, right, s, d);
-                world.put(base, BlockKind.ENCLOSURE);
-                world.put(base.above(4), BlockKind.ENCLOSURE);
+        for (int dy = 0; dy < BioFusionBlueprint.LAYERS.size(); dy++) {
+            String[] rows = BioFusionBlueprint.LAYERS.get(dy).rows();
+            for (int r = 0; r < rows.length; r++) {
+                int d = r - 2;
+                String row = rows[r];
+                for (int c = 0; c < row.length(); c++) {
+                    int s = c - 4;
+                    BlockKind kind = kindForChar(row.charAt(c));
+                    if (kind != BlockKind.OTHER) {
+                        world.put(shift(coreFloor, front, back, left, right, s, d).above(dy), kind);
+                    }
+                }
             }
-        }
-        for (int dy = 1; dy <= 3; dy++) {
-            for (int s = -4; s <= 4; s++) {
-                world.put(shift(coreFloor, front, back, left, right, s, -2).above(dy), BlockKind.ENCLOSURE);
-                BlockPos frontPos = shift(coreFloor, front, back, left, right, s, 2).above(dy);
-                world.put(frontPos, s == 0 ? BlockKind.AIRLOCK_DOOR : BlockKind.ENCLOSURE);
-            }
-            for (int d = -2; d <= 2; d++) {
-                world.put(shift(coreFloor, front, back, left, right, -4, d).above(dy), BlockKind.ENCLOSURE);
-                world.put(shift(coreFloor, front, back, left, right, 4, d).above(dy), BlockKind.ENCLOSURE);
-            }
-        }
-        for (int s = -2; s <= 2; s++) {
-            world.put(shift(coreFloor, front, back, left, right, s, 0).above(5), BlockKind.BIO_PIPE);
         }
         return world;
+    }
+
+    private static BlockKind kindForChar(char ch) {
+        return switch (ch) {
+            case 'C', 'G' -> BlockKind.ENCLOSURE;
+            case 'D' -> BlockKind.AIRLOCK_DOOR;
+            case 'P' -> BlockKind.BIO_PIPE;
+            case 'A' -> BlockKind.RESTRAINT_ARM;
+            case 'H' -> BlockKind.STASIS_HELMET;
+            case 'N' -> BlockKind.CONTROLLER;
+            default -> BlockKind.OTHER;
+        };
     }
 
     private static BlockPos shift(

@@ -269,11 +269,18 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
             if (countInputVials() <= 0 || countFreeOutputSlots() <= 0) {
                 return;
             }
-            AABB scanBox = new AABB(intakePos).inflate(0.35, 0.9, 0.35);
-            List<LivingEntity> candidates = sl.getEntitiesOfClass(LivingEntity.class, scanBox, this::canAcceptSubject);
+            AABB gateBox = new AABB(intakePos).inflate(0.35, 0.9, 0.35);
+            List<LivingEntity> candidates = sl.getEntitiesOfClass(LivingEntity.class, gateBox, this::canAcceptSubject);
             if (!candidates.isEmpty()) {
-                LivingEntity chosen = candidates.get(0);
-                startSequence(sl, chosen, intakePos);
+                startSequence(sl, candidates.get(0), intakePos, false);
+                return;
+            }
+            AABB trackBox = AABB.encapsulatingFullBlocks(intakePos, boothPos).inflate(0.35, 1.25, 0.35);
+            List<LivingEntity> trackCandidates = sl.getEntitiesOfClass(LivingEntity.class, trackBox, this::canAcceptSubject);
+            if (!trackCandidates.isEmpty()) {
+                LivingEntity chosen = trackCandidates.get(0);
+                boolean inBooth = chosen.position().distanceToSqr(boothPos.getX() + 0.5, boothPos.getY() + 0.5, boothPos.getZ() + 0.5) <= 2.25;
+                startSequence(sl, chosen, intakePos, inBooth);
             }
             return;
         }
@@ -368,10 +375,10 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         return !MorphManager.isSubjectActive(entity.getUUID());
     }
 
-    private void startSequence(ServerLevel sl, LivingEntity subject, BlockPos gatePos) {
+    private void startSequence(ServerLevel sl, LivingEntity subject, BlockPos gatePos, boolean alreadyInBooth) {
         this.activeSubjectUuid = subject.getUUID();
-        this.stage = STAGE_CONVEYING;
-        this.progressTicks = 0;
+        this.stage = alreadyInBooth ? STAGE_BEAM : STAGE_CONVEYING;
+        this.progressTicks = alreadyInBooth ? BEAM_START : 0;
         this.shrinkApplied = false;
         this.estimatedYield = computeYield(subject);
         if (subject instanceof ServerPlayer) {
@@ -382,10 +389,11 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
             CompoundTag extra = MobCompatRegistry.extractExtraData(subject);
             this.accentColor = MobCompatRegistry.resolveAccentColor(mobId, variant, extra);
         }
-        this.subjectX = gatePos.getX() + 0.5;
-        this.subjectY = gatePos.getY() + 0.75;
-        this.subjectZ = gatePos.getZ() + 0.5;
-        sl.playSound(null, gatePos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.75f, 1.35f);
+        BlockPos anchor = alreadyInBooth && this.boothCorePos != null ? this.boothCorePos : gatePos;
+        this.subjectX = anchor.getX() + 0.5;
+        this.subjectY = anchor.getY() + 0.75;
+        this.subjectZ = anchor.getZ() + 0.5;
+        sl.playSound(null, anchor, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.75f, 1.35f);
         setChanged();
         syncUpdate();
     }

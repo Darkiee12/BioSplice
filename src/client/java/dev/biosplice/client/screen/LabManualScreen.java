@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import dev.biosplice.block.BioFusionBlueprint;
 import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
@@ -69,7 +70,7 @@ public class LabManualScreen extends Screen {
         legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
         legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
         legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
-        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Front-center of the 9x5x5 Twin-Bay Bio-Fusion Assembly (3x3x3 per bay)."));
+        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Flush front-center of the 9x5x6 Twin-Chamber Bio-Fusion Assembly (2 isolated 3x3x3 bays)."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial & titration droplets render here."));
     }
@@ -191,77 +192,11 @@ public class LabManualScreen extends Screen {
                 )
         ));
 
-        blueprints.add(new Blueprint(
-                "Bio-Fusion Assembly (9x5x5)",
-                List.of(
-                        new Layer("Layer 1 — Twin-Bay Floor (Y+0)", new String[]{
-                                "CCCCCCCCC",
-                                "CCCCCCCCC",
-                                "CCCCCCCCC",
-                                "CCCCCCCCC",
-                                "CCCCCCCCC",
-                                "....N...."
-                        }, new String[]{
-                                "9x5 Bio-Lab Casing/Glass Block floor with Controller (N) at front center.",
-                                "Each bay has a spacious 3x3x3 interior for players & large mobs."
-                        }),
-                        new Layer("Layer 2 — Lower Bay Walls (Y+1)", new String[]{
-                                "CGGGGGGGC",
-                                "G.......G",
-                                "G.......G",
-                                "G.......G",
-                                "CGGDDDGGC",
-                                "........."
-                        }, new String[]{
-                                "Enclose the 7x3 interior with Glass Panes/Casing & front Airlock Doors (D).",
-                                "Shift+Right-Click any Airlock Door from outside to lock/unlock it."
-                        }),
-                        new Layer("Layer 3 — Mid Bay Walls (Y+2)", new String[]{
-                                "CGGGGGGGC",
-                                "G.......G",
-                                "G.......G",
-                                "G.......G",
-                                "CGGDDDGGC",
-                                "........."
-                        }, new String[]{
-                                "Left Bay A (left 3x3) and Right Bay B (right 3x3) hold 1 subject each.",
-                                "Any Airlock Door size works (1x2, 3x2, 3x3, or dual bay doors)."
-                        }),
-                        new Layer("Layer 4 — Upper Bay Walls (Y+3)", new String[]{
-                                "CGGGGGGGC",
-                                "G.......G",
-                                "G.......G",
-                                "G.......G",
-                                "CGGDDDGGC",
-                                "........."
-                        }, new String[]{
-                                "3-high interior clearance gives players and tall mobs room to lift & orbit.",
-                                "Keep the 7x3x3 interior clear of blocks."
-                        }),
-                        new Layer("Layer 5 — Twin-Bay Roof (Y+4)", new String[]{
-                                "CCCCCCCCC",
-                                "CGGGGGGGC",
-                                "CGGGGGGGC",
-                                "CGGGGGGGC",
-                                "CCCCCCCCC",
-                                "........."
-                        }, new String[]{
-                                "Seal the 9x5 roof using Bio-Lab Casing or full Containment Glass Blocks.",
-                                "Place the 5-pipe Bio-Fluid Conduit Arch directly on top (Layer 6)."
-                        }),
-                        new Layer("Layer 6 — Conduit Arch (Y+5)", new String[]{
-                                ".........",
-                                ".........",
-                                "..PPPPP..",
-                                ".........",
-                                ".........",
-                                "........."
-                        }, new String[]{
-                                "Run 5 Bio-Fluid Pipes (P) across the roof center linking Bay A & Bay B.",
-                                "Right-click Controller (N) to fuse Player + Mob or convert Mob + Mob!"
-                        })
-                )
-        ));
+        List<Layer> fusionLayers = new ArrayList<>();
+        for (BioFusionBlueprint.LayerSpec spec : BioFusionBlueprint.LAYERS) {
+            fusionLayers.add(new Layer(spec.title(), spec.rows(), spec.notes()));
+        }
+        blueprints.add(new Blueprint(BioFusionBlueprint.TITLE, List.copyOf(fusionLayers)));
 
         blueprints.add(new Blueprint(
                 "Bio-Dissolution Conveyor (5x6x4)",

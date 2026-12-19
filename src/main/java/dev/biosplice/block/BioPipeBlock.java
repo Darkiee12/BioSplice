@@ -79,6 +79,10 @@ public class BioPipeBlock extends Block {
         if (connectsTo(belowState)) {
             return true;
         }
+        Block b = belowState.getBlock();
+        if (b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock) {
+            return true;
+        }
         return belowState.isAir() && level.getBlockState(pos.below(2)).getBlock() instanceof DnaAnalyzerBlock;
     }
 
@@ -90,6 +94,7 @@ public class BioPipeBlock extends Block {
         return b instanceof BioPipeBlock
                 || b instanceof BioFluidPumpBlock
                 || b instanceof TransformationPodBlock
+                || b instanceof BioFusionControllerBlock
                 || b instanceof DnaAnalyzerBlock
                 || b instanceof DnaSplicerBlock
                 || b instanceof VialPurifierBlock
