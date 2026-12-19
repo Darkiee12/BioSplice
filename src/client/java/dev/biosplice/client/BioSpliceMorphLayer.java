@@ -4,7 +4,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.biosplice.block.RestraintArmBlock;
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
@@ -17,8 +20,12 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 import virtuoel.pehkui.api.ScaleTypes;
 
@@ -42,167 +49,222 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float xRot
     ) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || state.id != mc.player.getId() || !ClientMorphState.isInsideChamber()) {
+        if (mc.player == null || mc.level == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
-        MobMorphRigLayer.markPlayerRigRendered();
-
-        if (ClientMorphState.isTransforming()) {
-            Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
-            if (liveMobTex != null) {
-                PlayerModel pm = getParentModel();
-                float armFrac = ClientMorphState.limbDissolveAlpha(0.00f, 0.36f);
-                float bodyFrac = ClientMorphState.limbDissolveAlpha(0.14f, 0.56f);
-                float legFrac = ClientMorphState.limbDissolveAlpha(0.28f, 0.72f);
-                float headFrac = ClientMorphState.limbDissolveAlpha(0.45f, 0.90f);
-                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, armFrac, 1.065f, 0.3125f);
-                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, armFrac, 1.065f, 0.3125f);
-                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.body, bodyFrac, 1.065f, 0.375f);
-                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftLeg, legFrac, 1.065f, 0.375f);
-                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightLeg, legFrac, 1.065f, 0.375f);
-                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.head, headFrac, 1.065f, -0.25f);
-            }
-        }
-
-        float anatomy = ClientMorphState.anatomyGrowthProgress();
-        float helmetP = ClientMorphState.helmetProgress();
-        float wristP = ClientMorphState.wristRestraintProgress();
-        float ankleP = ClientMorphState.ankleRestraintProgress();
-        int ticks = ClientMorphState.elapsedTicks();
-        boolean injecting = ClientMorphState.phase() == MorphPhase.INJECTING
-                || ClientMorphState.phase() == MorphPhase.PARTIAL_MORPH;
-        float pulsePos = (ticks % 20) / 20.0f;
-        String mob = ClientMorphState.mobPath();
-
-        if (anatomy > 0.02f) {
-            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) ->
-                    renderTargetAnatomy(pose, vc, mob, anatomy, ticks));
-        }
-
-        Matrix4f modelToUpright = new Matrix4f();
-        if (anatomy > 0.02f && (ClientMorphState.isQuadrupedTarget() || ClientMorphState.targetBaby())) {
-            modelToUpright.translate(0.0f, 1.501f, 0.0f);
-            modelToUpright.scale(1.0f / 0.9375f, 1.0f / 0.9375f, 1.0f / 0.9375f);
-            modelToUpright.scale(-1.0f, -1.0f, 1.0f);
-            if (ClientMorphState.targetBaby()) {
-                float bScale = 1.0f - 0.50f * anatomy;
-                modelToUpright.scale(bScale, bScale, bScale);
-            }
-            if (ClientMorphState.isQuadrupedTarget()) {
-                modelToUpright.translate(0.0f, 0.72f * anatomy, 0.0f);
-                modelToUpright.rotate(Axis.XP.rotationDegrees(-76.0f * anatomy));
-                modelToUpright.translate(0.0f, -0.58f * anatomy, 0.0f);
-            }
-            modelToUpright.scale(-1.0f, -1.0f, 1.0f);
-            modelToUpright.scale(0.9375f, 0.9375f, 0.9375f);
-            modelToUpright.translate(0.0f, -1.501f, 0.0f);
-        }
-        PlayerModel pm = getParentModel();
-        float[] headPos = transformModelPartPoint(pm.head, 0.0f, -0.25f, 0.0f, modelToUpright);
-        float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, 0.52f, 0.0f, modelToUpright);
-        float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, 0.52f, 0.0f, modelToUpright);
-        float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, 0.62f, 0.0f, modelToUpright);
-        float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, 0.62f, 0.0f, modelToUpright);
-        float headPartScale = Math.max(0.45f, Math.min(1.35f, (Math.abs(pm.head.xScale) + Math.abs(pm.head.yScale) + Math.abs(pm.head.zScale)) / 3.0f));
-
-        poseStack.pushPose();
-        if (anatomy > 0.02f && (ClientMorphState.isQuadrupedTarget() || ClientMorphState.targetBaby())) {
-            poseStack.translate(0.0, 1.501, 0.0);
-            poseStack.scale(1.0f / 0.9375f, 1.0f / 0.9375f, 1.0f / 0.9375f);
-            poseStack.scale(-1.0f, -1.0f, 1.0f);
-            if (ClientMorphState.isQuadrupedTarget()) {
-                poseStack.translate(0.0, 0.58 * anatomy, 0.0);
-                poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(76.0f * anatomy)));
-                poseStack.translate(0.0, -0.72 * anatomy, 0.0);
-            }
-            if (ClientMorphState.targetBaby()) {
-                float inv = 1.0f / Math.max(0.25f, 1.0f - 0.50f * anatomy);
-                poseStack.scale(inv, inv, inv);
-            }
-            poseStack.scale(-1.0f, -1.0f, 1.0f);
-            poseStack.scale(0.9375f, 0.9375f, 0.9375f);
-            poseStack.translate(0.0, -1.501, 0.0);
-        }
-
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            if (ClientMorphState.phase() == MorphPhase.PARTIAL_MORPH) {
-                float scanY = -0.50f + (float) (Math.sin(ticks * 0.08) * 0.5 + 0.5) * 1.95f;
-                drawBox(pose, vc, -0.58f, scanY, -0.58f, 0.58f, scanY + 0.03f, -0.53f, 0xCC22D3EE);
-                drawBox(pose, vc, -0.58f, scanY, 0.53f, 0.58f, scanY + 0.03f, 0.58f, 0xCC22D3EE);
-                drawBox(pose, vc, -0.58f, scanY, -0.53f, -0.53f, scanY + 0.03f, 0.53f, 0xCC22D3EE);
-                drawBox(pose, vc, 0.53f, scanY, -0.53f, 0.58f, scanY + 0.03f, 0.53f, 0xCC22D3EE);
-            }
-
-            if (!ClientMorphState.isRestrained() && ClientMorphState.phase() != MorphPhase.STABILIZING) {
+        try {
+            if (!ClientMorphState.isInsideChamber()) {
                 return;
             }
+            Entity rawSubject = mc.level.getEntity(state.id);
+            Player subjectPlayer = rawSubject instanceof Player p ? p : (state.id == mc.player.getId() ? mc.player : null);
+            if (subjectPlayer == null) {
+                return;
+            }
+            MobMorphRigLayer.markPlayerRigRendered(subjectPlayer.getId());
 
-            boolean slimeMob = "slime".equals(mob) || "magma_cube".equals(mob);
-            boolean amorphous = slimeMob && anatomy >= 0.62f;
-            float babyScale = ClientMorphState.targetBaby() ? (1.0f - 0.50f * anatomy) : 1.0f;
-            if (helmetP > 0.01f) {
-                float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(mc.player).getScale());
-                float relHelmet = ClientMorphState.helmetY() > 0.0
-                        ? (float) (ClientMorphState.helmetY() - mc.player.getY())
-                        : 2.8f;
-                float ceilingY = Math.min(-0.95f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f) / (pehkuiH * 0.9375f));
-                float effHeadScale = headPartScale * babyScale;
-                float hx = headPos[0];
-                float hy = headPos[1];
-                float hz = headPos[2];
-                float halfW = Math.max(0.18f, 0.30f * effHeadScale);
-                float halfH = Math.max(0.18f, 0.28f * effHeadScale);
-                float dropSpan = Math.max(0.75f, (hy - halfH) - ceilingY);
-                float dropOffset = (1.0f - helmetP) * dropSpan;
-                float topY = hy - halfH - dropOffset;
-                float botY = hy + halfH - dropOffset;
-                if (slimeMob && anatomy > 0.02f) {
-                    float bodyG = stageCurve(anatomy, 0.14f, 0.88f);
-                    float slimeHalf = 0.26f + 0.26f * bodyG;
-                    float targetHalf = slimeHalf + 0.09f;
-                    float targetTop = (1.50f - slimeHalf * 2.0f) - 0.12f;
-                    float targetBot = 1.50f;
-                    hx = 0.0f;
-                    hz = 0.0f;
-                    halfW = 0.30f + (targetHalf - 0.30f) * anatomy;
-                    topY = (-0.54f + (targetTop - (-0.54f)) * anatomy) - dropOffset;
-                    botY = (0.02f + (targetBot - 0.02f) * anatomy) - dropOffset;
-                }
-                float rim = Math.max(0.055f, 0.10f * effHeadScale);
-                drawBox(pose, vc, hx - halfW, topY, hz - halfW, hx + halfW, topY + rim, hz + halfW, 0xEE111827);
-                drawBox(pose, vc, hx - halfW, botY - rim, hz - halfW, hx + halfW, botY, hz + halfW, 0xEE111827);
-                drawBox(pose, vc, hx - (halfW - 0.01f), topY + rim, hz - (halfW - 0.01f), hx + (halfW - 0.01f), botY - rim, hz + (halfW - 0.01f), 0x6622D3EE);
-                float tetherTop = Math.min(ceilingY, topY - 0.18f);
-                float midY = tetherTop + (topY - tetherTop) * 0.55f;
-                drawBeam(pose, vc, 0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, 0.05f, 0xCC1E293B);
-                drawBeam(pose, vc, hx * 0.45f, midY, hz * 0.45f, hx, topY + 0.02f, hz, 0.05f, 0xCC1E293B);
-                if (injecting) {
-                    for (int k = 0; k < 2; k++) {
-                        float phase = (pulsePos + k * 0.5f) % 1.0f;
-                        float pNext = Math.min(1.0f, phase + 0.14f);
-                        float[] s0 = evalArmPoint(0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, hx * 0.78f, midY + (topY - midY) * 0.55f, hz * 0.78f, hx, topY + 0.02f, hz, phase);
-                        float[] s1 = evalArmPoint(0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, hx * 0.78f, midY + (topY - midY) * 0.55f, hz * 0.78f, hx, topY + 0.02f, hz, pNext);
-                        drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.068f, 0xFF38BDF8);
+            int[] liquidPalette = ClientMobTextureCache.resolveTargetPalette(
+                    ClientMorphState.mobId(),
+                    ClientMorphState.targetBaby(),
+                    ClientMorphState.targetVariant(),
+                    ClientMorphState.targetSkinUuid()
+            );
+            boolean pulsesEnabled = BioSpliceConfig.get().enableLiquidPulses;
+
+            if (ClientMorphState.isTransforming()) {
+                PlayerModel pm = getParentModel();
+                float limbsP = ClientMorphState.limbsProgress();
+                float torsoP = ClientMorphState.torsoProgress();
+                float headP = ClientMorphState.headProgress();
+                int[] targetPixels = ClientMobTextureCache.resolveFilledMobPixels(
+                        ClientMorphState.mobId(),
+                        ClientMorphState.targetBaby(),
+                        ClientMorphState.targetVariant(),
+                        ClientMorphState.targetSkinUuid()
+                );
+                String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
+                Identifier directionalTex = targetPixels != null
+                        ? DirectionalMorphSkinCache.getOverlayTexture(subjectPlayer.getUUID(), targetKey, targetPixels, liquidPalette[0], limbsP, torsoP, headP)
+                        : null;
+                if (directionalTex != null) {
+                    if (limbsP > 0.005f) {
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f);
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightArm, 1.06f, -0.0625f, 0.3125f);
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftLeg, 1.06f, 0.0f, 0.375f);
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightLeg, 1.06f, 0.0f, 0.375f);
+                    }
+                    if (torsoP > 0.005f) {
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.body, 1.06f, 0.0f, 0.375f);
+                    }
+                    if (headP > 0.005f) {
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.head, 1.06f, 0.0f, -0.25f);
+                    }
+                } else {
+                    Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
+                    if (liveMobTex != null) {
+                        submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsP, 1.06f, 0.0625f, 0.3125f);
+                        submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, limbsP, 1.06f, -0.0625f, 0.3125f);
+                        submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftLeg, limbsP, 1.06f, 0.0f, 0.375f);
+                        submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightLeg, limbsP, 1.06f, 0.0f, 0.375f);
+                        submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.body, torsoP, 1.06f, 0.0f, 0.375f);
+                        submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.head, headP, 1.06f, 0.0f, -0.25f);
                     }
                 }
             }
 
-            if ((wristP > 0.05f || ankleP > 0.05f) && !amorphous) {
-                List<float[]> activeTargets = new ArrayList<>();
-                float wristVertical = (!ClientMorphState.isQuadrupedTarget() || anatomy < 0.45f) ? 1.0f : 0.0f;
-                if (wristP > 0.05f) {
-                    activeTargets.add(new float[]{rightWristPos[0], rightWristPos[1], rightWristPos[2], wristP, wristVertical});
-                    activeTargets.add(new float[]{leftWristPos[0], leftWristPos[1], leftWristPos[2], wristP, wristVertical});
-                }
-                if (ankleP > 0.05f) {
-                    activeTargets.add(new float[]{rightAnklePos[0], rightAnklePos[1], rightAnklePos[2], ankleP, 0.0f});
-                    activeTargets.add(new float[]{leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleP, 0.0f});
-                }
-                float armP = Math.max(wristP, ankleP);
-                renderConnectedArms(mc, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 0.9375f, pose, vc);
+            MorphPhase curPhase = ClientMorphState.phase();
+            boolean curRestrained = ClientMorphState.isRestrained();
+            boolean curTargetBaby = ClientMorphState.targetBaby();
+            boolean curQuadruped = ClientMorphState.isQuadrupedTarget();
+            double curHelmetY = ClientMorphState.helmetY();
+            float anatomy = ClientMorphState.anatomyGrowthProgress();
+            float helmetP = ClientMorphState.helmetProgress();
+            float wristP = ClientMorphState.wristRestraintProgress();
+            float ankleP = ClientMorphState.ankleRestraintProgress();
+            int ticks = ClientMorphState.elapsedTicks();
+            boolean injecting = curPhase == MorphPhase.INJECTING
+                    || curPhase == MorphPhase.PARTIAL_MORPH;
+            float pulsePos = (ticks % 20) / 20.0f;
+            String mob = ClientMorphState.mobPath();
+
+            if (anatomy > 0.02f) {
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) ->
+                        renderTargetAnatomy(pose, vc, mob, anatomy, ticks));
             }
-        });
-        poseStack.popPose();
+
+            Matrix4f modelToUpright = new Matrix4f();
+            if (anatomy > 0.02f && (curQuadruped || curTargetBaby)) {
+                modelToUpright.translate(0.0f, 1.501f, 0.0f);
+                modelToUpright.scale(1.0f / 0.9375f, 1.0f / 0.9375f, 1.0f / 0.9375f);
+                modelToUpright.scale(-1.0f, -1.0f, 1.0f);
+                if (curTargetBaby) {
+                    float bScale = 1.0f - 0.50f * anatomy;
+                    modelToUpright.scale(bScale, bScale, bScale);
+                }
+                if (curQuadruped) {
+                    modelToUpright.translate(0.0f, 0.72f * anatomy, 0.0f);
+                    modelToUpright.rotate(Axis.XP.rotationDegrees(-76.0f * anatomy));
+                    modelToUpright.translate(0.0f, -0.58f * anatomy, 0.0f);
+                }
+                modelToUpright.scale(-1.0f, -1.0f, 1.0f);
+                modelToUpright.scale(0.9375f, 0.9375f, 0.9375f);
+                modelToUpright.translate(0.0f, -1.501f, 0.0f);
+            }
+            PlayerModel pm = getParentModel();
+            float[] headPos = transformModelPartPoint(pm.head, 0.0f, -0.25f, 0.0f, modelToUpright);
+            float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, 0.52f, 0.0f, modelToUpright);
+            float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, 0.52f, 0.0f, modelToUpright);
+            float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, 0.62f, 0.0f, modelToUpright);
+            float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, 0.62f, 0.0f, modelToUpright);
+            float headPartScale = Math.max(0.45f, Math.min(1.35f, (Math.abs(pm.head.xScale) + Math.abs(pm.head.yScale) + Math.abs(pm.head.zScale)) / 3.0f));
+
+            poseStack.pushPose();
+            if (anatomy > 0.02f && (curQuadruped || curTargetBaby)) {
+                poseStack.translate(0.0, 1.501, 0.0);
+                poseStack.scale(1.0f / 0.9375f, 1.0f / 0.9375f, 1.0f / 0.9375f);
+                poseStack.scale(-1.0f, -1.0f, 1.0f);
+                if (curQuadruped) {
+                    poseStack.translate(0.0, 0.58 * anatomy, 0.0);
+                    poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(76.0f * anatomy)));
+                    poseStack.translate(0.0, -0.72 * anatomy, 0.0);
+                }
+                if (curTargetBaby) {
+                    float inv = 1.0f / Math.max(0.25f, 1.0f - 0.50f * anatomy);
+                    poseStack.scale(inv, inv, inv);
+                }
+                poseStack.scale(-1.0f, -1.0f, 1.0f);
+                poseStack.scale(0.9375f, 0.9375f, 0.9375f);
+                poseStack.translate(0.0, -1.501, 0.0);
+            }
+
+            RestraintRigKinematics.ArmRigState rig = ClientMorphState.rigState();
+            float bodyRot = state.bodyRot;
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+                if (rig.preScanProgress() > 0.005f && rig.preScanProgress() < 0.995f) {
+                    RestraintBoxRenderer.renderFullRoomBlueScan(pose, vc, 0.0f, -0.78f, 1.52f, 0.0f, 1.65f, 1.65f, rig.preScanProgress(), -1.0f);
+                } else if (curPhase == MorphPhase.PARTIAL_MORPH) {
+                    float scanY = -0.50f + (float) (Math.sin(ticks * 0.08) * 0.5 + 0.5) * 1.95f;
+                    drawBox(pose, vc, -0.58f, scanY, -0.58f, 0.58f, scanY + 0.03f, -0.53f, 0xCC22D3EE);
+                    drawBox(pose, vc, -0.58f, scanY, 0.53f, 0.58f, scanY + 0.03f, 0.58f, 0xCC22D3EE);
+                    drawBox(pose, vc, -0.58f, scanY, -0.53f, -0.53f, scanY + 0.03f, 0.53f, 0xCC22D3EE);
+                    drawBox(pose, vc, 0.53f, scanY, -0.53f, 0.58f, scanY + 0.03f, 0.53f, 0xCC22D3EE);
+                }
+
+                if (!curRestrained && curPhase != MorphPhase.STABILIZING) {
+                    return;
+                }
+
+                boolean slimeMob = "slime".equals(mob) || "magma_cube".equals(mob);
+                boolean amorphous = slimeMob && anatomy >= 0.62f;
+                float babyScale = curTargetBaby ? (1.0f - 0.50f * anatomy) : 1.0f;
+                if (helmetP > 0.01f) {
+                    float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subjectPlayer).getScale());
+                    float relHelmet = curHelmetY > 0.0
+                            ? (float) (curHelmetY - subjectPlayer.getY())
+                            : 2.8f;
+                    float ceilingY = Math.min(-0.95f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f) / (pehkuiH * 0.9375f));
+                    float effHeadScale = headPartScale * babyScale;
+                    float hx = headPos[0];
+                    float hy = headPos[1];
+                    float hz = headPos[2];
+                    float halfW = Math.max(0.18f, 0.30f * effHeadScale);
+                    float halfH = Math.max(0.18f, 0.28f * effHeadScale);
+                    float dropSpan = Math.max(0.75f, (hy - halfH) - ceilingY);
+                    float dropOffset = (1.0f - helmetP) * dropSpan;
+                    float topY = hy - halfH - dropOffset;
+                    float botY = hy + halfH - dropOffset;
+                    if (slimeMob && anatomy > 0.02f) {
+                        float bodyG = stageCurve(anatomy, 0.14f, 0.88f);
+                        float slimeHalf = 0.26f + 0.26f * bodyG;
+                        float targetHalf = slimeHalf + 0.09f;
+                        float targetTop = (1.50f - slimeHalf * 2.0f) - 0.12f;
+                        float targetBot = 1.50f;
+                        hx = 0.0f;
+                        hz = 0.0f;
+                        halfW = 0.30f + (targetHalf - 0.30f) * anatomy;
+                        topY = (-0.54f + (targetTop - (-0.54f)) * anatomy) - dropOffset;
+                        botY = (0.02f + (targetBot - 0.02f) * anatomy) - dropOffset;
+                    }
+                    float rim = Math.max(0.055f, 0.10f * effHeadScale);
+                    drawBox(pose, vc, hx - halfW, topY, hz - halfW, hx + halfW, topY + rim, hz + halfW, 0xEE111827);
+                    drawBox(pose, vc, hx - halfW, botY - rim, hz - halfW, hx + halfW, botY, hz + halfW, 0xEE111827);
+                    drawBox(pose, vc, hx - (halfW - 0.01f), topY + rim, hz - (halfW - 0.01f), hx + (halfW - 0.01f), botY - rim, hz + (halfW - 0.01f), 0x6622D3EE);
+                    float tetherTop = Math.min(ceilingY, topY - 0.18f);
+                    float midY = tetherTop + (topY - tetherTop) * 0.55f;
+                    drawBeam(pose, vc, 0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, 0.05f, 0xCC1E293B);
+                    drawBeam(pose, vc, hx * 0.45f, midY, hz * 0.45f, hx, topY + 0.02f, hz, 0.05f, 0xCC1E293B);
+                    if (injecting && pulsesEnabled) {
+                        int pulseCycle = ticks / 20;
+                        for (int k = 0; k < 2; k++) {
+                            float phase = (pulsePos + k * 0.5f) % 1.0f;
+                            float pNext = Math.min(1.0f, phase + 0.14f);
+                            float[] s0 = RestraintBoxRenderer.evalArmSegment(0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, hx * 0.78f, midY + (topY - midY) * 0.55f, hz * 0.78f, hx, topY + 0.02f, hz, phase);
+                            float[] s1 = RestraintBoxRenderer.evalArmSegment(0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, hx * 0.78f, midY + (topY - midY) * 0.55f, hz * 0.78f, hx, topY + 0.02f, hz, pNext);
+                            int pulseArgb = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + k);
+                            drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.068f, pulseArgb);
+                        }
+                    }
+                }
+
+                if ((wristP > 0.05f || ankleP > 0.05f) && !amorphous) {
+                    List<float[]> activeTargets = new ArrayList<>();
+                    float wristVertical = (!curQuadruped || anatomy < 0.45f) ? 1.0f : 0.0f;
+                    if (wristP > 0.05f) {
+                        activeTargets.add(new float[]{rightWristPos[0], rightWristPos[1], rightWristPos[2], wristP, wristVertical});
+                        activeTargets.add(new float[]{leftWristPos[0], leftWristPos[1], leftWristPos[2], wristP, wristVertical});
+                    }
+                    if (ankleP > 0.05f) {
+                        activeTargets.add(new float[]{rightAnklePos[0], rightAnklePos[1], rightAnklePos[2], ankleP, 0.0f});
+                        activeTargets.add(new float[]{leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleP, 0.0f});
+                    }
+                    float armP = Math.max(wristP, ankleP);
+                    renderConnectedArms(mc, subjectPlayer, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && pulsesEnabled, pulsePos, 0.9375f, liquidPalette, ticks / 20, rig, pose, vc);
+                }
+            });
+            poseStack.popPose();
+        } finally {
+            ClientMorphState.popRenderSubject();
+        }
     }
 
     private static float[] transformModelPartPoint(
@@ -220,6 +282,40 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return new float[]{p.x, p.y, p.z};
     }
 
+    private static void submitDirectionalPart(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            Identifier tex,
+            int packedLight,
+            net.minecraft.client.model.geom.ModelPart part,
+            float inflate,
+            float centerOffsetX,
+            float centerOffsetY
+    ) {
+        if (!part.visible) {
+            return;
+        }
+        Vector3f localCenter = new Vector3f(centerOffsetX * part.xScale, centerOffsetY * part.yScale, 0.0f);
+        localCenter.rotate(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot));
+        float cx = part.x / 16.0f + localCenter.x;
+        float cy = part.y / 16.0f + localCenter.y;
+        float cz = part.z / 16.0f + localCenter.z;
+        poseStack.pushPose();
+        poseStack.translate(cx, cy, cz);
+        poseStack.scale(inflate, inflate, inflate);
+        poseStack.translate(-cx, -cy, -cz);
+        collector.submitModelPart(
+                part,
+                poseStack,
+                RenderTypes.entityCutout(tex),
+                packedLight,
+                OverlayTexture.NO_OVERLAY,
+                null,
+                0xFFFFFFFF
+        );
+        poseStack.popPose();
+    }
+
     private static void submitWavePart(
             SubmitNodeCollector collector,
             PoseStack poseStack,
@@ -228,6 +324,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             net.minecraft.client.model.geom.ModelPart part,
             float frac,
             float inflate,
+            float centerOffsetX,
             float centerOffsetY
     ) {
         if (!part.visible || frac <= 0.02f) {
@@ -236,11 +333,13 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         boolean opaque = frac >= 0.96f;
         int alpha = opaque ? 255 : Math.max(28, Math.min(255, Math.round(frac * 255.0f)));
         int tint = (alpha << 24) | 0xFFFFFF;
-        float cx = part.x / 16.0f;
-        float cy = part.y / 16.0f + centerOffsetY * part.yScale;
-        float cz = part.z / 16.0f;
+        Vector3f localCenter = new Vector3f(centerOffsetX * part.xScale, centerOffsetY * part.yScale, 0.0f);
+        localCenter.rotate(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot));
+        float cx = part.x / 16.0f + localCenter.x;
+        float cy = part.y / 16.0f + localCenter.y;
+        float cz = part.z / 16.0f + localCenter.z;
         float sx = Math.max(inflate, 1.0f + 0.045f / Math.max(0.25f, Math.abs(part.xScale)));
-        float sy = Math.min(inflate, 1.045f);
+        float sy = Math.min(inflate, 1.06f);
         float sz = Math.max(inflate, 1.0f + 0.045f / Math.max(0.25f, Math.abs(part.zScale)));
         poseStack.pushPose();
         poseStack.translate(cx, cy, cz);
@@ -249,7 +348,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         collector.submitModelPart(
                 part,
                 poseStack,
-                opaque ? RenderTypes.entitySolidZOffsetForward(tex) : RenderTypes.entityTranslucent(tex),
+                opaque ? RenderTypes.entityCutout(tex) : RenderTypes.entityTranslucentEmissive(tex),
                 packedLight,
                 OverlayTexture.NO_OVERLAY,
                 null,
@@ -565,9 +664,46 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
+        renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, ClientMorphState.rigState(), pose, vc);
+    }
+
+    static void renderConnectedArms(
+            Minecraft mc,
+            net.minecraft.world.entity.Entity subject,
+            float bodyRot,
+            float[][] targets,
+            float restraintP,
+            boolean injecting,
+            float pulsePos,
+            float modelScale,
+            RestraintRigKinematics.ArmRigState rigState,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
+        int[] palette = new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
+        int cycle = subject != null ? (subject.tickCount / 20) : 0;
+        renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting && BioSpliceConfig.get().enableLiquidPulses, pulsePos, modelScale, palette, cycle, rigState, pose, vc);
+    }
+
+    static void renderConnectedArms(
+            Minecraft mc,
+            net.minecraft.world.entity.Entity subject,
+            float bodyRot,
+            float[][] targets,
+            float restraintP,
+            boolean injecting,
+            float pulsePos,
+            float modelScale,
+            int[] liquidPalette,
+            int pulseCycle,
+            RestraintRigKinematics.ArmRigState rigState,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
         if (mc.level == null || subject == null) {
             return;
         }
+        RestraintRigKinematics.ArmRigState resolvedRig = rigState != null ? rigState : RestraintRigKinematics.ArmRigState.IDLE;
         double px = subject.getX();
         double py = subject.getY();
         double pz = subject.getZ();
@@ -592,6 +728,20 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float lz = (wx * sin - wz * cos) / pehkuiW;
             armAnchors.add(new float[]{lx, ly, lz});
         }
+
+        boolean isPlayerSubject = subject instanceof net.minecraft.world.entity.player.Player;
+        boolean slimArm = isPlayerSubject
+                && mc.getConnection() != null
+                && mc.getConnection().getPlayerInfo(subject.getUUID()) != null
+                && mc.getConnection().getPlayerInfo(subject.getUUID()).getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
+        boolean quad = !isPlayerSubject && ClientMorphState.isQuadrupedMobId(
+                net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType()).toString(), false, "");
+        boolean limbless = !isPlayerSubject && !quad && (subject.getBbWidth() >= subject.getBbHeight() * 0.72f);
+        RestraintRigKinematics.ClampArchetype archetype = RestraintRigKinematics.classifyArchetype(isPlayerSubject, quad, limbless);
+        float unscaledW = isPlayerSubject ? 0.6f : (subject.getBbWidth() / Math.max(0.15f, pehkuiW));
+        float unscaledH = isPlayerSubject ? 1.8f : (subject.getBbHeight() / Math.max(0.15f, pehkuiH));
+        RestraintRigKinematics.BoxDimensions baseBoxDims = RestraintRigKinematics.computeBoxDimensions(
+                archetype, unscaledW, unscaledH, slimArm);
 
         boolean[] usedAnchor = new boolean[armAnchors.size()];
         for (float[] target : targets) {
@@ -631,78 +781,39 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.048f, 0xFF283548);
             drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.036f, 0xFF1E293B);
 
-            drawBeam(pose, vc, a[0], a[1] + 0.04f, a[2], j1x, j1y + 0.04f, j1z, 0.018f, 0xCC06B6D4);
-            drawBeam(pose, vc, j1x, j1y + 0.035f, j1z, j2x, j2y + 0.035f, j2z, 0.016f, 0xCC06B6D4);
-            drawBeam(pose, vc, j2x, j2y + 0.03f, j2z, tx, ty + 0.03f, tz, 0.014f, 0xCC06B6D4);
-
             drawBox(pose, vc, j1x - 0.075f, j1y - 0.075f, j1z - 0.075f, j1x + 0.075f, j1y + 0.075f, j1z + 0.075f, 0xFF475569);
             drawBox(pose, vc, j2x - 0.065f, j2y - 0.065f, j2z - 0.065f, j2x + 0.065f, j2y + 0.065f, j2z + 0.065f, 0xFF475569);
 
-            boolean verticalCuff = target.length > 4 && target[4] > 0.5f;
-            float cuffHalf = target.length > 5 && target[5] > 0.01f
-                    ? target[5]
-                    : (verticalCuff ? 0.135f : (target[1] > 0.7f ? 0.14f : 0.12f));
-            float cuffH = target.length > 5 && target[5] > 0.01f
-                    ? Math.max(0.045f, Math.min(0.24f, cuffHalf * 0.55f))
-                    : 0.085f;
-            float trim = Math.max(0.022f, cuffH * 0.32f);
-            float openGap = limbP < 0.94f ? Math.min(0.085f, (0.94f - limbP) * 0.16f) : 0.0f;
-            if (verticalCuff) {
-                if (openGap > 0.005f) {
-                    float jawW = cuffHalf * 0.55f;
-                    drawBox(pose, vc, tx - cuffH, ty - cuffHalf - openGap, tz - cuffHalf, tx + cuffH, ty - openGap, tz + cuffHalf, 0xEE0F172A);
-                    drawBox(pose, vc, tx - cuffH, ty + openGap, tz - cuffHalf, tx + cuffH, ty + cuffHalf + openGap, tz + cuffHalf, 0xEE0F172A);
-                    drawBox(pose, vc, tx - trim, ty - cuffHalf - openGap - 0.01f, tz - cuffHalf - 0.01f, tx + trim, ty - openGap - jawW * 0.1f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
-                    drawBox(pose, vc, tx - trim, ty + openGap + jawW * 0.1f, tz - cuffHalf - 0.01f, tx + trim, ty + cuffHalf + openGap + 0.01f, tz + cuffHalf + 0.01f, 0xDD22D3EE);
-                } else {
-                    drawBox(pose, vc, tx - cuffH, ty - cuffHalf, tz - cuffHalf, tx + cuffH, ty + cuffHalf, tz + cuffHalf, 0xEE0F172A);
-                    drawBox(pose, vc, tx - trim, ty - cuffHalf - 0.012f, tz - cuffHalf - 0.012f, tx + trim, ty + cuffHalf + 0.012f, tz + cuffHalf + 0.012f, 0xDD22D3EE);
-                }
-            } else if (openGap > 0.005f) {
-                float jawW = cuffHalf * 0.55f;
-                drawBox(pose, vc, tx - cuffHalf - openGap, ty - cuffH, tz - cuffHalf, tx - openGap, ty + cuffH, tz + cuffHalf, 0xEE0F172A);
-                drawBox(pose, vc, tx + openGap, ty - cuffH, tz - cuffHalf, tx + cuffHalf + openGap, ty + cuffH, tz + cuffHalf, 0xEE0F172A);
-                drawBox(pose, vc, tx - cuffHalf - openGap - 0.01f, ty - trim, tz - cuffHalf - 0.01f, tx - openGap - jawW * 0.1f, ty + trim, tz + cuffHalf + 0.01f, 0xDD22D3EE);
-                drawBox(pose, vc, tx + openGap + jawW * 0.1f, ty - trim, tz - cuffHalf - 0.01f, tx + cuffHalf + openGap + 0.01f, ty + trim, tz + cuffHalf + 0.01f, 0xDD22D3EE);
-            } else {
-                drawBox(pose, vc, tx - cuffHalf, ty - cuffH, tz - cuffHalf, tx + cuffHalf, ty + cuffH, tz + cuffHalf, 0xEE0F172A);
-                drawBox(pose, vc, tx - cuffHalf - 0.012f, ty - trim, tz - cuffHalf - 0.012f, tx + cuffHalf + 0.012f, ty + trim, tz + cuffHalf + 0.012f, 0xDD22D3EE);
+            boolean isHorizontalLimb = target.length <= 4 || target[4] >= 0.5f;
+            RestraintRigKinematics.BoxDimensions boxDims = baseBoxDims;
+            if (target.length > 5 && target[5] > 0.01f) {
+                float customH = Math.max(0.085f, Math.min(0.32f, target[5] * 1.10f));
+                boxDims = new RestraintRigKinematics.BoxDimensions(target[5], customH, target[5]);
+            } else if (archetype == RestraintRigKinematics.ClampArchetype.HUMANOID_ARM && !isHorizontalLimb) {
+                boxDims = RestraintRigKinematics.computeHumanoidLegCuffDimensions(unscaledW, unscaledH);
             }
+            float boxLatch = limbP >= 0.99f ? resolvedRig.boxLatch() : Math.max(0.0f, Math.min(1.0f, (limbP - 0.80f) / 0.20f));
+            int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + bestIdx);
+            RestraintBoxRenderer.renderOpenRectangularBox(
+                    pose, vc, tx, ty, tz, boxDims, boxLatch, -1.0f, primaryFluid, injecting && limbP > 0.65f);
 
-            if (injecting && limbP > 0.65f) {
-                for (int k = 0; k < 3; k++) {
-                    float p = (pulsePos + k / 3.0f) % 1.0f;
-                    float pNext = Math.min(1.0f, p + 0.11f);
-                    float[] s0 = evalArmPoint(a[0], a[1], a[2], j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, p);
-                    float[] s1 = evalArmPoint(a[0], a[1], a[2], j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, pNext);
-                    drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.056f, 0xFF38BDF8);
-                }
-                if (verticalCuff) {
-                    drawBox(pose, vc, tx - 0.045f, ty - cuffHalf - 0.02f, tz - cuffHalf - 0.02f, tx + 0.045f, ty + cuffHalf + 0.02f, tz + cuffHalf + 0.02f, 0xBB38BDF8);
-                } else {
-                    drawBox(pose, vc, tx - cuffHalf - 0.02f, ty - 0.045f, tz - cuffHalf - 0.02f, tx + cuffHalf + 0.02f, ty + 0.045f, tz + cuffHalf + 0.02f, 0xBB38BDF8);
-                }
+            float tubeSlide = resolvedRig.tubeSlide();
+            float pinDepth = resolvedRig.pinDepth();
+            if (limbP > 0.85f && (tubeSlide > 0.01f || pinDepth > 0.01f)) {
+                float inwardX = Math.abs(target[0]) > 0.01f
+                        ? -Math.signum(target[0])
+                        : (Math.abs(tx - a[0]) > 0.01f ? Math.signum(tx - a[0]) : 0.0f);
+                RestraintBoxRenderer.renderParallelInjectorTubeAndPin(
+                        pose, vc,
+                        a[0], a[1], a[2],
+                        j1x, j1y, j1z,
+                        j2x, j2y, j2z,
+                        tx, ty, tz,
+                        tubeSlide, pinDepth, boxDims.halfX(), boxDims.halfY(), -1.0f, primaryFluid,
+                        injecting && limbP > 0.65f, pulsePos, liquidPalette, pulseCycle + bestIdx,
+                        inwardX, isHorizontalLimb);
             }
         }
-    }
-
-    private static float[] evalArmPoint(
-            float x0, float y0, float z0,
-            float x1, float y1, float z1,
-            float x2, float y2, float z2,
-            float x3, float y3, float z3,
-            float t
-    ) {
-        if (t < 0.35f) {
-            float u = t / 0.35f;
-            return new float[]{x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, z0 + (z1 - z0) * u};
-        }
-        if (t < 0.70f) {
-            float u = (t - 0.35f) / 0.35f;
-            return new float[]{x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, z1 + (z2 - z1) * u};
-        }
-        float u = (t - 0.70f) / 0.30f;
-        return new float[]{x2 + (x3 - x2) * u, y2 + (y3 - y2) * u, z2 + (z3 - z2) * u};
     }
 
     static void drawBeam(

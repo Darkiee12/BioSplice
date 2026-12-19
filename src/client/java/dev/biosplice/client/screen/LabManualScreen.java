@@ -1,6 +1,7 @@
 package dev.biosplice.client.screen;
 
 import dev.biosplice.block.BioFusionBlueprint;
+import dev.biosplice.block.BlueprintHologramMath;
 import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
@@ -31,6 +32,7 @@ public class LabManualScreen extends Screen {
             "Bio-Fusion",
             "Conveyor",
             "Water & Lab",
+            "Global Bio-Link",
             "Mob Samples"
     };
 
@@ -59,18 +61,21 @@ public class LabManualScreen extends Screen {
         legend.put('P', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_PIPE_BLOCK), "Bio-Fluid Pipe", "Connects Pump to Pod/Purifier, Blood Extractor to Analyzer, or Grinder to Extractor."));
         legend.put('U', new LegendEntry(new ItemStack(BioSpliceRegistries.FLUID_PUMP_BLOCK), "Bio-Fluid Pump", "Place directly touching Water. Floods the Pod chamber & feeds the Vial Purifier."));
         legend.put('E', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "DNA Extractor", "Base unit. Hoppers: Top/Side vials, Bottom finished DNA vial. Shift-click to insert/take."));
-        legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Glass hydraulic press. Right-click or toss raw samples in to crush into fluid."));
+        legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Crushes mob samples for DNA Extractor or raw proteins (+12%/+8%/+4%/+10%) for Global Bio-Link."));
         legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "DNA Fusion Splicer", "Splices Source + Target DNA, or refines 2 matching low-purity DNA vials into 1 higher-purity vial."));
         legend.put('V', new LegendEntry(new ItemStack(BioSpliceRegistries.VIAL_PURIFIER_BLOCK), "Vial Purifier", "Top: Any Vial (recycles Dirty, Wasted, DNA & Spliced). Side: Water/Pipe or Bucket. Bottom: Clean Vials."));
         legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Pipe to a DNA Extractor (or load local vial), stand in front, press [V] to draw blood."));
         legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Freezer", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice, Bottom out."));
-        legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Place next to any machine to view live purity and status holograms."));
+        legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Shows machine status or links to Global Bio-Link (Right-Click Sequencer, Shift+Click CCTV)."));
         legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect random-purity DNA. Hopper-compatible."));
         legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Booth Core", "Center floor pad inside the 5x6x4 Booth. Hydraulic presses squeeze subjects above it."));
         legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
         legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
         legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
         legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Flush front-center of the 9x5x6 Twin-Chamber Bio-Fusion Assembly (2 isolated 3x3x3 bays)."));
+        legend.put('Q', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_RECONFIGURATOR_BLOCK), "DNA Reconfigurator", "Core skin sequencer. Accepts Empty Bio-Vials, tracks 0-100% raw protein mass, triturates in 5s."));
+        legend.put('Z', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_LINK_ROUTER_BLOCK), "Bio-Link Router", "Indoor uplink receiver. Bridges rooftop Uplink Dish to the DNA Reconfigurator."));
+        legend.put('Y', new LegendEntry(new ItemStack(BioSpliceRegistries.UPLINK_DISH_BLOCK), "Phased-Array Uplink Dish", "Rooftop Starlink-style dish. Requires clear sky above; links within 12h / +32Y of Router."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial & titration droplets render here."));
     }
@@ -273,6 +278,44 @@ public class LabManualScreen extends Screen {
                         })
                 )
         ));
+
+        blueprints.add(new Blueprint(
+                "Global Bio-Link Array",
+                List.of(
+                        new Layer("Layer 1 — Core Station & Monitor (Y+0)", new String[]{
+                                ".....",
+                                "MZQE.",
+                                "....."
+                        }, new String[]{
+                                "Place M, Router(Z), Reconfig(Q), Extractor(E).",
+                                "Click Q or M for Sequencer (Shift+M: CCTV)."
+                        }),
+                        new Layer("Layer 2 — Pipe Link & Air Gap (Y+1)", new String[]{
+                                ".....",
+                                ".PC_.",
+                                "....."
+                        }, new String[]{
+                                "Keep air (_) over (E); link parts within 6 blk.",
+                                "Raw Meat +12%: Beef/Pork/Mutton/Rabbit/Chicken."
+                        }),
+                        new Layer("Layer 3 — Grinder & Protein Yields (Y+2)", new String[]{
+                                ".....",
+                                ".PCB.",
+                                "....."
+                        }, new String[]{
+                                "Grinder(B): +8% Fish, +4% Rotten/Eye, +10% Tag.",
+                                "Fill Reconstruction to 100% + load Empty Vial."
+                        }),
+                        new Layer("Layer 4 — Rooftop Uplink Dish (Y+3 / Sky)", new String[]{
+                                ".....",
+                                ".Y...",
+                                "....."
+                        }, new String[]{
+                                "Dish(Y) needs clear sky (<=12h / +32y from Z).",
+                                "Tabs: Mojang DB, URL, Local PNG + 0-XP Rename."
+                        })
+                )
+        ));
     }
 
     private void initSamples() {
@@ -330,6 +373,13 @@ public class LabManualScreen extends Screen {
         g.item(new ItemStack(BioSpliceRegistries.LAB_MANUAL), x0 + 6, y0 + 3);
         g.text(this.font, "BioSplice Lab Manual", x0 + 26, y0 + 8, 0xFF67E8F9);
 
+        int cfgX = x0 + PANEL_W - 46;
+        int cfgY = y0 + 4;
+        boolean cfgHover = inRect(mouseX, mouseY, cfgX, cfgY, 24, 14);
+        g.fill(cfgX, cfgY, cfgX + 24, cfgY + 14, cfgHover ? 0xFF0E7490 : 0xFF1E293B);
+        g.outline(cfgX, cfgY, 24, 14, cfgHover ? 0xFF67E8F9 : 0xFF475569);
+        g.centeredText(this.font, "Cfg", cfgX + 12, cfgY + 3, 0xFFFFFFFF);
+
         int closeX = x0 + PANEL_W - 18;
         int closeY = y0 + 4;
         boolean closeHover = inRect(mouseX, mouseY, closeX, closeY, 14, 14);
@@ -343,17 +393,17 @@ public class LabManualScreen extends Screen {
         g.outline(sideX, sideY, SIDEBAR_W, PANEL_H - 34, 0xFF1E293B);
 
         for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 3 + i * 23;
+            int ty = sideY + 4 + i * 20;
             boolean selected = (i == activeTab);
-            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, 20);
+            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, 18);
             int bg = selected ? 0xFF0E7490 : (hover ? 0xFF162436 : 0xFF0F172A);
             int border = selected ? 0xFF67E8F9 : 0xFF1E293B;
-            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + 20, bg);
-            g.outline(sideX + 3, ty, SIDEBAR_W - 6, 20, border);
+            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + 18, bg);
+            g.outline(sideX + 3, ty, SIDEBAR_W - 6, 18, border);
             if (selected) {
-                g.fill(sideX + 3, ty + 2, sideX + 5, ty + 18, 0xFF67E8F9);
+                g.fill(sideX + 3, ty + 2, sideX + 5, ty + 16, 0xFF67E8F9);
             }
-            g.text(this.font, TABS[i], sideX + 10, ty + 6, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
+            g.text(this.font, TABS[i], sideX + 10, ty + 5, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
         }
 
         int cx = sideX + SIDEBAR_W + 6;
@@ -430,12 +480,11 @@ public class LabManualScreen extends Screen {
         String[] rows = layer.grid();
         int gridH = rows.length;
         int gridW = rows[0].length();
-        int maxDim = Math.max(gridH, gridW);
-        int cell = maxDim <= 3 ? 26 : (maxDim <= 5 ? 21 : 18);
+        int cell = BlueprintHologramMath.computeManualGridCellSize(gridW, gridH, 116, 106);
         int gridPxW = gridW * cell;
         int gridPxH = gridH * cell;
-        int gx = cx + 10 + (116 - gridPxW) / 2;
-        int gy = cy + 40 + (106 - gridPxH) / 2;
+        int gx = cx + 10 + Math.max(0, (116 - gridPxW) / 2);
+        int gy = cy + 40 + Math.max(0, (106 - gridPxH) / 2);
 
         g.fill(gx - 3, gy - 3, gx + gridPxW + 3, gy + gridPxH + 3, 0xFF060B14);
         g.outline(gx - 3, gy - 3, gridPxW + 6, gridPxH + 6, 0xFF1E293B);
@@ -465,10 +514,14 @@ public class LabManualScreen extends Screen {
                 if (entry != null) {
                     counts.merge(chCode, 1, Integer::sum);
                     if (!entry.icon().isEmpty()) {
-                        int off = (cell - 16) / 2;
-                        g.item(entry.icon(), x + off, y + off);
+                        if (cell >= 16) {
+                            int off = (cell - 16) / 2;
+                            g.item(entry.icon(), x + off, y + off);
+                        } else {
+                            g.centeredText(this.font, String.valueOf(chCode), x + cell / 2, y + Math.max(1, (cell - 8) / 2), 0xFFE2E8F0);
+                        }
                     } else if (chCode == '_') {
-                        g.centeredText(this.font, "AIR", x + cell / 2, y + (cell - 8) / 2, 0xFF38BDF8);
+                        g.centeredText(this.font, cell >= 16 ? "AIR" : "_", x + cell / 2, y + Math.max(1, (cell - 8) / 2), 0xFF38BDF8);
                     }
                     if (hov) {
                         hoveredEntry = entry;
@@ -558,6 +611,10 @@ public class LabManualScreen extends Screen {
         int x0 = (this.width - PANEL_W) / 2;
         int y0 = (this.height - PANEL_H) / 2;
 
+        if (inRect(mx, my, x0 + PANEL_W - 46, y0 + 4, 24, 14)) {
+            Minecraft.getInstance().setScreenAndShow(new BioSpliceConfigScreen(this));
+            return true;
+        }
         if (inRect(mx, my, x0 + PANEL_W - 18, y0 + 4, 14, 14)) {
             onClose();
             return true;
@@ -566,8 +623,8 @@ public class LabManualScreen extends Screen {
         int sideX = x0 + 6;
         int sideY = y0 + 28;
         for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 3 + i * 23;
-            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, 20)) {
+            int ty = sideY + 4 + i * 20;
+            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, 18)) {
                 activeTab = i;
                 activeLayer = 0;
                 return true;
@@ -604,7 +661,7 @@ public class LabManualScreen extends Screen {
                         for (Layer l : bp.layers()) {
                             grids.add(l.grid());
                         }
-                        BlueprintHologramRenderer.project(bpIdx, bp.title(), grids, anchor);
+                        BlueprintHologramRenderer.project(bpIdx, bp.title(), grids, anchor, mc.player.getDirection());
                         onClose();
                     }
                 }

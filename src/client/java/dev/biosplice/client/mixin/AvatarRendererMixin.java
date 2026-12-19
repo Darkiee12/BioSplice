@@ -18,6 +18,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.player.PlayerSkin;
+import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,6 +31,9 @@ import java.util.UUID;
 public abstract class AvatarRendererMixin {
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("HEAD"))
     private void biosplice$syncClientShapeBeforeRender(Avatar entity, AvatarRenderState state, float partialTicks, CallbackInfo ci) {
+        if (entity.getId() <= -30000) {
+            ClientDisguiseCache.setDisguiseSuppressed(true);
+        }
         Minecraft mc = Minecraft.getInstance();
         if (entity instanceof net.minecraft.world.entity.player.Player player) {
             ClientMorphState.ensureClientShapeSynced(mc, player, partialTicks);
@@ -38,69 +42,88 @@ public abstract class AvatarRendererMixin {
 
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at = @At("TAIL"))
     private void biosplice$applyDisguisedPlayerSkin(Avatar entity, AvatarRenderState state, float partialTicks, CallbackInfo ci) {
-        UUID entityUuid = entity.getUUID();
-        PlayerSkin customDisguiseSkin = ClientDisguiseCache.getCustomSkin(entityUuid, state.skin);
-        if (customDisguiseSkin != null) {
-            state.skin = customDisguiseSkin;
+        boolean isOriginalPlayerPreview = entity.getId() <= -30000;
+        if (isOriginalPlayerPreview) {
+            ClientDisguiseCache.setDisguiseSuppressed(false);
         }
-        String overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
-        if (overrideName != null && state.nameTag != null) {
-            state.nameTag = Component.literal(overrideName);
+        UUID entityUuid = entity.getUUID();
+        if (!isOriginalPlayerPreview) {
+            PlayerSkin customDisguiseSkin = ClientDisguiseCache.getCustomSkin(entityUuid, state.skin);
+            if (customDisguiseSkin != null) {
+                state.skin = customDisguiseSkin;
+            }
+            String overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
+            if (overrideName != null && state.nameTag != null) {
+                state.nameTag = Component.literal(overrideName);
+            }
         }
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || entity.getId() != mc.player.getId()) {
+        if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
-        if (ClientMorphState.isTransforming() || (ClientMorphState.isRestrained() && ClientMorphState.restraintProgress() >= 0.65f)) {
-            state.showCape = false;
-            state.showExtraEars = false;
-            state.arrowCount = 0;
-            state.stingerCount = 0;
-            state.parrotOnLeftShoulder = null;
-            state.parrotOnRightShoulder = null;
-            if (ClientMorphState.isTransforming() || ClientMorphState.restraintProgress() >= 0.85f) {
+        try {
+            if (ClientMorphState.shouldStripClothes()) {
+                state.showCape = false;
+                state.showExtraEars = false;
+                state.arrowCount = 0;
+                state.stingerCount = 0;
+                state.parrotOnLeftShoulder = null;
+                state.parrotOnRightShoulder = null;
                 state.showHat = false;
                 state.showJacket = false;
                 state.showLeftSleeve = false;
                 state.showRightSleeve = false;
                 state.showLeftPants = false;
                 state.showRightPants = false;
+                state.headEquipment = ItemStack.EMPTY;
+                state.chestEquipment = ItemStack.EMPTY;
+                state.legsEquipment = ItemStack.EMPTY;
+                state.feetEquipment = ItemStack.EMPTY;
             }
-        }
-        if (!ClientMorphState.hasTargetPlayerSkin() || mc.getConnection() == null) {
-            return;
-        }
-        try {
-            UUID targetUuid = UUID.fromString(ClientMorphState.targetSkinUuid());
-            PlayerInfo info = mc.getConnection().getPlayerInfo(targetUuid);
-            if (info != null) {
-                state.skin = info.getSkin();
+            if (!ClientMorphState.hasTargetPlayerSkin() || mc.getConnection() == null) {
+                return;
             }
-        } catch (IllegalArgumentException ignored) {
+            try {
+                UUID targetUuid = UUID.fromString(ClientMorphState.targetSkinUuid());
+                PlayerInfo info = mc.getConnection().getPlayerInfo(targetUuid);
+                if (info != null) {
+                    PlayerSkin orig = ClientDisguiseCache.getOriginalSkin(info);
+                    if (orig != null) {
+                        state.skin = orig;
+                    }
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        } finally {
+            ClientMorphState.popRenderSubject();
         }
     }
 
     @Inject(method = "setupRotations(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;FF)V", at = @At("TAIL"))
     private void biosplice$tiltQuadrupedSpine(AvatarRenderState state, PoseStack poseStack, float bodyRot, float scale, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || state.id != mc.player.getId()) {
+        if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
-        float growth = ClientMorphState.anatomyGrowthProgress();
-        if (growth <= 0.02f) {
-            return;
+        try {
+            float growth = ClientMorphState.anatomyGrowthProgress();
+            if (growth <= 0.02f) {
+                return;
+            }
+            if (ClientMorphState.targetBaby()) {
+                float babyScale = 1.0f - 0.50f * growth;
+                poseStack.scale(babyScale, babyScale, babyScale);
+            }
+            if (!ClientMorphState.isQuadrupedTarget()) {
+                return;
+            }
+            poseStack.translate(0.0, 0.72 * growth, 0.0);
+            poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-76.0f * growth)));
+            poseStack.translate(0.0, -0.58 * growth, 0.0);
+        } finally {
+            ClientMorphState.popRenderSubject();
         }
-        if (ClientMorphState.targetBaby()) {
-            float babyScale = 1.0f - 0.50f * growth;
-            poseStack.scale(babyScale, babyScale, babyScale);
-        }
-        if (!ClientMorphState.isQuadrupedTarget()) {
-            return;
-        }
-        poseStack.translate(0.0, 0.72 * growth, 0.0);
-        poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-76.0f * growth)));
-        poseStack.translate(0.0, -0.58 * growth, 0.0);
     }
 
     @Inject(method = "renderHand", at = @At("HEAD"), cancellable = true)

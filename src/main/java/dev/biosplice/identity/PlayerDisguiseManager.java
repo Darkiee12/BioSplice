@@ -37,13 +37,7 @@ public final class PlayerDisguiseManager {
     }
 
     public static void handleClientRequest(ServerPlayer player, PlayerDisguiseRequestPayload payload) {
-        String mode = payload.mode() == null ? "" : payload.mode().trim().toUpperCase();
-        switch (mode) {
-            case "NAME" -> imprintByUsername(player, payload.input());
-            case "URL" -> imprintByUrl(player, payload.input(), payload.slim());
-            case "SELF" -> imprintSelfVial(player);
-            default -> sendFeedback(player, false, "Unknown sequencer mode: " + mode);
-        }
+        sendFeedback(player, false, "Direct hotkey sequencing is disabled. Build a Global Bio-Link Array (DNA Reconfigurator + Router + Uplink Dish + Analyzer + Grinder).");
     }
 
     private static boolean hasValidVialContainer(ServerPlayer player) {

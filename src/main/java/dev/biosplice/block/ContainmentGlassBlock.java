@@ -55,6 +55,7 @@ public class ContainmentGlassBlock extends Block {
                 || b instanceof AirlockDoorBlock
                 || b instanceof TransformationPodBlock
                 || b instanceof LabMonitorBlock
+                || b instanceof LabCameraBlock
                 || b instanceof RestraintArmBlock
                 || neighbor.isFaceSturdy(level, neighborPos, fromNeighbor);
     }

@@ -154,17 +154,6 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
             drawOrientedBar(pose, vc, boothX, boothY + 0.258f, boothZ, sx * 0.42f, sz * 0.42f, tx * 0.42f, tz * 0.42f, 0.008f, padGlow);
             drawOrientedBar(pose, vc, boothX, boothY + 0.264f, boothZ, sx * 0.26f, sz * 0.26f, tx * 0.26f, tz * 0.26f, 0.008f, 0xFF0F172A);
 
-            if (state.largeBooth) {
-                float stair1X = boothX + tx * 4.62f;
-                float stair1Z = boothZ + tz * 4.62f;
-                float stair2X = boothX + tx * 4.96f;
-                float stair2Z = boothZ + tz * 4.96f;
-                drawOrientedBar(pose, vc, stair1X, boothY + 0.14f, stair1Z, sx * 0.56f, sz * 0.56f, tx * 0.18f, tz * 0.18f, 0.14f, 0xFF0F172A);
-                drawOrientedBar(pose, vc, stair1X, boothY + 0.285f, stair1Z, sx * 0.44f, sz * 0.44f, tx * 0.05f, tz * 0.05f, 0.014f, 0xCC22D3EE);
-                drawOrientedBar(pose, vc, stair2X, boothY + 0.07f, stair2Z, sx * 0.56f, sz * 0.56f, tx * 0.16f, tz * 0.16f, 0.07f, 0xFF1E293B);
-                drawOrientedBar(pose, vc, stair2X, boothY + 0.145f, stair2Z, sx * 0.44f, sz * 0.44f, tx * 0.05f, tz * 0.05f, 0.014f, 0xAA38BDF8);
-            }
-
             if (active && state.hasArms && (state.stage == BioConveyorControllerBlockEntity.STAGE_BEAM
                     || state.stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING)) {
                 float pulse = 0.030f + 0.010f * (float) Math.sin(now * 0.025);

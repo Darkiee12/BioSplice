@@ -2,6 +2,8 @@ package dev.biosplice.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.biosplice.chimera.ChimeraAttachments;
+import dev.biosplice.client.ChimeraRenderLayer;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
@@ -20,6 +22,17 @@ import virtuoel.pehkui.api.ScaleTypes;
 
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin {
+    @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
+    private void biosplice$captureChimeraState(LivingEntity entity, LivingEntityRenderState state, float partialTicks, CallbackInfo ci) {
+        ChimeraRenderLayer.recordState(state, ChimeraAttachments.get(entity));
+        if (state instanceof dev.biosplice.client.ChimeraRenderStateAccess access) {
+            int ownerId = (state instanceof AvatarRenderState)
+                    ? -1
+                    : ClientMorphState.findShapeOwnerPlayerId(entity, Minecraft.getInstance());
+            access.biosplice$setShapeOwnerId(ownerId);
+        }
+    }
+
     @Inject(method = "setupRotations(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;FF)V", at = @At("TAIL"))
     private void biosplice$transitionMobSpinePosture(LivingEntityRenderState state, PoseStack poseStack, float bodyRot, float scale, CallbackInfo ci) {
         if (state instanceof AvatarRenderState) {
@@ -35,13 +48,14 @@ public abstract class LivingEntityRendererMixin {
         boolean targetQuad = false;
         boolean matched = false;
 
-        LivingEntity shape = ClientMorphState.matchPlayerShapeForRenderState(state, mc);
-        if (shape != null) {
-            matched = true;
-            if (mc.player != null) {
+        ClientMorphState.PlayerShapeMatch matchedPlayer = ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc);
+        if (matchedPlayer != null && ClientMorphState.pushRenderSubject(matchedPlayer.player().getId())) {
+            try {
+                matched = true;
+                LivingEntity shape = matchedPlayer.shape();
                 float delta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(mc.player).getScale(delta));
-                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(mc.player).getScale(delta));
+                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(matchedPlayer.player()).getScale(delta));
+                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(matchedPlayer.player()).getScale(delta));
                 float shapeW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(shape).getScale(delta));
                 float shapeH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(shape).getScale(delta));
                 float relW = playerW / shapeW;
@@ -49,13 +63,15 @@ public abstract class LivingEntityRendererMixin {
                 if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
                     poseStack.scale(relW, relH, relW);
                 }
+                growth = ClientMorphState.anatomyGrowthProgress();
+                MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
+                sourceQuad = srcArch == MobArchetype.QUADRUPED
+                        || srcArch == MobArchetype.AQUATIC
+                        || ClientMorphState.isQuadrupedSource();
+                targetQuad = ClientMorphState.isQuadrupedTarget();
+            } finally {
+                ClientMorphState.popRenderSubject();
             }
-            growth = ClientMorphState.anatomyGrowthProgress();
-            MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
-            sourceQuad = srcArch == MobArchetype.QUADRUPED
-                    || srcArch == MobArchetype.AQUATIC
-                    || ClientMorphState.isQuadrupedSource();
-            targetQuad = ClientMorphState.isQuadrupedTarget();
         }
 
         if (!matched) {

@@ -14,6 +14,15 @@ final class MorphNetworkSync {
 
     static void sync(ServerPlayer player, MorphSession session) {
         Vec3 c = session.chamber != null ? session.chamber.center() : player.position();
+        broadcastPlayerMorph(player, c, buildPayload(player, session, c));
+    }
+
+    static void syncToWatcher(ServerPlayer watcher, ServerPlayer subject, MorphSession session) {
+        Vec3 c = session.chamber != null ? session.chamber.center() : subject.position();
+        ServerPlayNetworking.send(watcher, buildPayload(subject, session, c));
+    }
+
+    private static MorphSyncPayload buildPayload(ServerPlayer player, MorphSession session, Vec3 c) {
         String targetSkinUuid = session.targetDna.isHuman() ? session.targetDna.variant() : "";
         String targetVariant = session.targetDna.isHuman()
                 ? ""
@@ -23,7 +32,8 @@ final class MorphNetworkSync {
         double helmetY = (session.chamber != null && session.chamber.helmetRigPos() != null)
                 ? session.chamber.helmetRigPos().getY() + 0.2
                 : c.y + 2.8;
-        ServerPlayNetworking.send(player, new MorphSyncPayload(
+        return new MorphSyncPayload(
+                player.getId(),
                 session.phase.name(),
                 session.sourceDna.mobId().toString(),
                 session.sourceDna.displayLabel(),
@@ -40,13 +50,33 @@ final class MorphNetworkSync {
                 c.x,
                 c.y,
                 c.z,
-                helmetY
-        ));
+                helmetY,
+                session.progress.stage().name(),
+                session.progress.scaleProgress(),
+                session.progress.limbsProgress(),
+                session.progress.torsoProgress(),
+                session.progress.headProgress(),
+                session.progress.overallProgress()
+        );
     }
 
     static void syncIdle(ServerPlayer player) {
-        ServerPlayNetworking.send(player, new MorphSyncPayload(
-                MorphPhase.IDLE.name(), "", "", "", "", "", "", false, 0, 0, MorphPhase.TOTAL_DURATION_TICKS, 0.0f, false, 0.0, 0.0, 0.0, 0.0));
+        MorphSyncPayload payload = new MorphSyncPayload(
+                player.getId(),
+                MorphPhase.IDLE.name(), "", "", "", "", "", "", false, 0, 0, MorphPhase.TOTAL_DURATION_TICKS, 0.0f, false, 0.0, 0.0, 0.0, 0.0,
+                TransformStage.IDLE.name(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        broadcastPlayerMorph(player, player.position(), payload);
+    }
+
+    private static void broadcastPlayerMorph(ServerPlayer subject, Vec3 center, MorphSyncPayload payload) {
+        ServerPlayNetworking.send(subject, payload);
+        if (subject.level() instanceof ServerLevel sl) {
+            for (ServerPlayer watcher : sl.players()) {
+                if (watcher != subject && watcher.distanceToSqr(center.x, center.y, center.z) <= 96.0 * 96.0) {
+                    ServerPlayNetworking.send(watcher, payload);
+                }
+            }
+        }
     }
 
     static void syncMob(ServerLevel level, LivingEntity subject, MobMorphSession session) {

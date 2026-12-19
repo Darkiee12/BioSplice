@@ -1,11 +1,14 @@
 package dev.biosplice.client.mixin;
 
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.TransformStage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -15,10 +18,18 @@ public abstract class PlayerModelMixin {
     @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
     private void biosplice$applyRestraintPoses(AvatarRenderState state, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || state.id != mc.player.getId()) {
+        if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
-        PlayerModel self = (PlayerModel) (Object) this;
+        try {
+            biosplice$applyRestraintPosesScoped((PlayerModel) (Object) this);
+        } finally {
+            ClientMorphState.popRenderSubject();
+        }
+    }
+
+    @Unique
+    private void biosplice$applyRestraintPosesScoped(PlayerModel self) {
         self.rightArm.xScale = 1.0f;
         self.rightArm.yScale = 1.0f;
         self.rightArm.zScale = 1.0f;
@@ -86,8 +97,28 @@ public abstract class PlayerModelMixin {
         float g = ClientMorphState.anatomyGrowthProgress();
         float quad = ClientMorphState.isQuadrupedTarget() ? g : 0.0f;
         int ticks = ClientMorphState.elapsedTicks();
-        float tremor = ClientMorphState.phase() == MorphPhase.PARTIAL_MORPH
-                ? (float) Math.sin(ticks * 1.8f) * 0.07f
+        float shakeScale = BioSpliceConfig.get().bodyShakeIntensity / 100.0f;
+        float stageShakeMul = switch (ClientMorphState.stage()) {
+            case SCALE -> 0.65f;
+            case LIMBS -> 0.95f;
+            case TORSO -> 1.25f;
+            case HEAD -> 1.45f;
+            default -> 0.0f;
+        };
+        float shakeAmp = ClientMorphState.isTransforming() && shakeScale > 0.001f
+                ? Math.min(0.42f, 0.16f * stageShakeMul * shakeScale)
+                : 0.0f;
+        float tremor = shakeAmp > 0.0f
+                ? (float) (Math.sin(ticks * 2.4f) * 0.65 + Math.sin(ticks * 5.1f) * 0.35) * shakeAmp
+                : 0.0f;
+        float torsoJitterZ = shakeAmp > 0.0f
+                ? (float) Math.sin(ticks * 3.7f) * Math.min(0.24f, shakeAmp * 0.55f)
+                : 0.0f;
+        float headJitterY = shakeAmp > 0.0f
+                ? (float) Math.cos(ticks * 4.3f) * Math.min(0.32f, shakeAmp * 0.80f)
+                : 0.0f;
+        float headJitterZ = shakeAmp > 0.0f
+                ? (float) Math.sin(ticks * 5.9f) * Math.min(0.26f, shakeAmp * 0.65f)
                 : 0.0f;
 
         String mob = ClientMorphState.mobPath();
@@ -235,9 +266,6 @@ public abstract class PlayerModelMixin {
                 self.rightLeg.visible = false;
                 self.leftLeg.visible = false;
             }
-            if (g >= 0.68f) {
-                self.head.visible = false;
-            }
             if (g >= 0.74f) {
                 self.body.visible = false;
             }
@@ -353,6 +381,21 @@ public abstract class PlayerModelMixin {
             self.leftLeg.zRot = -0.18f * r;
             self.rightLeg.xRot = 0.12f * r - tremor * 0.5f;
             self.leftLeg.xRot = 0.12f * r + tremor * 0.5f;
+        }
+
+        if (shakeAmp > 0.0f) {
+            self.body.zRot += torsoJitterZ;
+            self.jacket.zRot = self.body.zRot;
+            self.head.yRot += headJitterY;
+            self.head.zRot += headJitterZ;
+            self.hat.yRot = self.head.yRot;
+            self.hat.zRot = self.head.zRot;
+            if (quad > 0.02f || "dolphin".equals(mob) || "salmon".equals(mob)) {
+                self.rightArm.zRot += tremor * 0.7f;
+                self.leftArm.zRot -= tremor * 0.7f;
+                self.rightLeg.xRot -= tremor * 0.6f;
+                self.leftLeg.xRot += tremor * 0.6f;
+            }
         }
 
         self.rightSleeve.zRot = self.rightArm.zRot;

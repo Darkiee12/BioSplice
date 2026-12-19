@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.identity.MojangProfileResolver;
 import dev.biosplice.identity.PlayerDisguiseState;
+import dev.biosplice.identity.SkinPngSanitizer;
+import dev.biosplice.network.GlobalBioLinkStatusPayload;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import net.minecraft.client.Minecraft;
@@ -47,13 +49,38 @@ public final class ClientDisguiseCache {
     private static final Map<UUID, PlayerDisguiseState> ACTIVE = new ConcurrentHashMap<>();
     private static final Map<UUID, PlayerDisguiseState> PREVIEW_SKINS = new ConcurrentHashMap<>();
     private static final Map<String, Identifier> SKIN_TEXTURES = new ConcurrentHashMap<>();
+    private static final Map<String, int[]> SKIN_PIXELS = new ConcurrentHashMap<>();
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
     private static final Map<String, String> FAILED_URLS = new ConcurrentHashMap<>();
 
+    private static final ThreadLocal<Boolean> SUPPRESS_DISGUISE = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
     private static volatile String lastFeedbackMessage = "";
     private static volatile boolean lastFeedbackSuccess = true;
+    private static volatile GlobalBioLinkStatusPayload lastBioLinkStatus = null;
 
     private ClientDisguiseCache() {}
+
+    public static boolean isDisguiseSuppressed() {
+        return Boolean.TRUE.equals(SUPPRESS_DISGUISE.get());
+    }
+
+    public static void setDisguiseSuppressed(boolean suppressed) {
+        SUPPRESS_DISGUISE.set(suppressed);
+    }
+
+    public static PlayerSkin getOriginalSkin(net.minecraft.client.multiplayer.PlayerInfo info) {
+        if (info == null) {
+            return null;
+        }
+        boolean prev = isDisguiseSuppressed();
+        SUPPRESS_DISGUISE.set(true);
+        try {
+            return info.getSkin();
+        } finally {
+            SUPPRESS_DISGUISE.set(prev);
+        }
+    }
 
     public static void onSync(PlayerDisguiseSyncPayload payload) {
         if (!payload.active()) {
@@ -112,6 +139,17 @@ public final class ClientDisguiseCache {
         return texId;
     }
 
+    public static int[] getSkinPixels(String skinUrl) {
+        if (skinUrl == null || skinUrl.isBlank()) {
+            return null;
+        }
+        int[] pixels = SKIN_PIXELS.get(skinUrl);
+        if (pixels == null && !FAILED_URLS.containsKey(skinUrl)) {
+            ensureSkinDownloaded(skinUrl);
+        }
+        return pixels;
+    }
+
     public static void registerPreviewSkin(UUID previewUuid, String skinUrl, boolean slim) {
         if (previewUuid == null || skinUrl == null || skinUrl.isBlank()) {
             return;
@@ -152,49 +190,81 @@ public final class ClientDisguiseCache {
         return skinUrl != null && IN_FLIGHT.contains(skinUrl);
     }
 
+    public static void onBioLinkStatus(GlobalBioLinkStatusPayload payload) {
+        lastBioLinkStatus = payload;
+        if (payload != null && payload.resolvedSkinSource() != null && !payload.resolvedSkinSource().isBlank()) {
+            FAILED_URLS.remove(payload.resolvedSkinSource());
+            if (!payload.resolvedSkinSource().startsWith("local:")) {
+                ensureSkinDownloaded(payload.resolvedSkinSource());
+            }
+        }
+    }
+
+    public static GlobalBioLinkStatusPayload lastBioLinkStatus() {
+        return lastBioLinkStatus;
+    }
+
+    public static void clearBioLinkStatus() {
+        lastBioLinkStatus = null;
+    }
+
+    public static void registerLocalSkinBytes(String localKey, byte[] rawOrSanitizedPng) {
+        if (localKey == null || localKey.isBlank() || rawOrSanitizedPng == null || rawOrSanitizedPng.length == 0) {
+            return;
+        }
+        try {
+            SkinPngSanitizer.SanitizedSkin sanitized = SkinPngSanitizer.sanitize(rawOrSanitizedPng);
+            NativeImage decoded = NativeImage.read(new ByteArrayInputStream(sanitized.cleanPng()));
+            NativeImage normalized = normalizeSkinImage(decoded);
+            if (normalized != decoded) {
+                decoded.close();
+            }
+            int[] pixels = extract64x64Pixels(normalized);
+            String hash = sha256Short(localKey);
+            Identifier texId = Identifier.fromNamespaceAndPath(BioSpliceMod.MOD_ID, "dynamic/disguise_" + hash);
+            Minecraft mc = Minecraft.getInstance();
+            mc.execute(() -> {
+                mc.getTextureManager().register(texId, new DynamicTexture(() -> "biosplice_disguise_" + hash, normalized));
+                SKIN_TEXTURES.put(localKey, texId);
+                SKIN_PIXELS.put(localKey, pixels);
+                FAILED_URLS.remove(localKey);
+            });
+        } catch (Exception ex) {
+            String err = ex.getMessage() != null ? ex.getMessage() : SkinPngSanitizer.INVALID_DNA_MESSAGE;
+            FAILED_URLS.put(localKey, err);
+            BioSpliceMod.LOGGER.warn("Rejected local skin {}: {}", localKey, err);
+        }
+    }
+
     public static void reset() {
         ACTIVE.clear();
         PREVIEW_SKINS.clear();
         lastFeedbackMessage = "";
         lastFeedbackSuccess = true;
+        lastBioLinkStatus = null;
     }
 
     private static void ensureSkinDownloaded(String skinUrl) {
-        if (SKIN_TEXTURES.containsKey(skinUrl) || !IN_FLIGHT.add(skinUrl)) {
+        if (skinUrl.startsWith("local:") || SKIN_TEXTURES.containsKey(skinUrl) || !IN_FLIGHT.add(skinUrl)) {
             return;
         }
         DOWNLOAD_POOL.submit(() -> {
             try {
-                String validated = MojangProfileResolver.validateSkinUrl(skinUrl);
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create(validated))
-                        .timeout(Duration.ofSeconds(10))
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept", "image/png,image/*;q=0.8")
-                        .GET()
-                        .build();
-                HttpResponse<InputStream> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
-                if (resp.statusCode() != 200) {
-                    throw new IllegalStateException("Skin download failed (HTTP " + resp.statusCode() + ").");
-                }
-                byte[] bytes;
-                try (InputStream in = resp.body()) {
-                    bytes = in.readNBytes(MAX_SKIN_BYTES + 1);
-                }
-                if (bytes.length == 0 || bytes.length > MAX_SKIN_BYTES) {
-                    throw new IllegalArgumentException("Skin image is empty or exceeds 2 MB.");
-                }
-                NativeImage decoded = NativeImage.read(new ByteArrayInputStream(bytes));
+                byte[] bytes = MojangProfileResolver.downloadValidatedSkinBytes(skinUrl, SkinPngSanitizer.MAX_INPUT_BYTES);
+                SkinPngSanitizer.SanitizedSkin sanitized = SkinPngSanitizer.sanitize(bytes);
+                NativeImage decoded = NativeImage.read(new ByteArrayInputStream(sanitized.cleanPng()));
                 NativeImage normalized = normalizeSkinImage(decoded);
                 if (normalized != decoded) {
                     decoded.close();
                 }
+                int[] pixels = extract64x64Pixels(normalized);
                 String hash = sha256Short(skinUrl);
                 Identifier texId = Identifier.fromNamespaceAndPath(BioSpliceMod.MOD_ID, "dynamic/disguise_" + hash);
                 Minecraft mc = Minecraft.getInstance();
                 mc.execute(() -> {
                     mc.getTextureManager().register(texId, new DynamicTexture(() -> "biosplice_disguise_" + hash, normalized));
                     SKIN_TEXTURES.put(skinUrl, texId);
+                    SKIN_PIXELS.put(skinUrl, pixels);
                     FAILED_URLS.remove(skinUrl);
                 });
             } catch (Exception ex) {
@@ -214,6 +284,20 @@ public final class ClientDisguiseCache {
                 IN_FLIGHT.remove(skinUrl);
             }
         });
+    }
+
+    private static int[] extract64x64Pixels(NativeImage img) {
+        int sw = img.getWidth();
+        int sh = img.getHeight();
+        int[] out = new int[64 * 64];
+        for (int y = 0; y < 64; y++) {
+            int sy = Math.min(sh - 1, (y * sh) / 64);
+            for (int x = 0; x < 64; x++) {
+                int sx = Math.min(sw - 1, (x * sw) / 64);
+                out[y * 64 + x] = img.getPixel(sx, sy);
+            }
+        }
+        return out;
     }
 
     private static NativeImage normalizeSkinImage(NativeImage src) {

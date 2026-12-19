@@ -6,12 +6,14 @@ import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.morph.MorphInteractionManager;
 import dev.biosplice.morph.MorphManager;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.TransformStage;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
@@ -79,12 +81,19 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             "Remove Horse Armor",
             "Empty Saddlebag",
             "Dismount / Unleash",
-            "Multiple Subjects Inside"
+            "Multiple Subjects Inside",
+            "Chamber Too Small"
     };
 
     private final NonNullList<ItemStack> slots = NonNullList.withSize(1, ItemStack.EMPTY);
     private SplicedVialComponent splicedVial;
     private MorphPhase activePhase = MorphPhase.IDLE;
+    private TransformStage activeStage = TransformStage.IDLE;
+    private float scaleProgress;
+    private float limbsProgress;
+    private float torsoProgress;
+    private float headProgress;
+    private float overallProgress;
     private int activeElapsedTicks;
     private int activeTotalTicks = MorphPhase.TOTAL_DURATION_TICKS;
     private String statusText = "STANDBY";
@@ -280,6 +289,10 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             failStart("DISMOUNT / UNLEASH", 22, 0.5f);
             return false;
         }
+        if (!checkChamberFitsTarget(this.splicedVial.target(), chamber, subject)) {
+            failStart("CHAMBER TOO SMALL", 24, 0.45f);
+            return false;
+        }
         BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
         if (pump == null || !pump.consumeWater(1)) {
             failStart("NO WATER PUMP", 7, 0.7f);
@@ -322,6 +335,10 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             failStart("DISMOUNT / UNLEASH", 22, 0.5f);
             return false;
         }
+        if (!checkChamberFitsTarget(this.splicedVial.target(), chamber, null)) {
+            failStart("CHAMBER TOO SMALL", 24, 0.45f);
+            return false;
+        }
         BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
         if (pump == null || !pump.consumeWater(1)) {
             failStart("NO WATER PUMP", 7, 0.7f);
@@ -348,6 +365,36 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
         return started;
+    }
+
+    private boolean checkChamberFitsTarget(DnaVialComponent target, ChamberLayout chamber, ServerPlayer subject) {
+        if (target == null || chamber == null || chamber.interiorBounds() == null) {
+            return true;
+        }
+        float reqW = 0.6f;
+        float reqH = 1.8f;
+        if (!target.isHuman() && target.mobId() != null) {
+            var opt = BuiltInRegistries.ENTITY_TYPE.getOptional(target.mobId());
+            if (opt.isPresent()) {
+                var dims = opt.get().getDimensions();
+                float scale = target.isBaby() ? 0.5f : 1.0f;
+                reqW = dims.width() * scale;
+                reqH = dims.height() * scale;
+            }
+        }
+        AABB bounds = chamber.interiorBounds();
+        double availW = bounds.getXsize();
+        double availH = bounds.getYsize();
+        double availD = bounds.getZsize();
+        boolean fits = reqW <= availW + 0.05 && reqW <= availD + 0.05 && reqH <= availH + 0.15;
+        if (!fits && subject != null) {
+            int needW = Math.max(1, (int) Math.ceil(reqW));
+            int needH = Math.max(1, (int) Math.ceil(reqH));
+            subject.sendOverlayMessage(Component.literal(
+                    "Chamber too small (" + (int) Math.round(availW) + "x" + (int) Math.round(availH) + "x" + (int) Math.round(availD)
+                            + ") — need at least " + needW + "x" + needH + "x" + needW + " interior"));
+        }
+        return fits;
     }
 
     private void failStart(String text, int code, float pitch) {
@@ -463,6 +510,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 || b instanceof AirlockDoorBlock
                 || b instanceof TransformationPodBlock
                 || b instanceof LabMonitorBlock
+                || b instanceof LabCameraBlock
                 || b instanceof BioPipeBlock
                 || b instanceof BioFluidPumpBlock;
     }
@@ -472,18 +520,18 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         int minY = seed.getY(), maxY = seed.getY();
         int minZ = seed.getZ(), maxZ = seed.getZ();
 
-        while (minX > seed.getX() - 10 && canExpandInterior(new BlockPos(minX - 1, seed.getY(), seed.getZ()), Direction.WEST)) minX--;
-        while (maxX < seed.getX() + 10 && canExpandInterior(new BlockPos(maxX + 1, seed.getY(), seed.getZ()), Direction.EAST)) maxX++;
-        while (minZ > seed.getZ() - 10 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), minZ - 1), Direction.NORTH)) minZ--;
-        while (maxZ < seed.getZ() + 10 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), maxZ + 1), Direction.SOUTH)) maxZ++;
-        while (minY > seed.getY() - 10 && canExpandInterior(new BlockPos(seed.getX(), minY - 1, seed.getZ()), Direction.DOWN)) minY--;
-        while (maxY < seed.getY() + 10 && canExpandInterior(new BlockPos(seed.getX(), maxY + 1, seed.getZ()), Direction.UP)) maxY++;
+        while (minX > seed.getX() - 32 && canExpandInterior(new BlockPos(minX - 1, seed.getY(), seed.getZ()), Direction.WEST)) minX--;
+        while (maxX < seed.getX() + 32 && canExpandInterior(new BlockPos(maxX + 1, seed.getY(), seed.getZ()), Direction.EAST)) maxX++;
+        while (minZ > seed.getZ() - 32 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), minZ - 1), Direction.NORTH)) minZ--;
+        while (maxZ < seed.getZ() + 32 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), maxZ + 1), Direction.SOUTH)) maxZ++;
+        while (minY > seed.getY() - 32 && canExpandInterior(new BlockPos(seed.getX(), minY - 1, seed.getZ()), Direction.DOWN)) minY--;
+        while (maxY < seed.getY() + 32 && canExpandInterior(new BlockPos(seed.getX(), maxY + 1, seed.getZ()), Direction.UP)) maxY++;
 
         int innerW = maxX - minX + 1;
         int innerH = maxY - minY + 1;
         int innerD = maxZ - minZ + 1;
         if (innerW < 1 || innerD < 1 || innerH < 2) return new ValidationResult(null, "NEED AIR ROOM", 3);
-        if (innerW > 9 || innerD > 9 || innerH > 9) return new ValidationResult(null, "CHAMBER TOO BIG", 4);
+        if (innerW > 32 || innerD > 32 || innerH > 32) return new ValidationResult(null, "CHAMBER TOO BIG", 4);
 
         Set<BlockPos> structure = new HashSet<>();
         List<BlockPos> doors = new ArrayList<>();
@@ -552,7 +600,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             }
         }
         int steps = 0;
-        while (!queue.isEmpty() && steps < 256) {
+        while (!queue.isEmpty() && steps < 1024) {
             BlockPos cur = queue.poll();
             steps++;
             for (Direction dir : Direction.values()) {
@@ -574,6 +622,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 || b instanceof ContainmentGlassBlock
                 || b instanceof ContainmentGlassCubeBlock
                 || b instanceof LabMonitorBlock
+                || b instanceof LabCameraBlock
                 || b instanceof BioIntakePortBlock
                 || b instanceof TransformationPodBlock
                 || b instanceof RestraintArmBlock
@@ -592,8 +641,38 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     }
 
     public void updateRuntimeState(MorphPhase phase, int elapsedTicks, int totalTicks) {
+        TransformStage fallbackStage = switch (phase) {
+            case LOCKING -> TransformStage.LOCKING;
+            case INJECTING -> TransformStage.SCALE;
+            case PARTIAL_MORPH -> TransformStage.LIMBS;
+            case NEURAL_LOCK -> TransformStage.HEAD;
+            case STABILIZING -> TransformStage.FINALIZE;
+            default -> TransformStage.IDLE;
+        };
+        float overall = Math.max(0.0f, Math.min(1.0f, elapsedTicks / (float) Math.max(1, totalTicks)));
+        updateRuntimeState(phase, fallbackStage, overall, overall, overall, overall, overall, elapsedTicks, totalTicks);
+    }
+
+    public void updateRuntimeState(
+            MorphPhase phase,
+            TransformStage stage,
+            float scaleP,
+            float limbsP,
+            float torsoP,
+            float headP,
+            float overallP,
+            int elapsedTicks,
+            int totalTicks
+    ) {
         MorphPhase prev = this.activePhase;
+        TransformStage prevStage = this.activeStage;
         this.activePhase = phase;
+        this.activeStage = stage == null ? TransformStage.IDLE : stage;
+        this.scaleProgress = Math.max(0.0f, Math.min(1.0f, scaleP));
+        this.limbsProgress = Math.max(0.0f, Math.min(1.0f, limbsP));
+        this.torsoProgress = Math.max(0.0f, Math.min(1.0f, torsoP));
+        this.headProgress = Math.max(0.0f, Math.min(1.0f, headP));
+        this.overallProgress = Math.max(0.0f, Math.min(1.0f, overallP));
         this.activeElapsedTicks = elapsedTicks;
         this.activeTotalTicks = Math.max(1, totalTicks);
         if (this.activeChamberBounds == null && phase != MorphPhase.IDLE && phase != MorphPhase.FAILED) {
@@ -606,9 +685,17 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED) {
             this.activeChamberBounds = null;
             this.fluidFillLevel = 0.0f;
+            this.activeStage = TransformStage.IDLE;
+            this.scaleProgress = 0.0f;
+            this.limbsProgress = 0.0f;
+            this.torsoProgress = 0.0f;
+            this.headProgress = 0.0f;
+            this.overallProgress = 0.0f;
             ACTIVE_FLUID_PODS.remove(this.worldPosition);
         }
-        this.statusText = phase.name().replace('_', ' ');
+        this.statusText = this.activeStage != TransformStage.IDLE
+                ? this.activeStage.name()
+                : phase.name().replace('_', ' ');
         this.statusCode = switch (phase) {
             case LOCKING -> 8;
             case INJECTING -> 9;
@@ -618,7 +705,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             default -> 0;
         };
         setChanged();
-        if (this.level != null && (prev != phase || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
+        if (this.level != null && (prev != phase || prevStage != this.activeStage || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -646,6 +733,12 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         this.splicedVial = null;
         this.slots.set(0, ItemStack.EMPTY);
         this.activePhase = MorphPhase.IDLE;
+        this.activeStage = TransformStage.IDLE;
+        this.scaleProgress = 0.0f;
+        this.limbsProgress = 0.0f;
+        this.torsoProgress = 0.0f;
+        this.headProgress = 0.0f;
+        this.overallProgress = 0.0f;
         this.activeElapsedTicks = 0;
         this.activeTotalTicks = MorphPhase.TOTAL_DURATION_TICKS;
         this.activeChamberBounds = null;
@@ -703,8 +796,15 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 : splicedVial.combinedPurity(this.level.getGameTime());
     }
     public boolean hasVial() { return splicedVial != null; }
+    public SplicedVialComponent splicedVial() { return splicedVial; }
     public boolean isRunning() { return activePhase != MorphPhase.IDLE; }
     public MorphPhase activePhase() { return activePhase; }
+    public TransformStage activeStage() { return activeStage; }
+    public float scaleProgress() { return scaleProgress; }
+    public float limbsProgress() { return limbsProgress; }
+    public float torsoProgress() { return torsoProgress; }
+    public float headProgress() { return headProgress; }
+    public float overallProgress() { return overallProgress; }
     public float fluidFillLevel() { return fluidFillLevel; }
     public AABB activeChamberBounds() { return activeChamberBounds; }
 

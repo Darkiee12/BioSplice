@@ -1,7 +1,11 @@
 package dev.biosplice;
 
+import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.block.AirlockDoorBlock;
+import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.identity.LocalSkinRegistry;
 import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.morph.MorphEcologyHandler;
 import dev.biosplice.morph.MorphInteractionManager;
@@ -18,12 +22,16 @@ public final class BioSpliceMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        BioSpliceConfig.load();
         BioSpliceRegistries.init();
+        ChimeraAttachments.init();
         CobblemonCompatAdapter.registerIfLoaded();
         MorphManager.init();
         MorphInteractionManager.init();
         MorphEcologyHandler.init();
+        AssemblyLockManager.init();
         PlayerDisguiseManager.init();
+        LocalSkinRegistry.init();
         ServerTickEvents.END_LEVEL_TICK.register(AirlockDoorBlock::tickProximitySensors);
         LOGGER.info("BioSplice initialized for Minecraft 26.3");
     }

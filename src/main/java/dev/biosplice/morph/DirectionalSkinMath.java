@@ -1,0 +1,167 @@
+package dev.biosplice.morph;
+
+public final class DirectionalSkinMath {
+    public enum BodyRegion {
+        ARM,
+        LEG,
+        TORSO,
+        HEAD,
+        NONE
+    }
+
+    public record PixelMapping(BodyRegion region, float spreadCoord) {}
+
+    private static final PixelMapping[][] LUT = new PixelMapping[64][64];
+
+    static {
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                LUT[y][x] = computeMapping(x, y);
+            }
+        }
+    }
+
+    private DirectionalSkinMath() {}
+
+    public static PixelMapping lookup(int x, int y) {
+        if (x < 0 || x >= 64 || y < 0 || y >= 64) {
+            return new PixelMapping(BodyRegion.NONE, 1.0f);
+        }
+        return LUT[y][x];
+    }
+
+    public static boolean isPixelConverted(int x, int y, float limbsProgress, float torsoProgress, float headProgress) {
+        PixelMapping m = lookup(x, y);
+        if (m.region() == BodyRegion.NONE) {
+            return false;
+        }
+        float stageP = switch (m.region()) {
+            case ARM, LEG -> limbsProgress;
+            case TORSO -> torsoProgress;
+            case HEAD -> headProgress;
+            case NONE -> 0.0f;
+        };
+        if (stageP <= 0.001f) {
+            return false;
+        }
+        if (stageP >= 0.999f) {
+            return true;
+        }
+        float jitter = pixelJitter(x, y);
+        float threshold = Math.max(0.0f, Math.min(0.995f, m.spreadCoord() + jitter));
+        return stageP >= threshold;
+    }
+
+    public static boolean isFrontierPixel(int x, int y, float limbsProgress, float torsoProgress, float headProgress) {
+        PixelMapping m = lookup(x, y);
+        if (m.region() == BodyRegion.NONE) {
+            return false;
+        }
+        float stageP = switch (m.region()) {
+            case ARM, LEG -> limbsProgress;
+            case TORSO -> torsoProgress;
+            case HEAD -> headProgress;
+            case NONE -> 0.0f;
+        };
+        if (stageP <= 0.01f || stageP >= 0.99f) {
+            return false;
+        }
+        float threshold = Math.max(0.0f, Math.min(0.995f, m.spreadCoord() + pixelJitter(x, y)));
+        float delta = stageP - threshold;
+        return delta >= 0.0f && delta <= 0.09f;
+    }
+
+    private static float pixelJitter(int x, int y) {
+        int h = (x * 374761393 + y * 668265263) ^ (x * 1274126177);
+        h = (h ^ (h >>> 13)) * 1274126177;
+        float norm = ((h ^ (h >>> 16)) & 0xFF) / 255.0f;
+        return (norm - 0.5f) * 0.10f;
+    }
+
+    private static PixelMapping computeMapping(int x, int y) {
+        if (y < 16) {
+            int ox = x < 32 ? 0 : 32;
+            return mapHeadBox(x - ox, y);
+        }
+        if (y < 48) {
+            int ly = y < 32 ? (y - 16) : (y - 32);
+            if (x < 16) {
+                return mapLimbBox(BodyRegion.LEG, x, ly);
+            }
+            if (x < 40) {
+                return mapTorsoBox(x - 16, ly);
+            }
+            if (x < 56) {
+                return mapLimbBox(BodyRegion.ARM, x - 40, ly);
+            }
+            return new PixelMapping(BodyRegion.NONE, 1.0f);
+        }
+        int ly = y - 48;
+        if (x < 16) {
+            return mapLimbBox(BodyRegion.LEG, x, ly);
+        }
+        if (x < 32) {
+            return mapLimbBox(BodyRegion.LEG, x - 16, ly);
+        }
+        if (x < 48) {
+            return mapLimbBox(BodyRegion.ARM, x - 32, ly);
+        }
+        return mapLimbBox(BodyRegion.ARM, x - 48, ly);
+    }
+
+    private static PixelMapping mapLimbBox(BodyRegion region, int lx, int ly) {
+        if (ly < 4) {
+            if (lx >= 8 && lx < 12) {
+                return new PixelMapping(region, 0.0f);
+            }
+            if (lx >= 4 && lx < 8) {
+                return new PixelMapping(region, 0.96f);
+            }
+            return new PixelMapping(region, 0.5f);
+        }
+        float bottomUp = (15 - ly) / 11.0f;
+        return new PixelMapping(region, clamp01(0.04f + bottomUp * 0.90f));
+    }
+
+    private static PixelMapping mapTorsoBox(int lx, int ly) {
+        if (ly < 4) {
+            if (lx >= 4 && lx < 12) {
+                return new PixelMapping(BodyRegion.TORSO, 0.05f);
+            }
+            if (lx >= 12 && lx < 20) {
+                return new PixelMapping(BodyRegion.TORSO, 0.05f);
+            }
+            return new PixelMapping(BodyRegion.TORSO, 0.35f);
+        }
+        float vNorm = (ly - 4) / 11.0f;
+        float distFromTopOrBottom = Math.min(vNorm, 1.0f - vNorm) * 2.0f;
+
+        if (lx < 4 || (lx >= 12 && lx < 16)) {
+            return new PixelMapping(BodyRegion.TORSO, clamp01(0.10f + distFromTopOrBottom * 0.45f));
+        }
+        int faceX = lx < 12 ? (lx - 4) : (lx - 16);
+        float hNorm = Math.max(0.0f, Math.min(1.0f, faceX / 7.0f));
+        float distFromArmEdge = Math.min(hNorm, 1.0f - hNorm) * 2.0f;
+        float coord = 0.08f + 0.46f * distFromTopOrBottom + 0.44f * distFromArmEdge;
+        return new PixelMapping(BodyRegion.TORSO, clamp01(coord));
+    }
+
+    private static PixelMapping mapHeadBox(int lx, int ly) {
+        if (ly < 8) {
+            if (lx >= 16 && lx < 24) {
+                return new PixelMapping(BodyRegion.HEAD, 0.0f);
+            }
+            if (lx >= 8 && lx < 16) {
+                float crown = 0.86f + 0.14f * ((7 - ly) / 7.0f);
+                return new PixelMapping(BodyRegion.HEAD, clamp01(crown));
+            }
+            return new PixelMapping(BodyRegion.HEAD, 0.5f);
+        }
+        float neckUp = (15 - ly) / 7.0f;
+        return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + neckUp * 0.80f));
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0.0f, Math.min(1.0f, v));
+    }
+}

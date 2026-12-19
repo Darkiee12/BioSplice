@@ -5,6 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -27,7 +30,7 @@ public final class MojangProfileResolver {
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(8))
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     private static final Map<String, CachedProfile> CACHE = new ConcurrentHashMap<>();
@@ -76,6 +79,67 @@ public final class MojangProfileResolver {
             throw new IllegalArgumentException("Local or private network URLs are not allowed.");
         }
         return uri.toASCIIString();
+    }
+
+    public static byte[] downloadValidatedSkinBytes(String rawUrl, int maxBytes) throws Exception {
+        String currentUrl = validateSkinUrl(rawUrl);
+        for (int hop = 0; hop <= 2; hop++) {
+            URI uri = URI.create(currentUrl);
+            verifyPublicDns(uri.getHost());
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(uri)
+                    .timeout(Duration.ofSeconds(10))
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "image/png")
+                    .GET()
+                    .build();
+            HttpResponse<InputStream> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            int status = resp.statusCode();
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                try (InputStream ignored = resp.body()) {
+                }
+                String loc = resp.headers().firstValue("Location").orElse("");
+                if (loc.isBlank() || hop == 2) {
+                    throw new IllegalStateException("Too many or invalid redirects");
+                }
+                URI nextUri = uri.resolve(loc.trim());
+                currentUrl = validateSkinUrl(nextUri.toASCIIString());
+                continue;
+            }
+            if (status != 200) {
+                try (InputStream ignored = resp.body()) {
+                }
+                throw new IllegalStateException("HTTP " + status);
+            }
+            try (InputStream in = resp.body()) {
+                return in.readNBytes(maxBytes + 1);
+            }
+        }
+        throw new IllegalStateException("Too many redirects");
+    }
+
+    private static void verifyPublicDns(String host) throws Exception {
+        InetAddress[] addrs = InetAddress.getAllByName(host);
+        if (addrs.length == 0) {
+            throw new IllegalArgumentException("Could not resolve host");
+        }
+        for (InetAddress addr : addrs) {
+            if (addr.isAnyLocalAddress()
+                    || addr.isLoopbackAddress()
+                    || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress()
+                    || addr.isMulticastAddress()) {
+                throw new IllegalArgumentException("Private or local network address blocked");
+            }
+            if (addr instanceof Inet4Address) {
+                byte[] b = addr.getAddress();
+                int b0 = b[0] & 0xFF;
+                int b1 = b[1] & 0xFF;
+                if (b0 == 100 && (b1 >= 64 && b1 <= 127)) {
+                    throw new IllegalArgumentException("Private carrier-grade NAT address blocked");
+                }
+            }
+        }
     }
 
     private static boolean isDisallowedHost(String host) {

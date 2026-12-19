@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/dna_reconfigurator"
+    },
+    "facing=east": {
+      "model": "biosplice:block/dna_reconfigurator",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/dna_reconfigurator",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/dna_reconfigurator",
+      "y": 270
+    }
+  }
+}

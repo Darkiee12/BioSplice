@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.network.UseMobAbilityPayload;
 import dev.tocraft.walkers.ability.AbilityRegistry;
@@ -7,6 +8,7 @@ import dev.tocraft.walkers.api.PlayerAbilities;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,9 +22,31 @@ public abstract class MinecraftMixin {
     @Shadow
     public LocalPlayer player;
 
+    @Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true)
+    private void biosplice$exitCctvOnPause(boolean pauseOnly, CallbackInfo ci) {
+        if (ClientCctvController.isActive()) {
+            ClientCctvController.exitFeed((Minecraft) (Object) this);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setScreenAndShow", at = @At("HEAD"))
+    private void biosplice$exitCctvOnScreenOpen(Screen screen, CallbackInfo ci) {
+        if (screen != null && ClientCctvController.isActive()) {
+            ClientCctvController.exitFeed((Minecraft) (Object) this);
+        }
+    }
+
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
+    private void biosplice$blockUseInCctv(CallbackInfo ci) {
+        if (ClientCctvController.isActive()) {
+            ci.cancel();
+        }
+    }
+
     @Inject(method = "startUseItem", at = @At("TAIL"))
     private void biosplice$triggerRightClickMobAbility(CallbackInfo ci) {
-        if (this.player == null || this.player.isSpectator() || ClientMorphState.isInsideChamber()) {
+        if (this.player == null || this.player.isSpectator() || ClientMorphState.isInsideChamber() || ClientCctvController.isActive()) {
             return;
         }
         if (!this.player.getMainHandItem().isEmpty() || !this.player.getOffhandItem().isEmpty()) {

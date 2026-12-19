@@ -21,10 +21,15 @@ import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
+import dev.biosplice.block.BioLinkRouterBlock;
 import dev.biosplice.block.DnaAnalyzerBlock;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
+import dev.biosplice.block.DnaReconfiguratorBlock;
+import dev.biosplice.block.DnaReconfiguratorBlockEntity;
 import dev.biosplice.block.DnaSplicerBlock;
 import dev.biosplice.block.DnaSplicerBlockEntity;
+import dev.biosplice.block.UplinkDishBlock;
+import dev.biosplice.block.LabCameraBlock;
 import dev.biosplice.block.LabCasingBlock;
 import dev.biosplice.block.LabMonitorBlock;
 import dev.biosplice.block.LabMonitorBlockEntity;
@@ -36,6 +41,7 @@ import dev.biosplice.block.VialPurifierBlock;
 import dev.biosplice.block.VialPurifierBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.item.BioHammerItem;
 import dev.biosplice.item.BioMaterialItem;
 import dev.biosplice.item.BioSwabItem;
 import dev.biosplice.item.BloodSampleItem;
@@ -46,15 +52,22 @@ import dev.biosplice.item.SplicedVialItem;
 import dev.biosplice.menu.BioConveyorControllerMenu;
 import dev.biosplice.menu.CryoFreezerMenu;
 import dev.biosplice.menu.DnaAnalyzerMenu;
+import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.menu.DnaSplicerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.BloodExtractorTogglePayload;
+import dev.biosplice.network.GlobalBioLinkStatusPayload;
+import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
+import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.network.LeashSyncPayload;
+import dev.biosplice.network.LocalSkinSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.network.MountSteerApplyPayload;
+import dev.biosplice.network.MountSteerInputPayload;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseRequestPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
@@ -110,6 +123,7 @@ public final class BioSpliceRegistries {
     public static final Item BLOOD_SAMPLE = registerItem("blood_sample", p -> new BloodSampleItem(p.stacksTo(16)));
     public static final Item BIO_SWAB = registerItem("bio_swab", p -> new BioSwabItem(p.stacksTo(1)));
     public static final Item BLOOD_SYRINGE = registerItem("blood_syringe", p -> new BloodSyringeItem(p.stacksTo(1)));
+    public static final Item BIO_HAMMER = registerItem("bio_hammer", p -> new BioHammerItem(p.stacksTo(1)));
     public static final Item PARROT_FEATHER = registerItem("parrot_feather", p -> new BioMaterialItem(p.stacksTo(64), "Vibrant tropical plumage suitable for DNA analysis"));
     public static final Item DOLPHIN_SCALE = registerItem("dolphin_scale", p -> new BioMaterialItem(p.stacksTo(64), "Iridescent marine sample suitable for DNA analysis"));
     public static final Item HORSE_HAIR = registerItem("horse_hair", p -> new BioMaterialItem(p.stacksTo(64), "Coarse equine mane tuft suitable for DNA analysis"));
@@ -130,14 +144,15 @@ public final class BioSpliceRegistries {
     public static final Item AXOLOTL_GILL = registerItem("axolotl_gill", p -> new BioMaterialItem(p.stacksTo(64), "Regenerative axolotl gill frill suitable for DNA analysis"));
 
     public static final Block LAB_CASING_BLOCK = registerBlock("lab_casing", p -> new LabCasingBlock(p.strength(4.0f)));
-    public static final Block CONTAINMENT_GLASS_BLOCK = registerBlock("containment_glass", p -> new ContainmentGlassBlock(p.strength(3.5f).noOcclusion()));
-    public static final Block CONTAINMENT_GLASS_CUBE_BLOCK = registerBlock("containment_glass_cube", p -> new ContainmentGlassCubeBlock(p.strength(3.5f).noOcclusion()));
-    public static final Block AIRLOCK_DOOR_BLOCK = registerBlock("airlock_door", p -> new AirlockDoorBlock(p.strength(4.0f).noOcclusion()));
-    public static final Block RESTRAINT_ARM_BLOCK = registerBlock("restraint_arm", p -> new RestraintArmBlock(p.strength(4.0f)));
-    public static final Block STASIS_HELMET_RIG_BLOCK = registerBlock("stasis_helmet_rig", p -> new StasisHelmetRigBlock(p.strength(4.0f)));
-    public static final Block BIO_PIPE_BLOCK = registerBlock("bio_pipe", p -> new BioPipeBlock(p.strength(2.5f).noOcclusion()));
+    public static final Block CONTAINMENT_GLASS_BLOCK = registerBlock("containment_glass", p -> new ContainmentGlassBlock(p.strength(3.5f).noOcclusion().dynamicShape().isSuffocating((s, l, pos) -> false).isViewBlocking((s, l, pos, box) -> false)));
+    public static final Block CONTAINMENT_GLASS_CUBE_BLOCK = registerBlock("containment_glass_cube", p -> new ContainmentGlassCubeBlock(p.strength(3.5f).noOcclusion().isSuffocating((s, l, pos) -> false).isViewBlocking((s, l, pos, box) -> false)));
+    public static final Block AIRLOCK_DOOR_BLOCK = registerBlock("airlock_door", p -> new AirlockDoorBlock(p.strength(4.0f).noOcclusion().dynamicShape().isSuffocating((s, l, pos) -> false).isViewBlocking((s, l, pos, box) -> false)));
+    public static final Block RESTRAINT_ARM_BLOCK = registerBlock("restraint_arm", p -> new RestraintArmBlock(p.strength(4.0f).noOcclusion().isSuffocating((s, l, pos) -> false).isViewBlocking((s, l, pos, box) -> false)));
+    public static final Block STASIS_HELMET_RIG_BLOCK = registerBlock("stasis_helmet_rig", p -> new StasisHelmetRigBlock(p.strength(4.0f).noOcclusion().isSuffocating((s, l, pos) -> false).isViewBlocking((s, l, pos, box) -> false)));
+    public static final Block BIO_PIPE_BLOCK = registerBlock("bio_pipe", p -> new BioPipeBlock(p.strength(2.5f).noOcclusion().dynamicShape()));
     public static final Block FLUID_PUMP_BLOCK = registerBlock("fluid_pump", p -> new BioFluidPumpBlock(p.strength(3.5f)));
     public static final Block LAB_MONITOR_BLOCK = registerBlock("lab_monitor", p -> new LabMonitorBlock(p.strength(3.0f)));
+    public static final Block LAB_CAMERA_BLOCK = registerBlock("lab_camera", p -> new LabCameraBlock(p.strength(3.0f)));
     public static final Block BIO_INTAKE_PORT_BLOCK = registerBlock("bio_intake_port", p -> new BioIntakePortBlock(p.strength(3.5f).noOcclusion()));
     public static final Block CRYO_FREEZER_BLOCK = registerBlock("cryo_freezer", p -> new CryoFreezerBlock(p.strength(3.5f).noOcclusion()));
     public static final Block DNA_ANALYZER_BLOCK = registerBlock("dna_analyzer", p -> new DnaAnalyzerBlock(p.strength(3.5f).noOcclusion()));
@@ -151,6 +166,9 @@ public final class BioSpliceRegistries {
     public static final Block DISSOLUTION_BOOTH_CORE_BLOCK = registerBlock("dissolution_booth_core", p -> new DissolutionBoothCoreBlock(p.strength(4.0f).noOcclusion()));
     public static final Block BIO_CONVEYOR_CONTROLLER_BLOCK = registerBlock("bio_conveyor_controller", p -> new BioConveyorControllerBlock(p.strength(4.0f)));
     public static final Block BIO_FUSION_CONTROLLER_BLOCK = registerBlock("bio_fusion_controller", p -> new BioFusionControllerBlock(p.strength(4.0f)));
+    public static final Block UPLINK_DISH_BLOCK = registerBlock("uplink_dish", p -> new UplinkDishBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block BIO_LINK_ROUTER_BLOCK = registerBlock("bio_link_router", p -> new BioLinkRouterBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block DNA_RECONFIGURATOR_BLOCK = registerBlock("dna_reconfigurator", p -> new DnaReconfiguratorBlock(p.strength(4.0f)));
 
     public static final BlockEntityType<DnaAnalyzerBlockEntity> DNA_ANALYZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_analyzer"), FabricBlockEntityTypeBuilder.create(DnaAnalyzerBlockEntity::new, DNA_ANALYZER_BLOCK).build());
     public static final BlockEntityType<DnaSplicerBlockEntity> DNA_SPLICER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_splicer"), FabricBlockEntityTypeBuilder.create(DnaSplicerBlockEntity::new, DNA_SPLICER_BLOCK).build());
@@ -163,6 +181,7 @@ public final class BioSpliceRegistries {
     public static final BlockEntityType<CryoFreezerBlockEntity> CRYO_FREEZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("cryo_freezer"), FabricBlockEntityTypeBuilder.create(CryoFreezerBlockEntity::new, CRYO_FREEZER_BLOCK).build());
     public static final BlockEntityType<BioConveyorControllerBlockEntity> BIO_CONVEYOR_CONTROLLER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_conveyor_controller"), FabricBlockEntityTypeBuilder.create(BioConveyorControllerBlockEntity::new, BIO_CONVEYOR_CONTROLLER_BLOCK).build());
     public static final BlockEntityType<BioFusionControllerBlockEntity> BIO_FUSION_CONTROLLER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_fusion_controller"), FabricBlockEntityTypeBuilder.create(BioFusionControllerBlockEntity::new, BIO_FUSION_CONTROLLER_BLOCK).build());
+    public static final BlockEntityType<DnaReconfiguratorBlockEntity> DNA_RECONFIGURATOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_reconfigurator"), FabricBlockEntityTypeBuilder.create(DnaReconfiguratorBlockEntity::new, DNA_RECONFIGURATOR_BLOCK).build());
 
     public static final MenuType<CryoFreezerMenu> CRYO_FREEZER_MENU = Registry.register(BuiltInRegistries.MENU, id("cryo_freezer"), new MenuType<>(CryoFreezerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaAnalyzerMenu> DNA_ANALYZER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_analyzer"), new MenuType<>(DnaAnalyzerMenu::new, FeatureFlags.VANILLA_SET));
@@ -170,6 +189,7 @@ public final class BioSpliceRegistries {
     public static final MenuType<VialPurifierMenu> VIAL_PURIFIER_MENU = Registry.register(BuiltInRegistries.MENU, id("vial_purifier"), new MenuType<>(VialPurifierMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<PodControllerMenu> POD_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("pod_controller"), new MenuType<>(PodControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<BioConveyorControllerMenu> BIO_CONVEYOR_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("bio_conveyor_controller"), new MenuType<>(BioConveyorControllerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<DnaReconfiguratorMenu> DNA_RECONFIGURATOR_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_reconfigurator"), new MenuType<>(DnaReconfiguratorMenu::new, FeatureFlags.VANILLA_SET));
 
     public static final CreativeModeTab BIOSPLICE_TAB = Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB, id("main"),
@@ -187,6 +207,7 @@ public final class BioSpliceRegistries {
                         output.accept(BIO_PIPE_BLOCK);
                         output.accept(FLUID_PUMP_BLOCK);
                         output.accept(LAB_MONITOR_BLOCK);
+                        output.accept(LAB_CAMERA_BLOCK);
                         output.accept(BIO_INTAKE_PORT_BLOCK);
                         output.accept(CRYO_FREEZER_BLOCK);
                         output.accept(BLOOD_EXTRACTOR_BLOCK);
@@ -196,6 +217,9 @@ public final class BioSpliceRegistries {
                         output.accept(TRANSFORMATION_POD_BLOCK);
                         output.accept(BIO_CONVEYOR_CONTROLLER_BLOCK);
                         output.accept(BIO_FUSION_CONTROLLER_BLOCK);
+                        output.accept(UPLINK_DISH_BLOCK);
+                        output.accept(BIO_LINK_ROUTER_BLOCK);
+                        output.accept(DNA_RECONFIGURATOR_BLOCK);
                         output.accept(DISSOLUTION_BOOTH_CORE_BLOCK);
                         output.accept(BIO_CONVEYOR_BELT_BLOCK);
                         output.accept(BIO_EMITTER_ARM_BLOCK);
@@ -205,6 +229,7 @@ public final class BioSpliceRegistries {
                         output.accept(WASTED_VIAL);
                         output.accept(BIO_SWAB);
                         output.accept(BLOOD_SYRINGE);
+                        output.accept(BIO_HAMMER);
                         output.accept(PARROT_FEATHER);
                         output.accept(DOLPHIN_SCALE);
                         output.accept(DONKEY_HAIR);
@@ -277,10 +302,16 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(LeashSyncPayload.TYPE, LeashSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlayerDisguiseSyncPayload.TYPE, PlayerDisguiseSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlayerDisguiseFeedbackPayload.TYPE, PlayerDisguiseFeedbackPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(LabMonitorOpenPayload.TYPE, LabMonitorOpenPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(LocalSkinSyncPayload.TYPE, LocalSkinSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GlobalBioLinkStatusPayload.TYPE, GlobalBioLinkStatusPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(MountSteerApplyPayload.TYPE, MountSteerApplyPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BloodExtractorTogglePayload.TYPE, BloodExtractorTogglePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(GlobalBioLinkSynthesizePayload.TYPE, GlobalBioLinkSynthesizePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(MountSteerInputPayload.TYPE, MountSteerInputPayload.STREAM_CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
@@ -301,6 +332,23 @@ public final class BioSpliceRegistries {
 
         ServerPlayNetworking.registerGlobalReceiver(PlayerDisguiseRequestPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> PlayerDisguiseManager.handleClientRequest(context.player(), payload))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(GlobalBioLinkSynthesizePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 256.0
+                            && level.isLoaded(pos)
+                            && level.getBlockEntity(pos) instanceof DnaReconfiguratorBlockEntity be) {
+                        be.handleSynthesizeRequest(player, payload);
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(MountSteerInputPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> dev.biosplice.morph.MorphInteractionManager.handleMountSteerInput(context.player(), payload))
         );
 
         ServerPlayNetworking.registerGlobalReceiver(UseMobAbilityPayload.TYPE, (payload, context) ->

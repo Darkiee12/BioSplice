@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.RestraintRigKinematics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -20,14 +21,15 @@ import virtuoel.pehkui.api.ScaleTypes;
 import java.util.Locale;
 
 public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends EntityModel<? super S>> extends RenderLayer<S, M> {
-    private static volatile long lastPlayerRigRenderMs = 0L;
+    private static final java.util.Map<Integer, Long> LAST_PLAYER_RIG_RENDER_MS = new java.util.concurrent.ConcurrentHashMap<>();
 
-    public static void markPlayerRigRendered() {
-        lastPlayerRigRenderMs = System.currentTimeMillis();
+    public static void markPlayerRigRendered(int entityId) {
+        LAST_PLAYER_RIG_RENDER_MS.put(entityId, System.currentTimeMillis());
     }
 
-    public static long lastPlayerRigRenderMs() {
-        return lastPlayerRigRenderMs;
+    public static boolean wasPlayerRigRenderedRecently(int entityId, long windowMs) {
+        Long last = LAST_PLAYER_RIG_RENDER_MS.get(entityId);
+        return last != null && (System.currentTimeMillis() - last) < windowMs;
     }
 
     public MobMorphRigLayer(RenderLayerParent<S, M> parent) {
@@ -60,23 +62,29 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         float dissolveP = 0.0f;
         float growthP = 0.0f;
         boolean targetIsQuad = false;
+        RestraintRigKinematics.ArmRigState rigState = RestraintRigKinematics.ArmRigState.IDLE;
 
-        var matchedShape = ClientMorphState.matchPlayerShapeForRenderState(state, mc);
-        if (matchedShape != null) {
-            subjectEntity = mc.player;
-            renderedShape = matchedShape;
-            markPlayerRigRendered();
-            phase = ClientMorphState.phase();
-            helmetP = ClientMorphState.helmetProgress();
-            wristP = ClientMorphState.wristRestraintProgress();
-            ankleP = ClientMorphState.ankleRestraintProgress();
-            ticks = ClientMorphState.elapsedTicks();
-            helmetWorldY = ClientMorphState.helmetY();
-            restrained = ClientMorphState.isRestrained();
-            liveMobTex = ClientMorphState.dissolveTexture();
-            dissolveP = ClientMorphState.dissolveProgress();
-            growthP = ClientMorphState.anatomyGrowthProgress();
-            targetIsQuad = ClientMorphState.isQuadrupedTarget();
+        ClientMorphState.PlayerShapeMatch matchedPlayer = ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc);
+        if (matchedPlayer != null && ClientMorphState.pushRenderSubject(matchedPlayer.player().getId())) {
+            try {
+                subjectEntity = matchedPlayer.player();
+                renderedShape = matchedPlayer.shape();
+                markPlayerRigRendered(matchedPlayer.player().getId());
+                phase = ClientMorphState.phase();
+                helmetP = ClientMorphState.helmetProgress();
+                wristP = ClientMorphState.wristRestraintProgress();
+                ankleP = ClientMorphState.ankleRestraintProgress();
+                ticks = ClientMorphState.elapsedTicks();
+                helmetWorldY = ClientMorphState.helmetY();
+                restrained = ClientMorphState.isRestrained();
+                liveMobTex = ClientMorphState.dissolveTexture(matchedPlayer.player());
+                dissolveP = ClientMorphState.dissolveProgress();
+                growthP = ClientMorphState.anatomyGrowthProgress();
+                targetIsQuad = ClientMorphState.isQuadrupedTarget();
+                rigState = ClientMorphState.rigState();
+            } finally {
+                ClientMorphState.popRenderSubject();
+            }
         }
 
         if (subjectEntity == null) {
@@ -98,9 +106,10 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             dissolveP = vis.dissolveProgress();
             growthP = vis.anatomyGrowthProgress();
             targetIsQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
+            rigState = vis.rigState();
         }
 
-        if (phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH) {
+        if (phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK) {
             if (liveMobTex != null && dissolveP > 0.02f) {
                 boolean opaque = dissolveP >= 0.94f;
                 int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(dissolveP * 245.0f)));
@@ -302,9 +311,14 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         final float finalHelmetP = helmetP;
         final float finalWristP = wristP;
         final float finalAnkleP = ankleP;
+        final RestraintRigKinematics.ArmRigState finalRig = rigState;
 
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(BioSpliceMorphLayer.RIG_TEX), (pose, vc) -> {
-            if (finalPhase == MorphPhase.PARTIAL_MORPH) {
+            if (finalRig.preScanProgress() > 0.005f && finalRig.preScanProgress() < 0.995f) {
+                float scanHalf = Math.max(1.35f, finalHalfW + 0.95f);
+                RestraintBoxRenderer.renderFullRoomBlueScan(
+                        pose, vc, 0.0f, finalScanTop - 0.15f, finalScanTop + finalScanSpan + 0.15f, 0.0f, scanHalf, scanHalf, finalRig.preScanProgress(), -1.0f);
+            } else if (finalPhase == MorphPhase.PARTIAL_MORPH) {
                 float scanY = finalScanTop + (float) (Math.sin(finalTicks * 0.08) * 0.5 + 0.5) * finalScanSpan;
                 float ringR = Math.max(0.42f, finalHalfW + 0.22f);
                 BioSpliceMorphLayer.drawBox(pose, vc, -ringR, scanY, -ringR, ringR, scanY + 0.03f, -ringR + 0.04f, 0xCC22D3EE);
@@ -397,7 +411,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                     }
                 }
                 float armP = Math.max(finalWristP, finalAnkleP);
-                BioSpliceMorphLayer.renderConnectedArms(mc, finalSubject, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, pose, vc);
+                BioSpliceMorphLayer.renderConnectedArms(mc, finalSubject, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, finalRig, pose, vc);
             }
         });
     }

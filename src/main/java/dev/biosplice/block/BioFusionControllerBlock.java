@@ -55,7 +55,7 @@ public class BioFusionControllerBlock extends Block implements EntityBlock {
     protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock, Orientation orientation, boolean movedByPiston) {
         if (!level.isClientSide() && level.hasNeighborSignal(pos)) {
             if (level.getBlockEntity(pos) instanceof BioFusionControllerBlockEntity be) {
-                be.tryStartFusion(null);
+                be.tryStartFusion(null, false);
             }
         }
     }
@@ -67,6 +67,9 @@ public class BioFusionControllerBlock extends Block implements EntityBlock {
         }
         if (level.getBlockEntity(pos) instanceof BioFusionControllerBlockEntity be) {
             be.revalidateStructure();
+            if (!be.isStructureValid() && level instanceof net.minecraft.server.level.ServerLevel sl) {
+                be.emitAirGapParticles(sl);
+            }
             if (player.isShiftKeyDown()) {
                 player.sendOverlayMessage(Component.literal(be.getStatusSummary()));
                 return InteractionResult.SUCCESS;

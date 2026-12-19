@@ -19,6 +19,11 @@ final class MobMorphSession {
     final int totalTicks;
     final boolean wasNoAi;
     final boolean wasNoGravity;
+    final TransformProgressEngine progress = new TransformProgressEngine();
+    boolean scaleApplied = false;
+    boolean shapeSwapped = false;
+    boolean stabilizeEntered = false;
+    boolean voicePlayed = false;
     MorphPhase phase = MorphPhase.LOCKING;
     int elapsedTicks = 0;
 

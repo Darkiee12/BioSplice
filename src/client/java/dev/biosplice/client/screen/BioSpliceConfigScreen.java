@@ -1,0 +1,561 @@
+package dev.biosplice.client.screen;
+
+import dev.biosplice.config.BioSpliceConfig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.DoubleConsumer;
+import java.util.function.DoubleSupplier;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+
+public class BioSpliceConfigScreen extends Screen {
+    private static final int COLOR_VALID = 0xFFE2E8F0;
+    private static final int COLOR_PENDING = 0xFFFBBF24;
+
+    private final Screen parent;
+    private BioSpliceConfig working;
+
+    private Button presetButton;
+    private CycleButton<Boolean> hudLabelToggle;
+    private CycleButton<Boolean> liquidPulseToggle;
+    private final List<NumericControlBinding> numericBindings = new ArrayList<>();
+
+    private boolean syncingWidgets = false;
+
+    public BioSpliceConfigScreen(Screen parent) {
+        super(Component.literal("BioSplice Settings"));
+        this.parent = parent;
+        this.working = BioSpliceConfig.get().copy();
+    }
+
+    @Override
+    protected void init() {
+        numericBindings.clear();
+
+        int colW = Math.min(186, Math.max(136, (this.width - 28) / 2));
+        int gap = 10;
+        int leftX = this.width / 2 - colW - gap / 2;
+        int rightX = this.width / 2 + gap / 2;
+        int fullW = colW * 2 + gap;
+        boolean compact = this.height < 230;
+        int topY = compact ? 22 : 32;
+        int footerH = compact ? 18 : 20;
+        int availH = Math.max(108, this.height - topY - footerH - 12);
+        int rowH = Math.max(18, Math.min(24, availH / 6));
+        int widgetH = Math.min(20, Math.max(16, rowH - 2));
+        int sectionGap = compact ? 2 : 6;
+        int boxW = 40;
+        int boxGap = 3;
+        int sliderW = colW - boxW - boxGap;
+        int y = topY;
+
+        int arrowW = 20;
+        int arrowGap = 3;
+        int centerW = fullW - (arrowW + arrowGap) * 2;
+
+        Button prevPresetBtn = Button.builder(Component.literal("<"), btn -> cyclePreset(false))
+                .bounds(leftX, y, arrowW, widgetH)
+                .tooltip(Tooltip.create(Component.literal("Previous transformation preset.")))
+                .build();
+        addRenderableWidget(prevPresetBtn);
+
+        presetButton = Button.builder(presetLabel(), btn -> cyclePreset(true))
+                .bounds(leftX + arrowW + arrowGap, y, centerW, widgetH)
+                .tooltip(Tooltip.create(Component.literal("Click or use < / > to cycle presets, or tune sliders / numbers below.")))
+                .build();
+        addRenderableWidget(presetButton);
+
+        Button nextPresetBtn = Button.builder(Component.literal(">"), btn -> cyclePreset(true))
+                .bounds(leftX + fullW - arrowW, y, arrowW, widgetH)
+                .tooltip(Tooltip.create(Component.literal("Next transformation preset.")))
+                .build();
+        addRenderableWidget(nextPresetBtn);
+
+        y += rowH + sectionGap;
+        addDoubleControl(
+                leftX, y, sliderW, boxW, boxGap, widgetH,
+                "Overall Speed", "x",
+                BioSpliceConfig.MIN_OVERALL_SPEED, BioSpliceConfig.MAX_OVERALL_SPEED, 0.05,
+                () -> working.overallSpeedMultiplier,
+                val -> working.overallSpeedMultiplier = val,
+                "Master multiplier applied to every transformation stage (0.10x - 4.00x)."
+        );
+
+        addIntControl(
+                rightX, y, sliderW, boxW, boxGap, widgetH,
+                "Safety Timeout", " min",
+                BioSpliceConfig.MIN_TIMEOUT_MINUTES, BioSpliceConfig.MAX_TIMEOUT_MINUTES,
+                () -> working.safetyTimeoutMinutes,
+                val -> working.safetyTimeoutMinutes = val,
+                "Maximum duration before the server forces completion to prevent stuck states."
+        );
+
+        y += rowH;
+        addDoubleControl(
+                leftX, y, sliderW, boxW, boxGap, widgetH,
+                "Size Scaling", "x",
+                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                () -> working.scaleStageSpeed,
+                val -> working.scaleStageSpeed = val,
+                "Speed of the initial shrink or growth stage to match the target size."
+        );
+
+        addDoubleControl(
+                rightX, y, sliderW, boxW, boxGap, widgetH,
+                "Limbs Spread", "x",
+                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                () -> working.limbsStageSpeed,
+                val -> working.limbsStageSpeed = val,
+                "Speed of simultaneous palm-to-arm and foot-to-leg skin replacement."
+        );
+
+        y += rowH;
+        addDoubleControl(
+                leftX, y, sliderW, boxW, boxGap, widgetH,
+                "Body Spread", "x",
+                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                () -> working.torsoStageSpeed,
+                val -> working.torsoStageSpeed = val,
+                "Speed of torso skin spread converging inward from arms and legs."
+        );
+
+        addDoubleControl(
+                rightX, y, sliderW, boxW, boxGap, widgetH,
+                "Head Spread", "x",
+                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                () -> working.headStageSpeed,
+                val -> working.headStageSpeed = val,
+                "Speed of neck-upward head skin spread across mouth, nose, eyes, and hair."
+        );
+
+        y += rowH + sectionGap;
+        addIntControl(
+                leftX, y, sliderW, boxW, boxGap, widgetH,
+                "Body Shake", "%",
+                BioSpliceConfig.MIN_BODY_SHAKE, BioSpliceConfig.MAX_BODY_SHAKE,
+                () -> working.bodyShakeIntensity,
+                val -> working.bodyShakeIntensity = val,
+                "Intensity of the restrained subject body tremor inside the chamber."
+        );
+
+        addIntControl(
+                rightX, y, sliderW, boxW, boxGap, widgetH,
+                "Camera Shake", "%",
+                BioSpliceConfig.MIN_CAMERA_SHAKE, BioSpliceConfig.MAX_CAMERA_SHAKE,
+                () -> working.cameraShakeIntensity,
+                val -> working.cameraShakeIntensity = val,
+                "Intensity of first-person camera tremor. Set to 0% for motion comfort."
+        );
+
+        y += rowH;
+        hudLabelToggle = CycleButton.onOffBuilder(working.showStageLabelInHud)
+                .withTooltip(v -> Tooltip.create(Component.literal("Show the active transformation stage label on the visor HUD.")))
+                .create(leftX, y, colW, widgetH, Component.literal("HUD Stage Label"), (btn, val) -> working.showStageLabelInHud = val);
+        addRenderableWidget(hudLabelToggle);
+
+        liquidPulseToggle = CycleButton.onOffBuilder(working.enableLiquidPulses)
+                .withTooltip(v -> Tooltip.create(Component.literal("Animate target-colored liquid pulses through restraint arms and helmet pipe.")))
+                .create(rightX, y, colW, widgetH, Component.literal("Liquid Pulses"), (btn, val) -> working.enableLiquidPulses = val);
+        addRenderableWidget(liquidPulseToggle);
+
+        int minFooterY = y + widgetH + 4;
+        int footerY = Math.max(minFooterY, Math.min(this.height - footerH - 6, y + rowH + 10));
+        int btnW = Math.min(108, Math.max(76, (fullW - 16) / 3));
+        int btnGap = 8;
+        int startX = this.width / 2 - (btnW * 3 + btnGap * 2) / 2;
+
+        addRenderableWidget(Button.builder(Component.literal("Reset Defaults"), btn -> {
+            working = new BioSpliceConfig();
+            syncWidgetsFromConfig();
+        }).bounds(startX, footerY, btnW, footerH).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Cancel"), btn -> onClose())
+                .bounds(startX + btnW + btnGap, footerY, btnW, footerH).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Save & Close"), btn -> {
+            commitAllNumericInputs();
+            working.clampAll();
+            BioSpliceConfig.set(working.copy());
+            BioSpliceConfig.save();
+            onClose();
+        }).bounds(startX + (btnW + btnGap) * 2, footerY, btnW, footerH).build());
+    }
+
+    private void cyclePreset(boolean forward) {
+        if (syncingWidgets) {
+            return;
+        }
+        BioSpliceConfig.Preset next = forward ? working.preset.nextSelectable() : working.preset.prevSelectable();
+        working.applyPreset(next);
+        syncWidgetsFromConfig();
+    }
+
+    private Component presetLabel() {
+        return Component.literal("Transformation Preset: " + working.preset.displayName());
+    }
+
+    private void addDoubleControl(
+            int x, int y, int sliderW, int boxW, int boxGap, int height,
+            String label, String suffix,
+            double min, double max, double step,
+            DoubleSupplier getter, DoubleConsumer setter,
+            String tooltip
+    ) {
+        EditBox box = new EditBox(this.font, x + sliderW + boxGap, y, boxW, height, Component.literal(label + " Input"));
+        box.setMaxLength(6);
+        box.setTooltip(Tooltip.create(Component.literal(String.format(Locale.ROOT, "Type exact value (%.2f - %.2f)", min, max))));
+
+        DoubleConfigSlider slider = new DoubleConfigSlider(
+                x, y, sliderW, height,
+                label, suffix, min, max, step,
+                getter.getAsDouble(),
+                val -> {
+                    setter.accept(val);
+                    if (!syncingWidgets) {
+                        syncingWidgets = true;
+                        try {
+                            box.setValue(formatDouble(val));
+                            box.setTextColor(COLOR_VALID);
+                        } finally {
+                            syncingWidgets = false;
+                        }
+                        refreshDetectedPreset();
+                    }
+                }
+        );
+        slider.setTooltip(Tooltip.create(Component.literal(tooltip)));
+
+        box.setValue(formatDouble(getter.getAsDouble()));
+        box.setTextColor(COLOR_VALID);
+        box.setResponder(raw -> {
+            if (syncingWidgets) {
+                return;
+            }
+            Double parsed = tryParseFiniteDouble(raw);
+            if (parsed == null || parsed < min || parsed > max) {
+                box.setTextColor(COLOR_PENDING);
+                return;
+            }
+            double rounded = Math.round(parsed * 100.0) / 100.0;
+            setter.accept(rounded);
+            box.setTextColor(COLOR_VALID);
+            syncingWidgets = true;
+            try {
+                slider.setRawValue(rounded);
+            } finally {
+                syncingWidgets = false;
+            }
+            refreshDetectedPreset();
+        });
+
+        addRenderableWidget(slider);
+        addRenderableWidget(box);
+        numericBindings.add(new NumericControlBinding() {
+            @Override
+            public void syncFromConfig() {
+                double val = getter.getAsDouble();
+                slider.setRawValue(val);
+                box.setValue(formatDouble(val));
+                box.setTextColor(COLOR_VALID);
+            }
+
+            @Override
+            public void commitInput() {
+                Double parsed = tryParseFiniteDouble(box.getValue());
+                if (parsed != null) {
+                    double clamped = Math.max(min, Math.min(max, Math.round(parsed * 100.0) / 100.0));
+                    setter.accept(clamped);
+                }
+            }
+        });
+    }
+
+    private void addIntControl(
+            int x, int y, int sliderW, int boxW, int boxGap, int height,
+            String label, String suffix,
+            int min, int max,
+            IntSupplier getter, IntConsumer setter,
+            String tooltip
+    ) {
+        EditBox box = new EditBox(this.font, x + sliderW + boxGap, y, boxW, height, Component.literal(label + " Input"));
+        box.setMaxLength(4);
+        box.setTooltip(Tooltip.create(Component.literal("Type exact value (" + min + " - " + max + ")")));
+
+        IntConfigSlider slider = new IntConfigSlider(
+                x, y, sliderW, height,
+                label, suffix, min, max,
+                getter.getAsInt(),
+                val -> {
+                    setter.accept(val);
+                    if (!syncingWidgets) {
+                        syncingWidgets = true;
+                        try {
+                            box.setValue(Integer.toString(val));
+                            box.setTextColor(COLOR_VALID);
+                        } finally {
+                            syncingWidgets = false;
+                        }
+                        refreshDetectedPreset();
+                    }
+                }
+        );
+        slider.setTooltip(Tooltip.create(Component.literal(tooltip)));
+
+        box.setValue(Integer.toString(getter.getAsInt()));
+        box.setTextColor(COLOR_VALID);
+        box.setResponder(raw -> {
+            if (syncingWidgets) {
+                return;
+            }
+            Integer parsed = tryParseInt(raw);
+            if (parsed == null || parsed < min || parsed > max) {
+                box.setTextColor(COLOR_PENDING);
+                return;
+            }
+            setter.accept(parsed);
+            box.setTextColor(COLOR_VALID);
+            syncingWidgets = true;
+            try {
+                slider.setRawValue(parsed);
+            } finally {
+                syncingWidgets = false;
+            }
+            refreshDetectedPreset();
+        });
+
+        addRenderableWidget(slider);
+        addRenderableWidget(box);
+        numericBindings.add(new NumericControlBinding() {
+            @Override
+            public void syncFromConfig() {
+                int val = getter.getAsInt();
+                slider.setRawValue(val);
+                box.setValue(Integer.toString(val));
+                box.setTextColor(COLOR_VALID);
+            }
+
+            @Override
+            public void commitInput() {
+                Integer parsed = tryParseInt(box.getValue());
+                if (parsed != null) {
+                    int clamped = Math.max(min, Math.min(max, parsed));
+                    setter.accept(clamped);
+                }
+            }
+        });
+    }
+
+    private void commitAllNumericInputs() {
+        for (NumericControlBinding binding : numericBindings) {
+            binding.commitInput();
+        }
+    }
+
+    private void refreshDetectedPreset() {
+        if (syncingWidgets) {
+            return;
+        }
+        working.preset = working.detectPreset();
+        if (presetButton != null) {
+            presetButton.setMessage(presetLabel());
+        }
+    }
+
+    private void syncWidgetsFromConfig() {
+        syncingWidgets = true;
+        try {
+            if (presetButton != null) {
+                presetButton.setMessage(presetLabel());
+            }
+            for (NumericControlBinding binding : numericBindings) {
+                binding.syncFromConfig();
+            }
+            if (hudLabelToggle != null) {
+                hudLabelToggle.setValue(working.showStageLabelInHud);
+            }
+            if (liquidPulseToggle != null) {
+                liquidPulseToggle.setValue(working.enableLiquidPulses);
+            }
+        } finally {
+            syncingWidgets = false;
+        }
+    }
+
+    private static String formatDouble(double val) {
+        return String.format(Locale.ROOT, "%.2f", val);
+    }
+
+    private static Double tryParseFiniteDouble(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim().replace(',', '.');
+        if (trimmed.endsWith("x") || trimmed.endsWith("X")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+        }
+        if (trimmed.isEmpty() || ".".equals(trimmed)) {
+            return null;
+        }
+        try {
+            double val = Double.parseDouble(trimmed);
+            return Double.isFinite(val) ? val : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static Integer tryParseInt(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.endsWith("%")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+        }
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(trimmed);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    @Override
+    public void onClose() {
+        Minecraft.getInstance().setScreenAndShow(parent);
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        g.fill(0, 0, this.width, this.height, 0xCC060C18);
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        g.centeredText(this.font, this.title, this.width / 2, 12, 0xFF67E8F9);
+    }
+
+    private interface NumericControlBinding {
+        void syncFromConfig();
+
+        void commitInput();
+    }
+
+    private static final class DoubleConfigSlider extends AbstractSliderButton {
+        private final String label;
+        private final String suffix;
+        private final double min;
+        private final double max;
+        private final double step;
+        private final DoubleConsumer onChange;
+        private double exactRaw;
+
+        DoubleConfigSlider(
+                int x, int y, int width, int height,
+                String label, String suffix,
+                double min, double max, double step,
+                double initial, DoubleConsumer onChange
+        ) {
+            super(x, y, width, height, Component.empty(), normalize(initial, min, max));
+            this.label = label;
+            this.suffix = suffix;
+            this.min = min;
+            this.max = max;
+            this.step = step;
+            this.onChange = onChange;
+            this.exactRaw = Math.max(min, Math.min(max, initial));
+            updateMessage();
+        }
+
+        void setRawValue(double raw) {
+            this.exactRaw = Math.max(min, Math.min(max, raw));
+            this.value = normalize(this.exactRaw, min, max);
+            updateMessage();
+        }
+
+        private double snappedRaw() {
+            double raw = min + this.value * (max - min);
+            double snapped = Math.round(raw / step) * step;
+            return Math.max(min, Math.min(max, snapped));
+        }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(Component.literal(String.format(Locale.ROOT, "%s: %.2f%s", label, exactRaw, suffix)));
+        }
+
+        @Override
+        protected void applyValue() {
+            this.exactRaw = snappedRaw();
+            updateMessage();
+            onChange.accept(this.exactRaw);
+        }
+
+        private static double normalize(double val, double min, double max) {
+            if (max <= min) {
+                return 0.0;
+            }
+            return Math.max(0.0, Math.min(1.0, (val - min) / (max - min)));
+        }
+    }
+
+    private static final class IntConfigSlider extends AbstractSliderButton {
+        private final String label;
+        private final String suffix;
+        private final int min;
+        private final int max;
+        private final IntConsumer onChange;
+
+        IntConfigSlider(
+                int x, int y, int width, int height,
+                String label, String suffix,
+                int min, int max,
+                int initial, IntConsumer onChange
+        ) {
+            super(x, y, width, height, Component.empty(), normalize(initial, min, max));
+            this.label = label;
+            this.suffix = suffix;
+            this.min = min;
+            this.max = max;
+            this.onChange = onChange;
+            updateMessage();
+        }
+
+        void setRawValue(int raw) {
+            this.value = normalize(raw, min, max);
+            updateMessage();
+        }
+
+        private int currentRaw() {
+            int raw = (int) Math.round(min + this.value * (max - min));
+            return Math.max(min, Math.min(max, raw));
+        }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(Component.literal(label + ": " + currentRaw() + suffix));
+        }
+
+        @Override
+        protected void applyValue() {
+            onChange.accept(currentRaw());
+        }
+
+        private static double normalize(int val, int min, int max) {
+            if (max <= min) {
+                return 0.0;
+            }
+            return Math.max(0.0, Math.min(1.0, (double) (val - min) / (double) (max - min)));
+        }
+    }
+}

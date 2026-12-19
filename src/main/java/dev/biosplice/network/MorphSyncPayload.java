@@ -6,6 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public record MorphSyncPayload(
+        int entityId,
         String phaseName,
         String sourceMobId,
         String sourceName,
@@ -22,12 +23,19 @@ public record MorphSyncPayload(
         double chamberX,
         double chamberY,
         double chamberZ,
-        double helmetY
+        double helmetY,
+        String stageName,
+        float scaleProgress,
+        float limbsProgress,
+        float torsoProgress,
+        float headProgress,
+        float overallProgress
 ) implements CustomPacketPayload {
     public static final Type<MorphSyncPayload> TYPE = new Type<>(BioSpliceRegistries.id("morph_sync"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MorphSyncPayload> STREAM_CODEC = StreamCodec.of(
             (buf, val) -> {
+                buf.writeVarInt(val.entityId);
                 buf.writeUtf(val.phaseName);
                 buf.writeUtf(val.sourceMobId);
                 buf.writeUtf(val.sourceName);
@@ -45,8 +53,15 @@ public record MorphSyncPayload(
                 buf.writeDouble(val.chamberY);
                 buf.writeDouble(val.chamberZ);
                 buf.writeDouble(val.helmetY);
+                buf.writeUtf(val.stageName);
+                buf.writeFloat(val.scaleProgress);
+                buf.writeFloat(val.limbsProgress);
+                buf.writeFloat(val.torsoProgress);
+                buf.writeFloat(val.headProgress);
+                buf.writeFloat(val.overallProgress);
             },
             buf -> new MorphSyncPayload(
+                    buf.readVarInt(),
                     buf.readUtf(),
                     buf.readUtf(),
                     buf.readUtf(),
@@ -63,7 +78,13 @@ public record MorphSyncPayload(
                     buf.readDouble(),
                     buf.readDouble(),
                     buf.readDouble(),
-                    buf.readDouble()
+                    buf.readDouble(),
+                    buf.readUtf(),
+                    buf.readFloat(),
+                    buf.readFloat(),
+                    buf.readFloat(),
+                    buf.readFloat(),
+                    buf.readFloat()
             )
     );
 

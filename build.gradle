@@ -29,6 +29,13 @@ repositories {
             includeGroup 'maven.modrinth'
         }
     }
+    maven {
+        name = 'TerraformersMC'
+        url = 'https://maven.terraformersmc.com/'
+        content {
+            includeGroup 'com.terraformersmc'
+        }
+    }
     mavenCentral()
 }
 
@@ -42,6 +49,7 @@ dependencies {
     implementation "maven.modrinth:azurelib:z6yYcG56"
     implementation "maven.modrinth:pehkui-rebuilt:zeIxuRR0"
     compileOnly "maven.modrinth:jade:71CTWqdE"
+    compileOnly "com.terraformersmc:modmenu:21.0.2"
 
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'

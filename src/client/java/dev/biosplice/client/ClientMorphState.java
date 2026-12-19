@@ -5,6 +5,9 @@ import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.TransformProgressEngine;
+import dev.biosplice.morph.TransformStage;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
@@ -35,24 +38,63 @@ public final class ClientMorphState {
             "parrot", "chicken", "bee", "bat", "allay", "phantom", "vex"
     );
 
-    private static MorphPhase phase = MorphPhase.IDLE;
-    private static String sourceMobId = "";
-    private static String sourceName = "";
-    private static String mobId = "";
-    private static String targetName = "";
-    private static String targetSkinUuid = "";
-    private static String targetVariant = "";
-    private static String activeShapeVariant = "";
-    private static boolean targetBaby = false;
-    private static int purity = 0;
-    private static int elapsedTicks = 0;
-    private static int totalTicks = MorphPhase.TOTAL_DURATION_TICKS;
-    private static float stability = 0.0f;
-    private static boolean imperfect = false;
-    private static double chamberX = 0.0;
-    private static double chamberY = 0.0;
-    private static double chamberZ = 0.0;
-    private static double helmetY = 0.0;
+    private static final class PlayerMorphState {
+        MorphPhase phase = MorphPhase.IDLE;
+        String sourceMobId = "";
+        String sourceName = "";
+        String mobId = "";
+        String targetName = "";
+        String targetSkinUuid = "";
+        String targetVariant = "";
+        String activeShapeVariant = "";
+        boolean targetBaby = false;
+        int purity = 0;
+        int elapsedTicks = 0;
+        int totalTicks = MorphPhase.TOTAL_DURATION_TICKS;
+        float stability = 0.0f;
+        boolean imperfect = false;
+        double chamberX = 0.0;
+        double chamberY = 0.0;
+        double chamberZ = 0.0;
+        double helmetY = 0.0;
+        TransformStage stage = TransformStage.IDLE;
+        float scaleProgress = 0.0f;
+        float limbsProgress = 0.0f;
+        float torsoProgress = 0.0f;
+        float headProgress = 0.0f;
+        float overallProgress = 0.0f;
+
+        void reset() {
+            phase = MorphPhase.IDLE;
+            sourceMobId = "";
+            sourceName = "";
+            mobId = "";
+            targetName = "";
+            targetSkinUuid = "";
+            targetVariant = "";
+            activeShapeVariant = "";
+            targetBaby = false;
+            purity = 0;
+            elapsedTicks = 0;
+            totalTicks = MorphPhase.TOTAL_DURATION_TICKS;
+            stability = 0.0f;
+            imperfect = false;
+            chamberX = 0.0;
+            chamberY = 0.0;
+            chamberZ = 0.0;
+            helmetY = 0.0;
+            stage = TransformStage.IDLE;
+            scaleProgress = 0.0f;
+            limbsProgress = 0.0f;
+            torsoProgress = 0.0f;
+            headProgress = 0.0f;
+            overallProgress = 0.0f;
+        }
+    }
+
+    private static final PlayerMorphState LOCAL_STATE = new PlayerMorphState();
+    private static final Map<Integer, PlayerMorphState> REMOTE_PLAYER_STATES = new HashMap<>();
+    private static PlayerMorphState renderOverride = null;
 
     private static boolean bloodExtractorLocked = false;
     private static int bloodExtractorPurity = 0;
@@ -64,55 +106,107 @@ public final class ClientMorphState {
 
     private ClientMorphState() {}
 
+    private static PlayerMorphState current() {
+        return renderOverride != null ? renderOverride : LOCAL_STATE;
+    }
+
+    public static boolean pushRenderSubject(int entityId) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && entityId == mc.player.getId()) {
+            renderOverride = LOCAL_STATE;
+            return true;
+        }
+        PlayerMorphState remote = REMOTE_PLAYER_STATES.get(entityId);
+        if (remote != null) {
+            renderOverride = remote;
+            return true;
+        }
+        return false;
+    }
+
+    public static void popRenderSubject() {
+        renderOverride = null;
+    }
+
+    public static boolean isLocalRenderSubject() {
+        return renderOverride == null || renderOverride == LOCAL_STATE;
+    }
+
     public static void update(MorphSyncPayload payload) {
-        MorphPhase prev = phase;
+        Minecraft mc = Minecraft.getInstance();
+        boolean isLocal = mc.player != null && payload.entityId() == mc.player.getId();
+        PlayerMorphState target = isLocal
+                ? LOCAL_STATE
+                : REMOTE_PLAYER_STATES.computeIfAbsent(payload.entityId(), k -> new PlayerMorphState());
+
+        MorphPhase prev = target.phase;
         try {
-            phase = MorphPhase.valueOf(payload.phaseName());
+            target.phase = MorphPhase.valueOf(payload.phaseName());
         } catch (IllegalArgumentException ignored) {
-            phase = MorphPhase.IDLE;
+            target.phase = MorphPhase.IDLE;
         }
-        sourceMobId = payload.sourceMobId();
-        sourceName = payload.sourceName();
-        mobId = payload.mobId();
-        targetName = payload.targetName();
-        targetSkinUuid = payload.targetSkinUuid();
-        if (targetSkinUuid != null && (targetSkinUuid.startsWith("https://") || targetSkinUuid.startsWith("http://"))) {
-            ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
+        target.sourceMobId = payload.sourceMobId();
+        target.sourceName = payload.sourceName();
+        target.mobId = payload.mobId();
+        target.targetName = payload.targetName();
+        target.targetSkinUuid = payload.targetSkinUuid();
+        if (target.targetSkinUuid != null && (target.targetSkinUuid.startsWith("https://") || target.targetSkinUuid.startsWith("http://"))) {
+            ClientDisguiseCache.getOrDownloadSkinTexture(target.targetSkinUuid);
         }
-        targetVariant = payload.targetVariant();
-        targetBaby = payload.targetBaby();
-        purity = payload.purity();
-        elapsedTicks = payload.elapsedTicks();
-        totalTicks = Math.max(200, payload.totalTicks());
-        stability = payload.stability();
-        imperfect = payload.imperfect();
-        chamberX = payload.chamberX();
-        chamberY = payload.chamberY();
-        chamberZ = payload.chamberZ();
-        helmetY = payload.helmetY();
+        target.targetVariant = payload.targetVariant();
+        target.targetBaby = payload.targetBaby();
+        target.purity = payload.purity();
+        target.elapsedTicks = payload.elapsedTicks();
+        target.totalTicks = Math.max(200, payload.totalTicks());
+        target.stability = payload.stability();
+        target.imperfect = payload.imperfect();
+        target.chamberX = payload.chamberX();
+        target.chamberY = payload.chamberY();
+        target.chamberZ = payload.chamberZ();
+        target.helmetY = payload.helmetY();
+        target.stage = TransformStage.parseOrIdle(payload.stageName());
+        target.scaleProgress = Math.max(0.0f, Math.min(1.0f, payload.scaleProgress()));
+        target.limbsProgress = Math.max(0.0f, Math.min(1.0f, payload.limbsProgress()));
+        target.torsoProgress = Math.max(0.0f, Math.min(1.0f, payload.torsoProgress()));
+        target.headProgress = Math.max(0.0f, Math.min(1.0f, payload.headProgress()));
+        target.overallProgress = Math.max(0.0f, Math.min(1.0f, payload.overallProgress()));
 
-        if (phase == MorphPhase.MORPHED || phase == MorphPhase.NEURAL_LOCK || phase == MorphPhase.STABILIZING) {
-            if (!targetVariant.isEmpty()) {
-                activeShapeVariant = targetVariant;
-            } else if ("human".equals(mobPath())) {
-                activeShapeVariant = "";
+        String path = mobPathFor(target.mobId);
+        if (target.phase == MorphPhase.MORPHED || target.phase == MorphPhase.NEURAL_LOCK || target.phase == MorphPhase.STABILIZING) {
+            if (!target.targetVariant.isEmpty()) {
+                target.activeShapeVariant = target.targetVariant;
+            } else if ("human".equals(path)) {
+                target.activeShapeVariant = "";
             }
-        } else if ((phase == MorphPhase.LOCKING || phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH)
-                && activeShapeVariant.isEmpty()
-                && "cobblemon:pokemon".equals(sourceMobId)
-                && !sourceName.isEmpty()) {
-            String low = sourceName.toLowerCase(java.util.Locale.ROOT).trim();
+        } else if ((target.phase == MorphPhase.LOCKING || target.phase == MorphPhase.INJECTING || target.phase == MorphPhase.PARTIAL_MORPH)
+                && target.activeShapeVariant.isEmpty()
+                && "cobblemon:pokemon".equals(target.sourceMobId)
+                && !target.sourceName.isEmpty()) {
+            String low = target.sourceName.toLowerCase(java.util.Locale.ROOT).trim();
             if (low.startsWith("shiny ")) {
-                activeShapeVariant = low.substring(6).replace(" ", "") + " shiny";
+                target.activeShapeVariant = low.substring(6).replace(" ", "") + " shiny";
             } else {
-                activeShapeVariant = low.replace(" ", "");
+                target.activeShapeVariant = low.replace(" ", "");
             }
         }
 
-        if (phase == MorphPhase.MORPHED && prev != MorphPhase.MORPHED && !mobPath().isEmpty() && !"human".equals(mobPath())) {
-            acclimationTicks = 140;
-        } else if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED) {
-            acclimationTicks = 0;
+        if (isLocal) {
+            if (target.phase == MorphPhase.MORPHED && prev != MorphPhase.MORPHED && !path.isEmpty() && !"human".equals(path)) {
+                acclimationTicks = 140;
+                DirectionalMorphSkinCache.release(mc.player.getUUID());
+            } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
+                acclimationTicks = 0;
+                DirectionalMorphSkinCache.release(mc.player.getUUID());
+            }
+        } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
+            REMOTE_PLAYER_STATES.remove(payload.entityId());
+            if (mc.level != null && mc.level.getEntity(payload.entityId()) instanceof net.minecraft.world.entity.player.Player p) {
+                DirectionalMorphSkinCache.release(p.getUUID());
+            }
+        } else if (target.phase == MorphPhase.MORPHED && prev != MorphPhase.MORPHED) {
+            if (mc.level != null && mc.level.getEntity(payload.entityId()) instanceof net.minecraft.world.entity.player.Player p) {
+                DirectionalMorphSkinCache.release(p.getUUID());
+            }
         }
     }
 
@@ -121,7 +215,17 @@ public final class ClientMorphState {
             acclimationTicks--;
         }
         ensureClientShapeSynced(mc);
-        if (isInsideChamber()) {
+        if (mc != null && mc.level != null) {
+            for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
+                if (p != mc.player) {
+                    ensureClientShapeSynced(mc, p, 1.0f);
+                }
+            }
+            if (!REMOTE_PLAYER_STATES.isEmpty()) {
+                REMOTE_PLAYER_STATES.keySet().removeIf(id -> mc.level.getEntity(id) == null);
+            }
+        }
+        if (isInsideChamberFor(LOCAL_STATE)) {
             if (!cameraAutoSwitched && mc.options != null) {
                 savedCameraType = mc.options.getCameraType();
                 if (savedCameraType.isFirstPerson()) {
@@ -149,23 +253,24 @@ public final class ClientMorphState {
         if (mc == null || mc.level == null || targetPlayer == null) {
             return;
         }
-        boolean isLocal = mc.player != null && targetPlayer.getId() == mc.player.getId();
+        boolean isLocal = targetPlayer == mc.player;
         LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(targetPlayer);
         if (shape == null) {
-            if (isLocal && (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED)) {
-                activeShapeVariant = "";
+            if (isLocal && (LOCAL_STATE.phase == MorphPhase.IDLE || LOCAL_STATE.phase == MorphPhase.FAILED)) {
+                LOCAL_STATE.activeShapeVariant = "";
             }
             return;
         }
         MobCompatRegistry.syncUniversalEntityState(shape, targetPlayer, partialTicks);
+        PlayerMorphState st = isLocal ? LOCAL_STATE : REMOTE_PLAYER_STATES.get(targetPlayer.getId());
         String variantToSync = "";
-        if (isLocal) {
-            boolean preSwapPhase = phase == MorphPhase.LOCKING
-                    || phase == MorphPhase.INJECTING
-                    || phase == MorphPhase.PARTIAL_MORPH;
+        if (st != null) {
+            boolean preSwapPhase = st.phase == MorphPhase.LOCKING
+                    || st.phase == MorphPhase.INJECTING
+                    || st.phase == MorphPhase.PARTIAL_MORPH;
             variantToSync = preSwapPhase
-                    ? activeShapeVariant
-                    : (!targetVariant.isEmpty() ? targetVariant : activeShapeVariant);
+                    ? st.activeShapeVariant
+                    : (!st.targetVariant.isEmpty() ? st.targetVariant : st.activeShapeVariant);
         }
         MobCompatRegistry.syncClientShape(mc.level, shape, targetPlayer, variantToSync, null, partialTicks);
     }
@@ -199,23 +304,114 @@ public final class ClientMorphState {
         ));
     }
 
-    public static LivingEntity matchPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
-        if (mc == null || mc.player == null || !isInsideChamber()) {
+    public record PlayerShapeMatch(net.minecraft.world.entity.player.Player player, LivingEntity shape) {}
+
+    public static int findShapeOwnerPlayerId(LivingEntity entity, Minecraft mc) {
+        if (entity == null || mc == null || mc.level == null) {
+            return -1;
+        }
+        if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
+            if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) == entity) {
+                return mc.player.getId();
+            }
+        }
+        if (!REMOTE_PLAYER_STATES.isEmpty()) {
+            for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
+                if (!isInsideChamberFor(entry.getValue())) {
+                    continue;
+                }
+                Entity raw = mc.level.getEntity(entry.getKey());
+                if (raw instanceof net.minecraft.world.entity.player.Player p
+                        && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) == entity) {
+                    return p.getId();
+                }
+            }
+        }
+        return -1;
+    }
+
+    public static java.util.List<Integer> chamberPlayerIds(Minecraft mc) {
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        if (mc == null || mc.level == null) {
+            return ids;
+        }
+        if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
+            ids.add(mc.player.getId());
+        }
+        if (!REMOTE_PLAYER_STATES.isEmpty()) {
+            for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
+                if (isInsideChamberFor(entry.getValue())) {
+                    ids.add(entry.getKey());
+                }
+            }
+        }
+        return ids;
+    }
+
+    public static PlayerShapeMatch matchAnyPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
+        if (mc == null || mc.level == null) {
             return null;
         }
-        LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player);
-        if (shape == null) {
-            return null;
+        if (state instanceof ChimeraRenderStateAccess access) {
+            int ownerId = access.biosplice$getShapeOwnerId();
+            if (ownerId >= 0) {
+                net.minecraft.world.entity.player.Player owner = null;
+                PlayerMorphState ownerState = null;
+                if (mc.player != null && mc.player.getId() == ownerId) {
+                    owner = mc.player;
+                    ownerState = LOCAL_STATE;
+                } else {
+                    Entity raw = mc.level.getEntity(ownerId);
+                    if (raw instanceof net.minecraft.world.entity.player.Player p) {
+                        owner = p;
+                        ownerState = REMOTE_PLAYER_STATES.get(ownerId);
+                    }
+                }
+                if (owner != null && ownerState != null && isInsideChamberFor(ownerState)) {
+                    LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(owner);
+                    if (shape != null) {
+                        return new PlayerShapeMatch(owner, shape);
+                    }
+                }
+            }
         }
-        double dx = state.x - mc.player.getX();
-        double dy = state.y - mc.player.getY();
-        double dz = state.z - mc.player.getZ();
-        if (dx * dx + dy * dy + dz * dz <= 0.16
-                && Math.abs(state.boundingBoxHeight - shape.getBbHeight()) <= 0.25f
-                && Math.abs(state.boundingBoxWidth - shape.getBbWidth()) <= 0.25f) {
-            return shape;
+        if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
+            LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player);
+            if (matchesShapeState(state, mc.player, shape)) {
+                return new PlayerShapeMatch(mc.player, shape);
+            }
+        }
+        if (!REMOTE_PLAYER_STATES.isEmpty()) {
+            for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
+                if (!isInsideChamberFor(entry.getValue())) {
+                    continue;
+                }
+                Entity raw = mc.level.getEntity(entry.getKey());
+                if (!(raw instanceof net.minecraft.world.entity.player.Player p)) {
+                    continue;
+                }
+                LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p);
+                if (matchesShapeState(state, p, shape)) {
+                    return new PlayerShapeMatch(p, shape);
+                }
+            }
         }
         return null;
+    }
+
+    private static boolean matchesShapeState(LivingEntityRenderState state, net.minecraft.world.entity.player.Player player, LivingEntity shape) {
+        if (shape == null) {
+            return false;
+        }
+        double dx = state.x - player.getX();
+        double dy = state.y - player.getY();
+        double dz = state.z - player.getZ();
+        return dx * dx + dy * dy + dz * dz <= 0.64;
+    }
+
+    public static LivingEntity matchPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
+        PlayerShapeMatch match = matchAnyPlayerShapeForRenderState(state, mc);
+        return match == null ? null : match.shape();
     }
 
     public static MobMorphMatch findMobMorphForRenderState(LivingEntityRenderState state, Minecraft mc) {
@@ -270,27 +466,21 @@ public final class ClientMorphState {
             return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / (float) Math.max(1, totalTicks - start)));
         }
 
+        public RestraintRigKinematics.ArmRigState rigState() {
+            TransformStage inferred = phase == MorphPhase.LOCKING ? TransformStage.LOCKING : TransformStage.IDLE;
+            return RestraintRigKinematics.evaluatePodRig(phase, inferred, elapsedTicks, stabilizeProgress());
+        }
+
         public float restraintProgress() {
-            if (phase == MorphPhase.STABILIZING) {
-                return Math.max(0.0f, 1.0f - stabilizeProgress() / 0.65f);
-            }
-            if (!isRestrained()) return 0.0f;
-            float lockEnd = Math.max(30.0f, MorphPhase.lockingEnd(totalTicks) * 0.55f);
-            return Math.max(0.0f, Math.min(1.0f, elapsedTicks / lockEnd));
+            return rigState().boxExtend();
         }
 
         public float ankleRestraintProgress() {
-            if (phase == MorphPhase.STABILIZING) {
-                return Math.max(0.0f, 1.0f - stabilizeProgress() / 0.35f);
-            }
-            return restraintProgress();
+            return rigState().boxExtend();
         }
 
         public float wristRestraintProgress() {
-            if (phase == MorphPhase.STABILIZING) {
-                return Math.max(0.0f, 1.0f - Math.max(0.0f, stabilizeProgress() - 0.30f) / 0.35f);
-            }
-            return restraintProgress();
+            return rigState().boxExtend();
         }
 
         public float helmetProgress() {
@@ -336,29 +526,15 @@ public final class ClientMorphState {
         }
         savedCameraType = null;
         cameraAutoSwitched = false;
-        phase = MorphPhase.IDLE;
-        sourceMobId = "";
-        sourceName = "";
-        mobId = "";
-        targetName = "";
-        targetSkinUuid = "";
-        targetVariant = "";
-        activeShapeVariant = "";
-        targetBaby = false;
-        purity = 0;
-        elapsedTicks = 0;
-        totalTicks = MorphPhase.TOTAL_DURATION_TICKS;
-        stability = 0.0f;
-        imperfect = false;
-        chamberX = 0.0;
-        chamberY = 0.0;
-        chamberZ = 0.0;
-        helmetY = 0.0;
+        renderOverride = null;
+        LOCAL_STATE.reset();
+        REMOTE_PLAYER_STATES.clear();
         bloodExtractorLocked = false;
         bloodExtractorPurity = 0;
         acclimationTicks = 0;
         activeLeashes = Collections.emptyList();
         ACTIVE_MOB_MORPHS.clear();
+        DirectionalMorphSkinCache.reset();
         dev.biosplice.block.TransformationPodBlockEntity.clearActiveFluidPods();
     }
 
@@ -375,41 +551,54 @@ public final class ClientMorphState {
         bloodExtractorPurity = payload.purity();
     }
 
-    public static MorphPhase phase() { return phase; }
-    public static String sourceMobId() { return sourceMobId; }
-    public static String sourceName() { return sourceName; }
-    public static String mobId() { return mobId; }
-    public static String targetName() { return targetName; }
+    public static MorphPhase phase() { return current().phase; }
+    public static String sourceMobId() { return current().sourceMobId; }
+    public static String sourceName() { return current().sourceName; }
+    public static String mobId() { return current().mobId; }
+    public static String targetName() { return current().targetName; }
+
     public static Identifier resolveTargetSkinTexture() {
-        if ("human".equals(mobPath())) {
-            return ClientMobTextureCache.resolveHumanSkin(targetSkinUuid);
+        PlayerMorphState st = current();
+        if ("human".equals(mobPathFor(st.mobId))) {
+            return ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid);
         }
-        Identifier live = ClientMobTextureCache.resolveFilledMobSkin(mobId, targetBaby, targetVariant);
+        Identifier live = ClientMobTextureCache.resolveFilledMobSkin(st.mobId, st.targetBaby, st.targetVariant);
         return live != null ? live : dissolveTexture();
     }
 
-    public static String targetSkinUuid() { return targetSkinUuid; }
-    public static String targetVariant() { return targetVariant; }
-    public static boolean targetBaby() { return targetBaby; }
-    public static int purity() { return purity; }
-    public static int elapsedTicks() { return elapsedTicks; }
-    public static int totalTicks() { return totalTicks; }
-    public static float stability() { return stability; }
-    public static boolean imperfect() { return imperfect; }
-    public static double chamberX() { return chamberX; }
-    public static double chamberY() { return chamberY; }
-    public static double chamberZ() { return chamberZ; }
-    public static double helmetY() { return helmetY; }
-    public static boolean isBloodExtractorLocked() { return bloodExtractorLocked; }
+    public static String targetSkinUuid() { return current().targetSkinUuid; }
+    public static String targetVariant() { return current().targetVariant; }
+    public static boolean targetBaby() { return current().targetBaby; }
+    public static int purity() { return current().purity; }
+    public static int elapsedTicks() { return current().elapsedTicks; }
+    public static int totalTicks() { return current().totalTicks; }
+    public static float stability() { return current().stability; }
+    public static boolean imperfect() { return current().imperfect; }
+    public static double chamberX() { return current().chamberX; }
+    public static double chamberY() { return current().chamberY; }
+    public static double chamberZ() { return current().chamberZ; }
+    public static double helmetY() { return current().helmetY; }
+    public static TransformStage stage() { return current().stage; }
+    public static float scaleProgress() { return current().scaleProgress; }
+    public static float limbsProgress() { return current().limbsProgress; }
+    public static float torsoProgress() { return current().torsoProgress; }
+    public static float headProgress() { return current().headProgress; }
+    public static float overallProgress() { return current().overallProgress; }
+    public static boolean isBloodExtractorLocked() { return isLocalRenderSubject() && bloodExtractorLocked; }
     public static int bloodExtractorPurity() { return bloodExtractorPurity; }
 
     public static boolean hasTargetPlayerSkin() {
-        return !targetSkinUuid.isEmpty() && (phase == MorphPhase.MORPHED || phase == MorphPhase.STABILIZING || phase == MorphPhase.NEURAL_LOCK);
+        PlayerMorphState st = current();
+        return !st.targetSkinUuid.isEmpty() && (st.phase == MorphPhase.MORPHED || st.phase == MorphPhase.STABILIZING || st.phase == MorphPhase.NEURAL_LOCK);
+    }
+
+    private static String mobPathFor(String idStr) {
+        Identifier parsed = Identifier.tryParse(idStr);
+        return parsed == null ? "" : parsed.getPath();
     }
 
     public static String mobPath() {
-        Identifier parsed = Identifier.tryParse(mobId);
-        return parsed == null ? "" : parsed.getPath();
+        return mobPathFor(current().mobId);
     }
 
     public static boolean isQuadrupedMobId(String idStr, boolean baby, String variant) {
@@ -432,91 +621,101 @@ public final class ClientMorphState {
     }
 
     public static boolean isQuadrupedTarget() {
-        return isQuadrupedMobId(mobId, targetBaby, targetVariant);
+        PlayerMorphState st = current();
+        return isQuadrupedMobId(st.mobId, st.targetBaby, st.targetVariant);
     }
 
     public static boolean isQuadrupedSource() {
-        return isQuadrupedMobId(sourceMobId, false, activeShapeVariant);
+        PlayerMorphState st = current();
+        return isQuadrupedMobId(st.sourceMobId, false, st.activeShapeVariant);
     }
 
     public static boolean isWingedTarget() {
-        String path = mobPath();
+        PlayerMorphState st = current();
+        String path = mobPathFor(st.mobId);
         if (WINGED_MOBS.contains(path)) {
             return true;
         }
-        Identifier parsed = Identifier.tryParse(mobId);
+        Identifier parsed = Identifier.tryParse(st.mobId);
         if (parsed == null || MobDnaProfile.byId(parsed).isPresent()) {
             return false;
         }
-        MobArchetype arch = MobCompatRegistry.inferArchetype(ClientMobTextureCache.getPreviewEntity(parsed, targetBaby, targetVariant));
+        MobArchetype arch = MobCompatRegistry.inferArchetype(ClientMobTextureCache.getPreviewEntity(parsed, st.targetBaby, st.targetVariant));
         return arch == MobArchetype.WINGED;
     }
 
+    private static boolean isInsideChamberFor(PlayerMorphState st) {
+        return st.phase == MorphPhase.LOCKING
+                || st.phase == MorphPhase.INJECTING
+                || st.phase == MorphPhase.PARTIAL_MORPH
+                || st.phase == MorphPhase.NEURAL_LOCK
+                || st.phase == MorphPhase.STABILIZING;
+    }
+
     public static boolean isInsideChamber() {
-        return phase == MorphPhase.LOCKING
-                || phase == MorphPhase.INJECTING
-                || phase == MorphPhase.PARTIAL_MORPH
-                || phase == MorphPhase.NEURAL_LOCK
-                || phase == MorphPhase.STABILIZING;
+        return isInsideChamberFor(current());
     }
 
     public static boolean isRestrained() {
-        return phase == MorphPhase.LOCKING
-                || phase == MorphPhase.INJECTING
-                || phase == MorphPhase.PARTIAL_MORPH
-                || phase == MorphPhase.NEURAL_LOCK;
+        MorphPhase p = current().phase;
+        return p == MorphPhase.LOCKING
+                || p == MorphPhase.INJECTING
+                || p == MorphPhase.PARTIAL_MORPH
+                || p == MorphPhase.NEURAL_LOCK;
     }
 
     public static boolean isTransforming() {
-        return phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK;
+        MorphPhase p = current().phase;
+        return p == MorphPhase.INJECTING || p == MorphPhase.PARTIAL_MORPH || p == MorphPhase.NEURAL_LOCK;
     }
 
     public static float stabilizeProgress() {
-        if (phase != MorphPhase.STABILIZING) {
+        PlayerMorphState st = current();
+        if (st.phase != MorphPhase.STABILIZING) {
             return 0.0f;
         }
-        int start = MorphPhase.neuralEnd(totalTicks);
-        return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / (float) Math.max(1, totalTicks - start)));
+        return Math.max(0.0f, Math.min(1.0f, (st.overallProgress - 0.945f) / 0.055f));
+    }
+
+    public static RestraintRigKinematics.ArmRigState rigState() {
+        PlayerMorphState st = current();
+        return RestraintRigKinematics.evaluatePodRig(st.phase, st.stage, st.elapsedTicks, stabilizeProgress());
+    }
+
+    public static boolean shouldStripClothes() {
+        return rigState().stripClothes();
     }
 
     public static float restraintProgress() {
-        if (phase == MorphPhase.STABILIZING) {
-            return Math.max(0.0f, 1.0f - stabilizeProgress() / 0.65f);
-        }
-        if (!isRestrained()) return 0.0f;
-        float lockEnd = Math.max(30.0f, MorphPhase.lockingEnd(totalTicks) * 0.55f);
-        return Math.max(0.0f, Math.min(1.0f, elapsedTicks / lockEnd));
+        return rigState().boxExtend();
     }
 
     public static float ankleRestraintProgress() {
-        if (phase == MorphPhase.STABILIZING) {
-            return Math.max(0.0f, 1.0f - stabilizeProgress() / 0.35f);
-        }
-        return restraintProgress();
+        return rigState().boxExtend();
     }
 
     public static float wristRestraintProgress() {
-        if (phase == MorphPhase.STABILIZING) {
-            return Math.max(0.0f, 1.0f - Math.max(0.0f, stabilizeProgress() - 0.30f) / 0.35f);
-        }
-        return restraintProgress();
+        return rigState().boxExtend();
     }
 
     public static float helmetProgress() {
-        if (phase == MorphPhase.STABILIZING) {
+        PlayerMorphState st = current();
+        if (st.phase == MorphPhase.STABILIZING) {
             return Math.max(0.0f, 1.0f - Math.max(0.0f, stabilizeProgress() - 0.55f) / 0.45f);
         }
         if (!isRestrained()) return 0.0f;
-        float start = Math.max(12.0f, MorphPhase.lockingEnd(totalTicks) * 0.20f);
-        float span = Math.max(20.0f, MorphPhase.lockingEnd(totalTicks) * 0.45f);
-        return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / span));
+        if (st.stage != TransformStage.LOCKING) {
+            return 1.0f;
+        }
+        float start = TransformProgressEngine.LOCK_BASE_TICKS * 0.20f;
+        float span = TransformProgressEngine.LOCK_BASE_TICKS * 0.45f;
+        return Math.max(0.0f, Math.min(1.0f, (st.elapsedTicks - start) / span));
     }
 
     public static float dissolveProgress() {
+        PlayerMorphState st = current();
         if (!isTransforming()) return 0.0f;
-        int start = MorphPhase.lockingEnd(totalTicks);
-        int end = MorphPhase.partialEnd(totalTicks);
-        return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / (float) Math.max(1, end - start)));
+        return Math.max(0.0f, Math.min(1.0f, (st.limbsProgress + st.torsoProgress + st.headProgress) / 3.0f));
     }
 
     public static float limbDissolveAlpha(float startFrac, float endFrac) {
@@ -527,22 +726,29 @@ public final class ClientMorphState {
     }
 
     public static float anatomyGrowthProgress() {
-        if (phase != MorphPhase.PARTIAL_MORPH && phase != MorphPhase.NEURAL_LOCK) {
+        PlayerMorphState st = current();
+        if (st.phase != MorphPhase.PARTIAL_MORPH && st.phase != MorphPhase.NEURAL_LOCK) {
             return 0.0f;
         }
-        int start = MorphPhase.injectingEnd(totalTicks);
-        int end = MorphPhase.partialEnd(totalTicks);
-        return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / (float) Math.max(1, end - start)));
+        if (st.phase == MorphPhase.NEURAL_LOCK || st.stage == TransformStage.FINALIZE) {
+            return 1.0f;
+        }
+        return Math.max(0.0f, Math.min(1.0f, (st.limbsProgress + st.torsoProgress + st.headProgress) / 3.0f));
     }
 
     public static Identifier dissolveTexture() {
-        if ("human".equals(mobPath()) || dev.biosplice.dna.DnaVialComponent.HUMAN_DNA_ID.toString().equals(mobId)) {
-            return ClientMobTextureCache.resolveHumanSkin(targetSkinUuid);
+        return dissolveTexture(null);
+    }
+
+    public static Identifier dissolveTexture(Entity subjectEntity) {
+        PlayerMorphState st = current();
+        if ("human".equals(mobPathFor(st.mobId)) || dev.biosplice.dna.DnaVialComponent.HUMAN_DNA_ID.toString().equals(st.mobId)) {
+            return ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid, subjectEntity);
         }
-        Identifier filled = ClientMobTextureCache.resolveFilledMobSkin(mobId, targetBaby, targetVariant);
+        Identifier filled = ClientMobTextureCache.resolveFilledMobSkin(st.mobId, st.targetBaby, st.targetVariant);
         if (filled != null) {
             return filled;
         }
-        return ClientMobTextureCache.resolveMobTexture(mobId, targetBaby, targetVariant);
+        return ClientMobTextureCache.resolveMobTexture(st.mobId, st.targetBaby, st.targetVariant);
     }
 }

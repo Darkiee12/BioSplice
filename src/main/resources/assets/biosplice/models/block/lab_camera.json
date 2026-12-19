@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "biosplice:block/lab_casing",
+    "north": "biosplice:block/lab_camera_lens",
+    "south": "biosplice:block/lab_casing",
+    "east": "biosplice:block/lab_casing",
+    "west": "biosplice:block/lab_casing",
+    "up": "biosplice:block/lab_casing",
+    "down": "biosplice:block/lab_casing"
+  }
+}

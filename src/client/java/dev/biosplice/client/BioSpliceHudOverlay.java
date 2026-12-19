@@ -6,11 +6,16 @@ import dev.biosplice.block.BioIntakePortBlockEntity;
 import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
 import dev.biosplice.block.DnaSplicerBlockEntity;
+import dev.biosplice.block.LabCameraMath;
+import dev.biosplice.block.LabMonitorBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.block.VialPurifierBlockEntity;
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.TransformProgressEngine;
+import dev.biosplice.morph.TransformStage;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
@@ -36,12 +41,17 @@ public final class BioSpliceHudOverlay implements HudElement {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) {
+        if (mc.player == null || mc.level == null || mc.gui.screen() != null) {
             return;
         }
         Font font = mc.font;
         int w = graphics.guiWidth();
         int h = graphics.guiHeight();
+
+        if (ClientCctvController.isActive()) {
+            renderCctvOverlay(graphics, font, mc, w, h);
+            return;
+        }
 
         if (BlueprintHologramRenderer.isActive()) {
             renderHologramStatus(graphics, font);
@@ -92,14 +102,11 @@ public final class BioSpliceHudOverlay implements HudElement {
             return;
         }
 
-        int total = Math.max(1, ClientMorphState.totalTicks());
-        int lockEnd = MorphPhase.lockingEnd(total);
-        int injectEnd = MorphPhase.injectingEnd(total);
-        int partialEnd = MorphPhase.partialEnd(total);
-        int neuralEnd = MorphPhase.neuralEnd(total);
+        TransformStage stage = ClientMorphState.stage();
+        float overall = ClientMorphState.overallProgress();
 
         if (phase == MorphPhase.LOCKING) {
-            float p = Math.min(1.0f, ticks / (float) Math.max(1, lockEnd));
+            float p = Math.min(1.0f, ticks / TransformProgressEngine.LOCK_BASE_TICKS);
             int fluidTop = (int) (h * (1.0f - p * 0.45f));
             graphics.fill(0, fluidTop, w, h, 0x260891B2);
             int scanY = (int) ((h - 6) * Math.abs(Math.sin(ticks * 0.08)));
@@ -108,14 +115,14 @@ public final class BioSpliceHudOverlay implements HudElement {
                     : (p < 0.55f ? "Engaging Stasis Respirator Helmet" : "Pressurizing Bio-Fluid Conduits");
             graphics.centeredText(font, step, w / 2, 24, 0xFFE0F2FE);
         } else if (phase == MorphPhase.INJECTING) {
-            float p = Math.min(1.0f, (ticks - lockEnd) / (float) Math.max(1, injectEnd - lockEnd));
+            float p = ClientMorphState.scaleProgress();
             int alpha = (int) (0x24 + p * 0x22);
             graphics.fill(0, 0, w, h, (alpha << 24) | 0x0E7490);
             int border = 12;
             graphics.fill(0, 0, w, border, 0x5522D3EE);
             graphics.fill(0, h - border, w, h, 0x5522D3EE);
         } else if (phase == MorphPhase.PARTIAL_MORPH) {
-            float p = Math.min(1.0f, (ticks - injectEnd) / (float) Math.max(1, partialEnd - injectEnd));
+            float p = ClientMorphState.dissolveProgress();
             int accent = resolveAccent() & 0x00FFFFFF;
             double pulse = 0.5 + 0.5 * Math.sin(ticks * (0.25 + p * 0.45));
             int alpha = (int) ((0x1A + p * 0x2E) * (0.65 + 0.35 * pulse));
@@ -124,37 +131,27 @@ public final class BioSpliceHudOverlay implements HudElement {
                 graphics.fill(0, y, w, y + 1, 0x22FFFFFF);
             }
         } else if (phase == MorphPhase.NEURAL_LOCK) {
-            int neuralLen = Math.max(1, neuralEnd - partialEnd);
-            int neuralTicks = Math.max(0, ticks - partialEnd);
-            float p = Math.min(1.0f, neuralTicks / (float) neuralLen);
+            float p = Math.min(1.0f, Math.max(0.0f, (overall - 0.90f) / 0.045f));
             int flashAlpha = (int) ((1.0f - p) * 0x50);
             graphics.fill(0, 0, w, h, (flashAlpha << 24) | 0xE0F2FE);
-            renderNeuralSkillSwap(graphics, font, h, neuralTicks, neuralLen, 1.0f);
+            renderNeuralSkillSwap(graphics, font, h, Math.round(p * 36.0f), 36, 1.0f);
         } else if (phase == MorphPhase.STABILIZING) {
-            int stabLen = Math.max(1, total - neuralEnd);
-            float p = Math.min(1.0f, (ticks - neuralEnd) / (float) stabLen);
+            float p = ClientMorphState.stabilizeProgress();
             int steamAlpha = (int) ((1.0f - p) * 0x45);
             graphics.fill(0, 0, w, h, (steamAlpha << 24) | 0xF8FAFC);
-            renderNeuralSkillSwap(graphics, font, h, neuralEnd - partialEnd, Math.max(1, neuralEnd - partialEnd), 1.0f - p);
+            renderNeuralSkillSwap(graphics, font, h, 36, 36, 1.0f - p);
         }
 
         int barW = 200;
         int barX = (w - barW) / 2;
         int barY = h - 54;
-        float overall = Math.min(1.0f, ticks / (float) total);
         int pct = Math.min(100, Math.round(overall * 100.0f));
         graphics.fill(barX - 6, barY - 14, barX + barW + 6, barY + 12, 0xAA0F172A);
         graphics.fill(barX, barY, barX + barW, barY + 6, 0xFF1E293B);
         graphics.fill(barX, barY, barX + (int) (barW * overall), barY + 6, 0xFF22D3EE);
-        String phaseTitle = switch (phase) {
-            case LOCKING -> "Engaging Restraints";
-            case INJECTING -> "Injecting";
-            case PARTIAL_MORPH -> "Transforming";
-            case NEURAL_LOCK -> "Neural Remap";
-            case STABILIZING -> "Stabilizing";
-            default -> "Processing";
-        };
-        String label = String.format(Locale.ROOT, "%s  %d%%  (%.1fs / %.1fs)", phaseTitle, pct, ticks / 20.0, total / 20.0);
+        String label = BioSpliceConfig.get().showStageLabelInHud
+                ? String.format(Locale.ROOT, "%s  %d%%", stage.displayLabel(), pct)
+                : String.format(Locale.ROOT, "%d%%", pct);
         graphics.centeredText(font, label, w / 2, barY - 11, 0xFFE0F2FE);
     }
 
@@ -389,5 +386,52 @@ public final class BioSpliceHudOverlay implements HudElement {
             return 0xFF22D3EE;
         }
         return MobDnaProfile.byId(id).map(MobDnaProfile::accentColor).orElse(0xFF22D3EE);
+    }
+
+    private static void renderCctvOverlay(GuiGraphicsExtractor g, Font font, Minecraft mc, int w, int h) {
+        int m = 12;
+        int arm = 18;
+        int bracket = 0xCC22D3EE;
+        g.fill(m, m, m + arm, m + 2, bracket);
+        g.fill(m, m, m + 2, m + arm, bracket);
+        g.fill(w - m - arm, m, w - m, m + 2, bracket);
+        g.fill(w - m - 2, m, w - m, m + arm, bracket);
+        g.fill(m, h - m - 2, m + arm, h - m, bracket);
+        g.fill(m, h - m - arm, m + 2, h - m, bracket);
+        g.fill(w - m - arm, h - m - 2, w - m, h - m, bracket);
+        g.fill(w - m - 2, h - m - arm, w - m, h - m, bracket);
+
+        LabCameraMath.CameraEntry cam = ClientCctvController.activeCamera();
+        String camTitle = "CAM " + ClientCctvController.activeCameraNumber() + "/" + Math.max(1, ClientCctvController.cameraCount());
+        if (cam != null) {
+            camTitle += "  [" + ClientCctvController.currentFacing().getSerializedName().toUpperCase(Locale.ROOT) + "]  "
+                    + cam.pos().getX() + ", " + cam.pos().getY() + ", " + cam.pos().getZ();
+        }
+        camTitle += String.format(Locale.ROOT, "  |  ZOOM %.1fx", ClientCctvController.currentZoom());
+        int boxW = font.width(camTitle) + 46;
+        g.fill(m + 6, m + 6, m + 6 + boxW, m + 24, 0xCC06111D);
+        g.outline(m + 6, m + 6, boxW, 18, 0xFF155E75);
+        boolean blink = (System.currentTimeMillis() / 500L) % 2L == 0L;
+        g.fill(m + 12, m + 12, m + 18, m + 18, blink ? 0xFFEF4444 : 0xFF7F1D1D);
+        g.text(font, "REC", m + 21, m + 11, 0xFFFCA5A5);
+        g.text(font, camTitle, m + 44, m + 11, 0xFFE0F2FE);
+
+        BlockPos monPos = ClientCctvController.monitorPos();
+        if (monPos != null && mc.level != null && mc.level.getBlockEntity(monPos) instanceof LabMonitorBlockEntity monitor && monitor.isPodRunning()) {
+            String podInfo = "POD: " + monitor.stageName() + " (" + monitor.primaryPercent() + "%)";
+            int pw = font.width(podInfo) + 14;
+            g.fill(w - m - 6 - pw, m + 6, w - m - 6, m + 24, 0xCC06111D);
+            g.outline(w - m - 6 - pw, m + 6, pw, 18, 0xFF22D3EE);
+            g.text(font, podInfo, w - m - pw + 1, m + 11, 0xFF67E8F9);
+        }
+
+        String hint = ClientCctvController.cameraCount() > 1
+                ? "[ESC] Exit   |   [Left / Right] Switch Cam   |   [Scroll / +/-] Zoom"
+                : "[ESC] Exit CCTV Feed   |   [Scroll / +/-] Zoom";
+        int hw = font.width(hint) + 16;
+        int hx = (w - hw) / 2;
+        g.fill(hx, h - m - 22, hx + hw, h - m - 4, 0xCC06111D);
+        g.outline(hx, h - m - 22, hw, 18, 0xFF155E75);
+        g.centeredText(font, hint, w / 2, h - m - 17, 0xFFE2E8F0);
     }
 }

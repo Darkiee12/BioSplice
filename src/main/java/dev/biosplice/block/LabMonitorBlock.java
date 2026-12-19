@@ -1,8 +1,13 @@
 package dev.biosplice.block;
 
+import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -14,6 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.phys.BlockHitResult;
 
 public class LabMonitorBlock extends Block implements EntityBlock {
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
@@ -36,6 +42,26 @@ public class LabMonitorBlock extends Block implements EntityBlock {
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new LabMonitorBlockEntity(pos, state);
+    }
+
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
+        if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
+            return InteractionResult.SUCCESS;
+        }
+        if (level.getBlockEntity(pos) instanceof LabMonitorBlockEntity monitor) {
+            monitor.refreshNow();
+            if (!player.isShiftKeyDown()) {
+                DnaReconfiguratorBlockEntity reconfig = monitor.findLinkedReconfigurator();
+                if (reconfig != null) {
+                    reconfig.refreshAssembly();
+                    serverPlayer.openMenu(reconfig);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            ServerPlayNetworking.send(serverPlayer, new LabMonitorOpenPayload(pos, monitor.discoverNearbyCameras()));
+        }
+        return InteractionResult.SUCCESS;
     }
 
     @Override

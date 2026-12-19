@@ -1,0 +1,271 @@
+package dev.biosplice.assembly;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.biosplice.block.BioFusionControllerBlock;
+import dev.biosplice.block.ContainmentGlassBlock;
+import dev.biosplice.block.ContainmentGlassCubeBlock;
+import dev.biosplice.block.DissolutionBoothCoreBlock;
+import dev.biosplice.block.DnaAnalyzerBlock;
+import dev.biosplice.block.DnaReconfiguratorBlock;
+import dev.biosplice.block.LabCasingBlock;
+import dev.biosplice.block.TransformationPodBlock;
+import dev.biosplice.registry.BioSpliceRegistries;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public final class AssemblyLockManager {
+    public record LockedAssembly(
+            String assemblyId,
+            String kind,
+            long controllerPos,
+            List<Long> exclusiveBlocks,
+            List<Long> shellBlocks
+    ) {
+        public static final Codec<LockedAssembly> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.STRING.fieldOf("id").forGetter(LockedAssembly::assemblyId),
+                Codec.STRING.optionalFieldOf("kind", "assembly").forGetter(LockedAssembly::kind),
+                Codec.LONG.fieldOf("controller").forGetter(LockedAssembly::controllerPos),
+                Codec.LONG.listOf().optionalFieldOf("exclusive", List.of()).forGetter(LockedAssembly::exclusiveBlocks),
+                Codec.LONG.listOf().optionalFieldOf("shell", List.of()).forGetter(LockedAssembly::shellBlocks)
+        ).apply(instance, LockedAssembly::new));
+    }
+
+    public record LockResult(boolean locked, String message, List<BlockPos> conflicts) {}
+
+    public static final class AssemblyLockData extends SavedData {
+        public static final Codec<AssemblyLockData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.unboundedMap(Codec.STRING, LockedAssembly.CODEC)
+                        .optionalFieldOf("assemblies", Map.of())
+                        .forGetter(d -> d.assemblies)
+        ).apply(instance, AssemblyLockData::new));
+
+        public static final SavedDataType<AssemblyLockData> TYPE = new SavedDataType<>(
+                BioSpliceRegistries.id("assembly_locks"),
+                AssemblyLockData::new,
+                CODEC,
+                null
+        );
+
+        private final Map<String, LockedAssembly> assemblies;
+        private final Map<Long, String> exclusiveOwners = new HashMap<>();
+        private final Map<Long, Set<String>> shellOwners = new HashMap<>();
+        private final Map<Long, String> controllerToId = new HashMap<>();
+
+        public AssemblyLockData() {
+            this.assemblies = new HashMap<>();
+        }
+
+        private AssemblyLockData(Map<String, LockedAssembly> loaded) {
+            this.assemblies = new HashMap<>(loaded);
+            rebuildIndices();
+        }
+
+        private void rebuildIndices() {
+            exclusiveOwners.clear();
+            shellOwners.clear();
+            controllerToId.clear();
+            for (LockedAssembly a : assemblies.values()) {
+                controllerToId.put(a.controllerPos(), a.assemblyId());
+                for (long pos : a.exclusiveBlocks()) {
+                    exclusiveOwners.put(pos, a.assemblyId());
+                }
+                for (long pos : a.shellBlocks()) {
+                    shellOwners.computeIfAbsent(pos, k -> new HashSet<>()).add(a.assemblyId());
+                }
+            }
+        }
+
+        private void pruneMissingControllers(ServerLevel level) {
+            List<String> stale = null;
+            for (LockedAssembly a : assemblies.values()) {
+                BlockPos cpos = BlockPos.of(a.controllerPos());
+                if (level.isLoaded(cpos) && !isControllerBlock(level.getBlockState(cpos))) {
+                    if (stale == null) {
+                        stale = new ArrayList<>();
+                    }
+                    stale.add(a.assemblyId());
+                }
+            }
+            if (stale != null) {
+                for (String id : stale) {
+                    assemblies.remove(id);
+                }
+                rebuildIndices();
+                setDirty();
+            }
+        }
+
+        boolean isProtected(ServerLevel level, BlockPos pos) {
+            pruneMissingControllers(level);
+            long key = pos.asLong();
+            if (exclusiveOwners.containsKey(key)) {
+                return true;
+            }
+            Set<String> shells = shellOwners.get(key);
+            return shells != null && !shells.isEmpty();
+        }
+
+        BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
+            pruneMissingControllers(level);
+            long key = pos.asLong();
+            String id = exclusiveOwners.get(key);
+            if (id == null) {
+                Set<String> shells = shellOwners.get(key);
+                if (shells != null && !shells.isEmpty()) {
+                    id = shells.iterator().next();
+                }
+            }
+            if (id == null) {
+                return null;
+            }
+            LockedAssembly a = assemblies.get(id);
+            return a == null ? null : BlockPos.of(a.controllerPos());
+        }
+
+        boolean isAssemblyLocked(ServerLevel level, BlockPos controllerPos) {
+            pruneMissingControllers(level);
+            return controllerToId.containsKey(controllerPos.asLong());
+        }
+
+        LockResult tryLock(
+                ServerLevel level,
+                String kind,
+                BlockPos controllerPos,
+                Set<BlockPos> exclusiveSet,
+                Set<BlockPos> shellSet
+        ) {
+            pruneMissingControllers(level);
+            long cKey = controllerPos.asLong();
+            String existingId = controllerToId.get(cKey);
+            String assemblyId = existingId != null ? existingId : UUID.randomUUID().toString();
+
+            List<BlockPos> conflicts = new ArrayList<>();
+            for (BlockPos p : exclusiveSet) {
+                String owner = exclusiveOwners.get(p.asLong());
+                if (owner != null && !owner.equals(assemblyId)) {
+                    conflicts.add(p.immutable());
+                }
+            }
+            if (!conflicts.isEmpty()) {
+                return new LockResult(false, "Conflict: " + conflicts.size() + " functional block(s) belong to another locked assembly", conflicts);
+            }
+
+            List<Long> excl = new ArrayList<>(exclusiveSet.size());
+            for (BlockPos p : exclusiveSet) {
+                excl.add(p.asLong());
+            }
+            List<Long> shell = new ArrayList<>(shellSet.size());
+            for (BlockPos p : shellSet) {
+                if (!exclusiveSet.contains(p)) {
+                    shell.add(p.asLong());
+                }
+            }
+
+            LockedAssembly record = new LockedAssembly(assemblyId, kind, cKey, excl, shell);
+            assemblies.put(assemblyId, record);
+            rebuildIndices();
+            setDirty();
+            return new LockResult(true, "Assembly locked (" + excl.size() + " functional, " + shell.size() + " shell blocks)", List.of());
+        }
+
+        boolean unlock(ServerLevel level, BlockPos controllerPos) {
+            pruneMissingControllers(level);
+            String id = controllerToId.get(controllerPos.asLong());
+            if (id == null) {
+                return false;
+            }
+            assemblies.remove(id);
+            rebuildIndices();
+            setDirty();
+            return true;
+        }
+    }
+
+    private AssemblyLockManager() {}
+
+    public static void init() {
+        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
+            if (!(world instanceof ServerLevel serverLevel)) {
+                return true;
+            }
+            AssemblyLockData data = get(serverLevel);
+            if (!data.isProtected(serverLevel, pos)) {
+                return true;
+            }
+            if (player instanceof ServerPlayer sp) {
+                BlockPos owner = data.findOwnerController(serverLevel, pos);
+                String loc = owner != null
+                        ? " (" + owner.getX() + ", " + owner.getY() + ", " + owner.getZ() + ")"
+                        : "";
+                sp.sendOverlayMessage(Component.literal("Locked assembly — use Assembly Hammer on controller" + loc + " to unlock")
+                        .withStyle(ChatFormatting.RED));
+                serverLevel.playSound(null, pos, SoundEvents.ANVIL_PLACE, SoundSource.BLOCKS, 0.35f, 1.85f);
+            }
+            return false;
+        });
+    }
+
+    public static AssemblyLockData get(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(AssemblyLockData.TYPE);
+    }
+
+    public static boolean isProtected(ServerLevel level, BlockPos pos) {
+        return get(level).isProtected(level, pos);
+    }
+
+    public static boolean isAssemblyLocked(ServerLevel level, BlockPos controllerPos) {
+        return get(level).isAssemblyLocked(level, controllerPos);
+    }
+
+    public static BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
+        return get(level).findOwnerController(level, pos);
+    }
+
+    public static LockResult tryLock(
+            ServerLevel level,
+            String kind,
+            BlockPos controllerPos,
+            Set<BlockPos> exclusiveBlocks,
+            Set<BlockPos> shellBlocks
+    ) {
+        return get(level).tryLock(level, kind, controllerPos, exclusiveBlocks, shellBlocks);
+    }
+
+    public static boolean unlock(ServerLevel level, BlockPos controllerPos) {
+        return get(level).unlock(level, controllerPos);
+    }
+
+    public static boolean isSharedShellBlock(Block block) {
+        return block instanceof LabCasingBlock
+                || block instanceof ContainmentGlassBlock
+                || block instanceof ContainmentGlassCubeBlock
+                || block instanceof DissolutionBoothCoreBlock;
+    }
+
+    public static boolean isControllerBlock(BlockState state) {
+        Block b = state.getBlock();
+        return b instanceof TransformationPodBlock
+                || b instanceof BioFusionControllerBlock
+                || b instanceof DnaReconfiguratorBlock
+                || b instanceof DnaAnalyzerBlock;
+    }
+}

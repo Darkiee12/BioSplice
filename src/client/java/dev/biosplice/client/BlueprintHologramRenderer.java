@@ -12,15 +12,18 @@ import dev.biosplice.block.BioFusionControllerBlock;
 import dev.biosplice.block.BioIntakeGateBlock;
 import dev.biosplice.block.BioIntakePortBlock;
 import dev.biosplice.block.BioIntakePortBlockEntity;
+import dev.biosplice.block.BioLinkRouterBlock;
 import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
+import dev.biosplice.block.BlueprintHologramMath;
 import dev.biosplice.block.ContainmentGlassBlock;
 import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
 import dev.biosplice.block.DnaAnalyzerBlock;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
+import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.DnaSplicerBlock;
 import dev.biosplice.block.LabCasingBlock;
 import dev.biosplice.block.LabMonitorBlock;
@@ -28,6 +31,7 @@ import dev.biosplice.block.RestraintArmBlock;
 import dev.biosplice.block.StasisHelmetRigBlock;
 import dev.biosplice.block.TransformationPodBlock;
 import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.block.UplinkDishBlock;
 import dev.biosplice.block.VialPurifierBlock;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -40,6 +44,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -51,6 +56,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 
@@ -59,6 +65,7 @@ public final class BlueprintHologramRenderer {
 
     private static int activeBlueprint = -1;
     private static BlockPos origin = null;
+    private static ResourceKey<Level> activeDimension = null;
     private static String activeTitle = "";
     private static List<GhostCell> cells = List.of();
     private static int lastPlacedCount = 0;
@@ -67,6 +74,10 @@ public final class BlueprintHologramRenderer {
     private BlueprintHologramRenderer() {}
 
     public static void project(int blueprintIdx, String title, List<String[]> layers, BlockPos anchor) {
+        project(blueprintIdx, title, layers, anchor, Direction.NORTH);
+    }
+
+    public static void project(int blueprintIdx, String title, List<String[]> layers, BlockPos anchor, Direction playerFacing) {
         List<GhostCell> built = new ArrayList<>();
         int gridH = layers.get(0).length;
         int gridW = layers.get(0)[0].length();
@@ -78,13 +89,16 @@ public final class BlueprintHologramRenderer {
                 for (int c = 0; c < rows[r].length(); c++) {
                     char code = rows[r].charAt(c);
                     if (code == '.') continue;
-                    built.add(new GhostCell(c - offX, y, r - offZ, code));
+                    int[] rot = BlueprintHologramMath.rotateOffset(c - offX, r - offZ, playerFacing);
+                    built.add(new GhostCell(rot[0], y, rot[1], code));
                 }
             }
         }
         activeBlueprint = blueprintIdx;
         activeTitle = title;
         origin = anchor;
+        Level currentLevel = Minecraft.getInstance().level;
+        activeDimension = currentLevel != null ? currentLevel.dimension() : null;
         cells = List.copyOf(built);
         lastPlacedCount = 0;
         lastTotalCount = cells.size();
@@ -93,6 +107,7 @@ public final class BlueprintHologramRenderer {
     public static void clear() {
         activeBlueprint = -1;
         origin = null;
+        activeDimension = null;
         activeTitle = "";
         cells = List.of();
         lastPlacedCount = 0;
@@ -152,6 +167,10 @@ public final class BlueprintHologramRenderer {
     }
 
     private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        if (activeDimension != null && !Objects.equals(activeDimension, level.dimension())) {
+            clear();
+            return;
+        }
         long now = System.currentTimeMillis();
         float pulse = 0.75f + 0.25f * (float) Math.sin(now * 0.005);
         int placed = 0;
@@ -162,18 +181,24 @@ public final class BlueprintHologramRenderer {
         for (GhostCell cell : cells) {
             BlockPos pos = origin.offset(cell.dx, cell.dy, cell.dz);
             BlockState actual = level.getBlockState(pos);
-            if (matches(actual, cell.code)) {
+            boolean matched = matches(actual, cell.code);
+            if (matched) {
                 placed++;
                 continue;
             }
-            boolean wrongBlock = !actual.isAir() && cell.code != '_';
+            boolean wrongBlock = BlueprintHologramMath.isWrongBlock(actual.isAir(), matched);
             int baseColor = wrongBlock ? 0x00EF4444 : colorForCode(cell.code);
             int alpha = Math.round((wrongBlock ? 115 : (cell.code == '_' ? 42 : 76)) * pulse);
             int argb = (alpha << 24) | (baseColor & 0x00FFFFFF);
-            toRender.add(new GhostRender(pos, argb, cell.code == '_'));
+            toRender.add(new GhostRender(pos, argb, cell.code == '_' && !wrongBlock));
         }
         lastPlacedCount = placed;
         lastTotalCount = cells.size();
+        if (placed >= cells.size() && !cells.isEmpty()) {
+            poseStack.popPose();
+            clear();
+            return;
+        }
 
         if (!toRender.isEmpty()) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
@@ -340,116 +365,160 @@ public final class BlueprintHologramRenderer {
         var links = ClientMorphState.activeLeashes();
         if (links.isEmpty()) return;
 
-        List<float[]> segments = new ArrayList<>();
+        List<float[]> ropeBeams = new ArrayList<>();
+        List<float[]> fenceKnots = new ArrayList<>();
         for (var link : links) {
-            Entity holder = level.getEntity(link.holderEntityId());
             Entity leashed = level.getEntity(link.leashedEntityId());
-            if (holder == null || leashed == null) continue;
-            Vec3 p0 = new Vec3(holder.getX(), holder.getY() + holder.getBbHeight() * 0.55, holder.getZ());
-            Vec3 p1 = new Vec3(leashed.getX(), leashed.getY() + leashed.getBbHeight() * 0.62, leashed.getZ());
+            if (leashed == null) continue;
+            Vec3 p0;
+            if (link.fenceAnchored()) {
+                p0 = new Vec3(link.anchorX(), link.anchorY() + 0.18, link.anchorZ());
+                fenceKnots.add(new float[]{(float) p0.x, (float) p0.y, (float) p0.z});
+            } else {
+                Entity holder = level.getEntity(link.holderEntityId());
+                if (holder == null) continue;
+                float yawRad = (float) Math.toRadians(holder.getYRot());
+                double sideX = -Math.cos(yawRad) * 0.32;
+                double sideZ = -Math.sin(yawRad) * 0.32;
+                double fwdX = -Math.sin(yawRad) * 0.22;
+                double fwdZ = Math.cos(yawRad) * 0.22;
+                p0 = new Vec3(
+                        holder.getX() + sideX + fwdX,
+                        holder.getY() + holder.getBbHeight() * 0.52,
+                        holder.getZ() + sideZ + fwdZ
+                );
+            }
+            Vec3 p1 = new Vec3(leashed.getX(), leashed.getY() + leashed.getBbHeight() * 0.68, leashed.getZ());
             double dist = p0.distanceTo(p1);
-            double sag = Math.min(0.85, Math.max(0.08, (6.5 - dist) * 0.14));
-            int steps = 14;
-            for (int i = 0; i <= steps; i++) {
+            double sag = Math.min(0.85, Math.max(0.06, (6.0 - dist) * 0.13));
+            int steps = 16;
+            float prevX = (float) p0.x;
+            float prevY = (float) p0.y;
+            float prevZ = (float) p0.z;
+            for (int i = 1; i <= steps; i++) {
                 float u = i / (float) steps;
-                double x = p0.x + (p1.x - p0.x) * u;
-                double y = p0.y + (p1.y - p0.y) * u - Math.sin(u * Math.PI) * sag;
-                double z = p0.z + (p1.z - p0.z) * u;
-                segments.add(new float[]{(float) x, (float) y, (float) z, (i & 1)});
+                float x = (float) (p0.x + (p1.x - p0.x) * u);
+                float y = (float) (p0.y + (p1.y - p0.y) * u - Math.sin(u * Math.PI) * sag);
+                float z = (float) (p0.z + (p1.z - p0.z) * u);
+                ropeBeams.add(new float[]{prevX, prevY, prevZ, x, y, z, (i & 1)});
+                prevX = x;
+                prevY = y;
+                prevZ = z;
             }
         }
-        if (segments.isEmpty()) return;
+        if (ropeBeams.isEmpty()) return;
 
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            for (float[] seg : segments) {
-                float r = 0.036f;
-                int color = seg[3] > 0.5f ? 0xFF9C7248 : 0xFF7A5632;
-                drawBox(pose, vc, seg[0] - r, seg[1] - r, seg[2] - r, seg[0] + r, seg[1] + r, seg[2] + r, color);
+            for (float[] b : ropeBeams) {
+                int color = b[6] > 0.5f ? 0xFFA67C52 : 0xFF7D5836;
+                BioSpliceMorphLayer.drawBeam(pose, vc, b[0], b[1], b[2], b[3], b[4], b[5], 0.024f, color);
+            }
+            for (float[] k : fenceKnots) {
+                drawBox(pose, vc, k[0] - 0.15f, k[1] - 0.08f, k[2] - 0.15f, k[0] + 0.15f, k[1] + 0.08f, k[2] + 0.15f, 0xFF8A623C);
             }
         });
         poseStack.popPose();
     }
 
     private static void renderFallbackCustomRig(Minecraft mc, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
-        if (mc.player == null || !ClientMorphState.isInsideChamber()) {
+        if (mc.level == null) {
             return;
         }
-        MorphPhase phase = ClientMorphState.phase();
-        if (!ClientMorphState.isRestrained() && phase != MorphPhase.STABILIZING) {
-            return;
-        }
-        var shape = PlayerShape.getCurrentShape(mc.player);
-        if (shape == null) {
-            return;
-        }
-        if (System.currentTimeMillis() - MobMorphRigLayer.lastPlayerRigRenderMs() < 120L) {
-            return;
-        }
-        float helmetP = ClientMorphState.helmetProgress();
-        float wristP = ClientMorphState.wristRestraintProgress();
-        float ankleP = ClientMorphState.ankleRestraintProgress();
-        if (helmetP <= 0.01f && wristP <= 0.05f && ankleP <= 0.05f) {
-            return;
-        }
-        int ticks = ClientMorphState.elapsedTicks();
-        boolean injecting = phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH;
-        float pulsePos = (ticks % 20) / 20.0f;
-        float bbH = Math.max(0.45f, Math.min(3.2f, Math.max(shape.getBbHeight(), mc.player.getBbHeight())));
-        float bbW = Math.max(0.35f, Math.min(1.6f, Math.max(shape.getBbWidth(), mc.player.getBbWidth())));
-        float headHalf = Math.max(0.22f, Math.min(0.42f, bbW * 0.54f));
-        float headTopY = 1.50f - bbH - 0.04f;
-        float headH = Math.max(0.30f, Math.min(0.58f, bbH * 0.44f));
-        float halfW = Math.max(0.22f, bbW * 0.56f);
-        float upperArmY = 1.50f - bbH * 0.56f;
-        float lowerArmY = 1.50f - bbH * 0.18f;
-        double helmetWorldY = ClientMorphState.helmetY();
-        float relHelmet = helmetWorldY > 0.0
-                ? (float) (helmetWorldY - mc.player.getY())
-                : 2.6f;
-        float ceilingY = Math.min(headTopY - 0.35f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f));
-        float bodyRot = mc.player.yBodyRot;
+        for (int playerId : ClientMorphState.chamberPlayerIds(mc)) {
+            net.minecraft.world.entity.Entity raw = (mc.player != null && mc.player.getId() == playerId)
+                    ? mc.player
+                    : mc.level.getEntity(playerId);
+            if (!(raw instanceof net.minecraft.world.entity.player.Player subject)) {
+                continue;
+            }
+            if (!ClientMorphState.pushRenderSubject(playerId)) {
+                continue;
+            }
+            try {
+                if (!ClientMorphState.isInsideChamber()) {
+                    continue;
+                }
+                MorphPhase phase = ClientMorphState.phase();
+                if (!ClientMorphState.isRestrained() && phase != MorphPhase.STABILIZING) {
+                    continue;
+                }
+                var shape = PlayerShape.getCurrentShape(subject);
+                if (shape == null) {
+                    continue;
+                }
+                if (MobMorphRigLayer.wasPlayerRigRenderedRecently(playerId, 120L)) {
+                    continue;
+                }
+                float helmetP = ClientMorphState.helmetProgress();
+                float wristP = ClientMorphState.wristRestraintProgress();
+                float ankleP = ClientMorphState.ankleRestraintProgress();
+                if (helmetP <= 0.01f && wristP <= 0.05f && ankleP <= 0.05f) {
+                    continue;
+                }
+                int ticks = ClientMorphState.elapsedTicks();
+                boolean injecting = phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH;
+                float pulsePos = (ticks % 20) / 20.0f;
+                float bbH = Math.max(0.45f, Math.min(3.2f, Math.max(shape.getBbHeight(), subject.getBbHeight())));
+                float bbW = Math.max(0.35f, Math.min(1.6f, Math.max(shape.getBbWidth(), subject.getBbWidth())));
+                float headHalf = Math.max(0.22f, Math.min(0.42f, bbW * 0.54f));
+                float headTopY = 1.50f - bbH - 0.04f;
+                float headH = Math.max(0.30f, Math.min(0.58f, bbH * 0.44f));
+                float halfW = Math.max(0.22f, bbW * 0.56f);
+                float upperArmY = 1.50f - bbH * 0.56f;
+                float lowerArmY = 1.50f - bbH * 0.18f;
+                double helmetWorldY = ClientMorphState.helmetY();
+                float relHelmet = helmetWorldY > 0.0
+                        ? (float) (helmetWorldY - subject.getY())
+                        : 2.6f;
+                float ceilingY = Math.min(headTopY - 0.35f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f));
+                float bodyRot = subject.yBodyRot;
+                dev.biosplice.morph.RestraintRigKinematics.ArmRigState rigState = ClientMorphState.rigState();
 
-        poseStack.pushPose();
-        poseStack.translate(mc.player.getX() - cam.x, mc.player.getY() - cam.y, mc.player.getZ() - cam.z);
-        poseStack.mulPose(new org.joml.Matrix4f().rotate(Axis.YP.rotationDegrees(180.0f - bodyRot)));
-        poseStack.scale(-1.0f, -1.0f, 1.0f);
-        poseStack.translate(0.0f, -1.501f, 0.0f);
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            if (helmetP > 0.01f) {
-                float dropSpan = Math.max(0.85f, headTopY - ceilingY);
-                float dropOffset = (1.0f - helmetP) * dropSpan;
-                float top = headTopY - dropOffset;
-                float bot = top + headH;
-                float rim = Math.max(0.045f, Math.min(0.08f, headH * 0.16f));
-                BioSpliceMorphLayer.drawBox(pose, vc, -headHalf, top, -headHalf, headHalf, top + rim, headHalf, 0xEE111827);
-                BioSpliceMorphLayer.drawBox(pose, vc, -headHalf, bot - rim, -headHalf, headHalf, bot, headHalf, 0xEE111827);
-                BioSpliceMorphLayer.drawBox(pose, vc, -headHalf + 0.01f, top + rim, -headHalf + 0.01f, headHalf - 0.01f, bot - rim, headHalf - 0.01f, 0x8822D3EE);
-                BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, ceilingY, 0.0f, 0.0f, top + 0.02f, 0.0f, 0.045f, 0xCC1E293B);
-                if (injecting) {
-                    float t0 = pulsePos;
-                    float t1 = Math.min(1.0f, t0 + 0.14f);
-                    float py0 = ceilingY + (top - ceilingY) * t0;
-                    float py1 = ceilingY + (top - ceilingY) * t1;
-                    BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, py0, 0.0f, 0.0f, py1, 0.0f, 0.062f, 0xEE38BDF8);
-                }
+                poseStack.pushPose();
+                poseStack.translate(subject.getX() - cam.x, subject.getY() - cam.y, subject.getZ() - cam.z);
+                poseStack.mulPose(new org.joml.Matrix4f().rotate(Axis.YP.rotationDegrees(180.0f - bodyRot)));
+                poseStack.scale(-1.0f, -1.0f, 1.0f);
+                poseStack.translate(0.0f, -1.501f, 0.0f);
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+                    if (helmetP > 0.01f) {
+                        float dropSpan = Math.max(0.85f, headTopY - ceilingY);
+                        float dropOffset = (1.0f - helmetP) * dropSpan;
+                        float top = headTopY - dropOffset;
+                        float bot = top + headH;
+                        float rim = Math.max(0.045f, Math.min(0.08f, headH * 0.16f));
+                        BioSpliceMorphLayer.drawBox(pose, vc, -headHalf, top, -headHalf, headHalf, top + rim, headHalf, 0xEE111827);
+                        BioSpliceMorphLayer.drawBox(pose, vc, -headHalf, bot - rim, -headHalf, headHalf, bot, headHalf, 0xEE111827);
+                        BioSpliceMorphLayer.drawBox(pose, vc, -headHalf + 0.01f, top + rim, -headHalf + 0.01f, headHalf - 0.01f, bot - rim, headHalf - 0.01f, 0x8822D3EE);
+                        BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, ceilingY, 0.0f, 0.0f, top + 0.02f, 0.0f, 0.045f, 0xCC1E293B);
+                        if (injecting) {
+                            float t0 = pulsePos;
+                            float t1 = Math.min(1.0f, t0 + 0.14f);
+                            float py0 = ceilingY + (top - ceilingY) * t0;
+                            float py1 = ceilingY + (top - ceilingY) * t1;
+                            BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, py0, 0.0f, 0.0f, py1, 0.0f, 0.062f, 0xEE38BDF8);
+                        }
+                    }
+                    if (wristP > 0.05f || ankleP > 0.05f) {
+                        List<float[]> activeTargets = new ArrayList<>();
+                        if (wristP > 0.05f) {
+                            activeTargets.add(new float[]{-halfW, upperArmY, 0.0f, wristP});
+                            activeTargets.add(new float[]{halfW, upperArmY, 0.0f, wristP});
+                        }
+                        if (ankleP > 0.05f) {
+                            activeTargets.add(new float[]{-halfW * 0.85f, lowerArmY, 0.0f, ankleP});
+                            activeTargets.add(new float[]{halfW * 0.85f, lowerArmY, 0.0f, ankleP});
+                        }
+                        float armP = Math.max(wristP, ankleP);
+                        BioSpliceMorphLayer.renderConnectedArms(mc, subject, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, rigState, pose, vc);
+                    }
+                });
+                poseStack.popPose();
+            } finally {
+                ClientMorphState.popRenderSubject();
             }
-            if (wristP > 0.05f || ankleP > 0.05f) {
-                List<float[]> activeTargets = new ArrayList<>();
-                if (wristP > 0.05f) {
-                    activeTargets.add(new float[]{-halfW, upperArmY, 0.0f, wristP});
-                    activeTargets.add(new float[]{halfW, upperArmY, 0.0f, wristP});
-                }
-                if (ankleP > 0.05f) {
-                    activeTargets.add(new float[]{-halfW * 0.85f, lowerArmY, 0.0f, ankleP});
-                    activeTargets.add(new float[]{halfW * 0.85f, lowerArmY, 0.0f, ankleP});
-                }
-                float armP = Math.max(wristP, ankleP);
-                BioSpliceMorphLayer.renderConnectedArms(mc, mc.player, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, pose, vc);
-            }
-        });
-        poseStack.popPose();
+        }
     }
 
     private static int resolvePipeColor(Level level, BlockPos pos) {
@@ -494,13 +563,15 @@ public final class BlueprintHologramRenderer {
                     || b instanceof ContainmentGlassCubeBlock
                     || b instanceof AirlockDoorBlock
                     || b instanceof TransformationPodBlock
+                    || b instanceof BioFusionControllerBlock
+                    || b instanceof BioConveyorControllerBlock
                     || b instanceof BioPipeBlock
                     || b instanceof LabMonitorBlock;
-            case 'D' -> b instanceof AirlockDoorBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock;
-            case 'O' -> b instanceof TransformationPodBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock;
+            case 'D' -> b instanceof AirlockDoorBlock;
+            case 'O' -> b instanceof TransformationPodBlock;
             case 'A' -> b instanceof RestraintArmBlock;
             case 'H' -> b instanceof StasisHelmetRigBlock;
-            case 'P' -> b instanceof BioPipeBlock || b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock;
+            case 'P' -> b instanceof BioPipeBlock;
             case 'U' -> b instanceof BioFluidPumpBlock;
             case 'E' -> b instanceof DnaAnalyzerBlock;
             case 'B' -> b instanceof BioIntakePortBlock;
@@ -515,6 +586,9 @@ public final class BlueprintHologramRenderer {
             case 'T' -> b instanceof BioConveyorBeltBlock;
             case 'I' -> b instanceof BioIntakeGateBlock;
             case 'L' -> b instanceof BioEmitterArmBlock;
+            case 'Q' -> b instanceof DnaReconfiguratorBlock;
+            case 'Z' -> b instanceof BioLinkRouterBlock;
+            case 'Y' -> b instanceof UplinkDishBlock;
             case 'W' -> state.is(Blocks.WATER);
             case '_' -> state.isAir();
             default -> true;
@@ -526,11 +600,11 @@ public final class BlueprintHologramRenderer {
             case 'C' -> 0x38BDF8;
             case 'G' -> 0x67E8F9;
             case 'D' -> 0x4ADE80;
-            case 'O', 'B', 'K', 'N' -> 0xFACC15;
+            case 'O', 'B', 'K', 'N', 'Q' -> 0xFACC15;
             case 'A', 'H', 'L' -> 0xC084FC;
             case 'R' -> 0xF43F5E;
-            case 'T', 'I' -> 0x34D399;
-            case 'W', 'U' -> 0x0EA5E9;
+            case 'T', 'I', 'Z' -> 0x34D399;
+            case 'W', 'U', 'Y' -> 0x0EA5E9;
             case '_' -> 0x22D3EE;
             default -> 0x7DD3FC;
         };
@@ -559,6 +633,9 @@ public final class BlueprintHologramRenderer {
             case 'T' -> "Bio-Conveyor Belt";
             case 'I' -> "Bio-Intake Gate";
             case 'L' -> "Bio-Emitter Arm";
+            case 'Q' -> "DNA Reconfigurator";
+            case 'Z' -> "Bio-Link Router";
+            case 'Y' -> "Phased-Array Uplink Dish";
             case 'W' -> "Water Source";
             case '_' -> "Keep Open Air Gap!";
             default -> "Lab Block";

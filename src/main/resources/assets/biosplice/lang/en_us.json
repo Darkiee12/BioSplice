@@ -74,5 +74,13 @@
   "item.biosplice.bio_fusion_controller": "Bio-Fusion Controller",
   "block.biosplice.containment_glass_cube": "Containment Glass Block",
   "item.biosplice.containment_glass_cube": "Containment Glass Block",
-  "key.biosplice.disguise_menu": "Open Bio-Identity Sequencer"
+  "block.biosplice.lab_camera": "Lab Security Camera",
+  "item.biosplice.lab_camera": "Lab Security Camera",
+  "block.biosplice.uplink_dish": "Phased-Array Uplink Dish",
+  "item.biosplice.uplink_dish": "Phased-Array Uplink Dish",
+  "block.biosplice.bio_link_router": "Bio-Link Router",
+  "item.biosplice.bio_link_router": "Bio-Link Router",
+  "block.biosplice.dna_reconfigurator": "DNA Reconfigurator",
+  "item.biosplice.dna_reconfigurator": "DNA Reconfigurator",
+  "item.biosplice.bio_hammer": "Assembly Hammer"
 }

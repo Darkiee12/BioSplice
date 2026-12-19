@@ -101,6 +101,7 @@ public class BioPipeBlock extends Block {
                 || b instanceof BioIntakePortBlock
                 || b instanceof BloodExtractorBlock
                 || b instanceof LabMonitorBlock
+                || b instanceof LabCameraBlock
                 || b instanceof CryoFreezerBlock
                 || b instanceof LabCasingBlock
                 || b instanceof RestraintArmBlock

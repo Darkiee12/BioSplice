@@ -456,12 +456,41 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 if (cached == null || !cached.key().equals(propsString) || Math.abs(cached.scaleModifier() - scaleMod) > 0.001f) {
                     Object props = propsParse.invoke(propsCompanion, propsString);
                     Object createdPokemon = propsCreate.invoke(props);
+                    Object desiredSpecies = lookupSpecies(propsString, extraData);
+                    if (createdPokemon != null && desiredSpecies != null) {
+                        Object createdSpecies = pokemonGetSpecies.invoke(createdPokemon);
+                        if (!desiredSpecies.equals(createdSpecies)) {
+                            Identifier desiredId = (Identifier) speciesGetResourceId.invoke(desiredSpecies);
+                            String fallbackProps = desiredId != null ? desiredId.getPath() : extractSpeciesToken(propsString);
+                            if (isShinyVariant(propsString)) {
+                                fallbackProps = fallbackProps + " shiny";
+                            }
+                            Object fallbackParsed = propsParse.invoke(propsCompanion, fallbackProps);
+                            Object fallbackCreated = propsCreate.invoke(fallbackParsed);
+                            if (fallbackCreated != null) {
+                                props = fallbackParsed;
+                                createdPokemon = fallbackCreated;
+                            }
+                        }
+                    }
                     if (createdPokemon != null) {
-                        pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
-                        entitySetPokemon.invoke(entity, createdPokemon);
-                        propsApplyEntity.invoke(props, entity);
+                        try {
+                            pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            entitySetPokemon.invoke(entity, createdPokemon);
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            propsApplyEntity.invoke(props, entity);
+                        } catch (Throwable ignored) {
+                        }
                         String speciesIdStr = "";
                         Object species = pokemonGetSpecies.invoke(createdPokemon);
+                        if (species == null) {
+                            species = desiredSpecies;
+                        }
                         if (species != null) {
                             Identifier speciesId = (Identifier) speciesGetResourceId.invoke(species);
                             if (speciesId != null) {
@@ -474,29 +503,41 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                             entity.getEntityData().set(aspectsAccessor, aspects);
                         }
                         entity.getEntityData().set(scaleAccessor, scaleMod);
-                        if (level != null && level.isClientSide()) {
-                            if (!speciesIdStr.isEmpty()) {
-                                entity.onSyncedDataUpdated(speciesAccessor);
-                            }
-                            if (aspects != null) {
-                                entity.onSyncedDataUpdated(aspectsAccessor);
-                            }
-                            applyDelegateAspects(entity, aspects);
-                        }
-                        entity.refreshDimensions();
                         cached = new CachedClientPokemon(propsString, speciesIdStr, createdPokemon, aspects, scaleMod);
                         clientCache.put(entity, cached);
+                        if (level != null && level.isClientSide()) {
+                            try {
+                                if (!speciesIdStr.isEmpty()) {
+                                    entity.onSyncedDataUpdated(speciesAccessor);
+                                }
+                                if (aspects != null) {
+                                    entity.onSyncedDataUpdated(aspectsAccessor);
+                                }
+                                applyDelegateAspects(entity, aspects);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        try {
+                            entity.refreshDimensions();
+                        } catch (Throwable ignored) {
+                        }
                     }
                 } else {
-                    Object currentPokemon = entityGetPokemon.invoke(entity);
-                    if (currentPokemon != cached.pokemon()) {
-                        entitySetPokemon.invoke(entity, cached.pokemon());
+                    try {
+                        Object currentPokemon = entityGetPokemon.invoke(entity);
+                        if (currentPokemon != cached.pokemon()) {
+                            entitySetPokemon.invoke(entity, cached.pokemon());
+                        }
+                    } catch (Throwable ignored) {
                     }
                     String currentSpecies = entity.getEntityData().get(speciesAccessor);
                     if (!cached.speciesId().isEmpty() && !cached.speciesId().equals(currentSpecies)) {
                         entity.getEntityData().set(speciesAccessor, cached.speciesId());
                         if (level != null && level.isClientSide()) {
-                            entity.onSyncedDataUpdated(speciesAccessor);
+                            try {
+                                entity.onSyncedDataUpdated(speciesAccessor);
+                            } catch (Throwable ignored) {
+                            }
                         }
                     }
                     if (cached.aspects() != null) {
@@ -504,7 +545,10 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                         if (!cached.aspects().equals(currentAspects)) {
                             entity.getEntityData().set(aspectsAccessor, cached.aspects());
                             if (level != null && level.isClientSide()) {
-                                entity.onSyncedDataUpdated(aspectsAccessor);
+                                try {
+                                    entity.onSyncedDataUpdated(aspectsAccessor);
+                                } catch (Throwable ignored) {
+                                }
                             }
                         }
                         applyDelegateAspects(entity, cached.aspects());
@@ -515,7 +559,11 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     }
                 }
             }
+        } catch (Throwable t) {
+            BioSpliceMod.LOGGER.debug("Cobblemon species sync failed for '{}': {}", propsString, t.getMessage());
+        }
 
+        try {
             if (entitySetEnablePoseRecalc != null) {
                 entitySetEnablePoseRecalc.invoke(entity, false);
             }

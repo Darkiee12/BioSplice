@@ -1,15 +1,17 @@
 package dev.biosplice.block;
 
+import dev.biosplice.chimera.ChimeraArchetype;
+import dev.biosplice.chimera.ChimeraAttachments;
+import dev.biosplice.chimera.ChimeraData;
 import dev.biosplice.compat.MobCompatRegistry;
-import dev.biosplice.dna.DnaVialComponent;
-import dev.biosplice.morph.MorphManager;
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -19,9 +21,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -32,37 +34,45 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import virtuoel.pehkui.api.ScaleData;
-import virtuoel.pehkui.api.ScaleType;
-import virtuoel.pehkui.api.ScaleTypes;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 
 public class BioFusionControllerBlockEntity extends BlockEntity {
     public static final int STAGE_IDLE = 0;
     public static final int STAGE_DUAL_LOCK = 1;
-    public static final int STAGE_DONOR_EXTRACTION = 2;
+    public static final int STAGE_DONOR_DISSOLUTION = 2;
     public static final int STAGE_CONDUIT_TRANSFER = 3;
-    public static final int STAGE_SYNTHESIS_FLASH = 4;
-    public static final int STAGE_DECOMPRESSION = 5;
+    public static final int STAGE_LIVE_GRAFTING = 4;
 
-    public static final int TOTAL_TICKS = 500;
-    public static final int LOCK_END = 80;
-    public static final int EXTRACTION_END = 220;
-    public static final int TRANSFER_END = 340;
-    public static final int SYNTHESIS_END = 440;
+    public static final int BASE_LOCK_TICKS = 70;
+    public static final int BASE_DISSOLUTION_TICKS = 130;
+    public static final int BASE_TRANSFER_TICKS = 120;
+    public static final int BASE_GRAFTING_TICKS = 120;
 
     private int stage = STAGE_IDLE;
     private int stageTicks = 0;
+    private int lockEnd = BASE_LOCK_TICKS;
+    private int dissolutionEnd = BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS;
+    private int transferEnd = BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS + BASE_TRANSFER_TICKS;
+    private int totalTicks = BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS + BASE_TRANSFER_TICKS + BASE_GRAFTING_TICKS;
     private int structureCode = BioFusionStructureValidator.STRUCT_NO_FLOOR;
     private int validationCooldown = 0;
     private String lastError = "";
     private BioFusionStructureValidator.LayoutMatch layout;
+    private List<BlockPos> airGaps = List.of();
 
     private UUID recipientId;
     private UUID donorId;
+    private boolean donorIsPlayer = false;
     private boolean donorInLeftBay = false;
     private boolean recipientWasNoAi;
     private boolean donorWasNoAi;
@@ -70,7 +80,13 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     private boolean donorWasNoGravity;
     private int recipientColor = 0x22D3EE;
     private int donorColor = 0xF472B6;
-    private boolean synthesisApplied = false;
+    private int donorSecondaryColor = 0x38BDF8;
+    private int donorTertiaryColor = 0xA855F7;
+    private String pendingDonorMobId = "";
+    private String pendingDonorName = "";
+    private ChimeraArchetype pendingArchetype = ChimeraArchetype.QUADRUPED;
+    private boolean donorResolved = false;
+    private boolean graftStarted = false;
 
     public BioFusionControllerBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BE, pos, state);
@@ -88,15 +104,35 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         return stageTicks;
     }
 
+    public int getLockEnd() {
+        return lockEnd;
+    }
+
+    public int getDissolutionEnd() {
+        return dissolutionEnd;
+    }
+
+    public int getTransferEnd() {
+        return transferEnd;
+    }
+
+    public int getTotalTicks() {
+        return totalTicks;
+    }
+
     public boolean isDonorInLeftBay() {
         return donorInLeftBay;
+    }
+
+    public List<BlockPos> getAirGaps() {
+        return airGaps;
     }
 
     public float getProgressRatio() {
         if (stage == STAGE_IDLE) {
             return 0.0f;
         }
-        return Math.min(1.0f, stageTicks / (float) TOTAL_TICKS);
+        return Math.min(1.0f, stageTicks / (float) Math.max(1, totalTicks));
     }
 
     public int getRecipientColor() {
@@ -107,9 +143,31 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         return donorColor;
     }
 
+    public int[] getDonorPalette() {
+        return new int[]{
+                0xFF000000 | (donorColor & 0xFFFFFF),
+                0xFF000000 | (donorSecondaryColor & 0xFFFFFF),
+                0xFF000000 | (donorTertiaryColor & 0xFFFFFF)
+        };
+    }
+
     public BioFusionStructureValidator.LayoutMatch getOrComputeLayout() {
         if (this.layout != null) {
             return this.layout;
+        }
+        if (this.level != null) {
+            Direction front = getBlockState().hasProperty(BioFusionControllerBlock.FACING)
+                    ? getBlockState().getValue(BioFusionControllerBlock.FACING)
+                    : Direction.NORTH;
+            BioFusionStructureValidator.LayoutMatch match = BioFusionStructureValidator.validate(
+                    this.worldPosition,
+                    front,
+                    this::classifyBlock
+            );
+            if (match.code() == BioFusionStructureValidator.STRUCT_VALID) {
+                this.layout = match;
+                return match;
+            }
         }
         return BioFusionStructureValidator.computeGeometry(this.worldPosition, getFrontDirection());
     }
@@ -129,15 +187,14 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         }
         if (stage == STAGE_IDLE) {
             return lastError.isEmpty()
-                    ? "Bio-Fusion: Ready (1 subject in Bay A + 1 in Bay B)"
+                    ? "Bio-Fusion: Ready (Stand in either bay with Mob in other)"
                     : "Bio-Fusion: " + lastError;
         }
         String phaseName = switch (stage) {
             case STAGE_DUAL_LOCK -> "Dual Stasis Lock";
-            case STAGE_DONOR_EXTRACTION -> "Donor Extraction";
+            case STAGE_DONOR_DISSOLUTION -> "Upward Donor Dissolution";
             case STAGE_CONDUIT_TRANSFER -> "Conduit Transfer";
-            case STAGE_SYNTHESIS_FLASH -> "Synthesis Transform";
-            case STAGE_DECOMPRESSION -> "Decompression";
+            case STAGE_LIVE_GRAFTING -> "Live Chimera Grafting";
             default -> "Processing";
         };
         int pct = Math.min(100, Math.round(getProgressRatio() * 100.0f));
@@ -156,11 +213,22 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 front,
                 this::classifyBlock
         );
-        boolean changed = match.code() != this.structureCode;
+        boolean changed = match.code() != this.structureCode || !match.airGaps().equals(this.airGaps);
         this.layout = match;
         this.structureCode = match.code();
+        this.airGaps = match.airGaps();
         if (changed) {
             syncBlock();
+        }
+    }
+
+    public void emitAirGapParticles(ServerLevel sl) {
+        if (this.airGaps.isEmpty()) {
+            return;
+        }
+        DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.45f);
+        for (BlockPos gap : this.airGaps) {
+            sl.sendParticles(red, gap.getX() + 0.5, gap.getY() + 0.5, gap.getZ() + 0.5, 10, 0.28, 0.28, 0.28, 0.01);
         }
     }
 
@@ -172,7 +240,9 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         if (st.is(BioSpliceRegistries.LAB_CASING_BLOCK)
                 || st.is(BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK)
                 || st.is(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK)
-                || st.is(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK)) {
+                || st.is(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK)
+                || st.is(BioSpliceRegistries.LAB_MONITOR_BLOCK)
+                || st.is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
             return BioFusionStructureValidator.BlockKind.ENCLOSURE;
         }
         if (st.is(BioSpliceRegistries.AIRLOCK_DOOR_BLOCK)) {
@@ -194,16 +264,21 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     public boolean tryStartFusion(Player operator) {
+        return tryStartFusion(operator, true);
+    }
+
+    public boolean tryStartFusion(Player operator, boolean allowAbort) {
         if (!(this.level instanceof ServerLevel sl)) {
             return false;
         }
         revalidateStructure();
         if (!isStructureValid() || this.layout == null) {
+            emitAirGapParticles(sl);
             playFailSound(sl);
             return false;
         }
         if (this.stage != STAGE_IDLE) {
-            if (this.stage == STAGE_DUAL_LOCK) {
+            if (allowAbort && this.stage == STAGE_DUAL_LOCK) {
                 abortActive(sl);
                 this.lastError = "Aborted";
                 syncBlock();
@@ -212,8 +287,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             return false;
         }
 
-        List<LivingEntity> leftList = findSubjectsInBay(sl, layout.leftBayPos());
-        List<LivingEntity> rightList = findSubjectsInBay(sl, layout.rightBayPos());
+        List<LivingEntity> leftList = findSubjectsInBay(sl, layout.bayAMin(), layout.bayAMax());
+        List<LivingEntity> rightList = findSubjectsInBay(sl, layout.bayBMin(), layout.bayBMax());
         if (leftList.size() > 1 || rightList.size() > 1) {
             this.lastError = "Multiple Subjects in Bay (1 per bay required)";
             playFailSound(sl);
@@ -221,54 +296,50 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             return false;
         }
         if (leftList.isEmpty() || rightList.isEmpty()) {
-            this.lastError = "Need 1 Subject in Bay A (Left) & 1 in Bay B (Right)";
+            this.lastError = "Need 1 Subject in each Bay (Player + Mob)";
             playFailSound(sl);
             syncBlock();
             return false;
         }
 
-        LivingEntity leftSub = leftList.get(0);
-        LivingEntity rightSub = rightList.get(0);
-        if (leftSub.getUUID().equals(rightSub.getUUID())) {
+        LivingEntity leftEntity = leftList.get(0);
+        LivingEntity rightEntity = rightList.get(0);
+        boolean swapDonorLeft = !(leftEntity instanceof Player) && (rightEntity instanceof Player);
+        LivingEntity recipient = swapDonorLeft ? rightEntity : leftEntity;
+        LivingEntity donor = swapDonorLeft ? leftEntity : rightEntity;
+        if (recipient.getUUID().equals(donor.getUUID())) {
             this.lastError = "Need 2 Distinct Subjects";
             playFailSound(sl);
             syncBlock();
             return false;
         }
-        if (leftSub instanceof ServerPlayer && rightSub instanceof ServerPlayer) {
-            this.lastError = "Cannot Fuse Two Players";
-            playFailSound(sl);
-            syncBlock();
-            return false;
-        }
 
-        LivingEntity recipient;
-        LivingEntity donor;
-        if (rightSub instanceof ServerPlayer) {
-            recipient = rightSub;
-            donor = leftSub;
-            this.donorInLeftBay = true;
-        } else {
-            recipient = leftSub;
-            donor = rightSub;
-            this.donorInLeftBay = false;
-        }
-
+        configureStageDurations();
+        this.donorInLeftBay = swapDonorLeft;
         this.recipientId = recipient.getUUID();
         this.donorId = donor.getUUID();
+        this.donorIsPlayer = donor instanceof ServerPlayer;
         this.recipientWasNoAi = recipient instanceof Mob m && m.isNoAi();
         this.donorWasNoAi = donor instanceof Mob m && m.isNoAi();
         this.recipientWasNoGravity = recipient.isNoGravity();
         this.donorWasNoGravity = donor.isNoGravity();
         this.recipientColor = resolveEntityColor(recipient);
         this.donorColor = resolveEntityColor(donor);
+        this.donorSecondaryColor = deriveSecondaryColor(this.donorColor);
+        this.donorTertiaryColor = deriveTertiaryColor(this.donorColor);
+        this.pendingDonorMobId = donor instanceof Player
+                ? "biosplice:human"
+                : EntityType.getKey(donor.getType()).toString();
+        this.pendingDonorName = donor.getDisplayName().getString();
+        this.pendingArchetype = ChimeraArchetype.fromEntity(donor);
         this.stage = STAGE_DUAL_LOCK;
         this.stageTicks = 0;
-        this.synthesisApplied = false;
+        this.donorResolved = false;
+        this.graftStarted = false;
         this.lastError = "";
 
-        Vec3 recipientAnchor = Vec3.atBottomCenterOf(this.donorInLeftBay ? layout.rightBayPos() : layout.leftBayPos());
-        Vec3 donorAnchor = Vec3.atBottomCenterOf(this.donorInLeftBay ? layout.leftBayPos() : layout.rightBayPos());
+        Vec3 recipientAnchor = Vec3.atBottomCenterOf(swapDonorLeft ? layout.rightBayPos() : layout.leftBayPos());
+        Vec3 donorAnchor = Vec3.atBottomCenterOf(swapDonorLeft ? layout.leftBayPos() : layout.rightBayPos());
         lockSubject(recipient, recipientAnchor);
         lockSubject(donor, donorAnchor);
         setAirlockDoors(sl, false);
@@ -278,14 +349,87 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         return true;
     }
 
-    private List<LivingEntity> findSubjectsInBay(ServerLevel sl, BlockPos bayPos) {
+    private void configureStageDurations() {
+        double speed = Math.max(BioSpliceConfig.MIN_OVERALL_SPEED, BioSpliceConfig.get().overallSpeedMultiplier);
+        int extraArmTicks = 0;
+        int extraConduitTicks = 0;
+        if (this.layout != null) {
+            double maxArmDist = 0.0;
+            BlockPos leftBay = this.layout.leftBayPos();
+            for (BlockPos arm : this.layout.leftArms()) {
+                maxArmDist = Math.max(maxArmDist, Math.hypot(arm.getX() - leftBay.getX(), arm.getZ() - leftBay.getZ()));
+            }
+            BlockPos rightBay = this.layout.rightBayPos();
+            for (BlockPos arm : this.layout.rightArms()) {
+                maxArmDist = Math.max(maxArmDist, Math.hypot(arm.getX() - rightBay.getX(), arm.getZ() - rightBay.getZ()));
+            }
+            if (maxArmDist > 3.0) {
+                extraArmTicks = (int) Math.min(200, Math.round((maxArmDist - 3.0) * 6.0));
+            }
+            int pipeCount = this.layout.conduitBridge().size();
+            if (pipeCount > 4) {
+                extraConduitTicks = Math.min(240, (pipeCount - 4) * 3);
+            }
+        }
+        int lockDur = Math.max(20, (int) Math.round((BASE_LOCK_TICKS + extraArmTicks) / speed));
+        int dissDur = Math.max(25, (int) Math.round(BASE_DISSOLUTION_TICKS / speed));
+        int transDur = Math.max(25, (int) Math.round((BASE_TRANSFER_TICKS + extraConduitTicks) / speed));
+        int graftDur = Math.max(25, (int) Math.round(BASE_GRAFTING_TICKS / speed));
+        int sum = lockDur + dissDur + transDur + graftDur;
+        int maxAllowed = Math.max(96, BioSpliceConfig.get().safetyTimeoutTicks() + extraArmTicks + extraConduitTicks - 20);
+        if (sum > maxAllowed) {
+            double scale = maxAllowed / (double) sum;
+            lockDur = Math.max(16, (int) Math.floor(lockDur * scale));
+            dissDur = Math.max(20, (int) Math.floor(dissDur * scale));
+            transDur = Math.max(20, (int) Math.floor(transDur * scale));
+            graftDur = Math.max(20, maxAllowed - lockDur - dissDur - transDur);
+        }
+        this.lockEnd = lockDur;
+        this.dissolutionEnd = lockDur + dissDur;
+        this.transferEnd = this.dissolutionEnd + transDur;
+        this.totalTicks = this.transferEnd + graftDur;
+    }
+
+    public java.util.Set<BlockPos> collectShellBlocks() {
+        java.util.Set<BlockPos> result = new java.util.HashSet<>();
+        if (this.level == null || this.layout == null) {
+            return result;
+        }
+        collectBayShell(result, this.layout.bayAMin(), this.layout.bayAMax());
+        collectBayShell(result, this.layout.bayBMin(), this.layout.bayBMax());
+        return result;
+    }
+
+    private void collectBayShell(java.util.Set<BlockPos> out, BlockPos min, BlockPos max) {
+        if (min == null || max == null) {
+            return;
+        }
+        for (int x = min.getX() - 1; x <= max.getX() + 1; x++) {
+            for (int y = min.getY() - 1; y <= max.getY() + 1; y++) {
+                for (int z = min.getZ() - 1; z <= max.getZ() + 1; z++) {
+                    boolean inside = x >= min.getX() && x <= max.getX()
+                            && y >= min.getY() && y <= max.getY()
+                            && z >= min.getZ() && z <= max.getZ();
+                    if (inside) {
+                        continue;
+                    }
+                    BlockPos p = new BlockPos(x, y, z);
+                    if (classifyBlock(p) != BioFusionStructureValidator.BlockKind.OTHER) {
+                        out.add(p);
+                    }
+                }
+            }
+        }
+    }
+
+    private List<LivingEntity> findSubjectsInBay(ServerLevel sl, BlockPos min, BlockPos max) {
         AABB box = new AABB(
-                bayPos.getX() - 1.0,
-                bayPos.getY(),
-                bayPos.getZ() - 1.0,
-                bayPos.getX() + 2.0,
-                bayPos.getY() + 3.0,
-                bayPos.getZ() + 2.0
+                min.getX(),
+                min.getY(),
+                min.getZ(),
+                max.getX() + 1.0,
+                max.getY() + 1.0,
+                max.getZ() + 1.0
         );
         return sl.getEntitiesOfClass(LivingEntity.class, box, e -> e.isAlive() && !e.isSpectator());
     }
@@ -305,7 +449,6 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         if (entity instanceof Mob mob) {
             mob.setNoAi(wasNoAi);
         }
-        resetPehkui(entity);
     }
 
     public void serverTick() {
@@ -326,12 +469,20 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             return;
         }
 
+        int safetyCap = Math.max(BioSpliceConfig.get().safetyTimeoutTicks(), this.totalTicks + 120);
+        if (this.stageTicks >= safetyCap) {
+            abortActive(sl);
+            this.lastError = "Safety Timeout Reached";
+            syncBlock();
+            return;
+        }
+
         Entity rawRec = this.recipientId != null ? sl.getEntity(this.recipientId) : null;
         Entity rawDon = this.donorId != null ? sl.getEntity(this.donorId) : null;
         LivingEntity recipient = rawRec instanceof LivingEntity la && la.isAlive() ? la : null;
         LivingEntity donor = rawDon instanceof LivingEntity lb && lb.isAlive() ? lb : null;
 
-        if (recipient == null || (!this.synthesisApplied && donor == null)) {
+        if (recipient == null || (!this.donorResolved && donor == null)) {
             abortActive(sl);
             return;
         }
@@ -342,140 +493,134 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         BlockPos donorBay = this.donorInLeftBay ? layout.leftBayPos() : layout.rightBayPos();
         Vec3 recCenter = Vec3.atBottomCenterOf(recipientBay);
         Vec3 donCenter = Vec3.atBottomCenterOf(donorBay);
-        double lift = t < SYNTHESIS_END
+        int[] palette = getDonorPalette();
+        double lift = t < transferEnd
                 ? Math.min(0.22, (t / 40.0) * 0.22)
-                : Math.max(0.0, 0.22 * (1.0 - (t - SYNTHESIS_END) / 30.0));
+                : Math.max(0.0, 0.22 * (1.0 - (t - transferEnd) / (double) Math.max(1, totalTicks - transferEnd)));
 
-        if (t < LOCK_END) {
+        if (t < lockEnd) {
             this.stage = STAGE_DUAL_LOCK;
             holdAt(recipient, recCenter.x, recCenter.y + lift * 0.5, recCenter.z);
-            holdAt(donor, donCenter.x, donCenter.y + lift * 0.5, donCenter.z);
+            if (donor != null) {
+                holdAt(donor, donCenter.x, donCenter.y + lift * 0.5, donCenter.z);
+            }
+            if (t % 10 == 0) {
+                applyStasisParalysis(recipient);
+                applyStasisParalysis(donor);
+            }
             if (t % 4 == 0) {
                 double scanY = (t % 36) / 36.0 * 1.8;
                 emitScanRing(sl, recCenter.x, recCenter.y + scanY, recCenter.z, 0x22D3EE);
                 emitScanRing(sl, donCenter.x, donCenter.y + scanY, donCenter.z, 0x22D3EE);
             }
-        } else if (t < EXTRACTION_END) {
-            if (this.stage != STAGE_DONOR_EXTRACTION) {
-                this.stage = STAGE_DONOR_EXTRACTION;
+        } else if (t < dissolutionEnd) {
+            if (this.stage != STAGE_DONOR_DISSOLUTION) {
+                this.stage = STAGE_DONOR_DISSOLUTION;
                 sl.playSound(null, this.worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.9f, 1.2f);
-                if (donor != null) {
-                    applyPehkuiScale(donor, 0.25f, EXTRACTION_END - LOCK_END);
-                }
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
-            holdAt(donor, donCenter.x, donCenter.y + lift, donCenter.z);
+            if (donor != null) {
+                holdAt(donor, donCenter.x, donCenter.y + lift, donCenter.z);
+            }
             if (t % 2 == 0) {
-                emitExtractionHelix(sl, donCenter, t, this.donorColor);
+                float dissFrac = (t - lockEnd) / (float) Math.max(1, dissolutionEnd - lockEnd);
+                int pulseColor = TargetPaletteExtractor.colorAt(palette, t / 4) & 0xFFFFFF;
+                emitUpwardDissolution(sl, donCenter, dissFrac, t, pulseColor);
             }
             if (t % 20 == 0) {
-                sl.playSound(null, donorBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.75f, 1.05f);
+                sl.playSound(null, donorBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.75f, 1.08f);
             }
-        } else if (t < TRANSFER_END) {
+        } else if (t < transferEnd) {
             if (this.stage != STAGE_CONDUIT_TRANSFER) {
                 this.stage = STAGE_CONDUIT_TRANSFER;
-                sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 1.15f);
-                if (donor != null) {
-                    applyPehkuiScale(donor, 0.08f, TRANSFER_END - EXTRACTION_END);
-                    float targetScale = Math.max(0.45f, Math.min(2.0f, donor.getBbHeight() / Math.max(0.25f, recipient.getBbHeight())));
-                    applyPehkuiScale(recipient, targetScale, TRANSFER_END - EXTRACTION_END);
-                }
+                resolveDonorAfterDissolution(sl, donor, donCenter);
+                sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 1.18f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
-            holdAt(donor, donCenter.x, donCenter.y + lift, donCenter.z);
-            if (t % 2 == 0) {
-                emitConduitParticles(sl, donCenter, recCenter, t, this.donorColor);
+            if (t % 2 == 0 && BioSpliceConfig.get().enableLiquidPulses) {
+                int pulseColor = TargetPaletteExtractor.colorAt(palette, (t - dissolutionEnd) / 6) & 0xFFFFFF;
+                emitConduitParticles(sl, donCenter, recCenter, t - dissolutionEnd, pulseColor);
             }
             if (t % 16 == 0) {
                 sl.playSound(null, recipientBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.85f, 1.35f);
             }
-        } else if (t < SYNTHESIS_END) {
-            if (this.stage != STAGE_SYNTHESIS_FLASH) {
-                this.stage = STAGE_SYNTHESIS_FLASH;
-                LivingEntity result = performSynthesis(sl, recipient, donor, recCenter, lift);
-                if (result != null) {
-                    this.recipientId = result.getUUID();
-                    recipient = result;
-                }
-                this.synthesisApplied = true;
-                sl.playSound(null, recipientBay, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 1.0f, 1.35f);
-                sl.playSound(null, recipientBay, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 0.65f, 1.3f);
-                sl.sendParticles(ParticleTypes.END_ROD, recCenter.x, recCenter.y + lift + 1.0, recCenter.z, 32, 0.45, 0.8, 0.45, 0.12);
+        } else if (t < totalTicks) {
+            if (this.stage != STAGE_LIVE_GRAFTING) {
+                this.stage = STAGE_LIVE_GRAFTING;
+                this.graftStarted = true;
+                sl.playSound(null, recipientBay, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 1.0f, 1.32f);
+                sl.sendParticles(ParticleTypes.END_ROD, recCenter.x, recCenter.y + lift + 1.0, recCenter.z, 26, 0.45, 0.8, 0.45, 0.10);
                 emitShockwave(sl, recCenter.x, recCenter.y + 0.5, recCenter.z, this.recipientColor, this.donorColor);
             }
-            holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
-        } else if (t < TOTAL_TICKS) {
-            if (this.stage != STAGE_DECOMPRESSION) {
-                this.stage = STAGE_DECOMPRESSION;
-                sl.playSound(null, this.worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.9f, 1.1f);
-                sl.sendParticles(ParticleTypes.CLOUD, recCenter.x, recCenter.y + 0.7, recCenter.z, 24, 0.7, 0.6, 0.7, 0.05);
-                sl.sendParticles(ParticleTypes.CLOUD, donCenter.x, donCenter.y + 0.7, donCenter.z, 20, 0.7, 0.6, 0.7, 0.05);
+            float graftP = Math.min(1.0f, Math.max(0.02f, (t - transferEnd) / (float) Math.max(1, totalTicks - transferEnd)));
+            if ((t - transferEnd) % 4 == 0 || t == transferEnd) {
+                ChimeraAttachments.set(recipient, buildChimeraData(graftP));
+            }
+            if (t % 3 == 0) {
+                int graftCol = TargetPaletteExtractor.colorAt(palette, t / 3) & 0xFFFFFF;
+                emitGraftingRings(sl, recCenter, graftP, graftCol);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
         } else {
+            ChimeraAttachments.set(recipient, buildChimeraData(1.0f));
             restoreSubject(recipient, this.recipientWasNoAi, this.recipientWasNoGravity);
+            if (donor != null && this.donorIsPlayer) {
+                restoreSubject(donor, this.donorWasNoAi, this.donorWasNoGravity);
+            }
             setAirlockDoors(sl, true);
-            sl.playSound(null, this.worldPosition, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 1.0f, 0.85f);
+            sl.playSound(null, this.worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.85f, 1.15f);
+            sl.playSound(null, this.worldPosition, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 1.0f, 0.9f);
+            sl.sendParticles(ParticleTypes.CLOUD, recCenter.x, recCenter.y + 0.7, recCenter.z, 20, 0.6, 0.5, 0.6, 0.04);
+            sl.sendParticles(ParticleTypes.CLOUD, donCenter.x, donCenter.y + 0.7, donCenter.z, 16, 0.6, 0.5, 0.6, 0.04);
             clearSession();
             syncBlock();
             return;
         }
 
-        if (t % 4 == 0 || t == LOCK_END || t == EXTRACTION_END || t == TRANSFER_END || t == SYNTHESIS_END) {
+        if (t % 4 == 0 || t == lockEnd || t == dissolutionEnd || t == transferEnd) {
             syncBlock();
         }
     }
 
-    private LivingEntity performSynthesis(ServerLevel sl, LivingEntity recipient, LivingEntity donor, Vec3 recCenter, double lift) {
-        if (donor == null) {
-            return recipient;
+    private void resolveDonorAfterDissolution(ServerLevel sl, LivingEntity donor, Vec3 donCenter) {
+        if (this.donorResolved) {
+            return;
         }
-        Identifier donorTypeId = EntityType.getKey(donor.getType());
-        boolean donorBaby = donor instanceof AgeableMob ageable && ageable.isBaby();
-        String variant = MobCompatRegistry.extractVariant(donor);
-        CompoundTag extra = MobCompatRegistry.extractExtraData(donor);
-
-        sl.sendParticles(new DustParticleOptions(this.donorColor, 1.5f), donor.getX(), donor.getY() + 0.8, donor.getZ(), 28, 0.4, 0.5, 0.4, 0.05);
+        this.donorResolved = true;
+        sl.sendParticles(new DustParticleOptions(this.donorColor, 1.5f), donCenter.x, donCenter.y + 1.0, donCenter.z, 32, 0.4, 0.8, 0.4, 0.06);
+        sl.sendParticles(ParticleTypes.END_ROD, donCenter.x, donCenter.y + 1.5, donCenter.z, 14, 0.3, 0.6, 0.3, 0.05);
+        if (donor == null) {
+            this.donorId = null;
+            return;
+        }
+        if (donor instanceof ServerPlayer) {
+            restoreSubject(donor, this.donorWasNoAi, this.donorWasNoGravity);
+            return;
+        }
         donor.discard();
         this.donorId = null;
+    }
 
-        if (recipient instanceof ServerPlayer player) {
-            String stageTag = donorBaby ? DnaVialComponent.STAGE_BABY : DnaVialComponent.STAGE_ADULT;
-            DnaVialComponent targetDna = new DnaVialComponent(donorTypeId, 100.0, 100, variant, stageTag, 0L, "", extra);
-            MorphManager.applyFusionTransformation(sl, player, targetDna);
-            return player;
-        }
-
-        Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(donorTypeId);
-        if (typeOpt.isPresent()) {
-            Entity created = typeOpt.get().create(sl, EntitySpawnReason.CONVERSION);
-            if (created instanceof LivingEntity living) {
-                living.setPos(recCenter.x, recCenter.y + lift, recCenter.z);
-                if (recipient.hasCustomName()) {
-                    living.setCustomName(recipient.getCustomName());
-                    living.setCustomNameVisible(recipient.isCustomNameVisible());
-                }
-                if (donorBaby && living instanceof AgeableMob ageable) {
-                    ageable.setBaby(true);
-                }
-                MobCompatRegistry.applyToEntity(sl, living, variant, extra);
-                living.setNoGravity(true);
-                if (living instanceof Mob mob) {
-                    mob.setPersistenceRequired();
-                    mob.setNoAi(true);
-                }
-                recipient.discard();
-                sl.addFreshEntity(living);
-                return living;
-            }
-        }
-        resetPehkui(recipient);
-        return recipient;
+    private ChimeraData buildChimeraData(float progress) {
+        return ChimeraData.createFromDonor(
+                this.pendingDonorMobId,
+                this.pendingDonorName,
+                this.pendingArchetype,
+                this.donorColor,
+                this.donorSecondaryColor,
+                progress
+        );
     }
 
     private void abortActive(ServerLevel sl) {
         if (this.recipientId != null && sl.getEntity(this.recipientId) instanceof LivingEntity a) {
             restoreSubject(a, this.recipientWasNoAi, this.recipientWasNoGravity);
+            if (this.graftStarted && this.stageTicks < totalTicks) {
+                ChimeraData cur = ChimeraAttachments.get(a);
+                if (cur != null && cur.graftProgress() < 1.0f) {
+                    ChimeraAttachments.clear(a);
+                }
+            }
         }
         if (this.donorId != null && sl.getEntity(this.donorId) instanceof LivingEntity b) {
             restoreSubject(b, this.donorWasNoAi, this.donorWasNoGravity);
@@ -490,19 +635,32 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         this.stageTicks = 0;
         this.recipientId = null;
         this.donorId = null;
-        this.synthesisApplied = false;
+        this.donorIsPlayer = false;
+        this.donorResolved = false;
+        this.graftStarted = false;
     }
 
-    private void setAirlockDoors(ServerLevel sl, boolean open) {
+    private void setAirlockDoors(ServerLevel sl, boolean unlock) {
         if (this.layout == null) {
             return;
         }
         for (BlockPos doorPos : this.layout.airlockDoors()) {
             BlockState st = sl.getBlockState(doorPos);
             if (st.getBlock() instanceof AirlockDoorBlock) {
-                sl.setBlock(doorPos, st.setValue(AirlockDoorBlock.OPEN, open).setValue(AirlockDoorBlock.SEALED, !open), 3);
+                BlockState next = unlock
+                        ? st.setValue(AirlockDoorBlock.SEALED, false)
+                        : st.setValue(AirlockDoorBlock.OPEN, false).setValue(AirlockDoorBlock.SEALED, true);
+                sl.setBlock(doorPos, next, 3);
             }
         }
+    }
+
+    private static void applyStasisParalysis(LivingEntity entity) {
+        if (entity == null || !entity.isAlive()) {
+            return;
+        }
+        entity.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 25, 6, false, false, false));
+        entity.addEffect(new MobEffectInstance(MobEffects.MINING_FATIGUE, 25, 4, false, false, false));
     }
 
     private static void holdAt(LivingEntity entity, double x, double y, double z) {
@@ -515,11 +673,35 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     private static int resolveEntityColor(LivingEntity entity) {
-        if (entity instanceof Player) {
-            return 0x22D3EE;
+        if (entity instanceof Player player) {
+            int hash = player.getUUID().hashCode();
+            int r = 64 + Math.abs(hash & 0x7F);
+            int g = 140 + Math.abs((hash >>> 8) & 0x5F);
+            int b = 180 + Math.abs((hash >>> 16) & 0x4F);
+            return ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
         }
         Identifier id = EntityType.getKey(entity.getType());
         return MobCompatRegistry.resolveAccentColor(id, "", new CompoundTag()) & 0xFFFFFF;
+    }
+
+    private static int deriveSecondaryColor(int rgb) {
+        int r = (rgb >>> 16) & 0xFF;
+        int g = (rgb >>> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        int nr = Math.min(255, (g + 48));
+        int ng = Math.min(255, (b + 36));
+        int nb = Math.min(255, (r + 24));
+        return (nr << 16) | (ng << 8) | nb;
+    }
+
+    private static int deriveTertiaryColor(int rgb) {
+        int r = (rgb >>> 16) & 0xFF;
+        int g = (rgb >>> 8) & 0xFF;
+        int b = rgb & 0xFF;
+        int nr = Math.min(255, (b + 64));
+        int ng = Math.min(255, (r + 32));
+        int nb = Math.min(255, (g + 48));
+        return (nr << 16) | (ng << 8) | nb;
     }
 
     public boolean isActive() {
@@ -534,24 +716,121 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         }
     }
 
-    private static void emitExtractionHelix(ServerLevel sl, Vec3 center, int t, int col) {
-        double angle = t * 0.35;
-        double ry = (t % 36) / 16.0;
-        double rx = Math.cos(angle) * 0.42;
-        double rz = Math.sin(angle) * 0.42;
-        DustParticleOptions dust = new DustParticleOptions(col, 1.25f);
-        sl.sendParticles(dust, center.x + rx, center.y + ry, center.z + rz, 2, 0.04, 0.04, 0.04, 0.01);
-        sl.sendParticles(dust, center.x - rx, center.y + ry, center.z - rz, 2, 0.04, 0.04, 0.04, 0.01);
+    private static void emitUpwardDissolution(ServerLevel sl, Vec3 center, float frac, int t, int col) {
+        double angle = t * 0.38;
+        double sweepY = 0.1 + frac * 2.3;
+        double r = 0.48 * (1.0 - frac * 0.25);
+        double rx = Math.cos(angle) * r;
+        double rz = Math.sin(angle) * r;
+        DustParticleOptions dust = new DustParticleOptions(col, 1.3f);
+        sl.sendParticles(dust, center.x + rx, center.y + sweepY, center.z + rz, 2, 0.05, 0.12, 0.05, 0.02);
+        sl.sendParticles(dust, center.x - rx, center.y + sweepY, center.z - rz, 2, 0.05, 0.12, 0.05, 0.02);
+        sl.sendParticles(ParticleTypes.ENCHANT, center.x, center.y + sweepY, center.z, 2, 0.28, 0.25, 0.28, 0.06);
     }
 
-    private static void emitConduitParticles(ServerLevel sl, Vec3 donCenter, Vec3 recCenter, int t, int col) {
-        double p = ((t - EXTRACTION_END) % 24) / 24.0;
-        double bridgeY = donCenter.y + 4.5;
+    public static List<BlockPos> orderConduitBridge(List<BlockPos> bridge, BlockPos donorHelmet, BlockPos recipientHelmet) {
+        if (bridge == null || bridge.isEmpty()) {
+            return List.of();
+        }
+        Set<BlockPos> pipeSet = new HashSet<>(bridge);
+        BlockPos start = null;
+        double bestStartDist = Double.MAX_VALUE;
+        BlockPos goal = null;
+        double bestGoalDist = Double.MAX_VALUE;
+        for (BlockPos p : pipeSet) {
+            double ds = p.distSqr(donorHelmet);
+            if (ds < bestStartDist) {
+                bestStartDist = ds;
+                start = p;
+            }
+            double dg = p.distSqr(recipientHelmet);
+            if (dg < bestGoalDist) {
+                bestGoalDist = dg;
+                goal = p;
+            }
+        }
+        if (start == null || goal == null) {
+            return List.of();
+        }
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Map<BlockPos, BlockPos> parent = new HashMap<>();
+        queue.add(start);
+        parent.put(start, null);
+        boolean found = false;
+        while (!queue.isEmpty()) {
+            BlockPos cur = queue.poll();
+            if (cur.equals(goal)) {
+                found = true;
+                break;
+            }
+            for (Direction dir : Direction.values()) {
+                BlockPos next = cur.relative(dir);
+                if (pipeSet.contains(next) && !parent.containsKey(next)) {
+                    parent.put(next, cur);
+                    queue.add(next);
+                }
+            }
+        }
+        if (!found) {
+            return List.copyOf(bridge);
+        }
+        List<BlockPos> path = new ArrayList<>();
+        BlockPos step = goal;
+        while (step != null) {
+            path.add(step);
+            step = parent.get(step);
+        }
+        Collections.reverse(path);
+        return path;
+    }
+
+    private void emitConduitParticles(ServerLevel sl, Vec3 donCenter, Vec3 recCenter, int relTick, int col) {
+        double p = (relTick % 24) / 24.0;
+        DustParticleOptions dust = new DustParticleOptions(col, 1.35f);
+        if (this.layout != null && !this.layout.conduitBridge().isEmpty()) {
+            BlockPos donHelmet = this.donorInLeftBay ? this.layout.leftHelmetPos() : this.layout.rightHelmetPos();
+            BlockPos recHelmet = this.donorInLeftBay ? this.layout.rightHelmetPos() : this.layout.leftHelmetPos();
+            List<BlockPos> ordered = orderConduitBridge(this.layout.conduitBridge(), donHelmet, recHelmet);
+            if (!ordered.isEmpty()) {
+                double scaled = p * Math.max(1, ordered.size() - 1);
+                int idx = Math.min(ordered.size() - 1, (int) Math.floor(scaled));
+                int nextIdx = Math.min(ordered.size() - 1, idx + 1);
+                double frac = scaled - idx;
+                BlockPos a = ordered.get(idx);
+                BlockPos b = ordered.get(nextIdx);
+                double bx = a.getX() + 0.5 + (b.getX() - a.getX()) * frac;
+                double by = a.getY() + 0.5 + (b.getY() - a.getY()) * frac;
+                double bz = a.getZ() + 0.5 + (b.getZ() - a.getZ()) * frac;
+                sl.sendParticles(dust, bx, by, bz, 3, 0.06, 0.06, 0.06, 0.01);
+                sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 2, 0.25, 0.45, 0.25, 0.03);
+                return;
+            }
+        }
+        double bridgeY = resolveBridgeWorldY(donCenter.y);
         double bx = donCenter.x + (recCenter.x - donCenter.x) * p;
         double bz = donCenter.z + (recCenter.z - donCenter.z) * p;
-        DustParticleOptions dust = new DustParticleOptions(col, 1.35f);
         sl.sendParticles(dust, bx, bridgeY, bz, 3, 0.06, 0.06, 0.06, 0.01);
-        sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 3, 0.25, 0.45, 0.25, 0.03);
+        sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 2, 0.25, 0.45, 0.25, 0.03);
+    }
+
+    private double resolveBridgeWorldY(double fallbackBaseY) {
+        if (this.layout != null && !this.layout.conduitBridge().isEmpty()) {
+            int sumY = 0;
+            for (BlockPos p : this.layout.conduitBridge()) {
+                sumY += p.getY();
+            }
+            return (sumY / (double) this.layout.conduitBridge().size()) + 0.5;
+        }
+        return fallbackBaseY + 4.5;
+    }
+
+    private static void emitGraftingRings(ServerLevel sl, Vec3 center, float graftP, int col) {
+        DustParticleOptions dust = new DustParticleOptions(col, 1.2f);
+        double y = center.y + 0.2 + graftP * 1.7;
+        for (int i = 0; i < 6; i++) {
+            double a = (i / 6.0) * Math.PI * 2.0 + graftP * 6.0;
+            sl.sendParticles(dust, center.x + Math.cos(a) * 0.58, y, center.z + Math.sin(a) * 0.58, 1, 0.03, 0.03, 0.03, 0.01);
+        }
     }
 
     private static void emitShockwave(ServerLevel sl, double cx, double y, double cz, int colA, int colB) {
@@ -564,20 +843,6 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         }
     }
 
-    private static void applyPehkuiScale(Entity entity, float scale, int tickDelay) {
-        for (ScaleType type : new ScaleType[]{ScaleTypes.HEIGHT, ScaleTypes.WIDTH, ScaleTypes.EYE_HEIGHT}) {
-            ScaleData data = type.getScaleData(entity);
-            data.setScaleTickDelay(Math.max(1, tickDelay));
-            data.setTargetScale(scale);
-        }
-    }
-
-    private static void resetPehkui(Entity entity) {
-        for (ScaleType type : new ScaleType[]{ScaleTypes.HEIGHT, ScaleTypes.WIDTH, ScaleTypes.EYE_HEIGHT}) {
-            type.getScaleData(entity).resetScale(true);
-        }
-    }
-
     private void playFailSound(ServerLevel sl) {
         sl.playSound(null, this.worldPosition, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.75f, 0.45f);
     }
@@ -587,6 +852,34 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         if (this.level != null) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
+    }
+
+    private static String encodePositions(List<BlockPos> list) {
+        if (list == null || list.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(list.get(i).asLong());
+        }
+        return sb.toString();
+    }
+
+    private static List<BlockPos> decodePositions(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        String[] parts = raw.split(",");
+        List<BlockPos> out = new ArrayList<>(parts.length);
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            try {
+                out.add(BlockPos.of(Long.parseLong(p)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return List.copyOf(out);
     }
 
     @Override
@@ -602,29 +895,78 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         super.saveAdditional(output);
         output.putInt("stage", this.stage);
         output.putInt("stage_ticks", this.stageTicks);
+        output.putInt("lock_end", this.lockEnd);
+        output.putInt("dissolution_end", this.dissolutionEnd);
+        output.putInt("transfer_end", this.transferEnd);
+        output.putInt("total_ticks", this.totalTicks);
         output.putInt("structure_code", this.structureCode);
         output.putInt("recipient_color", this.recipientColor);
         output.putInt("donor_color", this.donorColor);
+        output.putInt("donor_secondary_color", this.donorSecondaryColor);
+        output.putInt("donor_tertiary_color", this.donorTertiaryColor);
         output.putBoolean("donor_left", this.donorInLeftBay);
-        output.putBoolean("synthesis_applied", this.synthesisApplied);
+        output.putBoolean("donor_is_player", this.donorIsPlayer);
+        output.putBoolean("recipient_was_no_ai", this.recipientWasNoAi);
+        output.putBoolean("donor_was_no_ai", this.donorWasNoAi);
+        output.putBoolean("recipient_was_no_gravity", this.recipientWasNoGravity);
+        output.putBoolean("donor_was_no_gravity", this.donorWasNoGravity);
+        output.putBoolean("donor_resolved", this.donorResolved);
+        output.putBoolean("graft_started", this.graftStarted);
+        output.putString("pending_donor_mob", this.pendingDonorMobId);
+        output.putString("pending_donor_name", this.pendingDonorName);
+        output.putString("pending_archetype", this.pendingArchetype.serializedName());
         output.putString("recipient_id", this.recipientId != null ? this.recipientId.toString() : "");
         output.putString("donor_id", this.donorId != null ? this.donorId.toString() : "");
+        output.putString("air_gaps", encodePositions(this.airGaps));
     }
 
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
+        int prevStage = this.stage;
+        int prevStructureCode = this.structureCode;
         this.stage = input.getIntOr("stage", STAGE_IDLE);
         this.stageTicks = input.getIntOr("stage_ticks", 0);
+        this.lockEnd = Math.max(1, input.getIntOr("lock_end", BASE_LOCK_TICKS));
+        this.dissolutionEnd = Math.max(this.lockEnd + 1, input.getIntOr("dissolution_end", BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS));
+        this.transferEnd = Math.max(this.dissolutionEnd + 1, input.getIntOr("transfer_end", BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS + BASE_TRANSFER_TICKS));
+        this.totalTicks = Math.max(this.transferEnd + 1, input.getIntOr("total_ticks", BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS + BASE_TRANSFER_TICKS + BASE_GRAFTING_TICKS));
         this.structureCode = input.getIntOr("structure_code", BioFusionStructureValidator.STRUCT_NO_FLOOR);
         this.recipientColor = input.getIntOr("recipient_color", 0x22D3EE);
         this.donorColor = input.getIntOr("donor_color", 0xF472B6);
+        this.donorSecondaryColor = input.getIntOr("donor_secondary_color", 0x38BDF8);
+        this.donorTertiaryColor = input.getIntOr("donor_tertiary_color", 0xA855F7);
         this.donorInLeftBay = input.getBooleanOr("donor_left", false);
-        this.synthesisApplied = input.getBooleanOr("synthesis_applied", false);
+        this.donorIsPlayer = input.getBooleanOr("donor_is_player", false);
+        this.recipientWasNoAi = input.getBooleanOr("recipient_was_no_ai", false);
+        this.donorWasNoAi = input.getBooleanOr("donor_was_no_ai", false);
+        this.recipientWasNoGravity = input.getBooleanOr("recipient_was_no_gravity", false);
+        this.donorWasNoGravity = input.getBooleanOr("donor_was_no_gravity", false);
+        this.donorResolved = input.getBooleanOr("donor_resolved", false);
+        this.graftStarted = input.getBooleanOr("graft_started", false);
+        this.pendingDonorMobId = input.getStringOr("pending_donor_mob", "");
+        this.pendingDonorName = input.getStringOr("pending_donor_name", "");
+        this.pendingArchetype = ChimeraArchetype.fromSerializedName(input.getStringOr("pending_archetype", "quadruped"));
         String sa = input.getStringOr("recipient_id", "");
         String sb = input.getStringOr("donor_id", "");
-        this.recipientId = sa.isEmpty() ? null : UUID.fromString(sa);
-        this.donorId = sb.isEmpty() ? null : UUID.fromString(sb);
+        this.recipientId = parseUuid(sa);
+        this.donorId = parseUuid(sb);
+        this.airGaps = decodePositions(input.getStringOr("air_gaps", ""));
+        if (this.level != null && this.level.isClientSide()
+                && (prevStructureCode != this.structureCode || (prevStage != this.stage && this.stage <= STAGE_DUAL_LOCK))) {
+            this.layout = null;
+        }
+    }
+
+    private static UUID parseUuid(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     @Override
@@ -632,10 +974,17 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         CompoundTag tag = super.getUpdateTag(registries);
         tag.putInt("stage", this.stage);
         tag.putInt("stage_ticks", this.stageTicks);
+        tag.putInt("lock_end", this.lockEnd);
+        tag.putInt("dissolution_end", this.dissolutionEnd);
+        tag.putInt("transfer_end", this.transferEnd);
+        tag.putInt("total_ticks", this.totalTicks);
         tag.putInt("structure_code", this.structureCode);
         tag.putInt("recipient_color", this.recipientColor);
         tag.putInt("donor_color", this.donorColor);
+        tag.putInt("donor_secondary_color", this.donorSecondaryColor);
+        tag.putInt("donor_tertiary_color", this.donorTertiaryColor);
         tag.putBoolean("donor_left", this.donorInLeftBay);
+        tag.putString("air_gaps", encodePositions(this.airGaps));
         return tag;
     }
 

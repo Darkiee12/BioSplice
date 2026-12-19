@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,signal=false": {
+      "model": "biosplice:block/uplink_dish"
+    },
+    "facing=north,signal=true": {
+      "model": "biosplice:block/uplink_dish_online"
+    },
+    "facing=east,signal=false": {
+      "model": "biosplice:block/uplink_dish",
+      "y": 90
+    },
+    "facing=east,signal=true": {
+      "model": "biosplice:block/uplink_dish_online",
+      "y": 90
+    },
+    "facing=south,signal=false": {
+      "model": "biosplice:block/uplink_dish",
+      "y": 180
+    },
+    "facing=south,signal=true": {
+      "model": "biosplice:block/uplink_dish_online",
+      "y": 180
+    },
+    "facing=west,signal=false": {
+      "model": "biosplice:block/uplink_dish",
+      "y": 270
+    },
+    "facing=west,signal=true": {
+      "model": "biosplice:block/uplink_dish_online",
+      "y": 270
+    }
+  }
+}

@@ -4,6 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.BioFusionStructureValidator;
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -14,10 +17,10 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class BioFusionControllerRenderer implements BlockEntityRenderer<BioFusionControllerBlockEntity, BioFusionControllerRenderer.FusionState> {
@@ -38,7 +41,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
 
     @Override
     public int getViewDistance() {
-        return 64;
+        return 96;
     }
 
     @Override
@@ -53,15 +56,27 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
         state.structureValid = be.isStructureValid();
         state.stage = be.getStage();
         state.stageTicks = be.getStageTicks();
+        state.lockEnd = be.getLockEnd();
+        state.dissolutionEnd = be.getDissolutionEnd();
+        state.transferEnd = be.getTransferEnd();
+        state.totalTicks = be.getTotalTicks();
         state.partialTicks = partialTicks;
         state.donorInLeftBay = be.isDonorInLeftBay();
         state.recipientColor = be.getRecipientColor();
         state.donorColor = be.getDonorColor();
-        Direction front = be.getFrontDirection();
-        state.front = front != null ? front : Direction.NORTH;
+        state.donorPalette = be.getDonorPalette();
+
+        BlockPos origin = be.getBlockPos();
+        state.airGapOffsets.clear();
+        for (BlockPos gap : be.getAirGaps()) {
+            state.airGapOffsets.add(new float[]{
+                    gap.getX() - origin.getX(),
+                    gap.getY() - origin.getY(),
+                    gap.getZ() - origin.getZ()
+            });
+        }
 
         BioFusionStructureValidator.LayoutMatch layout = be.getOrComputeLayout();
-        BlockPos origin = be.getBlockPos();
         BlockPos left = layout.leftBayPos();
         BlockPos right = layout.rightBayPos();
         state.leftRelX = left.getX() - origin.getX() + 0.5f;
@@ -70,40 +85,87 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
         state.rightRelX = right.getX() - origin.getX() + 0.5f;
         state.rightRelY = right.getY() - origin.getY();
         state.rightRelZ = right.getZ() - origin.getZ() + 0.5f;
+        state.leftHelmetRelY = layout.leftHelmetPos().getY() - origin.getY() + 0.55f;
+        state.rightHelmetRelY = layout.rightHelmetPos().getY() - origin.getY() + 0.55f;
 
-        List<BlockPos> lArms = layout.leftArms();
-        List<BlockPos> rArms = layout.rightArms();
-        if (lArms.size() == 2 && rArms.size() == 2) {
-            state.armX[0] = lArms.get(0).getX() - origin.getX() + 0.5f;
-            state.armZ[0] = lArms.get(0).getZ() - origin.getZ() + 0.5f;
-            state.armX[1] = lArms.get(1).getX() - origin.getX() + 0.5f;
-            state.armZ[1] = lArms.get(1).getZ() - origin.getZ() + 0.5f;
-            state.armX[2] = rArms.get(0).getX() - origin.getX() + 0.5f;
-            state.armZ[2] = rArms.get(0).getZ() - origin.getZ() + 0.5f;
-            state.armX[3] = rArms.get(1).getX() - origin.getX() + 0.5f;
-            state.armZ[3] = rArms.get(1).getZ() - origin.getZ() + 0.5f;
-            state.armY = lArms.get(0).getY() - origin.getY() + 0.55f;
-            state.hasArms = true;
+        state.conduitPath.clear();
+        BlockPos donHelmetPos = state.donorInLeftBay ? layout.leftHelmetPos() : layout.rightHelmetPos();
+        BlockPos recHelmetPos = state.donorInLeftBay ? layout.rightHelmetPos() : layout.leftHelmetPos();
+        List<BlockPos> orderedConduit = BioFusionControllerBlockEntity.orderConduitBridge(
+                layout.conduitBridge(), donHelmetPos, recHelmetPos);
+        if (!orderedConduit.isEmpty()) {
+            state.conduitPath.add(new float[]{
+                    donHelmetPos.getX() - origin.getX() + 0.5f,
+                    donHelmetPos.getY() - origin.getY() + 0.55f,
+                    donHelmetPos.getZ() - origin.getZ() + 0.5f
+            });
+            for (BlockPos p : orderedConduit) {
+                state.conduitPath.add(new float[]{
+                        p.getX() - origin.getX() + 0.5f,
+                        p.getY() - origin.getY() + 0.5f,
+                        p.getZ() - origin.getZ() + 0.5f
+                });
+            }
+            state.conduitPath.add(new float[]{
+                    recHelmetPos.getX() - origin.getX() + 0.5f,
+                    recHelmetPos.getY() - origin.getY() + 0.55f,
+                    recHelmetPos.getZ() - origin.getZ() + 0.5f
+            });
+        }
+        if (!layout.conduitBridge().isEmpty()) {
+            float sumY = 0.0f;
+            for (BlockPos p : layout.conduitBridge()) {
+                sumY += (p.getY() - origin.getY() + 0.5f);
+            }
+            state.bridgeRelY = sumY / layout.conduitBridge().size();
         } else {
-            state.hasArms = false;
+            state.bridgeRelY = Math.max(state.leftHelmetRelY, state.rightHelmetRelY) + 1.85f;
+        }
+
+        state.leftArms.clear();
+        for (BlockPos p : layout.leftArms()) {
+            state.leftArms.add(new float[]{
+                    p.getX() - origin.getX() + 0.5f,
+                    p.getY() - origin.getY() + 0.55f,
+                    p.getZ() - origin.getZ() + 0.5f
+            });
+        }
+        state.rightArms.clear();
+        for (BlockPos p : layout.rightArms()) {
+            state.rightArms.add(new float[]{
+                    p.getX() - origin.getX() + 0.5f,
+                    p.getY() - origin.getY() + 0.55f,
+                    p.getZ() - origin.getZ() + 0.5f
+            });
         }
     }
 
     @Override
     public void submit(FusionState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState cameraState) {
-        if (!state.structureValid) {
-            return;
-        }
         long now = System.currentTimeMillis();
         float time = (now % 60000L) / 1000.0f;
+
+        if (!state.structureValid) {
+            if (state.airGapOffsets.isEmpty()) {
+                return;
+            }
+            poseStack.pushPose();
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) ->
+                    renderAirGapHighlights(pose, vc, state.airGapOffsets, time));
+            poseStack.popPose();
+            return;
+        }
+
         int colRec = 0xCC000000 | (state.recipientColor & 0xFFFFFF);
         int colDon = 0xCC000000 | (state.donorColor & 0xFFFFFF);
         float donX = state.donorInLeftBay ? state.leftRelX : state.rightRelX;
         float donY = state.donorInLeftBay ? state.leftRelY : state.rightRelY;
         float donZ = state.donorInLeftBay ? state.leftRelZ : state.rightRelZ;
+        float donHelmetY = state.donorInLeftBay ? state.leftHelmetRelY : state.rightHelmetRelY;
         float recX = state.donorInLeftBay ? state.rightRelX : state.leftRelX;
         float recY = state.donorInLeftBay ? state.rightRelY : state.leftRelY;
         float recZ = state.donorInLeftBay ? state.rightRelZ : state.leftRelZ;
+        float recHelmetY = state.donorInLeftBay ? state.rightHelmetRelY : state.leftHelmetRelY;
 
         poseStack.pushPose();
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
@@ -111,35 +173,42 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
             if (state.stage == BioFusionControllerBlockEntity.STAGE_IDLE) {
                 return;
             }
-            float armExtend = computeArmExtension(state);
-            if (state.hasArms && armExtend > 0.01f) {
-                renderRestraintArms(pose, vc, state, armExtend);
+            RestraintRigKinematics.ArmRigState rig = RestraintRigKinematics.evaluateFusionRig(
+                    state.stage, state.stageTicks + state.partialTicks, state.lockEnd, state.totalTicks);
+            if (rig.preScanProgress() > 0.005f && rig.preScanProgress() < 0.995f) {
+                RestraintBoxRenderer.renderFullRoomBlueScan(
+                        pose, vc, state.leftRelX, state.leftRelY + 0.05f, state.leftHelmetRelY + 0.25f, state.leftRelZ, 1.35f, 1.35f, rig.preScanProgress(), 1.0f);
+                RestraintBoxRenderer.renderFullRoomBlueScan(
+                        pose, vc, state.rightRelX, state.rightRelY + 0.05f, state.rightHelmetRelY + 0.25f, state.rightRelZ, 1.35f, 1.35f, rig.preScanProgress(), 1.0f);
             }
-            renderStasisHelmets(pose, vc, state, donX, donY, donZ, recX, recY, recZ, colDon, colRec);
-            if (state.stage == BioFusionControllerBlockEntity.STAGE_DONOR_EXTRACTION) {
-                renderExtractionHelix(pose, vc, donX, donY, donZ, time, colDon);
+            if (rig.boxExtend() > 0.01f) {
+                renderRestraintArms(pose, vc, state, rig, colDon, colRec);
+            }
+            renderStasisHelmets(pose, vc, state, donX, donY, donZ, donHelmetY, recX, recY, recZ, recHelmetY, colDon, colRec);
+            if (state.stage == BioFusionControllerBlockEntity.STAGE_DONOR_DISSOLUTION) {
+                float frac = Math.min(1.0f, Math.max(0.0f,
+                        (state.stageTicks - state.lockEnd) / (float) Math.max(1, state.dissolutionEnd - state.lockEnd)));
+                renderUpwardDissolutionHelix(pose, vc, donX, donY, donZ, donHelmetY, frac, time, state.donorPalette);
             }
             if (state.stage == BioFusionControllerBlockEntity.STAGE_CONDUIT_TRANSFER) {
-                renderConduitTransfer(pose, vc, donX, donY, donZ, recX, recY, recZ, time, colDon);
+                renderConduitTransfer(pose, vc, state.conduitPath, donX, donZ, donHelmetY, recX, recZ, recHelmetY, state.bridgeRelY, time, state.donorPalette);
             }
-            if (state.stage == BioFusionControllerBlockEntity.STAGE_SYNTHESIS_FLASH) {
-                renderSynthesisFlash(pose, vc, recX, recY, recZ, state.stageTicks, colRec, colDon);
+            if (state.stage == BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING) {
+                float frac = Math.min(1.0f, Math.max(0.0f,
+                        (state.stageTicks - state.transferEnd) / (float) Math.max(1, state.totalTicks - state.transferEnd)));
+                renderLiveGraftingAura(pose, vc, recX, recY, recZ, frac, time, colRec, colDon);
             }
         });
         poseStack.popPose();
     }
 
-    private static float computeArmExtension(FusionState state) {
-        float t = state.stageTicks + state.partialTicks;
-        if (state.stage == BioFusionControllerBlockEntity.STAGE_DUAL_LOCK) {
-            float p = Math.min(1.0f, t / Math.max(1.0f, BioFusionControllerBlockEntity.LOCK_END * 0.7f));
-            return 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);
+    private static void renderAirGapHighlights(PoseStack.Pose pose, VertexConsumer vc, List<float[]> gaps, float time) {
+        int alpha = 95 + (int) (Math.abs(Math.sin(time * 5.0f)) * 95.0f);
+        int argb = (alpha << 24) | 0xFF2222;
+        for (float[] g : gaps) {
+            drawBox(pose, vc, g[0] + 0.06f, g[1] + 0.06f, g[2] + 0.06f,
+                    g[0] + 0.94f, g[1] + 0.94f, g[2] + 0.94f, argb);
         }
-        if (state.stage == BioFusionControllerBlockEntity.STAGE_DECOMPRESSION) {
-            float p = Math.min(1.0f, Math.max(0.0f, (t - BioFusionControllerBlockEntity.SYNTHESIS_END) / 45.0f));
-            return Math.max(0.0f, 1.0f - p);
-        }
-        return 1.0f;
     }
 
     private static void renderBayPads(PoseStack.Pose pose, VertexConsumer vc, FusionState state) {
@@ -150,78 +219,171 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
                 state.rightRelX + 0.42f, state.rightRelY + 0.03f, state.rightRelZ + 0.42f, padColor);
     }
 
-    private static void renderRestraintArms(PoseStack.Pose pose, VertexConsumer vc, FusionState state, float extend) {
-        int armColor = 0xCC38BDF8;
-        float targetY = state.armY + 0.35f;
-        for (int i = 0; i < 4; i++) {
-            float bayX = i < 2 ? state.leftRelX : state.rightRelX;
-            float bayZ = i < 2 ? state.leftRelZ : state.rightRelZ;
-            float dx = bayX - state.armX[i];
-            float dz = bayZ - state.armZ[i];
-            float tipX = state.armX[i] + dx * (0.62f * extend);
-            float tipZ = state.armZ[i] + dz * (0.62f * extend);
-            drawBeam(pose, vc, state.armX[i], state.armY, state.armZ[i], tipX, targetY, tipZ, 0.045f, armColor);
-            drawBox(pose, vc, tipX - 0.07f, targetY - 0.07f, tipZ - 0.07f, tipX + 0.07f, targetY + 0.07f, tipZ + 0.07f, 0xEE67E8F9);
+    private static void renderRestraintArms(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            FusionState state,
+            RestraintRigKinematics.ArmRigState rig,
+            int colDon,
+            int colRec
+    ) {
+        boolean injecting = state.stage >= BioFusionControllerBlockEntity.STAGE_DONOR_DISSOLUTION;
+        int leftFluid = state.donorInLeftBay ? colDon : colRec;
+        int rightFluid = state.donorInLeftBay ? colRec : colDon;
+        RestraintRigKinematics.BoxDimensions dims = RestraintRigKinematics.computeBoxDimensions(
+                RestraintRigKinematics.ClampArchetype.HUMANOID_ARM, 0.6f, 1.8f, false);
+        for (float[] arm : state.leftArms) {
+            drawSingleArm(pose, vc, arm[0], arm[1], arm[2], state.leftRelX, state.leftRelZ, rig, dims, leftFluid, injecting);
+        }
+        for (float[] arm : state.rightArms) {
+            drawSingleArm(pose, vc, arm[0], arm[1], arm[2], state.rightRelX, state.rightRelZ, rig, dims, rightFluid, injecting);
+        }
+    }
+
+    private static void drawSingleArm(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax, float ay, float az,
+            float bayX, float bayZ,
+            RestraintRigKinematics.ArmRigState rig,
+            RestraintRigKinematics.BoxDimensions dims,
+            int fluidArgb,
+            boolean injecting
+    ) {
+        float extend = rig.boxExtend();
+        float targetY = ay + 0.35f;
+        float tipX = ax + (bayX - ax) * (0.62f * extend);
+        float tipZ = az + (bayZ - az) * (0.62f * extend);
+        float j1x = ax + (tipX - ax) * 0.35f;
+        float j1y = ay + (targetY - ay) * 0.35f + 0.08f;
+        float j1z = az + (tipZ - az) * 0.35f;
+        float j2x = ax + (tipX - ax) * 0.70f;
+        float j2y = ay + (targetY - ay) * 0.70f + 0.04f;
+        float j2z = az + (tipZ - az) * 0.70f;
+        drawBeam(pose, vc, ax, ay, az, j1x, j1y, j1z, 0.052f, 0xFF334155);
+        drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.042f, 0xFF283548);
+        drawBeam(pose, vc, j2x, j2y, j2z, tipX, targetY, tipZ, 0.034f, 0xFF1E293B);
+        float reachDist = (float) Math.hypot(tipX - ax, tipZ - az);
+        if (reachDist > 2.5f) {
+            int collars = Math.min(8, (int) (reachDist / 1.8f));
+            for (int c = 1; c <= collars; c++) {
+                float u = c / (float) (collars + 1);
+                float cx = ax + (tipX - ax) * u;
+                float cy = ay + (targetY - ay) * u + (float) Math.sin(u * Math.PI) * 0.07f;
+                float cz = az + (tipZ - az) * u;
+                drawBox(pose, vc, cx - 0.068f, cy - 0.068f, cz - 0.068f, cx + 0.068f, cy + 0.068f, cz + 0.068f, 0xFF475569);
+            }
+        }
+        RestraintBoxRenderer.renderOpenRectangularBox(
+                pose, vc, tipX, targetY, tipZ, dims, rig.boxLatch(), 1.0f, fluidArgb, injecting && extend > 0.75f);
+        if (extend > 0.85f && (rig.tubeSlide() > 0.01f || rig.pinDepth() > 0.01f)) {
+            RestraintBoxRenderer.renderParallelInjectorTubeAndPin(
+                    pose, vc, ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z,
+                    tipX, targetY, tipZ, rig.tubeSlide(), rig.pinDepth(), dims.halfY(), 1.0f, fluidArgb, injecting);
         }
     }
 
     private static void renderStasisHelmets(
             PoseStack.Pose pose, VertexConsumer vc, FusionState state,
-            float donX, float donY, float donZ,
-            float recX, float recY, float recZ,
+            float donX, float donY, float donZ, float donHelmetY,
+            float recX, float recY, float recZ, float recHelmetY,
             int colDon, int colRec
     ) {
-        float donTop = donY + 2.55f;
-        float recTop = recY + 2.55f;
-        int donBeam = state.stage == BioFusionControllerBlockEntity.STAGE_DONOR_EXTRACTION ? colDon : 0x8838BDF8;
+        int donBeam = state.stage == BioFusionControllerBlockEntity.STAGE_DONOR_DISSOLUTION ? colDon : 0x8838BDF8;
         int recBeam = state.stage >= BioFusionControllerBlockEntity.STAGE_CONDUIT_TRANSFER ? colRec : 0x8838BDF8;
-        if (state.stage < BioFusionControllerBlockEntity.STAGE_SYNTHESIS_FLASH) {
-            drawBeam(pose, vc, donX, donTop, donZ, donX, donY + 1.05f, donZ, 0.055f, donBeam);
+        if (state.stage < BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING) {
+            drawBeam(pose, vc, donX, donHelmetY, donZ, donX, donY + 1.05f, donZ, 0.055f, donBeam);
         }
-        drawBeam(pose, vc, recX, recTop, recZ, recX, recY + 1.05f, recZ, 0.055f, recBeam);
+        drawBeam(pose, vc, recX, recHelmetY, recZ, recX, recY + 1.05f, recZ, 0.055f, recBeam);
     }
 
-    private static void renderExtractionHelix(
+    private static void renderUpwardDissolutionHelix(
             PoseStack.Pose pose, VertexConsumer vc,
-            float cx, float cy, float cz,
-            float time, int colDon
+            float cx, float cy, float cz, float helmetY,
+            float frac, float time, int[] palette
     ) {
         int rungs = 16;
-        float spin = time * 4.4f;
+        float spin = time * 4.8f;
+        float spanY = Math.max(1.8f, helmetY - cy);
+        float riseOffset = (time * 0.9f) % 1.0f;
         for (int i = 0; i < rungs; i++) {
-            float y = cy + 0.15f + (i / (float) rungs) * 2.25f;
+            float u = ((i / (float) rungs) + riseOffset) % 1.0f;
+            float y = cy + 0.12f + u * spanY;
             float a = spin + i * 0.55f;
-            float r = 0.34f * (1.0f - (i / (float) rungs) * 0.35f);
+            float r = (0.44f - u * 0.14f) * (1.0f - frac * 0.15f);
             float x1 = cx + (float) Math.cos(a) * r;
             float z1 = cz + (float) Math.sin(a) * r;
             float x2 = cx - (float) Math.cos(a) * r;
             float z2 = cz - (float) Math.sin(a) * r;
-            drawBox(pose, vc, x1 - 0.045f, y - 0.045f, z1 - 0.045f, x1 + 0.045f, y + 0.045f, z1 + 0.045f, colDon);
-            drawBox(pose, vc, x2 - 0.045f, y - 0.045f, z2 - 0.045f, x2 + 0.045f, y + 0.045f, z2 + 0.045f, 0xCC67E8F9);
+            int col1 = 0xCC000000 | (TargetPaletteExtractor.colorAt(palette, i) & 0xFFFFFF);
+            int col2 = 0xCC000000 | (TargetPaletteExtractor.colorAt(palette, i + 1) & 0xFFFFFF);
+            drawBox(pose, vc, x1 - 0.048f, y - 0.048f, z1 - 0.048f, x1 + 0.048f, y + 0.048f, z1 + 0.048f, col1);
+            drawBox(pose, vc, x2 - 0.048f, y - 0.048f, z2 - 0.048f, x2 + 0.048f, y + 0.048f, z2 + 0.048f, col2);
         }
     }
 
     private static void renderConduitTransfer(
             PoseStack.Pose pose, VertexConsumer vc,
-            float donX, float donY, float donZ,
-            float recX, float recY, float recZ,
-            float time, int colDon
+            List<float[]> conduitPath,
+            float donX, float donZ, float donHelmetY,
+            float recX, float recZ, float recHelmetY,
+            float bridgeY, float time, int[] palette
     ) {
-        float bridgeY = donY + 4.5f;
-        float helmetTopY = donY + 2.65f;
-        drawBeam(pose, vc, donX, helmetTopY, donZ, donX, bridgeY, donZ, 0.05f, colDon);
-        drawBeam(pose, vc, donX, bridgeY, donZ, recX, bridgeY, recZ, 0.055f, colDon);
-        drawBeam(pose, vc, recX, bridgeY, recZ, recX, helmetTopY, recZ, 0.05f, colDon);
+        int beamCol = 0xAA000000 | (TargetPaletteExtractor.colorAt(palette, 0) & 0xFFFFFF);
+        if (conduitPath != null && conduitPath.size() >= 2) {
+            int segCount = conduitPath.size() - 1;
+            float[] cumLen = new float[conduitPath.size()];
+            float totalLen = 0.0f;
+            for (int i = 0; i < segCount; i++) {
+                float[] a = conduitPath.get(i);
+                float[] b = conduitPath.get(i + 1);
+                drawBeam(pose, vc, a[0], a[1], a[2], b[0], b[1], b[2], 0.055f, beamCol);
+                float dx = b[0] - a[0];
+                float dy = b[1] - a[1];
+                float dz = b[2] - a[2];
+                totalLen += (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                cumLen[i + 1] = totalLen;
+            }
+            if (!BioSpliceConfig.get().enableLiquidPulses || totalLen < 0.001f) {
+                return;
+            }
+            for (int pIdx = 0; pIdx < 6; pIdx++) {
+                float frac = ((time * 0.85f) + pIdx * (1.0f / 6.0f)) % 1.0f;
+                float targetDist = frac * totalLen;
+                int seg = 0;
+                while (seg < segCount - 1 && cumLen[seg + 1] < targetDist) {
+                    seg++;
+                }
+                float segStart = cumLen[seg];
+                float segLen = Math.max(0.001f, cumLen[seg + 1] - segStart);
+                float u = Math.max(0.0f, Math.min(1.0f, (targetDist - segStart) / segLen));
+                float[] a = conduitPath.get(seg);
+                float[] b = conduitPath.get(seg + 1);
+                float px = a[0] + (b[0] - a[0]) * u;
+                float py = a[1] + (b[1] - a[1]) * u;
+                float pz = a[2] + (b[2] - a[2]) * u;
+                int pulseCol = 0xFF000000 | (TargetPaletteExtractor.colorAt(palette, pIdx) & 0xFFFFFF);
+                drawBox(pose, vc, px - 0.11f, py - 0.11f, pz - 0.11f, px + 0.11f, py + 0.11f, pz + 0.11f, pulseCol);
+            }
+            return;
+        }
 
-        for (int pIdx = 0; pIdx < 4; pIdx++) {
-            float frac = ((time * 0.85f) + pIdx * 0.25f) % 1.0f;
+        drawBeam(pose, vc, donX, donHelmetY, donZ, donX, bridgeY, donZ, 0.05f, beamCol);
+        drawBeam(pose, vc, donX, bridgeY, donZ, recX, bridgeY, recZ, 0.055f, beamCol);
+        drawBeam(pose, vc, recX, bridgeY, recZ, recX, recHelmetY, recZ, 0.05f, beamCol);
+
+        if (!BioSpliceConfig.get().enableLiquidPulses) {
+            return;
+        }
+        for (int pIdx = 0; pIdx < 6; pIdx++) {
+            float frac = ((time * 0.85f) + pIdx * (1.0f / 6.0f)) % 1.0f;
             float px;
             float py;
             float pz;
             if (frac < 0.22f) {
                 float u = frac / 0.22f;
                 px = donX;
-                py = helmetTopY + (bridgeY - helmetTopY) * u;
+                py = donHelmetY + (bridgeY - donHelmetY) * u;
                 pz = donZ;
             } else if (frac < 0.78f) {
                 float u = (frac - 0.22f) / 0.56f;
@@ -231,32 +393,33 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
             } else {
                 float u = (frac - 0.78f) / 0.22f;
                 px = recX;
-                py = bridgeY + (helmetTopY - bridgeY) * u;
+                py = bridgeY + (recHelmetY - bridgeY) * u;
                 pz = recZ;
             }
-            drawBox(pose, vc, px - 0.11f, py - 0.11f, pz - 0.11f, px + 0.11f, py + 0.11f, pz + 0.11f, 0xFF67E8F9);
+            int pulseCol = 0xFF000000 | (TargetPaletteExtractor.colorAt(palette, pIdx) & 0xFFFFFF);
+            drawBox(pose, vc, px - 0.11f, py - 0.11f, pz - 0.11f, px + 0.11f, py + 0.11f, pz + 0.11f, pulseCol);
         }
     }
 
-    private static void renderSynthesisFlash(
+    private static void renderLiveGraftingAura(
             PoseStack.Pose pose, VertexConsumer vc,
             float cx, float cy, float cz,
-            int stageTicks, int colRec, int colDon
+            float frac, float time, int colRec, int colDon
     ) {
-        float p = Math.min(1.0f, Math.max(0.0f, (stageTicks - BioFusionControllerBlockEntity.TRANSFER_END) / 90.0f));
-        float beamRadius = Math.max(0.08f, 0.34f * (1.0f - p * 0.55f));
-        drawBox(pose, vc, cx - beamRadius, cy, cz - beamRadius, cx + beamRadius, cy + 2.75f, cz + beamRadius, 0xBB67E8F9);
+        float beamRadius = Math.max(0.08f, 0.28f * (1.0f - frac * 0.55f));
+        drawBox(pose, vc, cx - beamRadius, cy, cz - beamRadius, cx + beamRadius, cy + 2.45f, cz + beamRadius, 0x7767E8F9);
 
-        float ringR = 0.35f + p * 1.05f;
-        int segs = 18;
+        float ringR = 0.42f + frac * 0.78f;
+        float ringY = cy + 0.25f + frac * 1.65f;
+        int segs = 16;
         for (int i = 0; i < segs; i++) {
-            double a0 = (i / (double) segs) * Math.PI * 2.0;
-            double a1 = ((i + 1) / (double) segs) * Math.PI * 2.0;
+            double a0 = time * 1.8 + (i / (double) segs) * Math.PI * 2.0;
+            double a1 = time * 1.8 + ((i + 1) / (double) segs) * Math.PI * 2.0;
             float x0 = cx + (float) Math.cos(a0) * ringR;
             float z0 = cz + (float) Math.sin(a0) * ringR;
             float x1 = cx + (float) Math.cos(a1) * ringR;
             float z1 = cz + (float) Math.sin(a1) * ringR;
-            drawBeam(pose, vc, x0, cy + 0.45f, z0, x1, cy + 0.45f, z1, 0.045f, i % 2 == 0 ? colRec : colDon);
+            drawBeam(pose, vc, x0, ringY, z0, x1, ringY, z1, 0.04f, i % 2 == 0 ? colRec : colDon);
         }
     }
 
@@ -275,7 +438,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
         if (len < 0.001f) {
             return;
         }
-        int steps = Math.max(2, Math.min(14, (int) Math.ceil(len * 4.0f)));
+        int steps = Math.max(2, Math.min(18, (int) Math.ceil(len * 4.0f)));
         for (int i = 0; i < steps; i++) {
             float t = (i + 0.5f) / steps;
             float px = x0 + dx * t;
@@ -325,22 +488,29 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
 
     public static final class FusionState extends BlockEntityRenderState {
         public boolean structureValid;
-        public boolean hasArms;
         public boolean donorInLeftBay;
         public int stage;
         public int stageTicks;
+        public int lockEnd = BioFusionControllerBlockEntity.BASE_LOCK_TICKS;
+        public int dissolutionEnd = BioFusionControllerBlockEntity.BASE_LOCK_TICKS + BioFusionControllerBlockEntity.BASE_DISSOLUTION_TICKS;
+        public int transferEnd = BioFusionControllerBlockEntity.BASE_LOCK_TICKS + BioFusionControllerBlockEntity.BASE_DISSOLUTION_TICKS + BioFusionControllerBlockEntity.BASE_TRANSFER_TICKS;
+        public int totalTicks = BioFusionControllerBlockEntity.BASE_LOCK_TICKS + BioFusionControllerBlockEntity.BASE_DISSOLUTION_TICKS + BioFusionControllerBlockEntity.BASE_TRANSFER_TICKS + BioFusionControllerBlockEntity.BASE_GRAFTING_TICKS;
         public float partialTicks;
         public int recipientColor = 0x22D3EE;
         public int donorColor = 0xF472B6;
-        public Direction front = Direction.NORTH;
+        public int[] donorPalette = new int[]{0xFFF472B6, 0xFF38BDF8, 0xFFA855F7};
         public float leftRelX;
         public float leftRelY;
         public float leftRelZ;
         public float rightRelX;
         public float rightRelY;
         public float rightRelZ;
-        public float armY;
-        public final float[] armX = new float[4];
-        public final float[] armZ = new float[4];
+        public float leftHelmetRelY;
+        public float rightHelmetRelY;
+        public float bridgeRelY;
+        public final List<float[]> leftArms = new ArrayList<>();
+        public final List<float[]> rightArms = new ArrayList<>();
+        public final List<float[]> airGapOffsets = new ArrayList<>();
+        public final List<float[]> conduitPath = new ArrayList<>();
     }
 }

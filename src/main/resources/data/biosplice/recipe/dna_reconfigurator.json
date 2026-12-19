@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GDG",
+    "RAR",
+    "GGG"
+  ],
+  "key": {
+    "G": "biosplice:lab_casing",
+    "D": "minecraft:diamond",
+    "R": "minecraft:redstone",
+    "A": "biosplice:dna_analyzer"
+  },
+  "result": {
+    "id": "biosplice:dna_reconfigurator",
+    "count": 1
+  }
+}

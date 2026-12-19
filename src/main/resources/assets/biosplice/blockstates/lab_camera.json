@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/lab_camera"
+    },
+    "facing=south": {
+      "model": "biosplice:block/lab_camera",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/lab_camera",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "biosplice:block/lab_camera",
+      "y": 90
+    },
+    "facing=up": {
+      "model": "biosplice:block/lab_camera",
+      "x": 270
+    },
+    "facing=down": {
+      "model": "biosplice:block/lab_camera",
+      "x": 90
+    }
+  }
+}

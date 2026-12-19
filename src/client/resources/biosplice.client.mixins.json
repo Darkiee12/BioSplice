@@ -6,11 +6,13 @@
     "AvatarRendererMixin",
     "EntityRendererMixin",
     "LivingEntityRendererMixin",
+    "LivingEntityRenderStateMixin",
     "PlayerModelMixin",
     "PlayerInfoMixin",
     "CameraMixin",
     "FirstPersonHandsAndItemsRendererMixin",
-    "MinecraftMixin"
+    "MinecraftMixin",
+    "MouseHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

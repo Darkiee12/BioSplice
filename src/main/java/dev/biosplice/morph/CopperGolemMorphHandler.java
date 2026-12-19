@@ -84,7 +84,7 @@ final class CopperGolemMorphHandler {
         LivingEntity shape = PlayerShape.getCurrentShape(player);
         if (shape instanceof CopperGolem golem) {
             golem.setWeatherState(state);
-            PlayerShape.updateShapes(player, golem);
+            MorphManager.updateShapeInternal(player, golem);
         }
     }
 

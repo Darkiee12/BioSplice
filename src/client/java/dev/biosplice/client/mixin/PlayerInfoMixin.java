@@ -18,6 +18,9 @@ public abstract class PlayerInfoMixin {
 
     @Inject(method = "getSkin", at = @At("RETURN"), cancellable = true)
     private void biosplice$overrideDisguisedSkin(CallbackInfoReturnable<PlayerSkin> cir) {
+        if (ClientDisguiseCache.isDisguiseSuppressed()) {
+            return;
+        }
         GameProfile profile = this.getProfile();
         if (profile == null) {
             return;
@@ -30,6 +33,9 @@ public abstract class PlayerInfoMixin {
 
     @Inject(method = "getTabListDisplayName", at = @At("RETURN"), cancellable = true)
     private void biosplice$overrideDisguisedTabName(CallbackInfoReturnable<Component> cir) {
+        if (ClientDisguiseCache.isDisguiseSuppressed()) {
+            return;
+        }
         GameProfile profile = this.getProfile();
         if (profile == null) {
             return;

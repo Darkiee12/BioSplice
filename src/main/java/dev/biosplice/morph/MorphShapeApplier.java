@@ -96,7 +96,7 @@ final class MorphShapeApplier {
 
     static void applyWoodwalkersShape(ServerLevel level, ServerPlayer player, MorphSession session, boolean asBaby) {
         if (session.targetDna.isHuman()) {
-            PlayerShape.updateShapes(player, null);
+            MorphManager.updateShapeInternal(player, null);
             MorphInteractionManager.onPlayerUnmorphed(player);
             if (asBaby) {
                 applyPehkuiScale(player, 0.52f, 1);
@@ -125,7 +125,7 @@ final class MorphShapeApplier {
                     ? MobDnaProfile.formatCopperVariant(session.copperWeatherState, session.copperWaxed)
                     : session.targetDna.variant();
             MobCompatRegistry.applyToEntity(level, living, variant, session.targetDna.extraData());
-            PlayerShape.updateShapes(player, living);
+            MorphManager.updateShapeInternal(player, living);
             BioSpliceMod.LOGGER.info("BioSplice transformed {} into {} (baby={}, {}% purity)",
                     player.getName().getString(), session.targetDna.mobId(), asBaby, session.purity);
         }

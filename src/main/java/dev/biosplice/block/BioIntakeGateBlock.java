@@ -14,7 +14,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class BioIntakeGateBlock extends Block {
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
-    private static final VoxelShape OUTLINE_SHAPE = Block.box(0, 0, 0, 16, 16, 16);
+    private static final VoxelShape OUTLINE_SHAPE = Block.box(0, 0, 0, 16, 4, 16);
     private static final VoxelShape COLLISION_SHAPE = Block.box(0, 0, 0, 16, 4, 16);
 
     public BioIntakeGateBlock(Properties properties) {

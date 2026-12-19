@@ -19,6 +19,9 @@
     "jade": [
       "dev.biosplice.compat.BioSpliceJadePlugin",
       "dev.biosplice.client.compat.BioSpliceJadeClientPlugin"
+    ],
+    "modmenu": [
+      "dev.biosplice.client.compat.BioSpliceModMenuApi"
     ]
   },
   "mixins": [
@@ -39,6 +42,7 @@
   "suggests": {
     "jade": "*",
     "jei": "*",
-    "cobblemon": "*"
+    "cobblemon": "*",
+    "modmenu": "*"
   }
 }

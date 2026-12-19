@@ -7,17 +7,22 @@ import dev.biosplice.client.screen.BioConveyorControllerScreen;
 import dev.biosplice.client.screen.CryoFreezerScreen;
 import dev.biosplice.client.screen.DnaAnalyzerScreen;
 import dev.biosplice.client.screen.DnaSplicerScreen;
+import dev.biosplice.client.screen.GlobalBioLinkScreen;
 import dev.biosplice.client.screen.LabManualScreen;
-import dev.biosplice.client.screen.PlayerDisguiseScreen;
+import dev.biosplice.client.screen.LabMonitorScreen;
 import dev.biosplice.client.screen.PodControllerScreen;
 import dev.biosplice.client.screen.VialPurifierScreen;
 import dev.biosplice.item.DnaVialItem;
 import dev.biosplice.item.LabManualItem;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.BloodExtractorTogglePayload;
+import dev.biosplice.network.GlobalBioLinkStatusPayload;
+import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.network.LeashSyncPayload;
+import dev.biosplice.network.LocalSkinSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -37,7 +42,6 @@ import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 
 public final class BioSpliceClient implements ClientModInitializer {
     private static KeyMapping bloodArmKey;
-    private static KeyMapping disguiseMenuKey;
 
     @Override
     public void onInitializeClient() {
@@ -53,20 +57,26 @@ public final class BioSpliceClient implements ClientModInitializer {
                 context.client().execute(() -> ClientDisguiseCache.onSync(payload)));
         ClientPlayNetworking.registerGlobalReceiver(PlayerDisguiseFeedbackPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientDisguiseCache.onFeedback(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(LabMonitorOpenPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> context.client().setScreenAndShow(new LabMonitorScreen(payload.monitorPos(), payload.cameras()))));
+        ClientPlayNetworking.registerGlobalReceiver(LocalSkinSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientDisguiseCache.registerLocalSkinBytes(payload.localKey(), payload.pngBytes())));
+        ClientPlayNetworking.registerGlobalReceiver(GlobalBioLinkStatusPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientDisguiseCache.onBioLinkStatus(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(MountSteerApplyPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientMountSteering.onApply(payload)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
                     ClientMorphState.reset(client);
                     ClientDisguiseCache.reset();
+                    ClientCctvController.exitFeed(client);
+                    ClientMountSteering.reset();
+                    BlueprintHologramRenderer.clear();
                 }));
 
         bloodArmKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.biosplice.blood_arm",
                 InputConstants.KEY_V,
-                KeyMapping.Category.GAMEPLAY
-        ));
-        disguiseMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.biosplice.disguise_menu",
-                InputConstants.KEY_K,
                 KeyMapping.Category.GAMEPLAY
         ));
 
@@ -75,11 +85,10 @@ public final class BioSpliceClient implements ClientModInitializer {
                 return;
             }
             ClientMorphState.clientTick(client);
+            ClientCctvController.clientTick(client);
+            ClientMountSteering.clientTick(client);
             while (bloodArmKey.consumeClick()) {
                 ClientPlayNetworking.send(new BloodExtractorTogglePayload());
-            }
-            while (disguiseMenuKey.consumeClick()) {
-                client.setScreenAndShow(new PlayerDisguiseScreen());
             }
         });
 
@@ -100,12 +109,14 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.VIAL_PURIFIER_MENU, VialPurifierScreen::new);
         MenuScreens.register(BioSpliceRegistries.POD_CONTROLLER_MENU, PodControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.DNA_RECONFIGURATOR_MENU, GlobalBioLinkScreen::new);
         LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
         DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getGameTime() : 0L;
 
         LivingEntityRenderLayerRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
             if (entityRenderer instanceof AvatarRenderer<?> avatarRenderer) {
                 registrationHelper.register(new BioSpliceMorphLayer(avatarRenderer));
+                registrationHelper.register(new ChimeraRenderLayer<>(avatarRenderer));
             } else {
                 registerMobRigLayer(entityRenderer, registrationHelper);
             }
@@ -120,5 +131,6 @@ public final class BioSpliceClient implements ClientModInitializer {
             LivingEntityRenderLayerRegistrationCallback.RegistrationHelper helper
     ) {
         helper.register(new MobMorphRigLayer(renderer));
+        helper.register(new ChimeraRenderLayer(renderer));
     }
 }
