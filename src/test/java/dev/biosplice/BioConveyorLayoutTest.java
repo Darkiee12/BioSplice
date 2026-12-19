@@ -3,8 +3,10 @@ package dev.biosplice;
 import dev.biosplice.block.BioConveyorStructureValidator;
 import dev.biosplice.block.BioConveyorStructureValidator.BlockKind;
 import dev.biosplice.block.BioConveyorStructureValidator.LayoutMatch;
+import dev.biosplice.dna.PurityMath;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -116,5 +118,28 @@ class BioConveyorLayoutTest {
         world.remove(core.above(3));
         LayoutMatch noWalls = BioConveyorStructureValidator.validate(controller, Direction.SOUTH, p -> world.getOrDefault(p, BlockKind.OTHER));
         assertEquals(BioConveyorStructureValidator.STRUCT_NO_BOOTH_WALLS, noWalls.code());
+    }
+
+    @Test
+    void dissolutionRollsRandomPurityAndQuarterBabyChance() {
+        RandomSource rng = RandomSource.create(424242L);
+        int minSeen = Integer.MAX_VALUE;
+        int maxSeen = Integer.MIN_VALUE;
+        int babyHits = 0;
+        int trials = 2000;
+        for (int i = 0; i < trials; i++) {
+            int purity = PurityMath.rollDissolutionPurity(rng);
+            assertTrue(purity >= PurityMath.MIN_DISSOLUTION_PURITY);
+            assertTrue(purity <= PurityMath.MAX_DISSOLUTION_PURITY);
+            minSeen = Math.min(minSeen, purity);
+            maxSeen = Math.max(maxSeen, purity);
+            assertFalse(PurityMath.rollDissolutionBaby(false, rng));
+            if (PurityMath.rollDissolutionBaby(true, rng)) {
+                babyHits++;
+            }
+        }
+        assertTrue(maxSeen > minSeen + 20);
+        double ratio = (double) babyHits / trials;
+        assertTrue(ratio > 0.20 && ratio < 0.30, "Unexpected baby ratio: " + ratio);
     }
 }

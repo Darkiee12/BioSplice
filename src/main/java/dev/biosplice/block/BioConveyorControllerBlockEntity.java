@@ -2,6 +2,7 @@ package dev.biosplice.block;
 
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.dna.PurityMath;
 import dev.biosplice.menu.BioConveyorControllerMenu;
 import dev.biosplice.morph.MorphManager;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -24,6 +25,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
@@ -392,18 +394,24 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         resetPehkui(subject);
         subject.setNoGravity(false);
 
-        DnaVialComponent pureComponent = buildPureComponent(sl, subject);
+        Identifier targetMobId = subject instanceof ServerPlayer
+                ? DnaVialComponent.HUMAN_DNA_ID
+                : BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType());
         int targetYield = computeYield(subject);
         int freeOut = countFreeOutputSlots();
         int availableIn = countInputVials();
         int produceCount = Math.min(targetYield, Math.min(freeOut, availableIn));
 
-        if (produceCount > 0 && pureComponent != null) {
-            int consumed = consumeInputVials(produceCount, pureComponent);
+        if (produceCount > 0 && targetMobId != null) {
+            int consumed = consumeInputVials(produceCount, targetMobId);
+            RandomSource random = sl.getRandom();
             for (int i = 0; i < consumed; i++) {
-                ItemStack pureVial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
-                pureVial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, pureComponent);
-                insertIntoOutput(pureVial);
+                DnaVialComponent component = buildDissolvedComponent(sl, subject, random);
+                if (component != null) {
+                    ItemStack vial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
+                    vial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, component);
+                    insertIntoOutput(vial);
+                }
             }
         }
 
@@ -448,20 +456,40 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         syncUpdate();
     }
 
-    private DnaVialComponent buildPureComponent(ServerLevel sl, LivingEntity subject) {
+    private DnaVialComponent buildDissolvedComponent(ServerLevel sl, LivingEntity subject, RandomSource random) {
+        int rolledPurity = PurityMath.rollDissolutionPurity(random);
         if (subject instanceof ServerPlayer sp) {
-            return DnaVialComponent.playerBlood(
+            double units = PurityMath.unitsForPurity(rolledPurity, DnaVialComponent.PLAYER_TARGET_90);
+            return new DnaVialComponent(
+                    DnaVialComponent.HUMAN_DNA_ID,
+                    units,
+                    rolledPurity,
                     sp.getStringUUID(),
+                    DnaVialComponent.STAGE_HUMAN,
+                    sl.getGameTime(),
                     sp.getName().getString(),
-                    DnaVialComponent.PLAYER_TARGET_90 * 3.0,
-                    sl.getGameTime()
+                    new CompoundTag()
             );
         }
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType());
         double target90 = MobCompatRegistry.resolveTarget90(mobId);
+        double units = PurityMath.unitsForPurity(rolledPurity, target90);
         String variant = MobCompatRegistry.extractVariant(subject);
         CompoundTag extra = MobCompatRegistry.extractExtraData(subject);
-        return DnaVialComponent.fromEntity(subject, target90 * 3.0, variant, extra);
+        boolean supportsBaby = MobCompatRegistry.resolveSupportsBaby(mobId, subject) || subject.isBaby();
+        String stage = PurityMath.rollDissolutionBaby(supportsBaby, random)
+                ? DnaVialComponent.STAGE_BABY
+                : DnaVialComponent.STAGE_ADULT;
+        return new DnaVialComponent(
+                mobId,
+                units,
+                rolledPurity,
+                variant == null ? "" : variant,
+                stage,
+                0L,
+                "",
+                extra == null ? new CompoundTag() : extra
+        );
     }
 
     public static int computeYield(LivingEntity entity) {
@@ -495,13 +523,13 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         return free;
     }
 
-    private int consumeInputVials(int needed, DnaVialComponent targetComp) {
+    private int consumeInputVials(int needed, Identifier targetMobId) {
         int consumed = 0;
         for (int i = 0; i < INPUT_SLOTS && consumed < needed; i++) {
             ItemStack s = items.get(i);
             if (s.is(BioSpliceRegistries.DNA_VIAL)) {
                 DnaVialComponent comp = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                if (comp != null && comp.purity() < 100 && comp.mobId().equals(targetComp.mobId())) {
+                if (comp != null && comp.purity() < 100 && comp.mobId().equals(targetMobId)) {
                     s.shrink(1);
                     consumed++;
                 }

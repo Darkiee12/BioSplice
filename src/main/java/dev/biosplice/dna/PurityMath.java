@@ -1,5 +1,7 @@
 package dev.biosplice.dna;
 
+import net.minecraft.util.RandomSource;
+
 import java.util.Objects;
 
 public final class PurityMath {
@@ -8,6 +10,9 @@ public final class PurityMath {
     private static final double MAX_FAIL_CHANCE = 0.75;
     private static final double FAIL_EXPONENT = 2.2;
     private static final double BIO_SWAB_FACTOR = 0.15;
+    public static final int MIN_DISSOLUTION_PURITY = 35;
+    public static final int MAX_DISSOLUTION_PURITY = 95;
+    public static final double DISSOLUTION_BABY_CHANCE = 0.25;
 
     private PurityMath() {}
 
@@ -35,6 +40,26 @@ public final class PurityMath {
             return 100;
         }
         return Math.max(1, Math.min(100, (int) Math.round(raw)));
+    }
+
+    public static double unitsForPurity(int targetPurity, double target90) {
+        kForTarget90(target90);
+        if (targetPurity <= 0) {
+            return 0.0;
+        }
+        if (targetPurity >= 100) {
+            return target90 * 2.1;
+        }
+        double fraction = Math.max(0.01, Math.min(0.985, targetPurity / 100.0));
+        return -target90 * Math.log(1.0 - fraction) / LN_10;
+    }
+
+    public static int rollDissolutionPurity(RandomSource random) {
+        return MIN_DISSOLUTION_PURITY + random.nextInt(MAX_DISSOLUTION_PURITY - MIN_DISSOLUTION_PURITY + 1);
+    }
+
+    public static boolean rollDissolutionBaby(boolean supportsBaby, RandomSource random) {
+        return supportsBaby && random.nextDouble() < DISSOLUTION_BABY_CHANCE;
     }
 
     public static double failChance(int purity) {

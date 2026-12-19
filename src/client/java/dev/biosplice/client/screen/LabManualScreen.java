@@ -64,7 +64,7 @@ public class LabManualScreen extends Screen {
         legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Pipe to a DNA Extractor (or load local vial), stand in front, press [V] to draw blood."));
         legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Freezer", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice, Bottom out."));
         legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Place next to any machine to view live purity and status holograms."));
-        legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect 100%-pure DNA. Hopper-compatible."));
+        legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect random-purity DNA. Hopper-compatible."));
         legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Booth Core", "Center floor pad inside the 5x6x4 Booth. Hydraulic presses squeeze subjects above it."));
         legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
         legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
@@ -308,7 +308,7 @@ public class LabManualScreen extends Screen {
                                 "....."
                         }, new String[]{
                                 "Cap the 5x3 booth roof with Bio-Lab Casing (C) and a center Containment Glass (G) skylight.",
-                                "Hydraulic presses slowly squeeze mobs or players (fatal) into 100%-pure DNA vials."
+                                "Hydraulic presses slowly squeeze mobs or players (fatal) into random-purity DNA vials (25% baby variant if supported)."
                         })
                 )
         ));

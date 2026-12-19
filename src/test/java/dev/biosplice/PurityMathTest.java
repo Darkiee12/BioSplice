@@ -119,4 +119,14 @@ class PurityMathTest {
         assertEquals(1000, MorphPhase.totalTicksFor(Identifier.withDefaultNamespace("vex")));
         assertEquals(1000, MorphPhase.totalTicksFor(Identifier.withDefaultNamespace("armadillo")));
     }
+
+    @Test
+    void unitsForPurityRoundTripsWithPurityPercent() {
+        for (int p = 1; p <= 98; p++) {
+            double units = PurityMath.unitsForPurity(p, 64.0);
+            assertEquals(p, PurityMath.purityPercent(units, 64.0), "Mismatch for purity " + p);
+        }
+        assertEquals(100, PurityMath.purityPercent(PurityMath.unitsForPurity(100, 64.0), 64.0));
+        assertEquals(0.0, PurityMath.unitsForPurity(0, 64.0));
+    }
 }
