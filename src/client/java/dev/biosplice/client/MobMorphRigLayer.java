@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.morph.MorphPhase;
-import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -62,31 +61,22 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         float growthP = 0.0f;
         boolean targetIsQuad = false;
 
-        if (mc.player != null && ClientMorphState.isInsideChamber()) {
-            var shape = PlayerShape.getCurrentShape(mc.player);
-            if (shape != null) {
-                double dx = state.x - mc.player.getX();
-                double dy = state.y - mc.player.getY();
-                double dz = state.z - mc.player.getZ();
-                if (dx * dx + dy * dy + dz * dz <= 0.16
-                        && Math.abs(state.boundingBoxHeight - shape.getBbHeight()) <= 0.25f
-                        && Math.abs(state.boundingBoxWidth - shape.getBbWidth()) <= 0.25f) {
-                    subjectEntity = mc.player;
-                    renderedShape = shape;
-                    markPlayerRigRendered();
-                    phase = ClientMorphState.phase();
-                    helmetP = ClientMorphState.helmetProgress();
-                    wristP = ClientMorphState.wristRestraintProgress();
-                    ankleP = ClientMorphState.ankleRestraintProgress();
-                    ticks = ClientMorphState.elapsedTicks();
-                    helmetWorldY = ClientMorphState.helmetY();
-                    restrained = ClientMorphState.isRestrained();
-                    liveMobTex = ClientMorphState.dissolveTexture();
-                    dissolveP = ClientMorphState.dissolveProgress();
-                    growthP = ClientMorphState.anatomyGrowthProgress();
-                    targetIsQuad = ClientMorphState.isQuadrupedTarget();
-                }
-            }
+        var matchedShape = ClientMorphState.matchPlayerShapeForRenderState(state, mc);
+        if (matchedShape != null) {
+            subjectEntity = mc.player;
+            renderedShape = matchedShape;
+            markPlayerRigRendered();
+            phase = ClientMorphState.phase();
+            helmetP = ClientMorphState.helmetProgress();
+            wristP = ClientMorphState.wristRestraintProgress();
+            ankleP = ClientMorphState.ankleRestraintProgress();
+            ticks = ClientMorphState.elapsedTicks();
+            helmetWorldY = ClientMorphState.helmetY();
+            restrained = ClientMorphState.isRestrained();
+            liveMobTex = ClientMorphState.dissolveTexture();
+            dissolveP = ClientMorphState.dissolveProgress();
+            growthP = ClientMorphState.anatomyGrowthProgress();
+            targetIsQuad = ClientMorphState.isQuadrupedTarget();
         }
 
         if (subjectEntity == null) {

@@ -185,6 +185,25 @@ public final class ClientMorphState {
         ));
     }
 
+    public static LivingEntity matchPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
+        if (mc == null || mc.player == null || !isInsideChamber()) {
+            return null;
+        }
+        LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player);
+        if (shape == null) {
+            return null;
+        }
+        double dx = state.x - mc.player.getX();
+        double dy = state.y - mc.player.getY();
+        double dz = state.z - mc.player.getZ();
+        if (dx * dx + dy * dy + dz * dz <= 0.16
+                && Math.abs(state.boundingBoxHeight - shape.getBbHeight()) <= 0.25f
+                && Math.abs(state.boundingBoxWidth - shape.getBbWidth()) <= 0.25f) {
+            return shape;
+        }
+        return null;
+    }
+
     public static MobMorphMatch findMobMorphForRenderState(LivingEntityRenderState state, Minecraft mc) {
         if (ACTIVE_MOB_MORPHS.isEmpty() || mc.level == null) {
             return null;

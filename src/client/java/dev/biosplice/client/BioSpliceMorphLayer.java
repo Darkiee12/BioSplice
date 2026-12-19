@@ -487,6 +487,52 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         }
     }
 
+    private record CachedArmAnchor(double x, double y, double z) {}
+
+    private static net.minecraft.world.level.Level cachedArmScanLevel;
+    private static BlockPos cachedArmScanCenter;
+    private static long cachedArmScanTick = Long.MIN_VALUE;
+    private static List<CachedArmAnchor> cachedArmAnchors = List.of();
+
+    private static List<CachedArmAnchor> getCachedArmAnchors(net.minecraft.world.level.Level level, BlockPos center) {
+        long gameTime = level.getGameTime();
+        if (level == cachedArmScanLevel
+                && center.equals(cachedArmScanCenter)
+                && gameTime >= cachedArmScanTick
+                && (gameTime - cachedArmScanTick) < 20L) {
+            return cachedArmAnchors;
+        }
+        List<CachedArmAnchor> found = new ArrayList<>();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int cx = center.getX();
+        int cy = center.getY();
+        int cz = center.getZ();
+        for (int dx = -10; dx <= 10; dx++) {
+            for (int dy = -3; dy <= 8; dy++) {
+                for (int dz = -10; dz <= 10; dz++) {
+                    cursor.set(cx + dx, cy + dy, cz + dz);
+                    BlockState st = level.getBlockState(cursor);
+                    if (!(st.getBlock() instanceof RestraintArmBlock)) {
+                        continue;
+                    }
+                    Direction facing = st.hasProperty(RestraintArmBlock.FACING)
+                            ? st.getValue(RestraintArmBlock.FACING)
+                            : Direction.NORTH;
+                    found.add(new CachedArmAnchor(
+                            cursor.getX() + 0.5 + facing.getStepX() * 0.52,
+                            cursor.getY() + 0.5,
+                            cursor.getZ() + 0.5 + facing.getStepZ() * 0.52
+                    ));
+                }
+            }
+        }
+        cachedArmScanLevel = level;
+        cachedArmScanCenter = center.immutable();
+        cachedArmScanTick = gameTime;
+        cachedArmAnchors = List.copyOf(found);
+        return cachedArmAnchors;
+    }
+
     static void renderConnectedArms(
             Minecraft mc,
             float bodyRot,
@@ -539,30 +585,19 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         float sin = (float) Math.sin(rad);
 
         BlockPos center = subject.blockPosition();
-        List<float[]> armAnchors = new ArrayList<>();
-        for (int dx = -10; dx <= 10; dx++) {
-            for (int dy = -3; dy <= 8; dy++) {
-                for (int dz = -10; dz <= 10; dz++) {
-                    BlockPos p = center.offset(dx, dy, dz);
-                    BlockState st = mc.level.getBlockState(p);
-                    if (!(st.getBlock() instanceof RestraintArmBlock)) {
-                        continue;
-                    }
-                    Direction facing = st.hasProperty(RestraintArmBlock.FACING)
-                            ? st.getValue(RestraintArmBlock.FACING)
-                            : Direction.NORTH;
-                    float wx = (float) (p.getX() + 0.5 + facing.getStepX() * 0.52 - px);
-                    float wy = (float) (p.getY() + 0.5 - py);
-                    float wz = (float) (p.getZ() + 0.5 + facing.getStepZ() * 0.52 - pz);
-                    float lx = (wx * cos + wz * sin) / pehkuiW;
-                    float ly = 1.501f - (wy / pehkuiH);
-                    float lz = (wx * sin - wz * cos) / pehkuiW;
-                    armAnchors.add(new float[]{lx, ly, lz});
-                }
-            }
-        }
-        if (armAnchors.isEmpty()) {
+        List<CachedArmAnchor> cached = getCachedArmAnchors(mc.level, center);
+        if (cached.isEmpty()) {
             return;
+        }
+        List<float[]> armAnchors = new ArrayList<>(cached.size());
+        for (CachedArmAnchor anchor : cached) {
+            float wx = (float) (anchor.x() - px);
+            float wy = (float) (anchor.y() - py);
+            float wz = (float) (anchor.z() - pz);
+            float lx = (wx * cos + wz * sin) / pehkuiW;
+            float ly = 1.501f - (wy / pehkuiH);
+            float lz = (wx * sin - wz * cos) / pehkuiW;
+            armAnchors.add(new float[]{lx, ly, lz});
         }
 
         boolean[] usedAnchor = new boolean[armAnchors.size()];

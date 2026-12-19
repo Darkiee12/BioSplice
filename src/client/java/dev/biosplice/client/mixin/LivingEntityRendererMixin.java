@@ -5,7 +5,6 @@ import com.mojang.math.Axis;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
-import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -34,24 +33,15 @@ public abstract class LivingEntityRendererMixin {
         boolean targetQuad = false;
         boolean matched = false;
 
-        if (mc.player != null && ClientMorphState.isInsideChamber()) {
-            LivingEntity shape = PlayerShape.getCurrentShape(mc.player);
-            if (shape != null) {
-                double dx = state.x - mc.player.getX();
-                double dy = state.y - mc.player.getY();
-                double dz = state.z - mc.player.getZ();
-                if (dx * dx + dy * dy + dz * dz <= 0.16
-                        && Math.abs(state.boundingBoxHeight - shape.getBbHeight()) <= 0.25f
-                        && Math.abs(state.boundingBoxWidth - shape.getBbWidth()) <= 0.25f) {
-                    matched = true;
-                    growth = ClientMorphState.anatomyGrowthProgress();
-                    MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
-                    sourceQuad = srcArch == MobArchetype.QUADRUPED
-                            || srcArch == MobArchetype.AQUATIC
-                            || ClientMorphState.isQuadrupedSource();
-                    targetQuad = ClientMorphState.isQuadrupedTarget();
-                }
-            }
+        LivingEntity shape = ClientMorphState.matchPlayerShapeForRenderState(state, mc);
+        if (shape != null) {
+            matched = true;
+            growth = ClientMorphState.anatomyGrowthProgress();
+            MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
+            sourceQuad = srcArch == MobArchetype.QUADRUPED
+                    || srcArch == MobArchetype.AQUATIC
+                    || ClientMorphState.isQuadrupedSource();
+            targetQuad = ClientMorphState.isQuadrupedTarget();
         }
 
         if (!matched) {

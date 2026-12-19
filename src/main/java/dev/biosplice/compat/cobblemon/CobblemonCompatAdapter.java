@@ -483,7 +483,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     }
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            BioSpliceMod.LOGGER.debug("Cobblemon client shape sync failed for '{}': {}", propsString, t.getMessage());
         }
     }
 

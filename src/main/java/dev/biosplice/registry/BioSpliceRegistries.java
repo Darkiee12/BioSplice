@@ -271,10 +271,11 @@ public final class BioSpliceRegistries {
                 context.server().execute(() -> {
                     var player = context.player();
                     var level = player.level();
-                    if (level.getBlockEntity(payload.pos()) instanceof TransformationPodBlockEntity pod) {
-                        if (player.distanceToSqr(payload.pos().getX() + 0.5, payload.pos().getY() + 0.5, payload.pos().getZ() + 0.5) <= 64.0) {
-                            pod.startSequence(player);
-                        }
+                    var pos = payload.pos();
+                    if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
+                            && level.isLoaded(pos)
+                            && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
+                        pod.startSequence(player);
                     }
                 })
         );

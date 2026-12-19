@@ -124,36 +124,51 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
 
             float boothX = 0.5f + bx;
             float boothZ = 0.5f + bz;
-            float sq = state.squeezeProgress;
-            if (sq > 0.01f) {
-                float wallOff = 0.92f;
-                float plateOff = 0.82f - 0.58f * sq;
-                float lx = boothX - px * plateOff;
-                float lz = boothZ - pz * plateOff;
-                float rx = boothX + px * plateOff;
-                float rz = boothZ + pz * plateOff;
-                float lWallX = boothX - px * wallOff;
-                float lWallZ = boothZ - pz * wallOff;
-                float rWallX = boothX + px * wallOff;
-                float rWallZ = boothZ + pz * wallOff;
-                drawBeam(pose, vc, lWallX, 0.72f, lWallZ, lx, 0.72f, lz, 0.055f, 0xFF475569);
-                drawBeam(pose, vc, lWallX, 1.38f, lWallZ, lx, 1.38f, lz, 0.055f, 0xFF475569);
-                drawBeam(pose, vc, rWallX, 0.72f, rWallZ, rx, 0.72f, rz, 0.055f, 0xFF475569);
-                drawBeam(pose, vc, rWallX, 1.38f, rWallZ, rx, 1.38f, rz, 0.055f, 0xFF475569);
-                drawOrientedBar(pose, vc, lx, 1.05f, lz, px * 0.055f, pz * 0.055f, bx * 0.36f, bz * 0.36f, 0.62f, 0xEE1E293B);
-                drawOrientedBar(pose, vc, rx, 1.05f, rz, px * 0.055f, pz * 0.055f, bx * 0.36f, bz * 0.36f, 0.62f, 0xEE1E293B);
-                float glowOff = Math.max(0.18f, plateOff - 0.055f);
-                drawOrientedBar(pose, vc, boothX - px * glowOff, 1.05f, boothZ - pz * glowOff, px * 0.016f, pz * 0.016f, bx * 0.32f, bz * 0.32f, 0.54f, 0xDD22D3EE);
-                drawOrientedBar(pose, vc, boothX + px * glowOff, 1.05f, boothZ + pz * glowOff, px * 0.016f, pz * 0.016f, bx * 0.32f, bz * 0.32f, 0.54f, 0xDD22D3EE);
-            }
+            float portalX = 0.5f + bx * 1.98f;
+            float portalZ = 0.5f + bz * 1.98f;
+            int archColor = active ? 0xEE22D3EE : 0xAA0EA5E9;
+            drawOrientedBar(pose, vc, portalX - px * 0.62f, 1.12f, portalZ - pz * 0.62f, px * 0.032f, pz * 0.032f, bx * 0.032f, bz * 0.032f, 0.86f, archColor);
+            drawOrientedBar(pose, vc, portalX + px * 0.62f, 1.12f, portalZ + pz * 0.62f, px * 0.032f, pz * 0.032f, bx * 0.032f, bz * 0.032f, 0.86f, archColor);
+            drawOrientedBar(pose, vc, portalX, 1.96f, portalZ, px * 0.65f, pz * 0.65f, bx * 0.032f, bz * 0.032f, 0.032f, archColor);
 
-            if (state.stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING) {
+            int emitterColor = active ? 0xEE38BDF8 : 0x990EA5E9;
+            drawOrientedBar(pose, vc, boothX, 1.96f, boothZ, px * 0.24f, pz * 0.24f, bx * 0.24f, bz * 0.24f, 0.055f, 0xEE0F172A);
+            drawOrientedBar(pose, vc, boothX, 1.90f, boothZ, px * 0.16f, pz * 0.16f, bx * 0.16f, bz * 0.16f, 0.025f, emitterColor);
+
+            float sq = state.squeezeProgress;
+            float wallOff = 0.92f;
+            float plateOff = 0.80f - 0.56f * sq;
+            float lx = boothX - px * plateOff;
+            float lz = boothZ - pz * plateOff;
+            float rx = boothX + px * plateOff;
+            float rz = boothZ + pz * plateOff;
+            float lWallX = boothX - px * wallOff;
+            float lWallZ = boothZ - pz * wallOff;
+            float rWallX = boothX + px * wallOff;
+            float rWallZ = boothZ + pz * wallOff;
+            drawOrientedBar(pose, vc, lWallX, 1.05f, lWallZ, px * 0.07f, pz * 0.07f, bx * 0.22f, bz * 0.22f, 0.42f, 0xFF0F172A);
+            drawOrientedBar(pose, vc, rWallX, 1.05f, rWallZ, px * 0.07f, pz * 0.07f, bx * 0.22f, bz * 0.22f, 0.42f, 0xFF0F172A);
+            drawBeam(pose, vc, lWallX, 0.72f, lWallZ, lx, 0.72f, lz, 0.055f, 0xFF64748B);
+            drawBeam(pose, vc, lWallX, 1.38f, lWallZ, lx, 1.38f, lz, 0.055f, 0xFF64748B);
+            drawBeam(pose, vc, rWallX, 0.72f, rWallZ, rx, 0.72f, rz, 0.055f, 0xFF64748B);
+            drawBeam(pose, vc, rWallX, 1.38f, rWallZ, rx, 1.38f, rz, 0.055f, 0xFF64748B);
+            drawOrientedBar(pose, vc, lx, 1.05f, lz, px * 0.055f, pz * 0.055f, bx * 0.36f, bz * 0.36f, 0.62f, 0xEE1E293B);
+            drawOrientedBar(pose, vc, rx, 1.05f, rz, px * 0.055f, pz * 0.055f, bx * 0.36f, bz * 0.36f, 0.62f, 0xEE1E293B);
+            float glowOff = Math.max(0.18f, plateOff - 0.055f);
+            int plateGlow = sq > 0.01f ? 0xEE22D3EE : 0x770EA5E9;
+            drawOrientedBar(pose, vc, boothX - px * glowOff, 1.05f, boothZ - pz * glowOff, px * 0.016f, pz * 0.016f, bx * 0.32f, bz * 0.32f, 0.54f, plateGlow);
+            drawOrientedBar(pose, vc, boothX + px * glowOff, 1.05f, boothZ + pz * glowOff, px * 0.016f, pz * 0.016f, bx * 0.32f, bz * 0.32f, 0.54f, plateGlow);
+
+            if (state.stage == BioConveyorControllerBlockEntity.STAGE_BEAM) {
+                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.055f, 0x6622D3EE);
+                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.024f, 0xCCECFEFF);
+            } else if (state.stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING) {
                 float scanY = 0.30f + 1.55f * (0.5f + 0.5f * (float) Math.sin(now * 0.008));
                 int fieldArgb = (state.accentColor & 0x00FFFFFF) | 0x38000000;
                 int ringArgb = 0xCC67E8F9;
-                drawBeam(pose, vc, boothX, 1.98f, boothZ, boothX, 0.26f, boothZ, 0.11f, 0x7722D3EE);
-                drawBeam(pose, vc, boothX, 1.98f, boothZ, boothX, 0.26f, boothZ, 0.045f, 0xEEECFEFF);
-                drawBox(pose, vc, boothX - 0.44f, 0.26f, boothZ - 0.44f, boothX + 0.44f, 1.96f, boothZ + 0.44f, fieldArgb);
+                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.12f, 0x8810B981);
+                drawBeam(pose, vc, boothX, 1.90f, boothZ, boothX, 0.26f, boothZ, 0.052f, 0xEEECFEFF);
+                drawBox(pose, vc, boothX - 0.44f, 0.26f, boothZ - 0.44f, boothX + 0.44f, 1.90f, boothZ + 0.44f, fieldArgb);
                 drawBox(pose, vc, boothX - 0.46f, scanY - 0.035f, boothZ - 0.46f, boothX + 0.46f, scanY + 0.035f, boothZ + 0.46f, ringArgb);
             }
         });
