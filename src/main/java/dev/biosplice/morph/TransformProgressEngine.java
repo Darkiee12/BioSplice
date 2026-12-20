@@ -1,6 +1,7 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.type.UnitInterval;
 
 public final class TransformProgressEngine {
     public static final float LOCK_BASE_TICKS = 90.0f;
@@ -10,19 +11,11 @@ public final class TransformProgressEngine {
     public static final float HEAD_BASE_TICKS = 120.0f;
     public static final float FINALIZE_BASE_TICKS = 100.0f;
 
-    private TransformStage stage = TransformStage.LOCKING;
-    private float lockingProgress = 0.0f;
-    private float scaleProgress = 0.0f;
-    private float limbsProgress = 0.0f;
-    private float torsoProgress = 0.0f;
-    private float headProgress = 0.0f;
-    private float finalizeProgress = 0.0f;
+    private TransformProgress state = new TransformProgress.Locking(UnitInterval.ZERO);
     private int elapsedTicks = 0;
-    private boolean timedOut = false;
-    private boolean completed = false;
 
     public void tick(BioSpliceConfig config) {
-        if (completed) {
+        if (state.isCompleted()) {
             return;
         }
         BioSpliceConfig cfg = config != null ? config : new BioSpliceConfig();
@@ -30,75 +23,59 @@ public final class TransformProgressEngine {
 
         int safetyCap = Math.max(200, cfg.safetyTimeoutTicks());
         int timeoutTrigger = Math.max(1, safetyCap - (int) FINALIZE_BASE_TICKS - 1);
-        if (elapsedTicks >= timeoutTrigger && stage != TransformStage.FINALIZE) {
-            timedOut = true;
-            lockingProgress = 1.0f;
-            scaleProgress = 1.0f;
-            limbsProgress = 1.0f;
-            torsoProgress = 1.0f;
-            headProgress = 1.0f;
-            stage = TransformStage.FINALIZE;
+        if (elapsedTicks >= timeoutTrigger && state.stage() != TransformStage.FINALIZE) {
+            state = new TransformProgress.Finalizing(UnitInterval.ZERO, true);
             return;
         }
         if (elapsedTicks >= safetyCap) {
-            timedOut = true;
-            lockingProgress = 1.0f;
-            scaleProgress = 1.0f;
-            limbsProgress = 1.0f;
-            torsoProgress = 1.0f;
-            headProgress = 1.0f;
-            finalizeProgress = 1.0f;
-            stage = TransformStage.FINALIZE;
-            completed = true;
+            state = new TransformProgress.Completed(true);
             return;
         }
 
-        switch (stage) {
-            case IDLE -> {
-                stage = TransformStage.LOCKING;
+        state = switch (state) {
+            case TransformProgress.Idle i -> new TransformProgress.Locking(UnitInterval.ZERO);
+            case TransformProgress.Locking l -> {
+                float next = Math.min(1.0f, l.progress().value() + (1.0f / LOCK_BASE_TICKS));
+                yield next >= 1.0f
+                        ? new TransformProgress.Scaling(UnitInterval.ZERO)
+                        : new TransformProgress.Locking(UnitInterval.ofClamped(next));
             }
-            case LOCKING -> {
-                lockingProgress = Math.min(1.0f, lockingProgress + (1.0f / LOCK_BASE_TICKS));
-                if (lockingProgress >= 1.0f) {
-                    stage = TransformStage.SCALE;
-                }
-            }
-            case SCALE -> {
+            case TransformProgress.Scaling s -> {
                 float step = (1.0f / SCALE_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.scaleStageSpeed);
-                scaleProgress = Math.min(1.0f, scaleProgress + step);
-                if (scaleProgress >= 1.0f) {
-                    stage = TransformStage.LIMBS;
-                }
+                float next = Math.min(1.0f, s.progress().value() + step);
+                yield next >= 1.0f
+                        ? new TransformProgress.InfusingLimbs(UnitInterval.ZERO)
+                        : new TransformProgress.Scaling(UnitInterval.ofClamped(next));
             }
-            case LIMBS -> {
+            case TransformProgress.InfusingLimbs l -> {
                 float step = (1.0f / LIMBS_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.limbsStageSpeed);
-                limbsProgress = Math.min(1.0f, limbsProgress + step);
-                if (limbsProgress >= 1.0f) {
-                    stage = TransformStage.TORSO;
-                }
+                float next = Math.min(1.0f, l.progress().value() + step);
+                yield next >= 1.0f
+                        ? new TransformProgress.InfusingTorso(UnitInterval.ZERO)
+                        : new TransformProgress.InfusingLimbs(UnitInterval.ofClamped(next));
             }
-            case TORSO -> {
+            case TransformProgress.InfusingTorso t -> {
                 float step = (1.0f / TORSO_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.torsoStageSpeed);
-                torsoProgress = Math.min(1.0f, torsoProgress + step);
-                if (torsoProgress >= 1.0f) {
-                    stage = TransformStage.HEAD;
-                }
+                float next = Math.min(1.0f, t.progress().value() + step);
+                yield next >= 1.0f
+                        ? new TransformProgress.RemappingHead(UnitInterval.ZERO)
+                        : new TransformProgress.InfusingTorso(UnitInterval.ofClamped(next));
             }
-            case HEAD -> {
+            case TransformProgress.RemappingHead h -> {
                 float step = (1.0f / HEAD_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.headStageSpeed);
-                headProgress = Math.min(1.0f, headProgress + step);
-                if (headProgress >= 1.0f) {
-                    stage = TransformStage.FINALIZE;
-                }
+                float next = Math.min(1.0f, h.progress().value() + step);
+                yield next >= 1.0f
+                        ? new TransformProgress.Finalizing(UnitInterval.ZERO, false)
+                        : new TransformProgress.RemappingHead(UnitInterval.ofClamped(next));
             }
-            case FINALIZE -> {
-                finalizeProgress = Math.min(1.0f, finalizeProgress + (1.0f / FINALIZE_BASE_TICKS));
-                if (finalizeProgress >= 0.9999f) {
-                    finalizeProgress = 1.0f;
-                    completed = true;
-                }
+            case TransformProgress.Finalizing f -> {
+                float next = Math.min(1.0f, f.progress().value() + (1.0f / FINALIZE_BASE_TICKS));
+                yield next >= 0.9999f
+                        ? new TransformProgress.Completed(f.timedOut())
+                        : new TransformProgress.Finalizing(UnitInterval.ofClamped(next), f.timedOut());
             }
-        }
+            case TransformProgress.Completed c -> c;
+        };
     }
 
     public int estimatedScaleDurationTicks(BioSpliceConfig config) {
@@ -106,40 +83,22 @@ public final class TransformProgressEngine {
         return Math.max(10, Math.round(SCALE_BASE_TICKS / clampSpeed(cfg.overallSpeedMultiplier * cfg.scaleStageSpeed)));
     }
 
-    public MorphPhase toMorphPhase() {
-        return switch (stage) {
-            case IDLE -> MorphPhase.IDLE;
-            case LOCKING -> MorphPhase.LOCKING;
-            case SCALE -> MorphPhase.INJECTING;
-            case LIMBS, TORSO, HEAD -> MorphPhase.PARTIAL_MORPH;
-            case FINALIZE -> finalizeProgress < 0.45f ? MorphPhase.NEURAL_LOCK : MorphPhase.STABILIZING;
-        };
-    }
+    public TransformProgress state() { return state; }
+    public MorphPhase toMorphPhase() { return state.toMorphPhase(); }
+    public float overallProgress() { return state.overall().value(); }
+    public float skinSpreadProgress() { return state.skinSpread().value(); }
+    public StageProgresses toStageProgresses() { return state.toStageProgresses(); }
 
-    public float overallProgress() {
-        float raw = 0.08f * lockingProgress
-                + 0.16f * scaleProgress
-                + 0.24f * limbsProgress
-                + 0.22f * torsoProgress
-                + 0.20f * headProgress
-                + 0.10f * finalizeProgress;
-        return Math.max(0.0f, Math.min(1.0f, raw));
-    }
-
-    public float skinSpreadProgress() {
-        return Math.max(0.0f, Math.min(1.0f, (limbsProgress + torsoProgress + headProgress) / 3.0f));
-    }
-
-    public TransformStage stage() { return stage; }
-    public float lockingProgress() { return lockingProgress; }
-    public float scaleProgress() { return scaleProgress; }
-    public float limbsProgress() { return limbsProgress; }
-    public float torsoProgress() { return torsoProgress; }
-    public float headProgress() { return headProgress; }
-    public float finalizeProgress() { return finalizeProgress; }
+    public TransformStage stage() { return state.stage(); }
+    public float lockingProgress() { return state.locking().value(); }
+    public float scaleProgress() { return state.scale().value(); }
+    public float limbsProgress() { return state.limbs().value(); }
+    public float torsoProgress() { return state.torso().value(); }
+    public float headProgress() { return state.head().value(); }
+    public float finalizeProgress() { return state.finalizeStage().value(); }
     public int elapsedTicks() { return elapsedTicks; }
-    public boolean isTimedOut() { return timedOut; }
-    public boolean isCompleted() { return completed; }
+    public boolean isTimedOut() { return state.isTimedOut(); }
+    public boolean isCompleted() { return state.isCompleted(); }
 
     private static float clampSpeed(double speed) {
         if (Double.isNaN(speed)) {

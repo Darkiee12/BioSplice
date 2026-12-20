@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.type.RenderOpacity;
 import net.minecraft.client.Minecraft;
@@ -193,18 +194,16 @@ public final class ClientMobModelMorpher {
             boolean isBaby,
             String variant,
             float babyScaleProgress,
-            float limbsProgress,
-            float torsoProgress,
-            float headProgress
+            BodySwapPlan swapPlan
     ) {
-        float limbsSwap = MorphProportionMath.swapFactor(limbsProgress);
-        float torsoSwap = MorphProportionMath.swapFactor(torsoProgress);
-        float headSwap = MorphProportionMath.swapFactor(headProgress);
-        float tailGrowth = MorphProportionMath.tailGrowthVisibleFrac(torsoProgress);
-        float headAppendageGrowth = MorphProportionMath.headAppendageGrowthVisibleFrac(headProgress);
-        if (limbsSwap <= 0.02f && torsoSwap <= 0.02f && headSwap <= 0.02f && tailGrowth <= 0.02f && headAppendageGrowth <= 0.02f) {
+        if (swapPlan == null || !swapPlan.hasAnyTargetSwap()) {
             return;
         }
+        float limbsSwap = swapPlan.targetLimbsSwapFactor();
+        float torsoSwap = swapPlan.torso().targetSwapFactor();
+        float headSwap = swapPlan.head().targetSwapFactor();
+        float tailGrowth = swapPlan.tailGrowth().value();
+        float headAppendageGrowth = swapPlan.headAppendageGrowth().value();
         MorphProportionMath.TargetProportions props = getProportions(mobIdStr, isBaby, variant);
         if (!props.valid()) {
             return;

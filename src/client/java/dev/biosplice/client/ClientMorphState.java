@@ -4,9 +4,12 @@ import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.RigAnatomy;
+import dev.biosplice.morph.StageProgresses;
 import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.network.BloodExtractorStatePayload;
@@ -804,32 +807,46 @@ public final class ClientMorphState {
         return 0.0f;
     }
 
+    public static StageProgresses stageProgresses() {
+        PlayerMorphState st = current();
+        return StageProgresses.ofClamped(
+                st.scaleProgress,
+                st.limbsProgress,
+                st.torsoProgress,
+                st.headProgress,
+                st.overallProgress
+        );
+    }
+
+    public static RigAnatomy targetAnatomy() {
+        if (!isTransforming()) {
+            return RigAnatomy.STANDARD_BIPED;
+        }
+        String path = mobPath();
+        boolean forceLimbless = "slime".equals(path) || "magma_cube".equals(path);
+        boolean wingedHint = WINGED_MOBS.contains(path);
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
+        return RigAnatomy.classify(props, isQuadrupedTarget(), wingedHint, forceLimbless);
+    }
+
+    public static BodySwapPlan bodySwapPlan() {
+        if (!isTransforming()) {
+            return BodySwapPlan.INTACT;
+        }
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
+        return BodySwapPlan.evaluate(props, targetAnatomy(), stageProgresses());
+    }
+
     public static boolean isLimblessTarget() {
-        return isArmlessTarget() && isLeglessTarget();
+        return targetAnatomy().isLimbless();
     }
 
     public static boolean isArmlessTarget() {
-        if (!isTransforming()) {
-            return false;
-        }
-        String path = mobPath();
-        if ("slime".equals(path) || "magma_cube".equals(path)) {
-            return true;
-        }
-        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
-        return props.isArmless(isQuadrupedTarget());
+        return targetAnatomy().isArmless();
     }
 
     public static boolean isLeglessTarget() {
-        if (!isTransforming()) {
-            return false;
-        }
-        String path = mobPath();
-        if ("slime".equals(path) || "magma_cube".equals(path)) {
-            return true;
-        }
-        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
-        return props.isLegless();
+        return targetAnatomy().isLegless();
     }
 
     public static Identifier dissolveTexture() {

@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.biosplice.block.RestraintArmBlock;
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.RestraintRigKinematics;
@@ -72,15 +73,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             );
             boolean pulsesEnabled = BioSpliceConfig.get().enableLiquidPulses;
 
-            boolean armlessTarget = ClientMorphState.isArmlessTarget();
-            boolean leglessTarget = ClientMorphState.isLeglessTarget();
+            BodySwapPlan swapPlan = ClientMorphState.bodySwapPlan();
             float limbsPNow = ClientMorphState.limbsProgress();
-            boolean wipingArms = armlessTarget && limbsPNow > 0.08f;
-            boolean wipingLegs = leglessTarget && limbsPNow > 0.08f;
-            float armAbsorbVis = wipingArms ? MorphProportionMath.limbAbsorbVisibleFrac(limbsPNow) : 1.0f;
-            float legAbsorbVis = wipingLegs ? MorphProportionMath.limbAbsorbVisibleFrac(limbsPNow) : 1.0f;
-            float armCuffRetract = wipingArms ? MorphProportionMath.limbAbsorbCuffRetract(limbsPNow) : 1.0f;
-            float legCuffRetract = wipingLegs ? MorphProportionMath.limbAbsorbCuffRetract(limbsPNow) : 1.0f;
+            boolean wipingArms = swapPlan.arms().isAbsorbing();
+            boolean wipingLegs = swapPlan.legs().isAbsorbing();
+            float armCuffRetract = swapPlan.arms().cuffRetractFactor();
+            float legCuffRetract = swapPlan.legs().cuffRetractFactor();
 
             if (ClientMorphState.isTransforming()) {
                 PlayerModel pm = getParentModel();
@@ -131,13 +129,15 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 }
                 if ((wipingArms || wipingLegs) && state.skin != null && state.skin.body() != null) {
                     Identifier playerSkinTex = state.skin.body().texturePath();
-                    if (wipingArms && armAbsorbVis > 0.01f) {
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armAbsorbVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armAbsorbVis, liquidPalette[0]);
+                    if (swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing armAbsorb && armAbsorb.visibleFraction().value() > 0.01f) {
+                        float armVis = armAbsorb.visibleFraction().value();
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armVis, liquidPalette[0]);
                     }
-                    if (wipingLegs && legAbsorbVis > 0.01f) {
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legAbsorbVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legAbsorbVis, liquidPalette[0]);
+                    if (swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbing legAbsorb && legAbsorb.visibleFraction().value() > 0.01f) {
+                        float legVis = legAbsorb.visibleFraction().value();
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legVis, liquidPalette[0]);
                     }
                 }
             }
@@ -145,7 +145,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             MorphPhase curPhase = ClientMorphState.phase();
             boolean curRestrained = ClientMorphState.isRestrained();
             boolean curTargetBaby = ClientMorphState.targetBaby();
-            boolean curQuadruped = ClientMorphState.isQuadrupedTarget();
+            boolean curQuadruped = swapPlan.anatomy().isQuadruped();
             double curHelmetY = ClientMorphState.helmetY();
             float anatomy = ClientMorphState.anatomyGrowthProgress();
             float spineP = ClientMorphState.spineTiltProgress();
@@ -170,8 +170,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             boolean hasSpineTilt = curQuadruped && spineP > 0.02f;
             Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
             PlayerModel pm = getParentModel();
-            float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.52f, armAbsorbVis) : 0.52f;
-            float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.62f, legAbsorbVis) : 0.62f;
+            float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.52f, swapPlan.arms().absorbVisibleFraction()) : 0.52f;
+            float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.62f, swapPlan.legs().absorbVisibleFraction()) : 0.62f;
             float[] headPos = transformModelPartPoint(pm.head, 0.0f, -0.25f, 0.0f, modelToUpright);
             float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
@@ -199,11 +199,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             }
 
             if (ClientMorphState.isTransforming()) {
-                float swapLimbsP = MorphProportionMath.effectiveLimbSwapProgress(
-                        ClientMorphState.limbsProgress(),
-                        ClientMorphState.torsoProgress(),
-                        curQuadruped
-                );
                 ClientMobModelMorpher.submitSwappedMobParts(
                         collector,
                         poseStack,
@@ -212,9 +207,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         curTargetBaby,
                         ClientMorphState.targetVariant(),
                         babyP,
-                        swapLimbsP,
-                        ClientMorphState.torsoProgress(),
-                        ClientMorphState.headProgress()
+                        swapPlan
                 );
             }
 

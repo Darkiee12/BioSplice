@@ -3,6 +3,7 @@ package dev.biosplice.client.mixin;
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.TransformStage;
@@ -134,14 +135,14 @@ public abstract class PlayerModelMixin {
                 : 0.0f;
 
         String mob = ClientMorphState.mobPath();
+        BodySwapPlan swapPlan = ClientMorphState.bodySwapPlan();
         MorphProportionMath.TargetProportions targetProps = ClientMorphState.isTransforming()
                 ? ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant())
                 : MorphProportionMath.TargetProportions.IDENTITY;
         if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
             float torsoP = ClientMorphState.torsoProgress();
-            float headP = ClientMorphState.headProgress();
-            boolean isQuadTarget = ClientMorphState.isQuadrupedTarget();
+            boolean isQuadTarget = swapPlan.anatomy().isQuadruped();
             if (limbsP > 0.01f) {
                 if (targetProps.hasArmOrWingParts()) {
                     float ax = MorphProportionMath.lerpScale(targetProps.armX(), limbsP);
@@ -189,35 +190,35 @@ public abstract class PlayerModelMixin {
                 self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoP);
                 self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoP);
             }
-            float headScaleP = MorphProportionMath.headScaleProgress(torsoP, headP, targetProps.hasSwappableTorso());
+            float headScaleP = swapPlan.headScaleProgress().value();
             if (headScaleP > 0.01f && targetProps.hasHeadParts()) {
                 self.head.xScale = MorphProportionMath.lerpScale(targetProps.headX(), headScaleP);
                 self.head.yScale = MorphProportionMath.lerpScale(targetProps.headY(), headScaleP);
                 self.head.zScale = MorphProportionMath.lerpScale(targetProps.headZ(), headScaleP);
             }
-            float limbSwapP = MorphProportionMath.effectiveLimbSwapProgress(limbsP, torsoP, isQuadTarget);
-            boolean hideSwappedLimbs = MorphProportionMath.shouldHidePlayerRegion(limbSwapP, targetProps.hasSwappableLimbs());
-            if (hideSwappedLimbs || (targetProps.isArmless(isQuadTarget) && limbsP > 0.08f)) {
-                self.rightArm.visible = false;
-                self.leftArm.visible = false;
-                self.rightSleeve.visible = false;
-                self.leftSleeve.visible = false;
-            }
-            if (hideSwappedLimbs || (targetProps.isLegless() && limbsP > 0.08f)) {
-                self.rightLeg.visible = false;
-                self.leftLeg.visible = false;
-                self.rightPants.visible = false;
-                self.leftPants.visible = false;
-            }
-            if (MorphProportionMath.shouldHidePlayerRegion(torsoP, targetProps.hasSwappableTorso())) {
-                self.body.visible = false;
-                self.jacket.visible = false;
-            }
-            if (MorphProportionMath.shouldHidePlayerRegion(headP, targetProps.hasSwappableHead())) {
-                self.head.visible = false;
-                self.hat.visible = false;
-            }
-        } else if ("enderman".equals(mob) && g > 0.02f) {
+        }
+        if (swapPlan.hidePlayerArms()) {
+            self.rightArm.visible = false;
+            self.leftArm.visible = false;
+            self.rightSleeve.visible = false;
+            self.leftSleeve.visible = false;
+        }
+        if (swapPlan.hidePlayerLegs()) {
+            self.rightLeg.visible = false;
+            self.leftLeg.visible = false;
+            self.rightPants.visible = false;
+            self.leftPants.visible = false;
+        }
+        if (swapPlan.hidePlayerTorso()) {
+            self.body.visible = false;
+            self.jacket.visible = false;
+        }
+        if (swapPlan.hidePlayerHead()) {
+            self.head.visible = false;
+            self.hat.visible = false;
+        }
+        if (!targetProps.valid()) {
+            if ("enderman".equals(mob) && g > 0.02f) {
             float thin = 1.0f - 0.38f * g;
             float tall = 1.0f + 0.72f * g;
             self.rightArm.xScale = thin;
@@ -342,18 +343,9 @@ public abstract class PlayerModelMixin {
             self.head.yScale = headShrink;
             self.head.zScale = headShrink;
             self.head.y += 14.0f * g;
-            if (ClientMorphState.limbsProgress() > 0.08f) {
-                self.rightArm.visible = false;
-                self.leftArm.visible = false;
-                self.rightLeg.visible = false;
-                self.leftLeg.visible = false;
-                self.rightSleeve.visible = false;
-                self.leftSleeve.visible = false;
-                self.rightPants.visible = false;
-                self.leftPants.visible = false;
-            }
             if (g >= 0.74f) {
                 self.body.visible = false;
+            }
             }
         }
 

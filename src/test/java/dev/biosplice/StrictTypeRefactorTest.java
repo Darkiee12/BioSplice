@@ -4,9 +4,15 @@ import dev.biosplice.block.BioLinkStatus;
 import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.block.FusionStage;
 import dev.biosplice.block.PodStatus;
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.DnaLifeStage;
+import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.RigAnatomy;
 import dev.biosplice.morph.StageProgresses;
+import dev.biosplice.morph.TransformProgress;
+import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.type.IndexedState;
 import dev.biosplice.type.Purity;
@@ -194,6 +200,108 @@ class StrictTypeRefactorTest {
         assertEquals(0.5f, p.torso().value(), 1e-5f);
         assertEquals(0.75f, p.head().value(), 1e-5f);
         assertEquals(1.0f, p.overall().value());
+    }
+
+    @Test
+    void transformProgressEnforcesMonotonicStageInvariants() {
+        TransformProgress torsoMid = new TransformProgress.InfusingTorso(new UnitInterval(0.5f));
+        assertEquals(TransformStage.TORSO, torsoMid.stage());
+        assertEquals(MorphPhase.PARTIAL_MORPH, torsoMid.toMorphPhase());
+        assertEquals(1.0f, torsoMid.locking().value());
+        assertEquals(1.0f, torsoMid.scale().value());
+        assertEquals(1.0f, torsoMid.limbs().value());
+        assertEquals(0.5f, torsoMid.torso().value(), 1e-5f);
+        assertEquals(0.0f, torsoMid.head().value());
+        assertEquals(0.0f, torsoMid.finalizeStage().value());
+        assertFalse(torsoMid.isCompleted());
+        assertFalse(torsoMid.isTimedOut());
+
+        TransformProgressEngine engine = new TransformProgressEngine();
+        BioSpliceConfig cfg = new BioSpliceConfig();
+        for (int i = 0; i < 800 && !engine.isCompleted(); i++) {
+            engine.tick(cfg);
+            TransformProgress s = engine.state();
+            if (s instanceof TransformProgress.InfusingTorso) {
+                assertEquals(1.0f, engine.limbsProgress());
+                assertEquals(0.0f, engine.headProgress());
+            } else if (s instanceof TransformProgress.RemappingHead) {
+                assertEquals(1.0f, engine.torsoProgress());
+                assertEquals(0.0f, engine.finalizeProgress());
+            }
+        }
+        assertTrue(engine.isCompleted());
+        assertFalse(engine.isTimedOut());
+        assertEquals(1.0f, engine.overallProgress(), 1e-5f);
+        assertInstanceOf(TransformProgress.Completed.class, engine.state());
+    }
+
+    @Test
+    void rigAnatomyAndBodySwapPlanPreventLimbAndTorsoDesyncs() {
+        MorphProportionMath.TargetProportions allayProps = new MorphProportionMath.TargetProportions(
+                true,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.5f, 1.0f,
+                0.0f, 0.2f, 0.0f,
+                true, true, true, false, false, false, false
+        );
+        RigAnatomy allayAnatomy = RigAnatomy.classify(allayProps, false, true, false);
+        assertInstanceOf(RigAnatomy.Legless.class, allayAnatomy);
+        assertTrue(allayAnatomy.isLegless());
+        assertFalse(allayAnatomy.isArmless());
+
+        BodySwapPlan allayPlan = BodySwapPlan.evaluate(
+                allayProps,
+                allayAnatomy,
+                StageProgresses.ofClamped(1.0f, 0.5f, 0.0f, 0.0f, 0.4f)
+        );
+        assertInstanceOf(BodySwapPlan.LimbState.Absorbing.class, allayPlan.legs());
+        assertTrue(allayPlan.hidePlayerLegs());
+        assertFalse(allayPlan.arms().isAbsorbing());
+
+        RigAnatomy slimeAnatomy = RigAnatomy.classify(MorphProportionMath.TargetProportions.IDENTITY, false, false, true);
+        assertInstanceOf(RigAnatomy.Limbless.class, slimeAnatomy);
+        BodySwapPlan slimePlan = BodySwapPlan.evaluate(
+                MorphProportionMath.TargetProportions.IDENTITY,
+                slimeAnatomy,
+                StageProgresses.ofClamped(1.0f, 0.4f, 0.0f, 0.0f, 0.35f)
+        );
+        assertInstanceOf(BodySwapPlan.LimbState.Absorbing.class, slimePlan.arms());
+        assertInstanceOf(BodySwapPlan.LimbState.Absorbing.class, slimePlan.legs());
+        assertTrue(slimePlan.hidePlayerArms());
+        assertTrue(slimePlan.hidePlayerLegs());
+
+        MorphProportionMath.TargetProportions giraffeProps = new MorphProportionMath.TargetProportions(
+                true,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.5f, 3.0f,
+                0.0f, -1.2f, -0.5f,
+                true, true, false, true, true, true, true
+        );
+        RigAnatomy giraffeAnatomy = RigAnatomy.classify(giraffeProps, true, false, false);
+        assertInstanceOf(RigAnatomy.Quadruped.class, giraffeAnatomy);
+        BodySwapPlan giraffeLimbsOnly = BodySwapPlan.evaluate(
+                giraffeProps,
+                giraffeAnatomy,
+                StageProgresses.ofClamped(1.0f, 0.9f, 0.0f, 0.0f, 0.45f)
+        );
+        assertEquals(0.0f, giraffeLimbsOnly.effectiveLimbSwap().value(), 1e-5f);
+        assertFalse(giraffeLimbsOnly.hidePlayerArms());
+        assertFalse(giraffeLimbsOnly.hidePlayerLegs());
+
+        BodySwapPlan giraffeHeadStage = BodySwapPlan.evaluate(
+                giraffeProps,
+                giraffeAnatomy,
+                StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 0.85f, 0.9f)
+        );
+        assertInstanceOf(BodySwapPlan.RegionState.Replaced.class, giraffeHeadStage.torso());
+        assertTrue(giraffeHeadStage.hidePlayerTorso());
+        assertTrue(giraffeHeadStage.hidePlayerHead());
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {
