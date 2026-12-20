@@ -83,6 +83,9 @@ import dev.biosplice.menu.CreativePodControllerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.identity.PlayerDisguiseManager;
+import dev.biosplice.network.AvatarMorphSyncPayload;
+import dev.biosplice.network.AvatarRigProbeRequestPayload;
+import dev.biosplice.network.AvatarRigReportPayload;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.BloodExtractorTogglePayload;
 import dev.biosplice.network.CloneVatActionPayload;
@@ -410,6 +413,8 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(LocalSkinSyncPayload.TYPE, LocalSkinSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(GlobalBioLinkStatusPayload.TYPE, GlobalBioLinkStatusPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(MountSteerApplyPayload.TYPE, MountSteerApplyPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AvatarRigProbeRequestPayload.TYPE, AvatarRigProbeRequestPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AvatarMorphSyncPayload.TYPE, AvatarMorphSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BloodExtractorTogglePayload.TYPE, BloodExtractorTogglePayload.STREAM_CODEC);
@@ -420,6 +425,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.serverboundPlay().register(CloneVatActionPayload.TYPE, CloneVatActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(MountSteerInputPayload.TYPE, MountSteerInputPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BlueprintInstantBuildPayload.TYPE, BlueprintInstantBuildPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(AvatarRigReportPayload.TYPE, AvatarRigReportPayload.STREAM_CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
@@ -536,6 +542,17 @@ public final class BioSpliceRegistries {
                         LabBlueprintCatalog.placeInWorld(sl, player, payload.blueprintId(), payload.variantIndex(), payload.origin(), payload.facing());
                     }
                 }));
+
+        ServerPlayNetworking.registerGlobalReceiver(AvatarRigReportPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    dev.biosplice.morph.MorphManager.handleAvatarRigReport(player, payload);
+                })
+        );
+
         ServerPlayNetworking.registerGlobalReceiver(UseMobAbilityPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
                     var player = context.player();

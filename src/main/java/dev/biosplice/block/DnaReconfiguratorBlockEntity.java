@@ -235,6 +235,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
             case MOJANG -> startMojangLookup(player, payload.input(), cleanSubject);
             case URL -> startUrlLookup(player, payload.input(), cleanSubject, payload.slim());
             case LOCAL -> startLocalSynthesis(player, payload.pngBytes(), cleanSubject, payload.slim());
+            case AVATAR -> sendStatus(player, false, "Use Bio-Replicator for Avatar synthesis.", "", "", false);
         }
     }
 

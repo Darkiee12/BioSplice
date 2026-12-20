@@ -1,6 +1,11 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.domain.avatar.BodyRegion;
+import dev.biosplice.domain.avatar.PartRegionMask;
+import dev.biosplice.domain.rig.RigExecutionPolicy;
+import dev.biosplice.domain.target.MorphTarget;
+import dev.biosplice.network.AvatarMorphSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
 import dev.biosplice.type.Purity;
@@ -12,17 +17,119 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Optional;
+
 final class MorphNetworkSync {
     private MorphNetworkSync() {}
 
     static void sync(ServerPlayer player, MorphSession session) {
         Vec3 c = session.podBinding.centerOr(player.position());
         broadcastPlayerMorph(player, c, buildPayload(player, session, c));
+        if (session.isCustomAvatar() && session.activeAvatarPolicy != null && session.activeTxId != null) {
+            broadcastAvatarSync(player, c, buildAvatarPayload(player, session));
+        }
     }
 
     static void syncToWatcher(ServerPlayer watcher, ServerPlayer subject, MorphSession session) {
         Vec3 c = session.podBinding.centerOr(subject.position());
         ServerPlayNetworking.send(watcher, buildPayload(subject, session, c));
+        if (session.isCustomAvatar() && session.activeAvatarPolicy != null && session.activeTxId != null) {
+            ServerPlayNetworking.send(watcher, buildAvatarPayload(subject, session));
+        }
+    }
+
+    static void syncAvatarIdle(ServerPlayer player) {
+        AvatarMorphSyncPayload payload = AvatarMorphSyncPayload.idle(player.getId());
+        broadcastAvatarSync(player, player.position(), payload);
+    }
+
+    static void syncAvatarIdleToWatchers(ServerPlayer player) {
+        AvatarMorphSyncPayload payload = AvatarMorphSyncPayload.idle(player.getId());
+        Vec3 center = player.position();
+        if (player.level() instanceof ServerLevel sl) {
+            for (ServerPlayer watcher : sl.players()) {
+                if (watcher != player && watcher.distanceToSqr(center.x, center.y, center.z) <= 96.0 * 96.0) {
+                    ServerPlayNetworking.send(watcher, payload);
+                }
+            }
+        }
+    }
+
+    private static AvatarMorphSyncPayload buildAvatarPayload(ServerPlayer player, MorphSession session) {
+        MorphTarget.CustomAvatar custom = (MorphTarget.CustomAvatar) session.target;
+        RigExecutionPolicy policy = session.activeAvatarPolicy;
+        RigExecutionPolicy.AvatarStageKind stageKind = resolveAvatarStageKind(session, policy);
+        UnitInterval stageProgress = UnitInterval.ofClamped(session.progress.overallProgress());
+        PartRegionMask hiddenMask = computeHiddenVanillaMask(session, policy, stageKind);
+        return new AvatarMorphSyncPayload(
+                player.getId(),
+                true,
+                Optional.of(session.activeTxId),
+                Optional.of(custom.avatarRef()),
+                session.phase,
+                policy.handoffMode(),
+                stageKind,
+                stageProgress,
+                hiddenMask,
+                custom.requestedScale()
+        );
+    }
+
+    private static RigExecutionPolicy.AvatarStageKind resolveAvatarStageKind(MorphSession session, RigExecutionPolicy policy) {
+        if (session.phase == MorphPhase.MORPHED || session.progress.isCompleted()) {
+            return RigExecutionPolicy.AvatarStageKind.COMPLETE;
+        }
+        TransformStage stage = session.progress.stage();
+        return switch (policy.handoffMode()) {
+            case PER_REGION_MIMIC_SWAP -> switch (stage) {
+                case SCALE -> RigExecutionPolicy.AvatarStageKind.SCALE_ADJUST;
+                case FINALIZE -> RigExecutionPolicy.AvatarStageKind.COMPLETE;
+                default -> RigExecutionPolicy.AvatarStageKind.MAPPED_LIMB_SWAP;
+            };
+            case HYBRID_MAPPED_THEN_ATOMIC_CORE -> switch (stage) {
+                case SCALE -> RigExecutionPolicy.AvatarStageKind.SCALE_ADJUST;
+                case FINALIZE -> RigExecutionPolicy.AvatarStageKind.UNMAPPED_CORE_MERGE;
+                default -> RigExecutionPolicy.AvatarStageKind.MAPPED_LIMB_SWAP;
+            };
+            case ATOMIC_WHOLE_BODY_DISSOLVE -> switch (stage) {
+                case SCALE -> RigExecutionPolicy.AvatarStageKind.SCALE_ADJUST;
+                case FINALIZE -> RigExecutionPolicy.AvatarStageKind.SHELL_DISSOLVE;
+                default -> RigExecutionPolicy.AvatarStageKind.CORE_CONVERGENCE;
+            };
+            case VANILLA_ONLY_FALLBACK -> RigExecutionPolicy.AvatarStageKind.ROLLBACK_IMMEDIATE;
+        };
+    }
+
+    private static PartRegionMask computeHiddenVanillaMask(
+            MorphSession session,
+            RigExecutionPolicy policy,
+            RigExecutionPolicy.AvatarStageKind stageKind
+    ) {
+        if (stageKind == RigExecutionPolicy.AvatarStageKind.COMPLETE
+                || stageKind == RigExecutionPolicy.AvatarStageKind.SHELL_DISSOLVE
+                || stageKind == RigExecutionPolicy.AvatarStageKind.UNMAPPED_CORE_MERGE) {
+            return PartRegionMask.ALL_CORE;
+        }
+        if (policy.handoffMode() == RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE
+                || policy.handoffMode() == RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK) {
+            return PartRegionMask.EMPTY;
+        }
+        PartRegionMask revealed = PartRegionMask.EMPTY;
+        if (session.progress.limbsProgress() >= 0.35f) {
+            revealed = revealed.with(BodyRegion.LEFT_LEG)
+                    .with(BodyRegion.RIGHT_LEG)
+                    .with(BodyRegion.LEFT_ARM)
+                    .with(BodyRegion.RIGHT_ARM);
+        }
+        if (session.progress.torsoProgress() >= 0.35f) {
+            revealed = revealed.with(BodyRegion.TORSO)
+                    .with(BodyRegion.CAPE)
+                    .with(BodyRegion.ELYTRA);
+        }
+        if (session.progress.headProgress() >= 0.35f) {
+            revealed = revealed.with(BodyRegion.HEAD);
+        }
+        return new PartRegionMask(revealed.bits() & policy.vanillaMaskAllowedToHideDuringMorph().bits());
     }
 
     private static MorphSyncPayload buildPayload(ServerPlayer player, MorphSession session, Vec3 c) {
@@ -70,6 +177,7 @@ final class MorphNetworkSync {
     static void syncIdle(ServerPlayer player) {
         MorphSyncPayload payload = idlePayload(player.getId());
         broadcastPlayerMorph(player, player.position(), payload);
+        syncAvatarIdle(player);
     }
 
     static void syncIdleToWatchers(ServerPlayer player) {
@@ -82,6 +190,7 @@ final class MorphNetworkSync {
                 }
             }
         }
+        syncAvatarIdleToWatchers(player);
     }
 
     private static MorphSyncPayload idlePayload(int entityId) {
@@ -95,6 +204,17 @@ final class MorphNetworkSync {
     }
 
     private static void broadcastPlayerMorph(ServerPlayer subject, Vec3 center, MorphSyncPayload payload) {
+        ServerPlayNetworking.send(subject, payload);
+        if (subject.level() instanceof ServerLevel sl) {
+            for (ServerPlayer watcher : sl.players()) {
+                if (watcher != subject && watcher.distanceToSqr(center.x, center.y, center.z) <= 96.0 * 96.0) {
+                    ServerPlayNetworking.send(watcher, payload);
+                }
+            }
+        }
+    }
+
+    private static void broadcastAvatarSync(ServerPlayer subject, Vec3 center, AvatarMorphSyncPayload payload) {
         ServerPlayNetworking.send(subject, payload);
         if (subject.level() instanceof ServerLevel sl) {
             for (ServerPlayer watcher : sl.players()) {

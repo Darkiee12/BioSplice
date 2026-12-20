@@ -3,12 +3,16 @@ package dev.biosplice.morph;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.domain.rig.RigExecutionPolicy;
+import dev.biosplice.domain.target.MorphTarget;
 import dev.biosplice.type.Purity;
 import dev.biosplice.type.SubjectName;
 import dev.biosplice.type.UnitInterval;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 final class MorphSession {
     sealed interface PodBinding permits PodBinding.Detached, PodBinding.Bound {
@@ -66,6 +70,7 @@ final class MorphSession {
     final PodBinding podBinding;
     final DnaVialComponent sourceDna;
     final DnaVialComponent targetDna;
+    final MorphTarget target;
     final Purity purity;
     final SubjectName subjectName;
     final int totalTicks;
@@ -81,6 +86,10 @@ final class MorphSession {
     int abortTicksRemaining = 0;
     float prevHeadProgress = 0.0f;
     UnitInterval stability = UnitInterval.ONE;
+    UUID activeTxId;
+    int probeTimeoutTicks = 0;
+    boolean awaitingRigReport = false;
+    RigExecutionPolicy activeAvatarPolicy;
 
     MorphSession(
             BlockPos podPos,
@@ -113,7 +122,8 @@ final class MorphSession {
         this.podBinding = podBinding;
         this.sourceDna = sourceDna;
         this.targetDna = targetDna;
-        this.purity = purity;
+        this.target = targetDna.toMorphTarget();
+        this.purity = Objects.requireNonNull(purity, "purity");
         this.subjectName = subjectName;
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.imperfect = purity.value() < 90;
@@ -123,6 +133,10 @@ final class MorphSession {
                 MobDnaProfile.parseCopperWeatherState(targetDna.variant()),
                 MobDnaProfile.isCopperWaxed(targetDna.variant())
         );
+    }
+
+    boolean isCustomAvatar() {
+        return target instanceof MorphTarget.CustomAvatar;
     }
 
     static MorphSession morphed(DnaVialComponent targetDna, Purity purity) {

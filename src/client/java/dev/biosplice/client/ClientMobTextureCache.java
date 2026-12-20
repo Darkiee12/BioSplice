@@ -136,6 +136,9 @@ public final class ClientMobTextureCache {
     }
 
     public static PreviewEntityResult getPreviewEntity(DnaVialComponent dna) {
+        if (dna.isCustomAvatar()) {
+            return PreviewEntityResult.Unavailable.INSTANCE;
+        }
         if (dna.isHuman()) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) {

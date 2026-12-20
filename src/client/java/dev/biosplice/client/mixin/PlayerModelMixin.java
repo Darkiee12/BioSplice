@@ -2,7 +2,9 @@ package dev.biosplice.client.mixin;
 
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.CubeMobKind;
 import dev.biosplice.morph.CubeMorphGeometry;
@@ -12,6 +14,8 @@ import dev.biosplice.morph.TransformStage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.world.entity.Entity;
+import java.util.UUID;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -38,13 +42,47 @@ public abstract class PlayerModelMixin {
         PlayerModel self = (PlayerModel) (Object) this;
         biosplice$resetModelPartTransforms(self, state);
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
-            return;
+        if (mc.player != null && state.id >= 0 && ClientMorphState.pushRenderSubject(state.id)) {
+            try {
+                biosplice$applyRestraintPosesScoped(self);
+            } finally {
+                ClientMorphState.popRenderSubject();
+            }
         }
-        try {
-            biosplice$applyRestraintPosesScoped(self);
-        } finally {
-            ClientMorphState.popRenderSubject();
+        if (mc.level != null && state.id >= 0 && ClientAvatarMorphController.isCustomAvatarActive(state.id)) {
+            Entity entity = mc.level.getEntity(state.id);
+            UUID uuid = entity != null ? entity.getUUID() : (mc.player != null && mc.player.getId() == state.id ? mc.player.getUUID() : null);
+            if (uuid != null) {
+                biosplice$applyAvatarVanillaVisibility(self, state.id, uuid);
+            }
+        }
+    }
+
+    @Unique
+    private static void biosplice$applyAvatarVanillaVisibility(PlayerModel self, int entityId, UUID uuid) {
+        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.HEAD)) {
+            self.head.visible = false;
+            self.hat.visible = false;
+        }
+        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.TORSO)) {
+            self.body.visible = false;
+            self.jacket.visible = false;
+        }
+        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.LEFT_ARM)) {
+            self.leftArm.visible = false;
+            self.leftSleeve.visible = false;
+        }
+        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.RIGHT_ARM)) {
+            self.rightArm.visible = false;
+            self.rightSleeve.visible = false;
+        }
+        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.LEFT_LEG)) {
+            self.leftLeg.visible = false;
+            self.leftPants.visible = false;
+        }
+        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.RIGHT_LEG)) {
+            self.rightLeg.visible = false;
+            self.rightPants.visible = false;
         }
     }
 

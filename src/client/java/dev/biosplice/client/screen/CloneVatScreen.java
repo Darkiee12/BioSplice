@@ -2,7 +2,10 @@ package dev.biosplice.client.screen;
 
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
+import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
 import dev.biosplice.client.identity.ClientDisguiseCache;
+import dev.biosplice.dna.AvatarTarget;
 import dev.biosplice.identity.MojangProfileResolver;
 import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.menu.CloneVatMenu;
@@ -43,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
@@ -51,6 +55,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private static final int TAB_MOJANG = 0;
     private static final int TAB_URL = 1;
     private static final int TAB_LOCAL = 2;
+    private static final int TAB_AVATAR = 3;
     private static final float SKIN_PIVOT_Y_OFFSET = -1.0625f;
     private static final Identifier DEFAULT_WIDE_SKIN = Identifier.withDefaultNamespace("textures/entity/player/wide/steve.png");
     private static final Identifier DEFAULT_SLIM_SKIN = Identifier.withDefaultNamespace("textures/entity/player/slim/alex.png");
@@ -109,7 +114,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private boolean previewLoading;
 
     private final List<Path> discoveredLocalSkins = new ArrayList<>();
+    private final List<LocalAvatarDiscovery.DiscoveredAvatar> discoveredAvatars = new ArrayList<>();
     private int localFileIndex;
+    private int avatarIndex;
+    private LocalAvatarDiscovery.DiscoveredAvatar selectedAvatar;
     private boolean draftRestored;
     private boolean userEditedInput;
     private boolean suppressingDraftSave;
@@ -125,6 +133,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         super.init();
         ClientDisguiseCache.clearBioLinkStatus();
         scanLocalSkinsFolder();
+        scanLocalAvatars();
         ensureSkinModels();
 
         String prevInput = inputBox.valueOrEmpty();
@@ -140,6 +149,9 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
             userEditedInput = true;
             skinFetchedOk = false;
+            if (activeTab == TAB_AVATAR) {
+                selectedAvatar = null;
+            }
             saveDraft();
         });
         addRenderableWidget(inputWidget);
@@ -271,11 +283,12 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         String sysLine = !menu.isFormed() ? "Unlocked" : fit(menu.stage().displayText(), 72);
         g.text(this.font, sysLine, x + 13, y + 221, !menu.isFormed() ? 0xFFF87171 : 0xFF94A3B8);
 
-        drawTab(g, x + 96, y + 24, 79, 16, "Player", activeTab == TAB_MOJANG, mouseX, mouseY);
-        drawTab(g, x + 178, y + 24, 79, 16, "Link", activeTab == TAB_URL, mouseX, mouseY);
-        drawTab(g, x + 260, y + 24, 80, 16, "File", activeTab == TAB_LOCAL, mouseX, mouseY);
+        drawTab(g, x + 96, y + 24, 59, 16, "Player", activeTab == TAB_MOJANG, mouseX, mouseY);
+        drawTab(g, x + 157, y + 24, 59, 16, "Link", activeTab == TAB_URL, mouseX, mouseY);
+        drawTab(g, x + 218, y + 24, 59, 16, "File", activeTab == TAB_LOCAL, mouseX, mouseY);
+        drawTab(g, x + 279, y + 24, 61, 16, "Avatar", activeTab == TAB_AVATAR, mouseX, mouseY);
 
-        if (activeTab == TAB_LOCAL) {
+        if (activeTab == TAB_LOCAL || activeTab == TAB_AVATAR) {
             drawButton(g, x + 262, y + 44, 15, 15, "<", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
             drawButton(g, x + 279, y + 44, 15, 15, ">", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
             drawButton(g, x + 296, y + 44, 44, 15, "Load", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
@@ -283,7 +296,9 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             drawButton(g, x + 262, y + 44, 78, 15, "Preview", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
         }
 
-        drawToggle(g, x + 222, y + 64, 58, 15, slimModel ? "Slim Arms" : "Classic", slimModel, mouseX, mouseY);
+        if (activeTab != TAB_AVATAR) {
+            drawToggle(g, x + 222, y + 64, 58, 15, slimModel ? "Slim Arms" : "Classic", slimModel, mouseX, mouseY);
+        }
         drawToggle(g, x + 283, y + 64, 57, 15, menu.isBabyMode() ? "[x] Baby" : "[ ] Baby", menu.isBabyMode(), mouseX, mouseY);
 
         drawResourceBars(g, x + 96, y + 83, 244, mouseX, mouseY);
@@ -295,9 +310,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (stage.isBusy()) {
             drawProgressBar(g, x + 102, y + 128, 232, 18, menu.progressPercent(), stage.displayText());
         } else {
-            boolean needsOnline = activeTab != TAB_LOCAL;
+            boolean needsOnline = activeTab != TAB_LOCAL && activeTab != TAB_AVATAR;
+            boolean sourceReady = activeTab == TAB_AVATAR ? selectedAvatar != null : skinFetchedOk;
             boolean canReplicate = stage == CloneVatStage.IDLE
-                    && skinFetchedOk
+                    && sourceReady
                     && menu.isFormed()
                     && menu.hasAllResources()
                     && (!needsOnline || uplinkOk);
@@ -306,9 +322,12 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             int repBorder = canReplicate ? 0xFF34D399 : 0xFF334155;
             drawButton(g, x + 102, y + 128, 136, 18, "Replicate", repBg, repHov, repBorder, mouseX, mouseY);
             if (!canReplicate && inRect(mouseX, mouseY, x + 102, y + 128, 136, 18)) {
+                String missingSourceTip = activeTab == TAB_AVATAR
+                        ? (FiguraCompatBootstrap.isAvatarRuntimeModLoaded() ? "Select a local avatar first" : "Figura not installed")
+                        : "Click Preview to fetch a valid skin first";
                 String tip = stage == CloneVatStage.COMPLETE
                         ? "Lyse the suspended clone first"
-                        : (!skinFetchedOk ? "Click Preview to fetch a valid skin first"
+                        : (!sourceReady ? missingSourceTip
                         : (!menu.isFormed() ? "Assemble the Bio-Replicator with an Assembly Hammer"
                         : (!menu.hasAllResources() ? "Add Bones, Tissue, Blood, and Saline"
                         : "Connect a Bio-Link Router and sky-lit Uplink Dish")));
@@ -350,16 +369,22 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         g.fill(x, y, x + w, y + h, 0xFF060B14);
         g.outline(x, y, w, h, 0xFF1E3A5F);
         int cx = x + w / 2;
-        Identifier fallbackSkin = slimModel ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
-        Identifier skinTex = previewSkinKey.isEmpty()
-                ? fallbackSkin
-                : Objects.requireNonNullElse(ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey), fallbackSkin);
-        ensureSkinModels();
-        boolean useSlim = previewSkinKey.isEmpty() ? slimModel : previewSlim;
-        if (skinModels instanceof SkinModelPair.Loaded loaded) {
-            Model.Simple model = loaded.pick(useSlim);
-            float scale = (menu.isBabyMode() ? 0.68f : 0.94f) * 84.0f / 2.125f;
-            g.skin(model, skinTex, scale, skinRotX, skinRotY, SKIN_PIVOT_Y_OFFSET, x + 4, y + 4, x + w - 4, y + 92);
+        if (activeTab == TAB_AVATAR) {
+            g.centeredText(this.font, "Avatar", cx, y + 36, 0xFF67E8F9);
+            String avatarLabel = selectedAvatar != null ? selectedAvatar.ref().displayLabel() : "None";
+            g.centeredText(this.font, fit(avatarLabel, w - 8), cx, y + 50, selectedAvatar != null ? 0xFF4ADE80 : 0xFF94A3B8);
+        } else {
+            Identifier fallbackSkin = slimModel ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
+            Identifier skinTex = previewSkinKey.isEmpty()
+                    ? fallbackSkin
+                    : Objects.requireNonNullElse(ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey), fallbackSkin);
+            ensureSkinModels();
+            boolean useSlim = previewSkinKey.isEmpty() ? slimModel : previewSlim;
+            if (skinModels instanceof SkinModelPair.Loaded loaded) {
+                Model.Simple model = loaded.pick(useSlim);
+                float scale = (menu.isBabyMode() ? 0.68f : 0.94f) * 84.0f / 2.125f;
+                g.skin(model, skinTex, scale, skinRotX, skinRotY, SKIN_PIVOT_Y_OFFSET, x + 4, y + 4, x + w - 4, y + 92);
+            }
         }
         if (previewLoading) {
             g.centeredText(this.font, "Loading...", cx, y + 80, 0xFF38BDF8);
@@ -509,24 +534,33 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             lastDragMouseY = event.y();
             return true;
         }
-        if (inRect(mx, my, x + 96, y + 24, 79, 16)) {
+        if (inRect(mx, my, x + 96, y + 24, 59, 16)) {
             activeTab = TAB_MOJANG;
             skinFetchedOk = false;
             updateInputHint();
             saveDraft();
             return true;
         }
-        if (inRect(mx, my, x + 178, y + 24, 79, 16)) {
+        if (inRect(mx, my, x + 157, y + 24, 59, 16)) {
             activeTab = TAB_URL;
             skinFetchedOk = false;
             updateInputHint();
             saveDraft();
             return true;
         }
-        if (inRect(mx, my, x + 260, y + 24, 80, 16)) {
+        if (inRect(mx, my, x + 218, y + 24, 59, 16)) {
             activeTab = TAB_LOCAL;
             skinFetchedOk = false;
             scanLocalSkinsFolder();
+            updateInputHint();
+            saveDraft();
+            return true;
+        }
+        if (inRect(mx, my, x + 279, y + 24, 61, 16)) {
+            activeTab = TAB_AVATAR;
+            skinFetchedOk = false;
+            selectedAvatar = null;
+            scanLocalAvatars();
             updateInputHint();
             saveDraft();
             return true;
@@ -544,11 +578,24 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 triggerPreviewFetch();
                 return true;
             }
+        } else if (activeTab == TAB_AVATAR) {
+            if (inRect(mx, my, x + 262, y + 44, 15, 15)) {
+                cycleLocalAvatar(-1);
+                return true;
+            }
+            if (inRect(mx, my, x + 279, y + 44, 15, 15)) {
+                cycleLocalAvatar(1);
+                return true;
+            }
+            if (inRect(mx, my, x + 296, y + 44, 44, 15)) {
+                triggerPreviewFetch();
+                return true;
+            }
         } else if (inRect(mx, my, x + 262, y + 44, 78, 15)) {
             triggerPreviewFetch();
             return true;
         }
-        if (inRect(mx, my, x + 222, y + 64, 58, 15)) {
+        if (activeTab != TAB_AVATAR && inRect(mx, my, x + 222, y + 64, 58, 15)) {
             slimModel = !slimModel;
             previewSlim = slimModel;
             saveDraft();
@@ -572,9 +619,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         }
         if (!menu.stage().isBusy()) {
             if (inRect(mx, my, x + 102, y + 128, 136, 18)) {
-                boolean needsOnline = activeTab != TAB_LOCAL;
+                boolean needsOnline = activeTab != TAB_LOCAL && activeTab != TAB_AVATAR;
+                boolean sourceReady = activeTab == TAB_AVATAR ? selectedAvatar != null : skinFetchedOk;
                 boolean canReplicate = menu.stage() == CloneVatStage.IDLE
-                        && skinFetchedOk
+                        && sourceReady
                         && menu.isFormed()
                         && menu.hasAllResources()
                         && (!needsOnline || menu.isUplinkOnline());
@@ -604,6 +652,22 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         }
         localFileIndex = Math.floorMod(localFileIndex + delta, discoveredLocalSkins.size());
         inputBox.setValue(discoveredLocalSkins.get(localFileIndex).getFileName().toString());
+        triggerPreviewFetch();
+    }
+
+    private void cycleLocalAvatar(int delta) {
+        if (discoveredAvatars.isEmpty()) {
+            scanLocalAvatars();
+        }
+        if (discoveredAvatars.isEmpty() || inputBox == null) {
+            statusIsError = true;
+            statusMessage = FiguraCompatBootstrap.isAvatarRuntimeModLoaded()
+                    ? "No local avatars found."
+                    : "Figura not installed.";
+            return;
+        }
+        avatarIndex = Math.floorMod(avatarIndex + delta, discoveredAvatars.size());
+        inputBox.setValue(discoveredAvatars.get(avatarIndex).ref().displayLabel());
         triggerPreviewFetch();
     }
 
@@ -647,6 +711,12 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 box.setHint(Component.literal("Player name"));
             } else if (activeTab == TAB_URL) {
                 box.setHint(Component.literal("Skin link (https://...)"));
+            } else if (activeTab == TAB_AVATAR) {
+                if (!discoveredAvatars.isEmpty() && box.getValue().isBlank()) {
+                    LocalAvatarDiscovery.DiscoveredAvatar first = discoveredAvatars.get(Math.floorMod(avatarIndex, discoveredAvatars.size()));
+                    box.setValue(first.ref().displayLabel());
+                }
+                box.setHint(Component.literal("Local avatar"));
             } else {
                 if (!discoveredLocalSkins.isEmpty() && box.getValue().isBlank()) {
                     Path p = discoveredLocalSkins.get(Math.floorMod(localFileIndex, discoveredLocalSkins.size()));
@@ -670,6 +740,11 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
         } catch (Exception ignored) {
         }
+    }
+
+    private void scanLocalAvatars() {
+        discoveredAvatars.clear();
+        discoveredAvatars.addAll(FiguraCompatBootstrap.discoverLocalAvatars());
     }
 
     private void triggerPreviewFetch() {
@@ -719,6 +794,34 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 statusMessage = "Invalid skin link: " + ex.getMessage();
                 saveDraft();
             }
+        } else if (activeTab == TAB_AVATAR) {
+            scanLocalAvatars();
+            LocalAvatarDiscovery.DiscoveredAvatar match = null;
+            for (LocalAvatarDiscovery.DiscoveredAvatar entry : discoveredAvatars) {
+                if (entry.ref().displayLabel().equalsIgnoreCase(raw) || entry.ref().canonicalKey().equalsIgnoreCase(raw)) {
+                    match = entry;
+                    break;
+                }
+            }
+            previewLoading = false;
+            if (match == null) {
+                selectedAvatar = null;
+                skinFetchedOk = false;
+                statusIsError = true;
+                statusMessage = FiguraCompatBootstrap.isAvatarRuntimeModLoaded()
+                        ? "Local avatar not found."
+                        : "Figura not installed.";
+                saveDraft();
+                return;
+            }
+            selectedAvatar = match;
+            skinFetchedOk = true;
+            if (subjectBox != null && subjectBox.getValue().isBlank()) {
+                subjectBox.setValue(SubjectName.sanitize(match.ref().displayLabel()).wireValue());
+            }
+            statusIsError = false;
+            statusMessage = "Loaded " + match.ref().displayLabel() + ".";
+            saveDraft();
         } else {
             Minecraft mc = Minecraft.getInstance();
             Path baseDir = mc.gameDirectory.toPath().resolve("biosplice_skins").toAbsolutePath().normalize();
@@ -759,11 +862,15 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         SynthesizeMode mode = switch (activeTab) {
             case TAB_URL -> SynthesizeMode.URL;
             case TAB_LOCAL -> SynthesizeMode.LOCAL;
+            case TAB_AVATAR -> SynthesizeMode.AVATAR;
             default -> SynthesizeMode.MOJANG;
         };
         byte[] bytes = mode == SynthesizeMode.LOCAL ? loadedLocalPng : new byte[0];
+        Optional<AvatarTarget> avatarTarget = mode == SynthesizeMode.AVATAR && selectedAvatar != null
+                ? Optional.of(AvatarTarget.of(selectedAvatar.ref()))
+                : Optional.empty();
         ClientPlayNetworking.send(new CloneVatSynthesizePayload(
-                menu.vatPos(), mode, rawInput, subject, slimModel, menu.isBabyMode(), bytes
+                menu.vatPos(), mode, rawInput, subject, slimModel, menu.isBabyMode(), bytes, avatarTarget
         ));
     }
 

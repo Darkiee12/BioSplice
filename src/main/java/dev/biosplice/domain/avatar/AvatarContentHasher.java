@@ -1,0 +1,128 @@
+package dev.biosplice.domain.avatar;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Stream;
+
+public final class AvatarContentHasher {
+    private static final Set<String> IGNORED_FILES = Set.of(".ds_store", "thumbs.db", "desktop.ini");
+    private static final int BUFFER_SIZE = 8192;
+
+    private AvatarContentHasher() {}
+
+    public static AvatarContentHash hashPath(Path source) throws IOException {
+        Objects.requireNonNull(source, "source");
+        if (Files.isDirectory(source)) {
+            return hashRootDirectory(source);
+        }
+        String lower = source.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (Files.isRegularFile(source) && lower.endsWith(".zip")) {
+            try (FileSystem zipFs = FileSystems.newFileSystem(source, Map.of())) {
+                Path root = zipFs.getPath("/");
+                return hashRootDirectory(root);
+            }
+        }
+        throw new IOException("Unsupported avatar source path: " + source);
+    }
+
+    public static AvatarContentHash hashRootDirectory(Path root) throws IOException {
+        Objects.requireNonNull(root, "root");
+        List<EntryRef> entries = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.filter(Files::isRegularFile).forEach(file -> {
+                Path rel = root.relativize(file);
+                String normalized = normalizeRelativePath(rel);
+                String fileName = file.getFileName() != null
+                        ? file.getFileName().toString().toLowerCase(Locale.ROOT)
+                        : "";
+                if (!normalized.isEmpty() && !IGNORED_FILES.contains(fileName)) {
+                    entries.add(new EntryRef(normalized, file));
+                }
+            });
+        }
+        entries.sort(Comparator.comparing(EntryRef::normalizedPath));
+        MessageDigest digest = sha256();
+        byte[] buffer = new byte[BUFFER_SIZE];
+        for (EntryRef entry : entries) {
+            byte[] pathBytes = entry.normalizedPath().getBytes(StandardCharsets.UTF_8);
+            digest.update(ByteBuffer.allocate(4).putInt(pathBytes.length).array());
+            digest.update(pathBytes);
+            long size = Files.size(entry.path());
+            digest.update(ByteBuffer.allocate(8).putLong(size).array());
+            try (InputStream in = Files.newInputStream(entry.path())) {
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+        }
+        return new AvatarContentHash(digest.digest());
+    }
+
+    public static String normalizeCanonicalKey(AvatarSourceKind kind, String relativePath) {
+        String prefix = switch (kind) {
+            case HOST_LOCAL_FOLDER -> "local:";
+            case PORTABLE_ARCHIVE -> "zip:";
+            case REMOTE_BACKEND -> "remote:";
+        };
+        String raw = relativePath == null ? "" : relativePath.replace('\\', '/').trim().toLowerCase(Locale.ROOT);
+        if (raw.endsWith(".zip")) {
+            raw = raw.substring(0, raw.length() - 4);
+        }
+        StringBuilder sb = new StringBuilder(prefix);
+        boolean lastWasDot = false;
+        for (int i = 0; i < raw.length() && sb.length() < 128; i++) {
+            char c = raw.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z')
+                    || (c >= '0' && c <= '9')
+                    || c == '.' || c == '_' || c == ':' || c == '/' || c == '-';
+            char mapped = allowed ? c : '_';
+            if (mapped == '.' && lastWasDot) {
+                continue;
+            }
+            sb.append(mapped);
+            lastWasDot = mapped == '.';
+        }
+        String result = sb.toString();
+        if (result.equals(prefix)) {
+            return prefix + "unnamed";
+        }
+        return result;
+    }
+
+    private static String normalizeRelativePath(Path rel) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < rel.getNameCount(); i++) {
+            if (i > 0) {
+                sb.append('/');
+            }
+            sb.append(rel.getName(i).toString());
+        }
+        return sb.toString().replace('\\', '/');
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private record EntryRef(String normalizedPath, Path path) {}
+}

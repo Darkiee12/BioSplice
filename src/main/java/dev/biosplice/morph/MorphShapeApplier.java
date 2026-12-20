@@ -28,7 +28,7 @@ final class MorphShapeApplier {
     private MorphShapeApplier() {}
 
     static @Nullable LivingEntity createSampleEntity(ServerLevel level, DnaVialComponent dna) {
-        if (dna == null || dna.isHuman()) {
+        if (dna == null || dna.isHuman() || dna.isCustomAvatar()) {
             return null;
         }
         Identifier targetId = (dna.isBaby() && "frog".equals(dna.mobId().getPath()))
@@ -96,6 +96,24 @@ final class MorphShapeApplier {
     }
 
     static void applyWoodwalkersShape(ServerLevel level, ServerPlayer player, MorphSession session, boolean asBaby) {
+        if (session.targetDna.isCustomAvatar()) {
+            MorphManager.updateShapeInternal(player, null);
+            MorphInteractionManager.onPlayerUnmorphed(player);
+            float scale = session.targetDna.avatarTarget()
+                    .map(t -> t.requestedScale().value())
+                    .orElse(1.0f);
+            if (asBaby) {
+                scale = Math.max(0.10f, Math.min(10.0f, scale * 0.52f));
+            }
+            if (Math.abs(scale - 1.0f) > 0.001f) {
+                applyPehkuiScale(player, scale, 1);
+            } else {
+                resetPehkui(player);
+            }
+            BioSpliceMod.LOGGER.info("BioSplice applied custom avatar baseline for {} (scale={}, baby={})",
+                    player.getName().getString(), scale, asBaby);
+            return;
+        }
         if (session.targetDna.isHuman()) {
             MorphManager.updateShapeInternal(player, null);
             MorphInteractionManager.onPlayerUnmorphed(player);

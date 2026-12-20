@@ -4,8 +4,14 @@ import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.config.BioSpliceParticles;
+import dev.biosplice.dna.AvatarTarget;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.domain.avatar.AvatarContentHash;
+import dev.biosplice.domain.avatar.AvatarRef;
+import dev.biosplice.domain.avatar.AvatarSourceKind;
+import dev.biosplice.domain.avatar.ScaleRatio;
+import dev.biosplice.domain.target.MorphTarget;
 import dev.biosplice.identity.MojangProfileResolver;
 import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.identity.SkinUplinkService;
@@ -55,6 +61,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -973,6 +980,15 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 sendStatus(player, true, "Loading skin file...", "", "", false);
                 SkinUplinkService.resolveLocalAsync(server, payload.pngBytes(), cleanSubject, payload.slim(), outcome -> onSkinResolved(server, playerId, token, outcome));
             }
+            case AVATAR -> {
+                if (payload.avatarTarget().isEmpty()) {
+                    sendStatus(player, false, "Select a local avatar first.", "", "", false);
+                    return;
+                }
+                AvatarTarget target = payload.avatarTarget().get();
+                String resolvedName = cleanSubject.isEmpty() ? target.ref().displayLabel() : cleanSubject;
+                beginAvatarSynthesis(player, resolvedName, target, !cleanSubject.isEmpty());
+            }
         }
     }
 
@@ -1000,6 +1016,21 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private void beginSynthesis(ServerPlayer player, String subjectName, String skinSource, boolean slim, boolean overrideName) {
+        beginSynthesisInternal(player, subjectName, skinSource, slim, overrideName, Optional.empty());
+    }
+
+    private void beginAvatarSynthesis(ServerPlayer player, String subjectName, AvatarTarget avatarTarget, boolean overrideName) {
+        beginSynthesisInternal(player, subjectName, "", false, overrideName, Optional.of(avatarTarget));
+    }
+
+    private void beginSynthesisInternal(
+            ServerPlayer player,
+            String subjectName,
+            String skinSource,
+            boolean slim,
+            boolean overrideName,
+            Optional<AvatarTarget> avatarTarget
+    ) {
         if (this.level == null || !this.formed || !(this.vatState instanceof CloneVatState.AcceptingInput input) || !input.hasAllResources()) {
             return;
         }
@@ -1016,7 +1047,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
 
         CloneVatState.SubjectProfile profile = new CloneVatState.SubjectProfile(
-                subjectName, skinSource, slim, overrideName, this.babyMode, lockBaby);
+                subjectName, skinSource, slim, overrideName, this.babyMode, lockBaby, avatarTarget);
         this.vatState = input.startSynthesis(profile, BioSpliceConfig.get().cloneVatDurationTicks());
         this.requester = new RequesterRef.PlayerRef(player.getUUID());
         setChanged();
@@ -1050,12 +1081,19 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private static DnaExtraction buildDnaComponent(CloneVatState.SubjectProfile subject) {
-        if (subject.skinSource().isEmpty()) {
-            return DnaExtraction.Missing.INSTANCE;
-        }
         DnaLifeStage lifeStage = subject.babyMode()
                 ? (subject.babyLocked() ? DnaLifeStage.BABY_LOCKED : DnaLifeStage.BABY)
                 : DnaLifeStage.HUMAN;
+        if (subject.avatarTarget().isPresent()) {
+            return new DnaExtraction.Ready(DnaVialComponent.customAvatar(
+                    subject.avatarTarget().get(),
+                    subject.subjectName(),
+                    lifeStage
+            ));
+        }
+        if (subject.skinSource().isEmpty()) {
+            return DnaExtraction.Missing.INSTANCE;
+        }
         return new DnaExtraction.Ready(DnaVialComponent.externalPlayer(
                 subject.subjectName().isEmpty() ? "Clone" : subject.subjectName(),
                 subject.skinSource(),
@@ -1280,6 +1318,17 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         output.putBoolean("active_override", subj.overrideName());
         output.putBoolean("active_baby_mode", subj.babyMode());
         output.putBoolean("active_baby_locked", subj.babyLocked());
+        if (subj.avatarTarget().isPresent()) {
+            AvatarTarget at = subj.avatarTarget().get();
+            output.putString("active_avatar_key", at.ref().canonicalKey());
+            output.putString("active_avatar_source", at.ref().sourceKind().name());
+            output.putString("active_avatar_hash", at.ref().contentHash().toHex());
+            output.putString("active_avatar_label", at.ref().displayLabel());
+            output.putFloat("active_avatar_scale", at.requestedScale().value());
+            output.putString("active_avatar_policy", at.presentationPolicy().name());
+        } else {
+            output.putString("active_avatar_key", "");
+        }
         output.putString("requester_uuid", requester instanceof RequesterRef.PlayerRef(UUID id) ? id.toString() : "");
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<BlockPos, String> entry : savedGlassBlocks.entrySet()) {
@@ -1324,13 +1373,15 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         babyMode = input.getBooleanOr("baby_mode", false);
         autoSpin = input.getBooleanOr("auto_spin", false);
         targetYawDegrees = Math.floorMod(input.getIntOr("target_yaw", 0), 360);
+        Optional<AvatarTarget> loadedAvatar = loadAvatarTarget(input);
         CloneVatState.SubjectProfile loadedProfile = new CloneVatState.SubjectProfile(
                 input.getStringOr("active_subject", ""),
                 input.getStringOr("active_skin", ""),
                 input.getBooleanOr("active_slim", false),
                 input.getBooleanOr("active_override", false),
                 input.getBooleanOr("active_baby_mode", false),
-                input.getBooleanOr("active_baby_locked", false)
+                input.getBooleanOr("active_baby_locked", false),
+                loadedAvatar
         );
         this.vatState = CloneVatState.restore(
                 loadedStage,
@@ -1372,6 +1423,27 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 } catch (NumberFormatException ignored) {
                 }
             }
+        }
+    }
+
+    private static Optional<AvatarTarget> loadAvatarTarget(ValueInput input) {
+        String key = input.getStringOr("active_avatar_key", "");
+        if (key.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            AvatarSourceKind source = AvatarSourceKind.valueOf(
+                    input.getStringOr("active_avatar_source", AvatarSourceKind.HOST_LOCAL_FOLDER.name())
+            );
+            AvatarContentHash hash = AvatarContentHash.parseHex(input.getStringOr("active_avatar_hash", ""));
+            String label = input.getStringOr("active_avatar_label", "Avatar");
+            ScaleRatio scale = ScaleRatio.clamp(input.getFloatOr("active_avatar_scale", 1.0f));
+            MorphTarget.AvatarPresentationPolicy policy = MorphTarget.AvatarPresentationPolicy.valueOf(
+                    input.getStringOr("active_avatar_policy", MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH.name())
+            );
+            return Optional.of(new AvatarTarget(new AvatarRef(key, source, hash, label), scale, policy));
+        } catch (IllegalArgumentException ignored) {
+            return Optional.empty();
         }
     }
 

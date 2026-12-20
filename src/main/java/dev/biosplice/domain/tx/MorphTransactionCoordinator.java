@@ -161,6 +161,22 @@ public final class MorphTransactionCoordinator {
         return Optional.of(result);
     }
 
+    public Optional<UUID> activeTransactionId() {
+        return activeSnapshot != null ? Optional.of(activeSnapshot.transactionId()) : Optional.empty();
+    }
+
+    public Optional<RollbackResult> lastRollback() {
+        return Optional.ofNullable(lastRollback);
+    }
+
+    public void commit(UUID transactionId) {
+        Objects.requireNonNull(transactionId, "transactionId");
+        if (activeSnapshot != null && activeSnapshot.transactionId().equals(transactionId)) {
+            this.activeSnapshot = null;
+            this.pendingTarget = null;
+        }
+    }
+
     public Optional<RigExecutionPolicy> activePolicy() {
         return Optional.ofNullable(activePolicy);
     }

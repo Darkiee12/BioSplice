@@ -48,6 +48,10 @@ public record PartRegionMask(int bits) {
         return (bits & required.bits) == required.bits;
     }
 
+    public PartRegionMask with(BodyRegion region) {
+        return new PartRegionMask(bits | Objects.requireNonNull(region, "region").bit());
+    }
+
     public PartRegionMask union(PartRegionMask other) {
         return new PartRegionMask(bits | other.bits);
     }

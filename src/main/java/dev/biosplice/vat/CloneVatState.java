@@ -1,5 +1,8 @@
 package dev.biosplice.vat;
 
+import dev.biosplice.dna.AvatarTarget;
+
+import java.util.Optional;
 
 public sealed interface CloneVatState permits
         CloneVatState.AcceptingInput,
@@ -13,11 +16,26 @@ public sealed interface CloneVatState permits
             boolean slim,
             boolean overrideName,
             boolean babyMode,
-            boolean babyLocked
+            boolean babyLocked,
+            Optional<AvatarTarget> avatarTarget
     ) {
-        public static final SubjectProfile EMPTY = new SubjectProfile("", "", false, false, false, false);
+        public static final SubjectProfile EMPTY = new SubjectProfile("", "", false, false, false, false, Optional.empty());
+
+        public SubjectProfile(
+                String subjectName,
+                String skinSource,
+                boolean slim,
+                boolean overrideName,
+                boolean babyMode,
+                boolean babyLocked
+        ) {
+            this(subjectName, skinSource, slim, overrideName, babyMode, babyLocked, Optional.empty());
+        }
 
         public SubjectProfile {
+            subjectName = subjectName != null ? subjectName : "";
+            skinSource = skinSource != null ? skinSource : "";
+            avatarTarget = avatarTarget != null ? avatarTarget : Optional.empty();
         }
     }
 

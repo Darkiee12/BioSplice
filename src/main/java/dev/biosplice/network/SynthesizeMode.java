@@ -7,7 +7,8 @@ import net.minecraft.network.codec.StreamCodec;
 public enum SynthesizeMode {
     MOJANG(0),
     URL(1),
-    LOCAL(2);
+    LOCAL(2),
+    AVATAR(3);
 
     public static final StreamCodec<ByteBuf, SynthesizeMode> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(
             SynthesizeMode::fromWireId,

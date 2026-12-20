@@ -111,6 +111,18 @@ public class DnaVialItem extends Item implements DecayableVial {
             case CAUTION, RISKY -> ChatFormatting.YELLOW;
             case CRITICAL -> ChatFormatting.RED;
         };
+        if (comp.isCustomAvatar()) {
+            tooltipAdder.accept(Component.literal("Avatar: " + comp.displayLabel()).withStyle(ChatFormatting.AQUA));
+            float scale = comp.avatarTarget().map(t -> t.requestedScale().value()).orElse(1.0f);
+            if (Math.abs(scale - 1.0f) > 0.005f) {
+                tooltipAdder.accept(Component.literal(String.format(Locale.ROOT, "Scale: %.2fx", scale)).withStyle(ChatFormatting.GRAY));
+            }
+            if (comp.isBaby()) {
+                tooltipAdder.accept(Component.literal("Stage: " + formatStage(comp.stage())).withStyle(ChatFormatting.GOLD));
+            }
+            tooltipAdder.accept(Component.literal(String.format(Locale.ROOT, "Purity: %d%%", comp.purity())).withStyle(tierColor));
+            return;
+        }
         if (comp.isHuman()) {
             long gameTime = clientGameTimeSupplier.getAsLong();
             int effective = gameTime > 0L ? comp.effectivePurity(gameTime) : comp.purity();

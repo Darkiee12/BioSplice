@@ -99,6 +99,12 @@ public class SplicedVialItem extends Item implements DecayableVial {
         ChatFormatting decayColor = decay == 0 ? ChatFormatting.GREEN : (decay <= 5 ? ChatFormatting.YELLOW : ChatFormatting.RED);
         tooltipAdder.accept(Component.literal("Origin: " + comp.source().displayLabel() + " (" + comp.source().purity() + "%)").withStyle(ChatFormatting.YELLOW));
         tooltipAdder.accept(Component.literal("Target: " + comp.target().displayLabel() + " (" + comp.target().purity() + "%)").withStyle(ChatFormatting.GREEN));
+        if (comp.target().isCustomAvatar()) {
+            float scale = comp.target().avatarTarget().map(t -> t.requestedScale().value()).orElse(1.0f);
+            if (Math.abs(scale - 1.0f) > 0.005f) {
+                tooltipAdder.accept(Component.literal(String.format(java.util.Locale.ROOT, "Scale: %.2fx", scale)).withStyle(ChatFormatting.GRAY));
+            }
+        }
         tooltipAdder.accept(Component.literal("Splice Purity: " + effective + "%").withStyle(col));
         boolean preserved = comp.splicedAtTick() <= 0L
                 && (!comp.source().isHuman() || comp.source().extractedAtTick() <= 0L)

@@ -214,12 +214,16 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
                         g, leftPodX + 2, podY + 5, leftPodX + podW - 2, podY + podH - 5,
                         srcScale, 0.0625f, (float) mouseX, (float) mouseY, srcEnt
                 );
+            } else if (comp.source().isCustomAvatar()) {
+                g.centeredText(font, "Avatar", leftPodX + podW / 2, podY + podH / 2 - 4, 0xFF7DD3FC);
             }
             if (ClientMobTextureCache.getPreviewEntity(comp.target()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity dstEnt)) {
                 InventoryScreen.extractEntityInInventoryFollowsMouse(
                         g, rightPodX + 2, podY + 5, rightPodX + podW - 2, podY + podH - 5,
                         dstScale, 0.0625f, (float) mouseX, (float) mouseY, dstEnt
                 );
+            } else if (comp.target().isCustomAvatar()) {
+                g.centeredText(font, "Avatar", rightPodX + podW / 2, podY + podH / 2 - 4, 0xFF4ADE80);
             }
         }
 

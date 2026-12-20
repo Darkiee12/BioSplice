@@ -11,6 +11,13 @@ public record ScaleRatio(float value) {
         }
     }
 
+    public static ScaleRatio clamp(float raw) {
+        if (!Float.isFinite(raw)) {
+            return IDENTITY;
+        }
+        return new ScaleRatio(Math.max(MIN_BOUND, Math.min(MAX_BOUND, raw)));
+    }
+
     public ScaleRatio clampMultiply(ScaleRatio factor) {
         float product = this.value * factor.value;
         float clamped = Math.max(MIN_BOUND, Math.min(MAX_BOUND, product));

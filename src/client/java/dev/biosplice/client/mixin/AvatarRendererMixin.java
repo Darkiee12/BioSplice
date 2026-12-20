@@ -7,7 +7,9 @@ import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.DirectionalMorphSkinCache;
+import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.client.identity.ClientDisguiseCache;
+import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.morph.FirstPersonHandPlan;
 import dev.biosplice.morph.MorphPhase;
@@ -63,6 +65,9 @@ public abstract class AvatarRendererMixin {
             overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
             if (overrideName != null && state.nameTag != null) {
                 state.nameTag = Component.literal(overrideName);
+            } else if (state.nameTag != null && ClientAvatarMorphController.isCustomAvatarActive(state.id)) {
+                ClientAvatarMorphController.activeDisplayLabel(state.id)
+                        .ifPresent(label -> state.nameTag = Component.literal(label));
             }
         }
 
@@ -152,6 +157,12 @@ public abstract class AvatarRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && ClientAvatarMorphController.isCustomAvatarActive(mc.player.getId())) {
+            if (ClientAvatarMorphController.isVanillaRegionHidden(mc.player.getId(), mc.player.getUUID(), BodyRegion.RIGHT_ARM)) {
+                ci.cancel();
+            }
+            return;
+        }
         if (ClientMorphState.phase() == MorphPhase.MORPHED
                 && mc.player != null
                 && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) != null

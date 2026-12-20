@@ -3,6 +3,7 @@ package dev.biosplice.client;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.BioSpliceMod;
+import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.identity.MorphDisplayNameResolver;
 import dev.biosplice.client.screen.BioConveyorControllerScreen;
@@ -18,6 +19,8 @@ import dev.biosplice.client.screen.PodControllerScreen;
 import dev.biosplice.client.screen.VialPurifierScreen;
 import dev.biosplice.item.DnaVialItem;
 import dev.biosplice.item.LabManualItem;
+import dev.biosplice.network.AvatarMorphSyncPayload;
+import dev.biosplice.network.AvatarRigProbeRequestPayload;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.BloodExtractorTogglePayload;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
@@ -62,10 +65,17 @@ public final class BioSpliceClient implements ClientModInitializer {
             if (disguiseName != null && !disguiseName.isBlank()) {
                 return java.util.Optional.of(disguiseName);
             }
-            return morphName;
+            if (morphName.isPresent()) {
+                return morphName;
+            }
+            return ClientAvatarMorphController.activeDisplayLabel(entityId);
         });
         ClientPlayNetworking.registerGlobalReceiver(MorphSyncPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientMorphState.update(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(AvatarRigProbeRequestPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientAvatarMorphController.handleProbeRequest(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(AvatarMorphSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientAvatarMorphController.handleMorphSync(payload)));
         ClientPlayNetworking.registerGlobalReceiver(MobMorphSyncPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientMorphState.updateMobMorph(payload)));
         ClientPlayNetworking.registerGlobalReceiver(BloodExtractorStatePayload.TYPE, (payload, context) ->
@@ -87,6 +97,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
                     ClientMorphState.reset(client);
+                    ClientAvatarMorphController.reset();
                     ClientDisguiseCache.reset();
                     ClientCctvController.exitFeed(client);
                     ClientMountSteering.reset();
@@ -111,6 +122,7 @@ public final class BioSpliceClient implements ClientModInitializer {
                 return;
             }
             ClientMorphState.clientTick(client);
+            ClientAvatarMorphController.clientTick(client);
             ClientCctvController.clientTick(client);
             ClientMountSteering.clientTick(client);
             ClientDroneCarryController.clientTick(client);
