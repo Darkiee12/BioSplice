@@ -17,6 +17,9 @@ import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
 import dev.biosplice.block.BlueprintHologramMath;
+import dev.biosplice.block.CloneVatControllerBlock;
+import dev.biosplice.block.CloneVatGlassProxyBlock;
+import dev.biosplice.block.CloneVatIntakeBlock;
 import dev.biosplice.block.ContainmentGlassBlock;
 import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.CryoFreezerBlock;
@@ -27,6 +30,8 @@ import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.DnaSplicerBlock;
 import dev.biosplice.block.LabCasingBlock;
 import dev.biosplice.block.LabMonitorBlock;
+import dev.biosplice.block.PerfusionReservoirBlock;
+import dev.biosplice.block.PerfusionTubingBlock;
 import dev.biosplice.block.RestraintArmBlock;
 import dev.biosplice.block.StasisHelmetRigBlock;
 import dev.biosplice.block.TransformationPodBlock;
@@ -49,13 +54,16 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
@@ -114,6 +122,10 @@ public final class BlueprintHologramRenderer {
         lastTotalCount = 0;
     }
 
+    public static void resetCaches() {
+        clear();
+    }
+
     public static boolean isActive() {
         return activeBlueprint >= 0 && origin != null && !cells.isEmpty();
     }
@@ -156,7 +168,6 @@ public final class BlueprintHologramRenderer {
         PoseStack poseStack = context.poseStack();
         SubmitNodeCollector collector = context.submitNodeCollector();
 
-        renderPipePulses(mc.level, mc.player.blockPosition(), cam, poseStack, collector);
         renderChamberFluids(mc.level, cam, poseStack, collector);
         renderCustomLeashes(mc.level, cam, poseStack, collector);
         renderFallbackCustomRig(mc, cam, poseStack, collector);
@@ -214,86 +225,6 @@ public final class BlueprintHologramRenderer {
                 }
             });
         }
-        poseStack.popPose();
-    }
-
-    private static Level cachedPipeLevel;
-    private static BlockPos cachedPipeCenter;
-    private static long cachedPipeTick = Long.MIN_VALUE;
-    private static List<CachedPipeEmitter> cachedPipeEmitters = List.of();
-
-    private static List<CachedPipeEmitter> getCachedPipeEmitters(Level level, BlockPos playerPos) {
-        long gameTime = level.getGameTime();
-        if (level == cachedPipeLevel
-                && playerPos.equals(cachedPipeCenter)
-                && gameTime >= cachedPipeTick
-                && (gameTime - cachedPipeTick) < 20L) {
-            return cachedPipeEmitters;
-        }
-        List<CachedPipeEmitter> found = new ArrayList<>();
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int px = playerPos.getX();
-        int py = playerPos.getY();
-        int pz = playerPos.getZ();
-        for (int dx = -8; dx <= 8; dx++) {
-            for (int dy = -4; dy <= 5; dy++) {
-                for (int dz = -8; dz <= 8; dz++) {
-                    cursor.set(px + dx, py + dy, pz + dz);
-                    BlockState st = level.getBlockState(cursor);
-                    if (!(st.getBlock() instanceof BioPipeBlock)) continue;
-                    boolean east = st.getValue(BioPipeBlock.EAST);
-                    boolean south = st.getValue(BioPipeBlock.SOUTH);
-                    boolean up = st.getValue(BioPipeBlock.UP);
-                    if (!east && !south && !up) continue;
-                    int color = resolvePipeColor(level, cursor.immutable());
-                    found.add(new CachedPipeEmitter(
-                            cursor.getX() + 0.5f,
-                            cursor.getY() + 0.5f,
-                            cursor.getZ() + 0.5f,
-                            east,
-                            south,
-                            up,
-                            color
-                    ));
-                }
-            }
-        }
-        cachedPipeLevel = level;
-        cachedPipeCenter = playerPos.immutable();
-        cachedPipeTick = gameTime;
-        cachedPipeEmitters = List.copyOf(found);
-        return cachedPipeEmitters;
-    }
-
-    private static void renderPipePulses(Level level, BlockPos playerPos, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
-        List<CachedPipeEmitter> emitters = getCachedPipeEmitters(level, playerPos);
-        if (emitters.isEmpty()) return;
-
-        long now = System.currentTimeMillis();
-        float t = (now % 900L) / 900.0f;
-        float delta = (t - 0.5f) * 0.85f;
-        List<PipePulse> pulses = new ArrayList<>(emitters.size() * 2);
-        for (CachedPipeEmitter e : emitters) {
-            if (e.east()) {
-                pulses.add(new PipePulse(e.cx() + delta, e.cy(), e.cz(), e.argb()));
-            }
-            if (e.south()) {
-                pulses.add(new PipePulse(e.cx(), e.cy(), e.cz() + delta, e.argb()));
-            }
-            if (e.up()) {
-                pulses.add(new PipePulse(e.cx(), e.cy() + delta, e.cz(), e.argb()));
-            }
-        }
-        if (pulses.isEmpty()) return;
-
-        poseStack.pushPose();
-        poseStack.translate(-cam.x, -cam.y, -cam.z);
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            for (PipePulse pp : pulses) {
-                float r = 0.085f;
-                drawBox(pose, vc, pp.x - r, pp.y - r, pp.z - r, pp.x + r, pp.y + r, pp.z + r, pp.argb);
-            }
-        });
         poseStack.popPose();
     }
 
@@ -521,52 +452,23 @@ public final class BlueprintHologramRenderer {
         }
     }
 
-    private static int resolvePipeColor(Level level, BlockPos pos) {
-        Queue<BlockPos> queue = new ArrayDeque<>();
-        Set<BlockPos> visited = new HashSet<>();
-        queue.add(pos);
-        visited.add(pos);
-        int inspected = 0;
-        int fallbackColor = 0;
-        while (!queue.isEmpty() && inspected < 18) {
-            BlockPos cur = queue.poll();
-            inspected++;
-            for (Direction d : Direction.values()) {
-                BlockPos next = cur.relative(d);
-                if (!visited.add(next)) {
-                    continue;
-                }
-                var be = level.getBlockEntity(next);
-                if (be instanceof BloodExtractorBlockEntity) {
-                    return 0xEEEF4444;
-                }
-                if (fallbackColor == 0) {
-                    if (be instanceof BioIntakePortBlockEntity grinder && !grinder.getDisplayBuffer().isEmpty()) {
-                        fallbackColor = (grinder.getLiquidColor() & 0x00FFFFFF) | 0xDD000000;
-                    } else if (be instanceof DnaAnalyzerBlockEntity analyzer && analyzer.hasVial()) {
-                        fallbackColor = (analyzer.liquidColor() & 0x00FFFFFF) | 0xDD000000;
-                    }
-                }
-                if (level.getBlockState(next).getBlock() instanceof BioPipeBlock) {
-                    queue.add(next);
-                }
-            }
-        }
-        return fallbackColor != 0 ? fallbackColor : 0xCC38BDF8;
-    }
-
     private static boolean matches(BlockState state, char code) {
         Block b = state.getBlock();
         return switch (code) {
-            case 'C', 'G' -> b instanceof LabCasingBlock
-                    || b instanceof ContainmentGlassBlock
-                    || b instanceof ContainmentGlassCubeBlock
+            case 'C' -> b instanceof LabCasingBlock
                     || b instanceof AirlockDoorBlock
                     || b instanceof TransformationPodBlock
                     || b instanceof BioFusionControllerBlock
                     || b instanceof BioConveyorControllerBlock
+                    || b instanceof CloneVatControllerBlock
+                    || b instanceof CloneVatIntakeBlock
                     || b instanceof BioPipeBlock
                     || b instanceof LabMonitorBlock;
+            case 'G' -> b instanceof ContainmentGlassBlock
+                    || b instanceof ContainmentGlassCubeBlock
+                    || b instanceof CloneVatGlassProxyBlock
+                    || b instanceof net.minecraft.world.level.block.TransparentBlock
+                    || b instanceof net.minecraft.world.level.block.IronBarsBlock;
             case 'D' -> b instanceof AirlockDoorBlock;
             case 'O' -> b instanceof TransformationPodBlock;
             case 'A' -> b instanceof RestraintArmBlock;
@@ -589,6 +491,13 @@ public final class BlueprintHologramRenderer {
             case 'Q' -> b instanceof DnaReconfiguratorBlock;
             case 'Z' -> b instanceof BioLinkRouterBlock;
             case 'Y' -> b instanceof UplinkDishBlock;
+            case 'v' -> b instanceof CloneVatControllerBlock;
+            case 'k' -> b instanceof CloneVatIntakeBlock;
+            case 't' -> b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock;
+            case 'r' -> b instanceof PerfusionReservoirBlock;
+            case 's' -> b instanceof StainedGlassBlock
+                    || b instanceof ContainmentGlassCubeBlock
+                    || b instanceof CloneVatGlassProxyBlock;
             case 'W' -> state.is(Blocks.WATER);
             case '_' -> state.isAir();
             default -> true;
@@ -598,12 +507,12 @@ public final class BlueprintHologramRenderer {
     private static int colorForCode(char code) {
         return switch (code) {
             case 'C' -> 0x38BDF8;
-            case 'G' -> 0x67E8F9;
+            case 'G', 's' -> 0x67E8F9;
             case 'D' -> 0x4ADE80;
-            case 'O', 'B', 'K', 'N', 'Q' -> 0xFACC15;
+            case 'O', 'B', 'K', 'N', 'Q', 'v' -> 0xFACC15;
             case 'A', 'H', 'L' -> 0xC084FC;
             case 'R' -> 0xF43F5E;
-            case 'T', 'I', 'Z' -> 0x34D399;
+            case 'T', 'I', 'Z', 'k' -> 0x34D399;
             case 'W', 'U', 'Y' -> 0x0EA5E9;
             case '_' -> 0x22D3EE;
             default -> 0x7DD3FC;
@@ -613,7 +522,7 @@ public final class BlueprintHologramRenderer {
     private static String labelForCode(char code) {
         return switch (code) {
             case 'C' -> "Bio-Lab Casing (or Glass)";
-            case 'G' -> "Containment Glass (or Casing)";
+            case 'G' -> "Lab Glass (or Casing)";
             case 'D' -> "Containment Airlock Door";
             case 'O' -> "Pod Controller";
             case 'A' -> "Robotic Restraint Arm";
@@ -636,6 +545,11 @@ public final class BlueprintHologramRenderer {
             case 'Q' -> "DNA Reconfigurator";
             case 'Z' -> "Bio-Link Router";
             case 'Y' -> "Phased-Array Uplink Dish";
+            case 'v' -> "Bio-Replicator Core";
+            case 'k' -> "Bio-Replicator Port";
+            case 't' -> "Perfusion Tubing (or Bio-Pipe)";
+            case 'r' -> "Perfusion Reservoir";
+            case 's' -> "Lab Glass or Stained Glass";
             case 'W' -> "Water Source";
             case '_' -> "Keep Open Air Gap!";
             default -> "Lab Block";
@@ -673,7 +587,5 @@ public final class BlueprintHologramRenderer {
 
     private record GhostCell(int dx, int dy, int dz, char code) {}
     private record GhostRender(BlockPos pos, int argb, boolean isAirGap) {}
-    private record CachedPipeEmitter(float cx, float cy, float cz, boolean east, boolean south, boolean up, int argb) {}
-    private record PipePulse(float x, float y, float z, int argb) {}
     private record ChamberFluidRender(net.minecraft.world.phys.AABB bounds, float fill) {}
 }

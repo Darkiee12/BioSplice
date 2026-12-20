@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "biosplice:block/tissue_autoclave"
+  }
+}

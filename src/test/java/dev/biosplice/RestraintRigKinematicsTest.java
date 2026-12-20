@@ -111,5 +111,15 @@ class RestraintRigKinematicsTest {
         assertTrue(slim.halfX() < classic.halfX());
         assertTrue(golem.halfX() > classic.halfX());
         assertTrue(creeper.halfX() >= 0.14f);
+
+        RestraintRigKinematics.BoxDimensions tinyMob = RestraintRigKinematics.computeBoxDimensions(
+                RestraintRigKinematics.ClampArchetype.HUMANOID_ARM, 0.25f, 0.70f, false);
+        assertTrue(tinyMob.halfX() < classic.halfX() * 0.5f);
+        assertTrue(tinyMob.halfY() < classic.halfY() * 0.5f);
+
+        RestraintRigKinematics.BoxDimensions distalCuff = RestraintRigKinematics.computeLimbCuffDimensions(0.75f, 0.25f, true);
+        assertEquals(0.0375f, distalCuff.halfX(), 1e-4f);
+        float pinMark = distalCuff.halfX() + RestraintRigKinematics.computeInjectionPinOffset(distalCuff.halfX());
+        assertEquals(0.75f * 0.15f, pinMark, 1e-4f);
     }
 }

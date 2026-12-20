@@ -26,16 +26,19 @@ import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class ClientMobModelMorpher {
     private static final Map<String, MorphProportionMath.TargetProportions> PROPORTION_CACHE = new HashMap<>();
+    private static final Map<String, dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout> LIMB_LAYOUT_CACHE = new HashMap<>();
     private static final Map<String, MorphProportionMath.PartRegion> PART_REGION_CACHE = new HashMap<>();
 
     private ClientMobModelMorpher() {}
 
     public static void reset() {
         PROPORTION_CACHE.clear();
+        LIMB_LAYOUT_CACHE.clear();
         PART_REGION_CACHE.clear();
     }
 
@@ -62,13 +65,36 @@ public final class ClientMobModelMorpher {
         if (cached != null) {
             return cached;
         }
-        MorphProportionMath.TargetProportions measured = inspectMobModel(mobId, isBaby, normVar);
+        MorphProportionMath.TargetProportions measured = inspectMobModel(key, mobId, isBaby, normVar);
         PROPORTION_CACHE.put(key, measured);
         return measured;
     }
 
+    public static dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout getTargetLimbLayout(
+            String mobIdStr,
+            boolean isBaby,
+            String variant,
+            float babyScaleProgress
+    ) {
+        MorphProportionMath.TargetProportions props = getProportions(mobIdStr, isBaby, variant);
+        if (!props.valid()) {
+            return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
+        }
+        String normVar = variant == null ? "" : variant;
+        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + normVar;
+        dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout raw = LIMB_LAYOUT_CACHE.getOrDefault(
+                key,
+                dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY
+        );
+        if (!raw.valid()) {
+            return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
+        }
+        float babyMul = (isBaby && babyScaleProgress > 0.02f) ? Math.max(0.25f, 1.0f - 0.50f * babyScaleProgress) : 1.0f;
+        return raw.scaledToUpright(props.modelBottomY(), props.modelHeight(), babyMul);
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static MorphProportionMath.TargetProportions inspectMobModel(Identifier mobId, boolean isBaby, String variant) {
+    private static MorphProportionMath.TargetProportions inspectMobModel(String cacheKey, Identifier mobId, boolean isBaby, String variant) {
         LivingEntity living = ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant);
         if (living == null) {
             return MorphProportionMath.TargetProportions.IDENTITY;
@@ -148,6 +174,7 @@ public final class ClientMobModelMorpher {
             MorphProportionMath.PartBounds repHead = skull[0].isValid() ? skull[0] : head[0];
             MorphProportionMath.PartBounds repArm = pickLargestPart(armParts);
             MorphProportionMath.PartBounds repLeg = pickLargestPart(legParts);
+            LIMB_LAYOUT_CACHE.put(cacheKey, dev.biosplice.morph.RestraintAnchorMapper.measureFromParts(armParts, legParts));
             return MorphProportionMath.computeProportions(
                     whole[0], repHead, torso[0], repArm, repLeg, tail[0], headAppendages[0], wings[0], legParts.size()
             );
@@ -198,7 +225,28 @@ public final class ClientMobModelMorpher {
             float babyScaleProgress,
             BodySwapPlan swapPlan
     ) {
-        if (swapPlan == null || !swapPlan.hasAnyTargetSwap()) {
+        submitSwappedMobParts(collector, poseStack, packedLight, mobIdStr, isBaby, variant, babyScaleProgress, swapPlan, 0.0f);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void submitSwappedMobParts(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            int packedLight,
+            String mobIdStr,
+            boolean isBaby,
+            String variant,
+            float babyScaleProgress,
+            BodySwapPlan swapPlan,
+            float torsoProgress
+    ) {
+        if (swapPlan == null) {
+            return;
+        }
+        boolean torsoSmoothEligible = torsoProgress > 0.52f
+                && !(swapPlan.torso() instanceof BodySwapPlan.RegionState.MergingIntoCore)
+                && !(swapPlan.torso() instanceof BodySwapPlan.RegionState.Merged);
+        if (!swapPlan.hasAnyTargetSwap() && !torsoSmoothEligible) {
             return;
         }
         float limbsSwap = swapPlan.targetLimbsSwapFactor();
@@ -249,11 +297,17 @@ public final class ClientMobModelMorpher {
         float bottomY = props.modelBottomY();
 
         float limbsAlpha = MorphProportionMath.swapVisualAlpha(limbsSwap);
-        float torsoAlpha = MorphProportionMath.swapVisualAlpha(torsoSwap);
+        float smoothTorsoBlend = (torsoSmoothEligible && props.hasSwappableTorso())
+                ? MorphProportionMath.smoothRange(torsoProgress, 0.52f, 0.92f)
+                : 0.0f;
+        float torsoAlpha = Math.max(MorphProportionMath.swapVisualAlpha(torsoSwap), smoothTorsoBlend);
+        float torsoScale = (torsoSmoothEligible && props.hasSwappableTorso() && torsoSwap < 0.99f)
+                ? (0.78f + 0.22f * MorphProportionMath.smoothRange(torsoProgress, 0.52f, 0.96f))
+                : 1.0f;
         float headAlpha = MorphProportionMath.swapVisualAlpha(headSwap);
-        float wingAlpha = wingGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * wingGrowth) : 0.0f;
-        float tailAlpha = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * tailGrowth) : 0.0f;
-        float headAppAlpha = headAppendageGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * headAppendageGrowth) : 0.0f;
+        float wingAlpha = wingGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
+        float tailAlpha = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
+        float headAppAlpha = headAppendageGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
         RenderOpacity.DrawBucket limbsBucket = RenderOpacity.DrawBucket.classify(limbsAlpha);
         RenderOpacity.DrawBucket torsoBucket = RenderOpacity.DrawBucket.classify(torsoAlpha);
         RenderOpacity.DrawBucket headBucket = RenderOpacity.DrawBucket.classify(headAlpha);
@@ -280,11 +334,11 @@ public final class ClientMobModelMorpher {
 
         if (hasCutout) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
+                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, torsoScale, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
         }
         if (hasTranslucent) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
+                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, torsoScale, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
         }
 
         poseStack.popPose();
@@ -299,6 +353,7 @@ public final class ClientMobModelMorpher {
             int packedLight,
             float limbsAlpha,
             float torsoAlpha,
+            float torsoScale,
             float headAlpha,
             float wingGrowth,
             float wingAlpha,
@@ -315,10 +370,22 @@ public final class ClientMobModelMorpher {
             visitStack.last().pose().set(basePose.pose());
             visitStack.last().normal().set(basePose.normal());
             Map<String, float[]> skullByPath = collectHeadSkullBounds(model.root());
+            Map<String, float[]> wingSegmentWindows = (wingGrowth > RenderOpacity.HIDDEN_THRESHOLD
+                    && wingGrowth < 0.995f
+                    && RenderOpacity.DrawBucket.classify(wingAlpha) == pass)
+                    ? collectWingSegmentWindows(model.root())
+                    : Map.of();
             model.root().visit(visitStack, (partPose, partPath, idx, cube) -> {
                 MorphProportionMath.PartRegion region = cachedRegion(partPath);
                 if (region == MorphProportionMath.PartRegion.WINGS) {
                     if (wingGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(wingAlpha) != pass) {
+                        return;
+                    }
+                    float[] window = wingSegmentWindows.get(partPath);
+                    float segGrowth = window != null
+                            ? MorphProportionMath.wingSegmentGrowth(wingGrowth, window[0], window[1], window[2])
+                            : wingGrowth;
+                    if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
                         return;
                     }
                     int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(wingAlpha * 255.0f)));
@@ -330,7 +397,7 @@ public final class ClientMobModelMorpher {
                             cube.maxZ - cube.minZ,
                             (cube.minX + cube.maxX) * 0.5f
                     );
-                    compileClippedCube(partPose, vc, cube, wingGrowth, dir, packedLight, color);
+                    compileClippedCube(partPose, vc, cube, segGrowth, dir, packedLight, color);
                     return;
                 }
                 if (region == MorphProportionMath.PartRegion.TAIL) {
@@ -390,6 +457,19 @@ public final class ClientMobModelMorpher {
                 }
                 int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(12, Math.min(254, Math.round(alpha * 255.0f)));
                 int color = (a << 24) | 0xFFFFFF;
+                if ((region == MorphProportionMath.PartRegion.TORSO || region == MorphProportionMath.PartRegion.OTHER) && torsoScale < 0.999f) {
+                    float cx = (cube.minX + cube.maxX) * 0.5f / 16.0f;
+                    float cy = (cube.minY + cube.maxY) * 0.5f / 16.0f;
+                    float cz = (cube.minZ + cube.maxZ) * 0.5f / 16.0f;
+                    PoseStack scaled = new PoseStack();
+                    scaled.last().pose().set(partPose.pose());
+                    scaled.last().normal().set(partPose.normal());
+                    scaled.translate(cx, cy, cz);
+                    scaled.scale(torsoScale, torsoScale, torsoScale);
+                    scaled.translate(-cx, -cy, -cz);
+                    cube.compile(scaled.last(), vc, packedLight, OverlayTexture.NO_OVERLAY, color);
+                    return;
+                }
                 cube.compile(partPose, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
             });
         } catch (Throwable ignored) {
@@ -400,6 +480,21 @@ public final class ClientMobModelMorpher {
             SubmitNodeCollector collector,
             PoseStack poseStack,
             Identifier skinTex,
+            int packedLight,
+            ModelPart limbPart,
+            ModelPart outerPart,
+            boolean showOuter,
+            float visibleFrac,
+            int frontierArgb
+    ) {
+        submitWipedPlayerLimb(collector, poseStack, skinTex, null, packedLight, limbPart, outerPart, showOuter, visibleFrac, frontierArgb);
+    }
+
+    public static void submitWipedPlayerLimb(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            Identifier skinTex,
+            Identifier overlayTex,
             int packedLight,
             ModelPart limbPart,
             ModelPart outerPart,
@@ -420,6 +515,25 @@ public final class ClientMobModelMorpher {
             } catch (Throwable ignored) {
             }
         });
+        if (overlayTex != null) {
+            poseStack.pushPose();
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(overlayTex), (basePose, vc) -> {
+                try {
+                    PoseStack inflated = new PoseStack();
+                    inflated.last().pose().set(basePose.pose());
+                    inflated.last().normal().set(basePose.normal());
+                    float cx = limbPart.x / 16.0f;
+                    float cy = limbPart.y / 16.0f;
+                    float cz = limbPart.z / 16.0f;
+                    inflated.translate(cx, cy, cz);
+                    inflated.scale(1.05f, 1.05f, 1.05f);
+                    inflated.translate(-cx, -cy, -cz);
+                    emitClippedModelPart(inflated.last(), vc, limbPart, clamped, packedLight, 0xFFFFFFFF);
+                } catch (Throwable ignored) {
+                }
+            });
+            poseStack.popPose();
+        }
         if (clamped < 0.98f && clamped > 0.03f) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(BioSpliceMorphLayer.RIG_TEX), (basePose, vc) -> {
                 try {
@@ -570,8 +684,7 @@ public final class ClientMobModelMorpher {
         poseStack.scale(normScale, normScale, normScale);
         poseStack.translate(0.0f, -bottomY, 0.0f);
 
-        boolean budOpaque = visibleFrac >= 0.98f;
-        collector.submitCustomGeometry(poseStack, budOpaque ? RenderTypes.entityCutout(mobTex) : RenderTypes.entityTranslucent(mobTex), (basePose, vc) -> {
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) -> {
             try {
                 model.resetPose();
                 model.setupAnim(livingState);
@@ -579,8 +692,7 @@ public final class ClientMobModelMorpher {
                 visitStack.last().pose().set(basePose.pose());
                 visitStack.last().normal().set(basePose.normal());
                 Map<String, float[]> skullByPath = target == BudTarget.HEAD_APPENDAGES ? collectHeadSkullBounds(model.root()) : Map.of();
-                int alpha = budOpaque ? 255 : Math.max(48, Math.min(254, Math.round((0.35f + 0.65f * visibleFrac) * 255.0f)));
-                int color = (alpha << 24) | 0xFFFFFF;
+                int color = 0xFFFFFFFF;
                 model.root().visit(visitStack, (partPose, partPath, idx, cube) -> {
                     MorphProportionMath.PartRegion region = cachedRegion(partPath);
                     if (target == BudTarget.TAIL) {
@@ -639,6 +751,43 @@ public final class ClientMobModelMorpher {
             }
         });
         return skullByPath;
+    }
+
+    private static Map<String, float[]> collectWingSegmentWindows(ModelPart root) {
+        Map<String, Map<String, Float>> chains = new HashMap<>();
+        root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
+            if (cachedRegion(partPath) != MorphProportionMath.PartRegion.WINGS) {
+                return;
+            }
+            float spanX = Math.abs(cube.maxX - cube.minX);
+            float spanY = Math.abs(cube.maxY - cube.minY);
+            float spanZ = Math.abs(cube.maxZ - cube.minZ);
+            MorphProportionMath.ClipDirection dir = MorphProportionMath.pickWingClipDirection(
+                    partPath, spanX, spanY, spanZ, (cube.minX + cube.maxX) * 0.5f
+            );
+            float span = switch (dir.axis()) {
+                case X -> spanX;
+                case Y -> spanY;
+                case Z -> spanZ;
+            };
+            String chainRoot = MorphProportionMath.wingChainRootPath(partPath);
+            chains.computeIfAbsent(chainRoot, k -> new LinkedHashMap<>())
+                    .merge(partPath, span, Math::max);
+        });
+        Map<String, float[]> windows = new HashMap<>();
+        for (Map<String, Float> chain : chains.values()) {
+            float total = 0.0f;
+            for (float s : chain.values()) {
+                total += s;
+            }
+            float offset = 0.0f;
+            for (var entry : chain.entrySet()) {
+                float span = entry.getValue();
+                windows.put(entry.getKey(), new float[]{offset, span, total});
+                offset += span;
+            }
+        }
+        return windows;
     }
 
     private static void recordLargestCube(Map<String, float[]> skullByPath, String partPath, ModelPart.Cube cube) {

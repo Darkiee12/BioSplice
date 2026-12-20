@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": {"model": "biosplice:block/water_deionizer"},
+    "facing=south": {"model": "biosplice:block/water_deionizer", "y": 180},
+    "facing=west": {"model": "biosplice:block/water_deionizer", "y": 270},
+    "facing=east": {"model": "biosplice:block/water_deionizer", "y": 90}
+  }
+}

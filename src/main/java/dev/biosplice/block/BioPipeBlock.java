@@ -69,10 +69,18 @@ public class BioPipeBlock extends Block {
             BlockState neighborState,
             RandomSource random
     ) {
+        boolean blocked = PipeNetwork.isBlocked(level, pos, direction)
+                || PipeNetwork.isBlocked(level, neighborPos, direction.getOpposite());
         if (direction == Direction.DOWN) {
-            return state.setValue(DOWN, connectsDown(level, pos, neighborState));
+            return state.setValue(DOWN, !blocked && connectsDown(level, pos, neighborState));
         }
-        return state.setValue(propertyFor(direction), connectsTo(neighborState));
+        return state.setValue(propertyFor(direction), !blocked && connectsTo(neighborState));
+    }
+
+    @Override
+    public BlockState playerWillDestroy(net.minecraft.world.level.Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.player.Player player) {
+        PipeNetwork.clearLocks(level, pos);
+        return super.playerWillDestroy(level, pos, state, player);
     }
 
     private static boolean connectsDown(LevelReader level, BlockPos pos, BlockState belowState) {
@@ -92,6 +100,7 @@ public class BioPipeBlock extends Block {
         }
         Block b = neighbor.getBlock();
         return b instanceof BioPipeBlock
+                || b instanceof PerfusionTubingBlock
                 || b instanceof BioFluidPumpBlock
                 || b instanceof TransformationPodBlock
                 || b instanceof BioFusionControllerBlock
@@ -105,7 +114,13 @@ public class BioPipeBlock extends Block {
                 || b instanceof CryoFreezerBlock
                 || b instanceof LabCasingBlock
                 || b instanceof RestraintArmBlock
-                || b instanceof StasisHelmetRigBlock;
+                || b instanceof StasisHelmetRigBlock
+                || b instanceof CloneVatControllerBlock
+                || b instanceof CloneVatIntakeBlock
+                || b instanceof TissueAutoclaveBlock
+                || b instanceof WaterDeionizerBlock
+                || b instanceof PerfusionReservoirBlock
+                || b instanceof SampleExtractorBlock;
     }
 
     private static BooleanProperty propertyFor(Direction dir) {

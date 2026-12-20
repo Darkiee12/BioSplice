@@ -61,7 +61,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-public class BioConveyorControllerBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
+public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     public static final int INPUT_SLOTS = 4;
     public static final int OUTPUT_SLOTS = 12;
     public static final int TOTAL_SLOTS = INPUT_SLOTS + OUTPUT_SLOTS;
@@ -113,8 +113,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         }
     }
 
-    private final NonNullList<ItemStack> items = NonNullList.withSize(TOTAL_SLOTS, ItemStack.EMPTY);
-
     private int structureCode = STRUCT_NO_BOOTH_CORE;
     private boolean largeBooth;
     private BlockPos boothCorePos;
@@ -158,7 +156,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     };
 
     public BioConveyorControllerBlockEntity(BlockPos pos, BlockState state) {
-        super(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BE, pos, state);
+        super(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BE, pos, state, TOTAL_SLOTS);
     }
 
     public static boolean isSubjectActive(UUID entityId) {
@@ -315,7 +313,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         return switch (structureCode) {
             case STRUCT_VALID -> "Bio-Dissolution Conveyor (" + (largeBooth ? "5x6x4" : "3x6x3") + "): Online (" + countInputVials() + " input vials)";
             case STRUCT_NO_BOOTH_CORE -> "Incomplete: place Dissolution Booth Core inside the Booth center";
-            case STRUCT_NO_BOOTH_WALLS -> "Incomplete: enclose Booth walls and roof with Containment Glass/Lab Casing";
+            case STRUCT_NO_BOOTH_WALLS -> "Incomplete: enclose Booth walls and roof with Lab Glass/Lab Casing";
             case STRUCT_NO_BELT -> "Incomplete: place 3x Bio-Conveyor Belt leading into the Booth Core";
             case STRUCT_NO_GATE -> "Incomplete: place Bio-Intake Gate at the front end of the 3x Belt";
             case STRUCT_NO_ARMS -> "Incomplete: place 2x Bio-Emitter Arm flanking left & right of the Booth/Belt";
@@ -335,7 +333,8 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         if (!(this.level instanceof ServerLevel sl)) {
             return;
         }
-        if (sl.getGameTime() % 10L == 0L) {
+        long revalidateInterval = this.activeSubjects.isEmpty() ? 40L : 20L;
+        if (sl.getGameTime() % revalidateInterval == 0L) {
             revalidateStructure();
         }
         if (this.structureCode != STRUCT_VALID || this.boothCorePos == null || this.gatePos == null) {
@@ -794,12 +793,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         }
     }
 
-    private void syncUpdate() {
-        if (this.level != null) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
-        }
-    }
-
     public boolean isStructureValid() { return structureCode == STRUCT_VALID; }
     public boolean isLargeBooth() { return largeBooth; }
     public BlockPos getBoothCorePos() { return boothCorePos; }
@@ -826,14 +819,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
     @Override public Component getDisplayName() { return Component.literal("Bio-Dissolution Conveyor"); }
     @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new BioConveyorControllerMenu(id, inv, this, this.data); }
-    @Override public int getContainerSize() { return items.size(); }
-    @Override public boolean isEmpty() { for (ItemStack s : items) if (!s.isEmpty()) return false; return true; }
-    @Override public ItemStack getItem(int slot) { return items.get(slot); }
-    @Override public ItemStack removeItem(int slot, int amount) { ItemStack o = ContainerHelper.removeItem(items, slot, amount); if (!o.isEmpty()) { setChanged(); syncUpdate(); } return o; }
-    @Override public ItemStack removeItemNoUpdate(int slot) { return ContainerHelper.takeItem(items, slot); }
-    @Override public void setItem(int slot, ItemStack stack) { items.set(slot, stack); setChanged(); syncUpdate(); }
-    @Override public boolean stillValid(Player player) { return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0; }
-    @Override public void clearContent() { items.clear(); setChanged(); syncUpdate(); }
 
     @Override
     public int[] getSlotsForFace(Direction side) {
@@ -865,20 +850,14 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+    protected void beforeDropContents(BlockPos pos, BlockState state) {
         if (this.level instanceof ServerLevel sl) {
             abortActive(sl);
         }
-        if (this.level != null) {
-            Containers.dropContents(this.level, pos, this);
-        }
-        super.preRemoveSideEffects(pos, state);
     }
 
     @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
-        ContainerHelper.saveAllItems(output, items);
+    protected void saveMachineData(ValueOutput output) {
         output.putInt("structure_code", structureCode);
         output.putBoolean("large_booth", largeBooth);
         output.putInt("track_dir", trackDirection.get2DDataValue());
@@ -927,10 +906,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
-        items.clear();
-        ContainerHelper.loadAllItems(input, items);
+    protected void loadMachineData(ValueInput input) {
         this.structureCode = input.getIntOr("structure_code", STRUCT_NO_BOOTH_CORE);
         this.largeBooth = input.getBooleanOr("large_booth", false);
         this.trackDirection = Direction.from2DDataValue(input.getIntOr("track_dir", Direction.SOUTH.get2DDataValue()));
@@ -998,15 +974,5 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
     private static double sanitizeFinite(double value, double fallback) {
         return Double.isFinite(value) ? value : fallback;
-    }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
-    }
-
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
     }
 }

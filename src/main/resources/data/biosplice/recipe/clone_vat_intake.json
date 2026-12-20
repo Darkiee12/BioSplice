@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GHG",
+    "GIG",
+    "GGG"
+  ],
+  "key": {
+    "G": "biosplice:lab_casing",
+    "H": "minecraft:hopper",
+    "I": "biosplice:bio_pipe"
+  },
+  "result": {
+    "id": "biosplice:clone_vat_intake",
+    "count": 2
+  }
+}

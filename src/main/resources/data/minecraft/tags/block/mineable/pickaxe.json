@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "biosplice:clone_vat_controller",
+    "biosplice:clone_vat_intake",
+    "biosplice:perfusion_tubing",
+    "biosplice:tissue_autoclave",
+    "biosplice:water_deionizer",
+    "biosplice:perfusion_reservoir",
+    "biosplice:sample_extractor"
+  ]
+}

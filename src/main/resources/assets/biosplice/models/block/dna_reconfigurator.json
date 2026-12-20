@@ -1,8 +1,57 @@
 {
-  "parent": "minecraft:block/orientable",
+  "parent": "minecraft:block/block",
   "textures": {
-    "top": "biosplice:block/dna_reconfigurator_top",
     "front": "biosplice:block/dna_reconfigurator_front",
-    "side": "biosplice:block/dna_reconfigurator_side"
-  }
+    "side": "biosplice:block/dna_reconfigurator_side",
+    "top": "biosplice:block/dna_reconfigurator_top",
+    "casing": "biosplice:block/lab_casing",
+    "glass": "biosplice:block/containment_glass",
+    "particle": "biosplice:block/dna_reconfigurator_front"
+  },
+  "elements": [
+    {
+      "from": [1, 0, 1],
+      "to": [15, 7, 15],
+      "faces": {
+        "north": {"texture": "#side"},
+        "south": {"texture": "#side"},
+        "east": {"texture": "#side"},
+        "west": {"texture": "#side"},
+        "up": {"texture": "#top"},
+        "down": {"texture": "#casing"}
+      }
+    },
+    {
+      "from": [2, 7, 5],
+      "to": [14, 15, 14],
+      "faces": {
+        "north": {"texture": "#front"},
+        "south": {"texture": "#side"},
+        "east": {"texture": "#side"},
+        "west": {"texture": "#side"},
+        "up": {"texture": "#top"}
+      }
+    },
+    {
+      "from": [3, 7, 2],
+      "to": [11, 9, 5],
+      "faces": {
+        "north": {"texture": "#top"},
+        "east": {"texture": "#side"},
+        "west": {"texture": "#side"},
+        "up": {"texture": "#top"}
+      }
+    },
+    {
+      "from": [12, 7, 2],
+      "to": [14, 11, 4],
+      "faces": {
+        "north": {"texture": "#glass"},
+        "south": {"texture": "#glass"},
+        "east": {"texture": "#glass"},
+        "west": {"texture": "#glass"},
+        "up": {"texture": "#top"}
+      }
+    }
+  ]
 }

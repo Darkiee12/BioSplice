@@ -16,11 +16,42 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
-public class DnaVialItem extends Item {
+public class DnaVialItem extends Item implements DecayableVial {
     public static LongSupplier clientGameTimeSupplier = () -> 0L;
 
     public DnaVialItem(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public int basePurity(ItemStack stack) {
+        DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+        return comp == null ? 0 : comp.purity();
+    }
+
+    @Override
+    public int effectivePurity(ItemStack stack, long gameTime) {
+        DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+        if (comp == null) {
+            return 0;
+        }
+        return gameTime > 0L ? comp.effectivePurity(gameTime) : comp.purity();
+    }
+
+    @Override
+    public boolean isPreserved(ItemStack stack) {
+        DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+        return comp == null || !comp.isHuman() || comp.extractedAtTick() <= 0L;
+    }
+
+    @Override
+    public boolean refreshCryo(ItemStack stack, long currentGameTime) {
+        DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+        if (comp == null) {
+            return false;
+        }
+        stack.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, comp.refreshed(currentGameTime));
+        return true;
     }
 
     public static ItemStack createVial(MobDnaProfile profile, double units, String variant) {

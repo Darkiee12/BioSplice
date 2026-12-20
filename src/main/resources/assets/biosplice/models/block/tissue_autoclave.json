@@ -1,0 +1,47 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "casing": "biosplice:block/lab_casing",
+    "side": "biosplice:block/vial_purifier",
+    "glass": "biosplice:block/containment_glass",
+    "pipe": "biosplice:block/bio_pipe",
+    "top": "biosplice:block/pod_roof",
+    "particle": "biosplice:block/vial_purifier"
+  },
+  "elements": [
+    {
+      "from": [1, 0, 1],
+      "to": [15, 4, 15],
+      "faces": {
+        "north": {"texture": "#casing"},
+        "south": {"texture": "#casing"},
+        "east": {"texture": "#casing"},
+        "west": {"texture": "#casing"},
+        "up": {"texture": "#top"},
+        "down": {"texture": "#casing"}
+      }
+    },
+    {
+      "from": [2, 4, 2],
+      "to": [14, 13, 14],
+      "faces": {
+        "north": {"texture": "#glass"},
+        "south": {"texture": "#side"},
+        "east": {"texture": "#side"},
+        "west": {"texture": "#side"},
+        "up": {"texture": "#top"}
+      }
+    },
+    {
+      "from": [4, 13, 4],
+      "to": [12, 15, 12],
+      "faces": {
+        "north": {"texture": "#pipe"},
+        "south": {"texture": "#pipe"},
+        "east": {"texture": "#pipe"},
+        "west": {"texture": "#pipe"},
+        "up": {"texture": "#top"}
+      }
+    }
+  ]
+}

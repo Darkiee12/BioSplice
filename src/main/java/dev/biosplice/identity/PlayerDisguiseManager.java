@@ -50,7 +50,7 @@ public final class PlayerDisguiseManager {
     }
 
     public static void handleClientRequest(ServerPlayer player, PlayerDisguiseRequestPayload payload) {
-        sendFeedback(player, false, "Direct hotkey sequencing is disabled. Build a Global Bio-Link Array (DNA Reconfigurator + Router + Uplink Dish + Analyzer + Grinder).");
+        sendFeedback(player, false, "Direct hotkey sequencing is disabled. Build a Bio-Replicator (Core + Port + Glass Cylinder + ACA/CHC/ACA Roof + Router & Dish).");
     }
 
     private static boolean hasValidVialContainer(ServerPlayer player) {
@@ -200,6 +200,7 @@ public final class PlayerDisguiseManager {
         );
         ACTIVE.put(player.getUUID(), state);
         broadcast(server, toSyncPayload(state));
+        MorphDisplayNameResolver.refreshTabListName(player);
     }
 
     public static void clearFromTransformation(ServerPlayer player) {
@@ -209,6 +210,7 @@ public final class PlayerDisguiseManager {
         }
         if (ACTIVE.remove(player.getUUID()) != null) {
             broadcast(server, new PlayerDisguiseSyncPayload(player.getUUID(), false, "", "", false, false));
+            MorphDisplayNameResolver.refreshTabListName(player);
         }
     }
 

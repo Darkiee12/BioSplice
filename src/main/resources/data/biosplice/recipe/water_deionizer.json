@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CGC",
+    "GBG",
+    "CRC"
+  ],
+  "key": {
+    "C": "biosplice:lab_casing",
+    "G": "biosplice:containment_glass_cube",
+    "B": "minecraft:water_bucket",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "biosplice:water_deionizer",
+    "count": 1
+  }
+}

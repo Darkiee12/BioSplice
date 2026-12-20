@@ -36,6 +36,21 @@ class MorphProportionMathTest {
     }
 
     @Test
+    void multiSegmentWingChainsGrowSequentiallyWithoutGaps() {
+        assertEquals("body/right_wing", MorphProportionMath.wingChainRootPath("body/right_wing"));
+        assertEquals("body/right_wing", MorphProportionMath.wingChainRootPath("body/right_wing/right_wing_tip"));
+        assertEquals("root/body/left_wing", MorphProportionMath.wingChainRootPath("root/body/left_wing"));
+
+        assertEquals(0.5f, MorphProportionMath.wingSegmentGrowth(0.125f, 0.0f, 2.0f, 8.0f), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.wingSegmentGrowth(0.125f, 2.0f, 6.0f, 8.0f), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.wingSegmentGrowth(0.25f, 0.0f, 2.0f, 8.0f), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.wingSegmentGrowth(0.25f, 2.0f, 6.0f, 8.0f), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.wingSegmentGrowth(0.625f, 0.0f, 2.0f, 8.0f), 1e-4f);
+        assertEquals(0.5f, MorphProportionMath.wingSegmentGrowth(0.625f, 2.0f, 6.0f, 8.0f), 1e-4f);
+        assertEquals(0.4f, MorphProportionMath.wingSegmentGrowth(0.4f, 0.0f, 8.0f, 8.0f), 1e-4f);
+    }
+
+    @Test
     void parrotHeadIsThinnerThanTorsoAndWingsAreThin() {
         MorphProportionMath.PartBounds whole = new MorphProportionMath.PartBounds(-0.20f, 0.94f, -0.22f, 0.20f, 1.50f, 0.24f);
         MorphProportionMath.PartBounds head = new MorphProportionMath.PartBounds(-0.0625f, 0.94f, -0.0625f, 0.0625f, 1.1275f, 0.0625f);
@@ -108,13 +123,13 @@ class MorphProportionMathTest {
         assertFalse(snake.hasSwappableLimbs());
 
         assertEquals(1.0f, MorphProportionMath.limbAbsorbVisibleFrac(0.0f), 1e-4f);
-        assertEquals(1.0f, MorphProportionMath.limbAbsorbVisibleFrac(0.08f), 1e-4f);
-        assertTrue(MorphProportionMath.limbAbsorbVisibleFrac(0.48f) > 0.45f && MorphProportionMath.limbAbsorbVisibleFrac(0.48f) < 0.55f);
-        assertEquals(0.0f, MorphProportionMath.limbAbsorbVisibleFrac(0.88f), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.limbAbsorbVisibleFrac(0.48f), 1e-4f);
+        assertTrue(MorphProportionMath.limbAbsorbVisibleFrac(0.71f) > 0.45f && MorphProportionMath.limbAbsorbVisibleFrac(0.71f) < 0.55f);
+        assertEquals(0.0f, MorphProportionMath.limbAbsorbVisibleFrac(0.94f), 1e-4f);
 
-        assertEquals(1.0f, MorphProportionMath.limbAbsorbCuffRetract(0.60f), 1e-4f);
-        assertTrue(MorphProportionMath.limbAbsorbCuffRetract(0.80f) > 0.1f && MorphProportionMath.limbAbsorbCuffRetract(0.80f) < 0.9f);
-        assertEquals(0.0f, MorphProportionMath.limbAbsorbCuffRetract(0.95f), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.limbAbsorbCuffRetract(0.86f), 1e-4f);
+        assertTrue(MorphProportionMath.limbAbsorbCuffRetract(0.92f) > 0.1f && MorphProportionMath.limbAbsorbCuffRetract(0.92f) < 0.9f);
+        assertEquals(0.0f, MorphProportionMath.limbAbsorbCuffRetract(0.98f), 1e-4f);
 
         assertEquals(0.0f, MorphProportionMath.limbBudVisibleFrac(0.05f), 1e-4f);
         assertTrue(MorphProportionMath.limbBudVisibleFrac(0.49f) > 0.45f && MorphProportionMath.limbBudVisibleFrac(0.49f) < 0.55f);
@@ -237,5 +252,14 @@ class MorphProportionMathTest {
         assertTrue(allay.isLegless());
         assertFalse(allay.isArmless(false));
         assertFalse(allay.isLimbless());
+    }
+
+    @Test
+    void headAlignFollowsTorsoNormalizationForShortNonQuadrupeds() {
+        assertEquals(0.0f, MorphProportionMath.headAlignProgress(false, 0.0f, 0.0f, 0.0f, true), 1e-4f);
+        assertTrue(MorphProportionMath.headAlignProgress(false, 0.0f, 0.50f, 0.0f, true) > 0.55f);
+        assertEquals(1.0f, MorphProportionMath.headAlignProgress(false, 0.0f, 0.90f, 0.0f, true), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.headAlignProgress(false, 0.0f, 0.90f, 0.0f, false), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.headAlignProgress(true, 0.90f, 0.0f, 0.0f, true), 1e-4f);
     }
 }

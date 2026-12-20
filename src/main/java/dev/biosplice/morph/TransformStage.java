@@ -34,6 +34,13 @@ public enum TransformStage {
         return displayLabel;
     }
 
+    public String formatDisplayLabel(String subjectName, float targetScaleRatio) {
+        if (this == SCALE) {
+            return LabMonitorTelemetry.formatScaleStatus(subjectName, targetScaleRatio);
+        }
+        return displayLabel;
+    }
+
     public static TransformStage fromWireId(int id) {
         return switch (id) {
             case 0 -> IDLE;

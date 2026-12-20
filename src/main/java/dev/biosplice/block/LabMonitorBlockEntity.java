@@ -2,6 +2,7 @@ package dev.biosplice.block;
 
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.morph.LabMonitorTelemetry;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -23,10 +24,41 @@ import java.util.Queue;
 import java.util.Set;
 
 public class LabMonitorBlockEntity extends BlockEntity {
+    public enum LinkMode {
+        NONE,
+        ARM,
+        HELMET,
+        POD,
+        BIOLINK,
+        ANALYZER;
+
+        public boolean supportsAssemblyCameras() {
+            return switch (this) {
+                case ARM, HELMET, POD, BIOLINK -> true;
+                case ANALYZER, NONE -> false;
+            };
+        }
+
+        public static LinkMode parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return NONE;
+            }
+            for (LinkMode mode : values()) {
+                if (mode.name().equals(raw)) {
+                    return mode;
+                }
+            }
+            return NONE;
+        }
+    }
+
     private String mode = "NONE";
     private String leftLabel = "EMPTY";
     private String rightLabel = "EMPTY";
     private String statusLine = "LINK MACHINE";
+    private String detailLine = "";
+    private String subDetailLine = "";
+    private String trafficLight = LabMonitorTelemetry.TrafficLight.GREEN.name();
     private String stageName = TransformStage.IDLE.name();
     private int primaryPercent;
     private int secondaryPercent;
@@ -42,13 +74,21 @@ public class LabMonitorBlockEntity extends BlockEntity {
     private String targetVariant = "";
     private boolean targetIsBaby;
     private boolean podRunning;
+    private BlockPos cachedLinkedPodPos;
+    private long lastPodScanTick = Long.MIN_VALUE;
+    private BlockPos cachedLinkedMachinePos;
+    private long lastMachineScanTick = Long.MIN_VALUE;
 
     public LabMonitorBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.LAB_MONITOR_BE, pos, state);
     }
 
     public void serverTick() {
-        if (this.level == null || this.level.getGameTime() % 10 != 0) {
+        if (this.level == null) {
+            return;
+        }
+        long interval = this.podRunning ? 10L : 20L;
+        if (this.level.getGameTime() % interval != 0L) {
             return;
         }
         refreshNow();
@@ -62,6 +102,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
         String nextLeft = "EMPTY";
         String nextRight = "EMPTY";
         String nextStatus = "LINK MACHINE";
+        String nextDetail = "";
+        String nextSubDetail = "";
+        String nextTrafficLight = LabMonitorTelemetry.TrafficLight.GREEN.name();
         String nextStage = TransformStage.IDLE.name();
         int nextPrimary = 0;
         int nextSecondary = 0;
@@ -78,54 +121,129 @@ public class LabMonitorBlockEntity extends BlockEntity {
         boolean nextTargetBaby = false;
         boolean nextRunning = false;
 
-        BlockEntity linked = findLinkedMachine();
-        if (linked instanceof TransformationPodBlockEntity pod) {
-            nextMode = "POD";
-            nextLeft = pod.sourceLabel();
-            nextRight = pod.targetLabel();
-            nextStatus = pod.statusText();
-            nextStage = pod.activeStage().name();
-            nextRunning = pod.isRunning();
-            nextPrimary = Math.min(100, Math.round(pod.overallProgress() * 100.0f));
-            nextSecondary = pod.loadedPurity();
-            nextFluid = Math.round(pod.connectedPumpRatio() * 100.0f);
-            nextScale = Math.min(100, Math.round(pod.scaleProgress() * 100.0f));
-            nextLimbs = Math.min(100, Math.round(pod.limbsProgress() * 100.0f));
-            nextTorso = Math.min(100, Math.round(pod.torsoProgress() * 100.0f));
-            nextHead = Math.min(100, Math.round(pod.headProgress() * 100.0f));
-            SplicedVialComponent vial = pod.splicedVial();
-            if (vial != null) {
-                DnaVialComponent src = vial.source();
-                DnaVialComponent dst = vial.target();
-                nextSourceMobId = src.mobId().toString();
-                nextSourceVariant = src.variant();
-                nextSourceBaby = src.isBaby();
-                nextTargetMobId = dst.mobId().toString();
-                nextTargetVariant = dst.variant();
-                nextTargetBaby = dst.isBaby();
+        BlockPos adjacentArmPos = findAdjacentBlock(RestraintArmBlock.class);
+        BlockPos adjacentHelmetPos = adjacentArmPos == null ? findAdjacentBlock(StasisHelmetRigBlock.class) : null;
+        if (adjacentArmPos != null) {
+            nextMode = "ARM";
+            TransformationPodBlockEntity pod = findLinkedPodFrom(adjacentArmPos);
+            if (pod != null) {
+                TransformationPodBlockEntity.ChamberLayout layout = pod.validateChamberCached();
+                LabMonitorTelemetry.ArmRole role = layout != null
+                        ? LabMonitorTelemetry.classifyArmRole(
+                                adjacentArmPos,
+                                layout.restraintArms(),
+                                layout.center(),
+                                pod.isLimblessTarget(),
+                                pod.activeStage(),
+                                pod.limbsProgress()
+                        )
+                        : LabMonitorTelemetry.ArmRole.STANDBY;
+                LabMonitorTelemetry.MonitorReadout readout = LabMonitorTelemetry.evaluateArmTelemetry(
+                        pod.activePhase(),
+                        pod.activeStage(),
+                        pod.limbsProgress(),
+                        pod.torsoProgress(),
+                        pod.overallProgress(),
+                        pod.isLimblessTarget(),
+                        role,
+                        pod.activeSubjectName(),
+                        pod.targetLabel()
+                );
+                nextTrafficLight = readout.light().name();
+                nextStatus = readout.headline();
+                nextDetail = readout.detailLine();
+                nextSubDetail = readout.subDetailLine();
+                nextPrimary = readout.progressPercent();
+                nextRunning = pod.isRunning();
+                nextStage = pod.activeStage().name();
+                nextLeft = pod.activeSubjectName().isBlank() ? pod.sourceLabel() : pod.activeSubjectName();
+                nextRight = pod.targetLabel();
+            } else {
+                nextTrafficLight = LabMonitorTelemetry.TrafficLight.GREEN.name();
+                nextStatus = "AVAILABLE";
+                nextDetail = "Arm not linked to pod";
+                nextSubDetail = "Standby";
             }
-        } else if (linked instanceof DnaReconfiguratorBlockEntity reconfig) {
-            nextMode = "BIOLINK";
-            nextLeft = "GLOBAL DNA";
-            nextRight = reconfig.assemblyStatus().isValid() ? "ONLINE" : "OFFLINE";
-            nextStatus = reconfig.isSynthesizing() ? "TRITURATING" : reconfig.assemblyStatus().displayText();
-            nextPrimary = reconfig.reconstructionPercent();
-            nextSecondary = reconfig.triturationPercent();
-            nextFluid = 0;
-        } else if (linked instanceof DnaAnalyzerBlockEntity analyzer) {
-            nextMode = "ANALYZER";
-            nextLeft = analyzer.targetMobName().toUpperCase();
-            nextRight = analyzer.currentStage().getSerializedName().replace('_', ' ');
-            nextStatus = analyzer.isProcessing() ? "SEQUENCING" : (analyzer.hasVial() ? "READY" : "NO VIAL");
-            nextPrimary = analyzer.currentPurity();
-            nextSecondary = analyzer.progressPercent();
-            nextFluid = 0;
+        } else if (adjacentHelmetPos != null) {
+            nextMode = "HELMET";
+            TransformationPodBlockEntity pod = findLinkedPodFrom(adjacentHelmetPos);
+            if (pod != null) {
+                LabMonitorTelemetry.MonitorReadout readout = LabMonitorTelemetry.evaluateHelmetTelemetry(
+                        pod.activePhase(),
+                        pod.activeStage(),
+                        pod.headProgress(),
+                        pod.overallProgress(),
+                        pod.activeSubjectName(),
+                        pod.targetLabel()
+                );
+                nextTrafficLight = readout.light().name();
+                nextStatus = readout.headline();
+                nextDetail = readout.detailLine();
+                nextSubDetail = readout.subDetailLine();
+                nextPrimary = readout.progressPercent();
+                nextRunning = pod.isRunning();
+                nextStage = pod.activeStage().name();
+                nextLeft = pod.activeSubjectName().isBlank() ? pod.sourceLabel() : pod.activeSubjectName();
+                nextRight = pod.targetLabel();
+            } else {
+                nextTrafficLight = LabMonitorTelemetry.TrafficLight.GREEN.name();
+                nextStatus = "AVAILABLE";
+                nextDetail = "Helmet not linked to pod";
+                nextSubDetail = "Standby";
+            }
+        } else {
+            BlockEntity linked = findLinkedMachine();
+            if (linked instanceof TransformationPodBlockEntity pod) {
+                nextMode = "POD";
+                nextLeft = pod.sourceLabel();
+                nextRight = pod.targetLabel();
+                nextStatus = pod.statusText();
+                nextStage = pod.activeStage().name();
+                nextRunning = pod.isRunning();
+                nextPrimary = Math.min(100, Math.round(pod.overallProgress() * 100.0f));
+                nextSecondary = pod.loadedPurity();
+                nextFluid = Math.round(pod.connectedPumpRatio() * 100.0f);
+                nextScale = Math.min(100, Math.round(pod.scaleProgress() * 100.0f));
+                nextLimbs = Math.min(100, Math.round(pod.limbsProgress() * 100.0f));
+                nextTorso = Math.min(100, Math.round(pod.torsoProgress() * 100.0f));
+                nextHead = Math.min(100, Math.round(pod.headProgress() * 100.0f));
+                SplicedVialComponent vial = pod.splicedVial();
+                if (vial != null) {
+                    DnaVialComponent src = vial.source();
+                    DnaVialComponent dst = vial.target();
+                    nextSourceMobId = src.mobId().toString();
+                    nextSourceVariant = src.variant();
+                    nextSourceBaby = src.isBaby();
+                    nextTargetMobId = dst.mobId().toString();
+                    nextTargetVariant = dst.variant();
+                    nextTargetBaby = dst.isBaby();
+                }
+            } else if (linked instanceof DnaReconfiguratorBlockEntity reconfig) {
+                nextMode = "BIOLINK";
+                nextLeft = "GLOBAL DNA";
+                nextRight = reconfig.assemblyStatus().isValid() ? "ONLINE" : "OFFLINE";
+                nextStatus = reconfig.isSynthesizing() ? "TRITURATING" : reconfig.assemblyStatus().displayText();
+                nextPrimary = reconfig.reconstructionPercent();
+                nextSecondary = reconfig.triturationPercent();
+                nextFluid = 0;
+            } else if (linked instanceof DnaAnalyzerBlockEntity analyzer) {
+                nextMode = "ANALYZER";
+                nextLeft = analyzer.targetMobName().toUpperCase();
+                nextRight = analyzer.currentStage().getSerializedName().replace('_', ' ');
+                nextStatus = analyzer.isProcessing() ? "SEQUENCING" : (analyzer.hasVial() ? "READY" : "NO VIAL");
+                nextPrimary = analyzer.currentPurity();
+                nextSecondary = analyzer.progressPercent();
+                nextFluid = 0;
+            }
         }
 
         boolean changed = !nextMode.equals(mode)
                 || !nextLeft.equals(leftLabel)
                 || !nextRight.equals(rightLabel)
                 || !nextStatus.equals(statusLine)
+                || !nextDetail.equals(detailLine)
+                || !nextSubDetail.equals(subDetailLine)
+                || !nextTrafficLight.equals(trafficLight)
                 || !nextStage.equals(stageName)
                 || nextPrimary != primaryPercent
                 || nextSecondary != secondaryPercent
@@ -147,6 +265,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
             this.leftLabel = nextLeft;
             this.rightLabel = nextRight;
             this.statusLine = nextStatus;
+            this.detailLine = nextDetail;
+            this.subDetailLine = nextSubDetail;
+            this.trafficLight = nextTrafficLight;
             this.stageName = nextStage;
             this.primaryPercent = nextPrimary;
             this.secondaryPercent = nextSecondary;
@@ -171,10 +292,21 @@ public class LabMonitorBlockEntity extends BlockEntity {
         if (this.level == null) {
             return List.of();
         }
-        return LabCameraMath.discoverCameras(
+        refreshNow();
+        if (!linkMode().supportsAssemblyCameras()) {
+            return List.of();
+        }
+        return LabCameraMath.discoverConnectedCameras(
                 this.worldPosition,
                 LabCameraMath.DEFAULT_DISCOVERY_RADIUS,
                 LabCameraMath.MAX_MONITOR_CAMERAS,
+                LabCameraMath.MAX_ASSEMBLY_SCAN_BLOCKS,
+                pos -> {
+                    if (!this.level.isLoaded(pos)) {
+                        return false;
+                    }
+                    return isCameraAssemblyBlock(this.level.getBlockState(pos).getBlock());
+                },
                 pos -> {
                     if (!this.level.isLoaded(pos)) {
                         return null;
@@ -188,15 +320,124 @@ public class LabMonitorBlockEntity extends BlockEntity {
         );
     }
 
+    private static boolean isCameraAssemblyBlock(net.minecraft.world.level.block.Block b) {
+        return b instanceof BioPipeBlock
+                || b instanceof LabCasingBlock
+                || b instanceof LabCameraBlock
+                || b instanceof BioLinkRouterBlock
+                || b instanceof ContainmentGlassBlock
+                || b instanceof ContainmentGlassCubeBlock
+                || b instanceof AirlockDoorBlock
+                || b instanceof TransformationPodBlock
+                || b instanceof BioFluidPumpBlock
+                || b instanceof RestraintArmBlock
+                || b instanceof StasisHelmetRigBlock
+                || b instanceof LabMonitorBlock
+                || b instanceof BioIntakePortBlock
+                || b instanceof DnaReconfiguratorBlock
+                || b instanceof BioConveyorControllerBlock
+                || b instanceof BioConveyorBeltBlock
+                || b instanceof BioFusionControllerBlock;
+    }
+
     public DnaReconfiguratorBlockEntity findLinkedReconfigurator() {
         BlockEntity linked = findLinkedMachine();
         return linked instanceof DnaReconfiguratorBlockEntity reconfig ? reconfig : null;
+    }
+
+    private BlockPos findAdjacentBlock(Class<?> blockClass) {
+        if (this.level == null) {
+            return null;
+        }
+        for (Direction dir : Direction.values()) {
+            BlockPos next = this.worldPosition.relative(dir);
+            if (blockClass.isInstance(this.level.getBlockState(next).getBlock())) {
+                return next;
+            }
+        }
+        return null;
+    }
+
+    private TransformationPodBlockEntity findLinkedPodFrom(BlockPos origin) {
+        if (this.level == null) {
+            return null;
+        }
+        long now = this.level.getGameTime();
+        if (this.cachedLinkedPodPos != null && this.level.isLoaded(this.cachedLinkedPodPos)) {
+            if (this.level.getBlockEntity(this.cachedLinkedPodPos) instanceof TransformationPodBlockEntity cachedPod) {
+                return cachedPod;
+            }
+            this.cachedLinkedPodPos = null;
+        }
+        if (this.lastPodScanTick != Long.MIN_VALUE && now >= this.lastPodScanTick && (now - this.lastPodScanTick) < 60L) {
+            return null;
+        }
+        this.lastPodScanTick = now;
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        queue.add(origin);
+        visited.add(origin);
+        visited.add(this.worldPosition);
+        int steps = 0;
+        while (!queue.isEmpty() && steps < 192) {
+            BlockPos cur = queue.poll();
+            steps++;
+            for (Direction dir : Direction.values()) {
+                BlockPos next = cur.relative(dir);
+                if (!visited.add(next)) {
+                    continue;
+                }
+                BlockEntity be = this.level.getBlockEntity(next);
+                if (be instanceof TransformationPodBlockEntity pod) {
+                    this.cachedLinkedPodPos = next.immutable();
+                    return pod;
+                }
+                BlockState st = this.level.getBlockState(next);
+                if (st.getBlock() instanceof BioPipeBlock
+                        || st.getBlock() instanceof LabCasingBlock
+                        || st.getBlock() instanceof LabCameraBlock
+                        || st.getBlock() instanceof BioLinkRouterBlock
+                        || st.getBlock() instanceof ContainmentGlassBlock
+                        || st.getBlock() instanceof ContainmentGlassCubeBlock
+                        || st.getBlock() instanceof RestraintArmBlock
+                        || st.getBlock() instanceof StasisHelmetRigBlock
+                        || st.getBlock() instanceof LabMonitorBlock
+                        || st.getBlock() instanceof BioIntakePortBlock) {
+                    queue.add(next);
+                }
+            }
+        }
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dy = -5; dy <= 5; dy++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    if (this.level.getBlockEntity(cursor) instanceof TransformationPodBlockEntity pod) {
+                        this.cachedLinkedPodPos = cursor.immutable();
+                        return pod;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private BlockEntity findLinkedMachine() {
         if (this.level == null) {
             return null;
         }
+        long now = this.level.getGameTime();
+        if (this.cachedLinkedMachinePos != null && this.level.isLoaded(this.cachedLinkedMachinePos)) {
+            BlockEntity cached = this.level.getBlockEntity(this.cachedLinkedMachinePos);
+            if (cached instanceof DnaReconfiguratorBlockEntity || cached instanceof TransformationPodBlockEntity || cached instanceof DnaAnalyzerBlockEntity) {
+                return cached;
+            }
+            this.cachedLinkedMachinePos = null;
+        }
+        if (this.lastMachineScanTick != Long.MIN_VALUE && now >= this.lastMachineScanTick && (now - this.lastMachineScanTick) < 60L) {
+            return null;
+        }
+        this.lastMachineScanTick = now;
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> visited = new HashSet<>();
         queue.add(this.worldPosition);
@@ -212,6 +453,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 }
                 BlockEntity be = this.level.getBlockEntity(next);
                 if (be instanceof DnaReconfiguratorBlockEntity || be instanceof TransformationPodBlockEntity || be instanceof DnaAnalyzerBlockEntity) {
+                    this.cachedLinkedMachinePos = next.immutable();
                     return be;
                 }
                 BlockState st = this.level.getBlockState(next);
@@ -229,9 +471,13 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     public String mode() { return mode; }
+    public LinkMode linkMode() { return LinkMode.parse(mode); }
     public String leftLabel() { return leftLabel; }
     public String rightLabel() { return rightLabel; }
     public String statusLine() { return statusLine; }
+    public String detailLine() { return detailLine; }
+    public String subDetailLine() { return subDetailLine; }
+    public LabMonitorTelemetry.TrafficLight trafficLight() { return LabMonitorTelemetry.TrafficLight.parseOrGreen(trafficLight); }
     public String stageName() { return stageName; }
     public int primaryPercent() { return primaryPercent; }
     public int secondaryPercent() { return secondaryPercent; }
@@ -255,6 +501,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
         output.putString("left", leftLabel);
         output.putString("right", rightLabel);
         output.putString("status", statusLine);
+        output.putString("detail", detailLine);
+        output.putString("sub_detail", subDetailLine);
+        output.putString("traffic_light", trafficLight);
         output.putString("stage", stageName);
         output.putInt("p1", primaryPercent);
         output.putInt("p2", secondaryPercent);
@@ -279,6 +528,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
         this.leftLabel = input.getStringOr("left", "EMPTY");
         this.rightLabel = input.getStringOr("right", "EMPTY");
         this.statusLine = input.getStringOr("status", "LINK MACHINE");
+        this.detailLine = input.getStringOr("detail", "");
+        this.subDetailLine = input.getStringOr("sub_detail", "");
+        this.trafficLight = input.getStringOr("traffic_light", LabMonitorTelemetry.TrafficLight.GREEN.name());
         this.stageName = input.getStringOr("stage", TransformStage.IDLE.name());
         this.primaryPercent = input.getIntOr("p1", 0);
         this.secondaryPercent = input.getIntOr("p2", 0);

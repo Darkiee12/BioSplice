@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "biosplice:block/lab_casing",
+    "bottom": "biosplice:block/lab_casing",
+    "side": "biosplice:block/clone_vat_intake",
+    "particle": "biosplice:block/clone_vat_intake"
+  }
+}

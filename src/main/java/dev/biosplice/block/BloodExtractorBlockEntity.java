@@ -5,6 +5,7 @@ import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.vat.CloneVatResources;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -20,6 +21,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.core.NonNullList;
+import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -37,6 +40,11 @@ import java.util.Set;
 import java.util.UUID;
 
 public class BloodExtractorBlockEntity extends BlockEntity {
+    public sealed interface BloodTarget permits BloodTarget.Reservoir, BloodTarget.CloneVat {
+        record Reservoir(PerfusionReservoirBlockEntity reservoir) implements BloodTarget {}
+        record CloneVat(CloneVatControllerBlockEntity vat) implements BloodTarget {}
+    }
+
     private static final Map<UUID, BlockPos> ACTIVE_PLAYERS = new HashMap<>();
 
     private ItemStack vialSlot = ItemStack.EMPTY;
@@ -142,21 +150,33 @@ public class BloodExtractorBlockEntity extends BlockEntity {
                     .withStyle(ChatFormatting.YELLOW));
             return false;
         }
-        DnaAnalyzerBlockEntity pipedAnalyzer = findConnectedAnalyzer();
-        if (this.vialSlot.isEmpty() && pipedAnalyzer == null) {
+        if (this.vialSlot.isEmpty()) {
             ItemStack main = player.getMainHandItem();
             ItemStack off = player.getOffhandItem();
-            if (!insertOrExtractVial(player, main) && !insertOrExtractVial(player, off)) {
-                player.sendSystemMessage(Component.literal("[BioSplice] Load an Empty Bio-Vial into the Blood Extractor (Right-Click with Empty Bio-Vial) or pipe it to a DNA Extractor first!")
-                        .withStyle(ChatFormatting.YELLOW));
-                return false;
+            insertOrExtractVial(player, main);
+            if (this.vialSlot.isEmpty()) {
+                insertOrExtractVial(player, off);
             }
         }
-        if (pipedAnalyzer == null && this.vialSlot.is(BioSpliceRegistries.DNA_VIAL)) {
+        BloodTarget pipedTarget = this.vialSlot.isEmpty() ? findConnectedBloodTarget() : null;
+        if (this.vialSlot.isEmpty() && pipedTarget == null) {
+            player.sendSystemMessage(Component.literal("[BioSplice] Load an Empty Bio-Vial into the Blood Extractor (Right-Click) or pipe it to a Perfusion Reservoir / Bio-Replicator first!")
+                    .withStyle(ChatFormatting.YELLOW));
+            return false;
+        }
+        if (!this.vialSlot.isEmpty() && this.vialSlot.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent comp = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (comp != null && comp.isHuman() && !comp.variant().isEmpty() && !comp.variant().equals(player.getUUID().toString())) {
                 player.sendSystemMessage(Component.literal("[BioSplice] Blood Extractor holds another player's DNA vial — Right-Click to remove it first.")
                         .withStyle(ChatFormatting.YELLOW));
+                return false;
+            }
+            if (currentPurity() >= 99) {
+                boolean hasTarget = findConnectedBloodTarget() != null;
+                String msg = hasTarget
+                        ? "[BioSplice] Mounted vial is already 99% full — Right-Click to take it, then press [V] to pump blood into the piped machine."
+                        : "[BioSplice] Mounted vial is already 99% full — Right-Click to collect it.";
+                player.sendSystemMessage(Component.literal(msg).withStyle(ChatFormatting.YELLOW));
                 return false;
             }
         }
@@ -176,8 +196,12 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         if (this.level != null) {
             this.level.playSound(null, this.worldPosition, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.8f, 1.2f);
         }
-        int initPurity = pipedAnalyzer != null ? Math.round(pipedAnalyzer.visualFillRatio() * 100.0f) : currentPurity();
-        ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, initPurity));
+        int initProgress = switch (pipedTarget) {
+            case BloodTarget.Reservoir r -> Math.round((r.reservoir().bloodSamples() * 100.0f) / PerfusionReservoirBlockEntity.MAX_CAPACITY);
+            case BloodTarget.CloneVat c -> Math.round((c.vat().bloodSamples() * 100.0f) / CloneVatResources.REQUIRED_BLOOD_SAMPLES);
+            case null -> currentPurity();
+        };
+        ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, initProgress));
         syncUpdate();
         return true;
     }
@@ -203,8 +227,8 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             return;
         }
         ServerPlayer player = sl.getServer().getPlayerList().getPlayer(this.lockedPlayerId);
-        DnaAnalyzerBlockEntity pipedAnalyzer = findConnectedAnalyzer();
-        if (player == null || !player.isAlive() || (this.vialSlot.isEmpty() && pipedAnalyzer == null)) {
+        BloodTarget pipedTarget = this.vialSlot.isEmpty() ? findConnectedBloodTarget() : null;
+        if (player == null || !player.isAlive() || (this.vialSlot.isEmpty() && pipedTarget == null)) {
             releasePlayer(player);
             return;
         }
@@ -221,68 +245,102 @@ public class BloodExtractorBlockEntity extends BlockEntity {
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.85, this.worldPosition.getZ() + 0.5,
                     3, 0.12, 0.12, 0.12, 0.02);
 
-            int livePurity;
-            if (pipedAnalyzer != null) {
-                ItemStack sample = new ItemStack(BioSpliceRegistries.BLOOD_SAMPLE);
-                sample.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, DnaVialComponent.playerBlood(
-                        player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime()
-                ));
-                if (!pipedAnalyzer.feedSample(sample, false)) {
-                    releasePlayer(player);
-                    return;
+            int liveProgress;
+            boolean done;
+            switch (pipedTarget) {
+                case BloodTarget.Reservoir r -> {
+                    if (!r.reservoir().addBlood(1)) {
+                        releasePlayer(player);
+                        return;
+                    }
+                    liveProgress = Math.min(100, Math.round((r.reservoir().bloodSamples() * 100.0f) / PerfusionReservoirBlockEntity.MAX_CAPACITY));
+                    done = r.reservoir().bloodSamples() >= PerfusionReservoirBlockEntity.MAX_CAPACITY;
                 }
-                livePurity = Math.min(100, Math.round(pipedAnalyzer.visualFillRatio() * 100.0f));
-            } else {
-                DnaVialComponent next;
-                if (this.vialSlot.is(BioSpliceRegistries.EMPTY_VIAL)) {
-                    next = DnaVialComponent.playerBlood(player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime());
-                    this.vialSlot = new ItemStack(BioSpliceRegistries.DNA_VIAL);
-                    this.vialSlot.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, next);
-                } else {
-                    DnaVialComponent existing = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                    next = existing == null
-                            ? DnaVialComponent.playerBlood(player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime())
-                            : existing.addPlayerBlood(1.5, sl.getGameTime());
-                    this.vialSlot.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, next);
+                case BloodTarget.CloneVat c -> {
+                    if (!c.vat().addPipedBlood(1)) {
+                        releasePlayer(player);
+                        return;
+                    }
+                    liveProgress = Math.min(100, Math.round((c.vat().bloodSamples() * 100.0f) / CloneVatResources.REQUIRED_BLOOD_SAMPLES));
+                    done = c.vat().bloodSamples() >= CloneVatResources.REQUIRED_BLOOD_SAMPLES;
                 }
-                livePurity = next.purity();
+                case null -> {
+                    DnaVialComponent next;
+                    if (this.vialSlot.is(BioSpliceRegistries.EMPTY_VIAL)) {
+                        next = DnaVialComponent.playerBlood(player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime());
+                        this.vialSlot = new ItemStack(BioSpliceRegistries.DNA_VIAL);
+                        this.vialSlot.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, next);
+                    } else {
+                        DnaVialComponent existing = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+                        next = existing == null
+                                ? DnaVialComponent.playerBlood(player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime())
+                                : existing.addPlayerBlood(1.5, sl.getGameTime());
+                        this.vialSlot.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, next);
+                    }
+                    liveProgress = next.purity();
+                    done = liveProgress >= 99;
+                }
             }
             syncUpdate();
-            ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, livePurity));
-            if (livePurity >= 99 || player.getHealth() <= 2.0f) {
+            ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, liveProgress));
+            if (done || player.getHealth() <= 2.0f) {
                 sl.playSound(null, this.worldPosition, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.9f, 1.3f);
                 releasePlayer(player);
             }
         }
     }
 
-    private DnaAnalyzerBlockEntity findConnectedAnalyzer() {
+    public BloodTarget findConnectedBloodTarget() {
         if (this.level == null) return null;
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
         queue.add(this.worldPosition);
         seen.add(this.worldPosition);
         int steps = 0;
-        while (!queue.isEmpty() && steps < 48) {
+        BloodTarget fallbackReservoir = null;
+        while (!queue.isEmpty() && steps < 64) {
             BlockPos cur = queue.poll();
             steps++;
             for (Direction d : Direction.values()) {
+                if (!PipeNetwork.canTraverse(this.level, cur, d)) continue;
                 BlockPos next = cur.relative(d);
-                if (!seen.add(next)) continue;
+                if (!seen.add(next) || !this.level.isLoaded(next)) continue;
                 BlockEntity be = this.level.getBlockEntity(next);
-                if (be instanceof DnaAnalyzerBlockEntity analyzer && analyzer.hasVial() && analyzer.isAssemblyValid()) {
-                    return analyzer;
+                if (be instanceof CloneVatControllerBlockEntity vat
+                        && vat.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES) {
+                    return new BloodTarget.CloneVat(vat);
+                }
+                if (fallbackReservoir == null && be instanceof PerfusionReservoirBlockEntity reservoir) {
+                    var fluid = reservoir.fluid();
+                    if ((fluid == PerfusionReservoirBlockEntity.ReservoirFluid.EMPTY
+                            || fluid == PerfusionReservoirBlockEntity.ReservoirFluid.BLOOD)
+                            && reservoir.units() < PerfusionReservoirBlockEntity.MAX_CAPACITY) {
+                        fallbackReservoir = new BloodTarget.Reservoir(reservoir);
+                    }
                 }
                 Block b = this.level.getBlockState(next).getBlock();
-                if (b instanceof BioPipeBlock || b instanceof BioIntakePortBlock || b instanceof VialPurifierBlock) {
-                    queue.add(next);
-                    if (d == Direction.DOWN || b instanceof BioPipeBlock) {
-                        BlockPos dropCheck = next.below(2);
-                        if (this.level.getBlockEntity(dropCheck) instanceof DnaAnalyzerBlockEntity analyzer
-                                && analyzer.hasVial() && analyzer.isAssemblyValid()) {
-                            return analyzer;
-                        }
+                if (b instanceof CloneVatIntakeBlock || b instanceof LabCasingBlock) {
+                    CloneVatControllerBlockEntity vat = findNearbyCloneVat(next);
+                    if (vat != null && vat.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES) {
+                        return new BloodTarget.CloneVat(vat);
                     }
+                }
+                if (b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock) {
+                    queue.add(next);
+                }
+            }
+        }
+        return fallbackReservoir;
+    }
+
+    private CloneVatControllerBlockEntity findNearbyCloneVat(BlockPos baseBlockPos) {
+        if (this.level == null) return null;
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                BlockPos check = baseBlockPos.offset(dx, 0, dz);
+                if (this.level.isLoaded(check)
+                        && this.level.getBlockEntity(check) instanceof CloneVatControllerBlockEntity vat) {
+                    return vat;
                 }
             }
         }
@@ -293,6 +351,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         setChanged();
         if (this.level != null) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+            PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
         }
     }
 
@@ -336,21 +395,12 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
+        NonNullList<ItemStack> single = NonNullList.withSize(1, ItemStack.EMPTY);
+        single.set(0, this.vialSlot);
+        ContainerHelper.saveAllItems(output, single);
         output.putBoolean("has_vial", !vialSlot.isEmpty());
         output.putBoolean("locked", lockedPlayerId != null);
         output.putInt("purity", currentPurity());
-        if (vialSlot.is(BioSpliceRegistries.DNA_VIAL)) {
-            DnaVialComponent c = vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            if (c != null) {
-                output.putBoolean("is_dna", true);
-                output.putString("uuid", c.variant());
-                output.putString("owner", c.ownerName());
-                output.putDouble("units", c.sampleUnits());
-                output.putLong("tick", c.extractedAtTick());
-            }
-        } else {
-            output.putBoolean("is_dna", false);
-        }
     }
 
     @Override
@@ -359,6 +409,13 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         this.clientHasVial = input.getBooleanOr("has_vial", false);
         this.clientLocked = input.getBooleanOr("locked", false);
         this.clientPurity = input.getIntOr("purity", 0);
+        NonNullList<ItemStack> single = NonNullList.withSize(1, ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(input, single);
+        if (!single.get(0).isEmpty()) {
+            this.vialSlot = single.get(0);
+            this.clientHasVial = true;
+            return;
+        }
         if (this.clientHasVial) {
             if (input.getBooleanOr("is_dna", false)) {
                 this.vialSlot = new ItemStack(BioSpliceRegistries.DNA_VIAL);

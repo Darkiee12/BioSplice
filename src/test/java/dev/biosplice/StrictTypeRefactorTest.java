@@ -310,10 +310,20 @@ class StrictTypeRefactorTest {
 
         RigAnatomy slimeAnatomy = RigAnatomy.classify(MorphProportionMath.TargetProportions.IDENTITY, false, false, true);
         assertInstanceOf(RigAnatomy.Limbless.class, slimeAnatomy);
-        BodySwapPlan slimePlan = BodySwapPlan.evaluate(
+        BodySwapPlan slimeEarlyPlan = BodySwapPlan.evaluate(
                 MorphProportionMath.TargetProportions.IDENTITY,
                 slimeAnatomy,
                 StageProgresses.ofClamped(1.0f, 0.4f, 0.0f, 0.0f, 0.35f)
+        );
+        assertInstanceOf(BodySwapPlan.LimbState.PlayerIntact.class, slimeEarlyPlan.arms());
+        assertInstanceOf(BodySwapPlan.LimbState.PlayerIntact.class, slimeEarlyPlan.legs());
+        assertFalse(slimeEarlyPlan.hidePlayerArms());
+        assertFalse(slimeEarlyPlan.hidePlayerLegs());
+
+        BodySwapPlan slimePlan = BodySwapPlan.evaluate(
+                MorphProportionMath.TargetProportions.IDENTITY,
+                slimeAnatomy,
+                StageProgresses.ofClamped(1.0f, 0.65f, 0.0f, 0.0f, 0.35f)
         );
         assertInstanceOf(BodySwapPlan.LimbState.Absorbing.class, slimePlan.arms());
         assertInstanceOf(BodySwapPlan.LimbState.Absorbing.class, slimePlan.legs());
@@ -1100,12 +1110,34 @@ class StrictTypeRefactorTest {
         var bee = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:bee");
         assertTrue(bee.hasBodyFeatures());
         assertTrue(bee.hasHeadFeatures());
+        assertFalse(bee.limbless());
         var slime = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:slime");
         assertFalse(slime.hasBodyFeatures());
         assertFalse(slime.hasHeadFeatures());
+        assertTrue(slime.limbless());
         var endermite = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:endermite");
         assertTrue(endermite.hasBodyFeatures());
         assertFalse(endermite.hasHeadFeatures());
+        assertTrue(endermite.limbless());
+
+        var limblessEngine = new dev.biosplice.morph.TransformProgressEngine(endermite);
+        var normalEngine = new dev.biosplice.morph.TransformProgressEngine(bee);
+        var cfg = new dev.biosplice.config.BioSpliceConfig();
+        int limblessLimbTicks = 0;
+        int normalLimbTicks = 0;
+        for (int i = 0; i < 600; i++) {
+            limblessEngine.tick(cfg);
+            if (limblessEngine.stage() == dev.biosplice.morph.TransformStage.LIMBS) limblessLimbTicks++;
+            normalEngine.tick(cfg);
+            if (normalEngine.stage() == dev.biosplice.morph.TransformStage.LIMBS) normalLimbTicks++;
+        }
+        assertTrue(limblessLimbTicks > normalLimbTicks);
+
+        var centerFront = dev.biosplice.morph.DirectionalSkinMath.lookup(23, 25, dev.biosplice.morph.DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE);
+        var sideMid = dev.biosplice.morph.DirectionalSkinMath.lookup(16, 25, dev.biosplice.morph.DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE);
+        var topCap = dev.biosplice.morph.DirectionalSkinMath.lookup(22, 17, dev.biosplice.morph.DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE);
+        assertTrue(centerFront.spreadCoord() < sideMid.spreadCoord());
+        assertTrue(sideMid.spreadCoord() < topCap.spreadCoord());
 
         var growth = new dev.biosplice.morph.FeatureGrowth(
                 new UnitInterval(0.5f), new UnitInterval(0.25f), new UnitInterval(0.75f)
@@ -1134,6 +1166,260 @@ class StrictTypeRefactorTest {
                 true, 1.0f, MorphPhase.STABILIZING, 0.80f
         );
         assertInstanceOf(dev.biosplice.morph.RestraintRigKinematics.RigPhase.Retracting.class, coreRetracting.phase());
+    }
+
+    @Test
+    void labMonitorTelemetryAbsorbedLimbArmsAndContainerVialHierarchyHoldInvariants() throws Exception {
+        assertEquals("Shrinking the body of Steve", dev.biosplice.morph.LabMonitorTelemetry.formatScaleStatus("Steve", 0.45f));
+        assertEquals("Growing the body of Steve", dev.biosplice.morph.LabMonitorTelemetry.formatScaleStatus("Steve", 1.85f));
+        assertEquals("Adjusting the body of Steve", dev.biosplice.morph.LabMonitorTelemetry.formatScaleStatus("Steve", 1.0f));
+
+        var armIdle = dev.biosplice.morph.LabMonitorTelemetry.evaluateArmTelemetry(
+                MorphPhase.IDLE, TransformStage.IDLE, 0.0f, 0.0f, 0.0f, false,
+                dev.biosplice.morph.LabMonitorTelemetry.ArmRole.LEFT_ARM, "Steve", "Endermite"
+        );
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.GREEN, armIdle.light());
+
+        var armGrab = dev.biosplice.morph.LabMonitorTelemetry.evaluateArmTelemetry(
+                MorphPhase.LOCKING, TransformStage.LOCKING, 0.0f, 0.0f, 0.5f, false,
+                dev.biosplice.morph.LabMonitorTelemetry.ArmRole.RIGHT_ARM, "Steve", "Wolf"
+        );
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.YELLOW, armGrab.light());
+        assertTrue(armGrab.detailLine().contains("Steve"));
+
+        var armInject = dev.biosplice.morph.LabMonitorTelemetry.evaluateArmTelemetry(
+                MorphPhase.PARTIAL_MORPH, TransformStage.LIMBS, 0.5f, 0.0f, 0.5f, false,
+                dev.biosplice.morph.LabMonitorTelemetry.ArmRole.LEFT_ARM, "Steve", "Wolf"
+        );
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.RED, armInject.light());
+        assertEquals("Injecting DNA of Wolf to Steve", armInject.detailLine());
+
+        var limblessLimbArmAfterAbsorb = dev.biosplice.morph.LabMonitorTelemetry.evaluateArmTelemetry(
+                MorphPhase.PARTIAL_MORPH, TransformStage.TORSO, 1.0f, 0.5f, 0.6f, true,
+                dev.biosplice.morph.LabMonitorTelemetry.ArmRole.LEFT_ARM, "Steve", "Endermite"
+        );
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.GREEN, limblessLimbArmAfterAbsorb.light());
+
+        var limblessTorsoArm = dev.biosplice.morph.LabMonitorTelemetry.evaluateArmTelemetry(
+                MorphPhase.PARTIAL_MORPH, TransformStage.TORSO, 1.0f, 0.5f, 0.6f, true,
+                dev.biosplice.morph.LabMonitorTelemetry.ArmRole.TORSO, "Steve", "Endermite"
+        );
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.RED, limblessTorsoArm.light());
+        assertEquals("Injecting DNA of Endermite to Steve", limblessTorsoArm.detailLine());
+
+        var helmetActive = dev.biosplice.morph.LabMonitorTelemetry.evaluateHelmetTelemetry(
+                MorphPhase.PARTIAL_MORPH, TransformStage.HEAD, 0.5f, 0.7f, "Steve", "Endermite"
+        );
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.RED, helmetActive.light());
+        assertEquals("Rewriting neural matrix of Steve", helmetActive.detailLine());
+
+        var absorbedPlan = dev.biosplice.morph.BodySwapPlan.evaluate(
+                dev.biosplice.morph.MorphProportionMath.TargetProportions.IDENTITY,
+                dev.biosplice.morph.RigAnatomy.LIMBLESS,
+                new dev.biosplice.morph.StageProgresses(
+                        UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(0.5f), UnitInterval.ZERO, new UnitInterval(0.6f)
+                )
+        );
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.LimbState.Absorbed.class, absorbedPlan.arms());
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.LimbState.Absorbed.class, absorbedPlan.legs());
+        assertEquals(0.0f, absorbedPlan.arms().cuffRetractFactor(), 1e-5f);
+        assertEquals(0.0f, dev.biosplice.morph.RestraintRigKinematics.resolveLimbArmExtend(0.85f, absorbedPlan.arms()), 1e-5f);
+        assertEquals(0.85f, dev.biosplice.morph.RestraintRigKinematics.resolveLimbArmExtend(0.85f, dev.biosplice.morph.BodySwapPlan.LimbState.PLAYER_INTACT), 1e-5f);
+
+        var saveMethod = dev.biosplice.block.BioContainerBlockEntity.class.getDeclaredMethod("saveAdditional", net.minecraft.world.level.storage.ValueOutput.class);
+        var loadMethod = dev.biosplice.block.BioContainerBlockEntity.class.getDeclaredMethod("loadAdditional", net.minecraft.world.level.storage.ValueInput.class);
+        assertTrue(java.lang.reflect.Modifier.isFinal(saveMethod.getModifiers()));
+        assertTrue(java.lang.reflect.Modifier.isFinal(loadMethod.getModifiers()));
+        assertTrue(dev.biosplice.block.BioContainerBlockEntity.class.isAssignableFrom(dev.biosplice.block.VialPurifierBlockEntity.class));
+        assertTrue(dev.biosplice.block.BioContainerBlockEntity.class.isAssignableFrom(dev.biosplice.block.DnaSplicerBlockEntity.class));
+        assertTrue(dev.biosplice.block.BioContainerBlockEntity.class.isAssignableFrom(dev.biosplice.block.DnaAnalyzerBlockEntity.class));
+        assertTrue(dev.biosplice.block.BioContainerBlockEntity.class.isAssignableFrom(dev.biosplice.block.CryoFreezerBlockEntity.class));
+        assertTrue(dev.biosplice.block.BioContainerBlockEntity.class.isAssignableFrom(dev.biosplice.block.BioConveyorControllerBlockEntity.class));
+        assertTrue(dev.biosplice.block.BioContainerBlockEntity.class.isAssignableFrom(dev.biosplice.block.DnaReconfiguratorBlockEntity.class));
+
+        assertTrue(dev.biosplice.item.PurifiableVial.class.isAssignableFrom(dev.biosplice.item.PurifiableMaterialItem.class));
+        assertFalse(dev.biosplice.item.DecayableVial.class.isAssignableFrom(dev.biosplice.item.PurifiableMaterialItem.class));
+        assertFalse(dev.biosplice.item.PurifiableVial.class.isAssignableFrom(dev.biosplice.item.BioMaterialItem.class));
+        assertTrue(dev.biosplice.item.DecayableVial.class.isAssignableFrom(dev.biosplice.item.DnaVialItem.class));
+        assertTrue(dev.biosplice.item.DecayableVial.class.isAssignableFrom(dev.biosplice.item.SplicedVialItem.class));
+        assertTrue(dev.biosplice.item.PurifiableVial.class.isAssignableFrom(dev.biosplice.item.DecayableVial.class));
+
+        assertEquals(dev.biosplice.morph.MorphProportionMath.PartRegion.TAIL,
+                dev.biosplice.morph.MorphProportionMath.classifyPartPath("root/tentacle0"));
+        assertTrue(dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:squid").hasBodyFeatures());
+        assertTrue(dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:ghast").hasBodyFeatures());
+
+        var center = new net.minecraft.world.phys.Vec3(0.5, 0.0, 0.5);
+        var arm1 = new net.minecraft.core.BlockPos(-2, 0, 0);
+        var arm2 = new net.minecraft.core.BlockPos(2, 0, 0);
+        var arm3 = new net.minecraft.core.BlockPos(-2, 2, 0);
+        var arm4 = new net.minecraft.core.BlockPos(2, 2, 0);
+        var arm5 = new net.minecraft.core.BlockPos(0, 1, 2);
+        var fiveArms = java.util.List.of(arm1, arm2, arm3, arm4, arm5);
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.ArmRole.LEFT_LEG,
+                dev.biosplice.morph.LabMonitorTelemetry.classifyArmRole(arm1, fiveArms, center, true, TransformStage.LIMBS, 0.20f));
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.ArmRole.TORSO,
+                dev.biosplice.morph.LabMonitorTelemetry.classifyArmRole(arm4, fiveArms, center, true, TransformStage.LIMBS, 0.55f));
+        assertEquals(dev.biosplice.morph.LabMonitorTelemetry.ArmRole.TORSO,
+                dev.biosplice.morph.LabMonitorTelemetry.classifyArmRole(arm4, fiveArms, center, true, TransformStage.TORSO, 0.0f));
+    }
+
+    @Test
+    void fusedBodyStagePlanAndWingExtrusionClip() {
+        var squidProfile = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:squid");
+        assertTrue(squidProfile.fusedBody());
+        assertTrue(squidProfile.hasBodyFeatures());
+        var squidPlan = squidProfile.stagePlan();
+        assertTrue(squidPlan.indexOf(TransformStage.HEAD) < squidPlan.indexOf(TransformStage.BODY_FEATURES));
+
+        var allayProfile = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:allay");
+        assertFalse(allayProfile.fusedBody());
+        var allayPlan = allayProfile.stagePlan();
+        assertTrue(allayPlan.indexOf(TransformStage.BODY_FEATURES) < allayPlan.indexOf(TransformStage.HEAD));
+
+        dev.biosplice.config.BioSpliceConfig cfg = new dev.biosplice.config.BioSpliceConfig();
+        var engine = new dev.biosplice.morph.TransformProgressEngine(squidProfile);
+        float prevOverall = 0.0f;
+        boolean sawHead = false;
+        boolean sawBodyFeaturesAfterHead = false;
+        for (int i = 0; i < 6000 && !engine.isCompleted(); i++) {
+            engine.tick(cfg);
+            float overall = engine.overallProgress();
+            assertTrue(overall >= prevOverall - 1e-5f);
+            prevOverall = overall;
+            var progresses = engine.toStageProgresses();
+            if (engine.stage() == TransformStage.HEAD) {
+                sawHead = true;
+                assertEquals(0.0f, progresses.bodyFeatures().value(), 1e-5f);
+            }
+            if (engine.stage() == TransformStage.BODY_FEATURES) {
+                assertTrue(sawHead);
+                assertEquals(1.0f, progresses.head().value(), 1e-5f);
+                sawBodyFeaturesAfterHead = true;
+            }
+        }
+        assertTrue(engine.isCompleted());
+        assertTrue(sawHead);
+        assertTrue(sawBodyFeaturesAfterHead);
+        assertEquals(1.0f, engine.overallProgress(), 1e-5f);
+
+        var swappableProps = new MorphProportionMath.TargetProportions(
+                true,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.5f, 1.0f,
+                0.0f, 0.2f, 0.0f,
+                false, true, false, false, true, false, false
+        );
+        var duringTorso = dev.biosplice.morph.BodySwapPlan.evaluate(
+                swappableProps,
+                dev.biosplice.morph.RigAnatomy.LIMBLESS,
+                new dev.biosplice.morph.StageProgresses(
+                        UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ZERO, UnitInterval.ZERO
+                ),
+                true
+        );
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.RegionState.PlayerIntact.class, duringTorso.torso());
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.RegionState.PlayerIntact.class, duringTorso.head());
+
+        var duringCraniumMerge = dev.biosplice.morph.BodySwapPlan.evaluate(
+                swappableProps,
+                dev.biosplice.morph.RigAnatomy.LIMBLESS,
+                new dev.biosplice.morph.StageProgresses(
+                        UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(0.25f), UnitInterval.ZERO
+                ),
+                true
+        );
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.RegionState.MergingIntoCore.class, duringCraniumMerge.head());
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.RegionState.PlayerIntact.class, duringCraniumMerge.torso());
+
+        var duringFusedSwap = dev.biosplice.morph.BodySwapPlan.evaluate(
+                swappableProps,
+                dev.biosplice.morph.RigAnatomy.LIMBLESS,
+                new dev.biosplice.morph.StageProgresses(
+                        UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(0.85f), UnitInterval.ZERO
+                ),
+                true
+        );
+        assertInstanceOf(dev.biosplice.morph.BodySwapPlan.RegionState.Merged.class, duringFusedSwap.head());
+        assertTrue(duringFusedSwap.hidePlayerHead());
+        assertTrue(duringFusedSwap.torso().targetSwapFactor() > 0.0f);
+
+        assertEquals(dev.biosplice.morph.MorphProportionMath.ClipDirection.POS_Z,
+                dev.biosplice.morph.MorphProportionMath.pickWingClipDirection("root/left_wing", 0.0f, 5.0f, 5.0f, 0.0f));
+        assertEquals(dev.biosplice.morph.MorphProportionMath.ClipDirection.POS_Z,
+                dev.biosplice.morph.MorphProportionMath.pickWingClipDirection("root/right_wing", 0.0f, 5.0f, 5.0f, 0.0f));
+        assertEquals(dev.biosplice.morph.MorphProportionMath.ClipDirection.POS_X,
+                dev.biosplice.morph.MorphProportionMath.pickWingClipDirection("root/left_wing", 8.0f, 1.0f, 4.0f, 2.0f));
+    }
+
+    @Test
+    void restraintAnchorMapperTracksCreeperFrontLegsAndCustomOverrides() {
+        var armParts = java.util.Map.of(
+                "right_front_leg", new MorphProportionMath.PartBounds(-0.25f, 1.125f, -0.375f, 0.0f, 1.50f, -0.125f),
+                "left_front_leg", new MorphProportionMath.PartBounds(0.0f, 1.125f, -0.375f, 0.25f, 1.50f, -0.125f)
+        );
+        var legParts = java.util.Map.of(
+                "right_hind_leg", new MorphProportionMath.PartBounds(-0.25f, 1.125f, 0.125f, 0.0f, 1.50f, 0.375f),
+                "left_hind_leg", new MorphProportionMath.PartBounds(0.0f, 1.125f, 0.125f, 0.25f, 1.50f, 0.375f)
+        );
+        var rawLayout = dev.biosplice.morph.RestraintAnchorMapper.measureFromParts(armParts, legParts);
+        assertTrue(rawLayout.valid());
+        var uprightLayout = rawLayout.scaledToUpright(1.50f, 1.625f, 1.0f);
+        assertTrue(uprightLayout.rightUpper().y() > 1.25f);
+        assertFalse(uprightLayout.rightUpper().verticalCuff());
+
+        var playerAnchors = new dev.biosplice.morph.RestraintAnchorMapper.AnchorSet(
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(-0.35f, 0.52f, 0.0f, 0.16f, true),
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(0.35f, 0.52f, 0.0f, 0.16f, true),
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(-0.12f, 1.32f, 0.0f, 0.13f, false),
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(0.12f, 1.32f, 0.0f, 0.13f, false)
+        );
+        var creeperProps = new MorphProportionMath.TargetProportions(
+                true,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.5f, 1.625f,
+                0.0f, 0.2f, 0.0f,
+                true, true, true, true, false, false, false
+        );
+        var swapDone = dev.biosplice.morph.BodySwapPlan.evaluate(
+                creeperProps,
+                RigAnatomy.classify(creeperProps, false, false, false),
+                new dev.biosplice.morph.StageProgresses(
+                        UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ZERO, UnitInterval.ZERO
+                )
+        );
+        var resolved = dev.biosplice.morph.RestraintAnchorMapper.resolveFor("creeper", playerAnchors, uprightLayout, swapDone);
+        assertTrue(resolved.rightUpper().y() > 1.25f);
+        assertTrue(resolved.leftUpper().y() > 1.25f);
+        assertTrue(resolved.rightUpper().z() < 0.0f);
+        assertTrue(resolved.rightLower().z() > 0.0f);
+        assertFalse(resolved.rightUpper().verticalCuff());
+
+        dev.biosplice.morph.RestraintAnchorMapper custom = new dev.biosplice.morph.RestraintAnchorMapper() {
+            @Override
+            public boolean supports(String mobPath, RigAnatomy anatomy) {
+                return "custom_test_mob".equals(mobPath);
+            }
+
+            @Override
+            public AnchorSet resolve(AnchorSet pa, TargetLimbLayout tl, BodySwapPlan sp) {
+                AnchorPose pinned = new AnchorPose(0.0f, 0.99f, 0.0f, 0.10f, false);
+                return new AnchorSet(pinned, pinned, pinned, pinned);
+            }
+        };
+        dev.biosplice.morph.RestraintAnchorMapper.register(custom);
+        try {
+            var customResolved = dev.biosplice.morph.RestraintAnchorMapper.resolveFor("custom_test_mob", playerAnchors, uprightLayout, swapDone);
+            assertEquals(0.99f, customResolved.rightUpper().y(), 1e-5f);
+        } finally {
+            dev.biosplice.morph.RestraintAnchorMapper.unregister(custom);
+        }
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

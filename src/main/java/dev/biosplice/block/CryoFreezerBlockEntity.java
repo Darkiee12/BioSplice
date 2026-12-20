@@ -5,6 +5,7 @@ import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.item.DecayableVial;
 import dev.biosplice.menu.CryoFreezerMenu;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -37,12 +38,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
-public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
+public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
     public static final int MAX_VIALS = 9;
     private static final int MAX_COOLANT = 240000;
     private static final int[] VIAL_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7, 8};
     private static final int[] COOLANT_SLOTS = {9};
-    private final NonNullList<ItemStack> items = NonNullList.withSize(10, ItemStack.EMPTY);
     private int coolantTicks;
 
     private final ContainerData data = new ContainerData() {
@@ -65,7 +65,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
     };
 
     public CryoFreezerBlockEntity(BlockPos pos, BlockState state) {
-        super(BioSpliceRegistries.CRYO_FREEZER_BE, pos, state);
+        super(BioSpliceRegistries.CRYO_FREEZER_BE, pos, state, 10);
     }
 
     public void serverTick() {
@@ -85,18 +85,8 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
             boolean any = false;
             for (int i = 0; i < MAX_VIALS; i++) {
                 ItemStack s = this.items.get(i);
-                if (s.is(BioSpliceRegistries.DNA_VIAL)) {
-                    DnaVialComponent comp = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                    if (comp != null) {
-                        s.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, comp.refreshed(now));
-                        any = true;
-                    }
-                } else if (s.is(BioSpliceRegistries.SPLICED_DNA_VIAL)) {
-                    SplicedVialComponent comp = s.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-                    if (comp != null) {
-                        s.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, comp.refreshed(now));
-                        any = true;
-                    }
+                if (DecayableVial.refreshInCryo(s, now)) {
+                    any = true;
                 }
             }
             if (any && this.level instanceof ServerLevel sl && this.level.getGameTime() % 60 == 0) {
@@ -135,7 +125,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
     }
 
     public static boolean isFreezableVial(ItemStack stack) {
-        return stack.is(BioSpliceRegistries.DNA_VIAL) || stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL);
+        return DecayableVial.isDecayable(stack);
     }
 
     public static boolean isCoolant(ItemStack stack) {
@@ -177,12 +167,6 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
         return Math.min(100, (int) Math.round((coolantTicks * 100.0) / MAX_COOLANT));
     }
 
-    private void syncUpdate() {
-        if (this.level != null) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
-        }
-    }
-
     public int storedCount() {
         int count = 0;
         for (int i = 0; i < MAX_VIALS; i++) {
@@ -205,57 +189,6 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
     @Override
     public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
         return new CryoFreezerMenu(containerId, playerInventory, this, this.data);
-    }
-
-    @Override
-    public int getContainerSize() {
-        return items.size();
-    }
-
-    @Override
-    public boolean isEmpty() {
-        for (ItemStack s : items) {
-            if (!s.isEmpty()) return false;
-        }
-        return true;
-    }
-
-    @Override
-    public ItemStack getItem(int slot) {
-        return items.get(slot);
-    }
-
-    @Override
-    public ItemStack removeItem(int slot, int amount) {
-        ItemStack out = ContainerHelper.removeItem(items, slot, amount);
-        if (!out.isEmpty()) {
-            setChanged();
-            syncUpdate();
-        }
-        return out;
-    }
-
-    @Override
-    public ItemStack removeItemNoUpdate(int slot) {
-        return ContainerHelper.takeItem(items, slot);
-    }
-
-    @Override
-    public void setItem(int slot, ItemStack stack) {
-        items.set(slot, stack);
-        setChanged();
-        syncUpdate();
-    }
-
-    @Override
-    public boolean stillValid(Player player) {
-        return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0;
-    }
-
-    @Override
-    public void clearContent() {
-        items.clear();
-        setChanged();
     }
 
     @Override
@@ -285,67 +218,11 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
-            Containers.dropContents(this.level, pos, this);
-        }
-        super.preRemoveSideEffects(pos, state);
-    }
-
-    @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
+    protected void saveMachineData(ValueOutput output) {
         output.putInt("coolant_ticks", coolantTicks);
-        ItemStack coolantItem = items.get(9);
-        if (!coolantItem.isEmpty()) {
-            output.putString("coolant_item", BuiltInRegistries.ITEM.getKey(coolantItem.getItem()).toString());
-            output.putInt("coolant_count", coolantItem.getCount());
-        } else {
-            output.putString("coolant_item", "");
-            output.putInt("coolant_count", 0);
-        }
-        for (int i = 0; i < MAX_VIALS; i++) {
-            ItemStack s = items.get(i);
-            if (s.is(BioSpliceRegistries.SPLICED_DNA_VIAL)) {
-                SplicedVialComponent sc = s.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-                if (sc != null) {
-                    output.putBoolean("v_has_" + i, true);
-                    output.putBoolean("v_spliced_" + i, true);
-                    output.putLong("v_stick_" + i, sc.splicedAtTick());
-                    writeVial(output, "vs_" + i + "_", sc.source());
-                    writeVial(output, "vt_" + i + "_", sc.target());
-                    continue;
-                }
-            }
-            DnaVialComponent c = s.is(BioSpliceRegistries.DNA_VIAL) ? s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT) : null;
-            if (c != null) {
-                output.putBoolean("v_has_" + i, true);
-                output.putBoolean("v_spliced_" + i, false);
-                writeVial(output, "v_" + i + "_", c);
-                output.putString("v_mob_" + i, c.mobId().toString());
-                output.putDouble("v_units_" + i, c.sampleUnits());
-                output.putInt("v_purity_" + i, c.purity());
-                output.putString("v_var_" + i, c.variant());
-                output.putString("v_stage_" + i, c.stage().getSerializedName());
-                output.putLong("v_tick_" + i, c.extractedAtTick());
-                output.putString("v_owner_" + i, c.ownerName());
-            } else {
-                output.putBoolean("v_has_" + i, false);
-            }
-        }
     }
 
-    private static void writeVial(ValueOutput output, String prefix, DnaVialComponent c) {
-        output.putString(prefix + "mob", c.mobId().toString());
-        output.putDouble(prefix + "units", c.sampleUnits());
-        output.putInt(prefix + "purity", c.purity());
-        output.putString(prefix + "var", c.variant());
-        output.putString(prefix + "stage", c.stage().getSerializedName());
-        output.putLong(prefix + "tick", c.extractedAtTick());
-        output.putString(prefix + "owner", c.ownerName());
-    }
-
-    private static DnaVialComponent readVial(ValueInput input, String prefix) {
+    private static DnaVialComponent readLegacyVial(ValueInput input, String prefix) {
         String raw = input.getStringOr(prefix + "mob", "");
         if (raw.isEmpty()) {
             return null;
@@ -367,9 +244,11 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
+    protected void loadMachineData(ValueInput input) {
         this.coolantTicks = input.getIntOr("coolant_ticks", 0);
+        if (!isEmpty()) {
+            return;
+        }
         String coolantItemId = input.getStringOr("coolant_item", "");
         int coolantCount = input.getIntOr("coolant_count", 0);
         if (!coolantItemId.isEmpty() && coolantCount > 0) {
@@ -378,68 +257,49 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
                 var item = BuiltInRegistries.ITEM.getValue(parsedCoolant);
                 if (item != Items.AIR) {
                     this.items.set(9, new ItemStack(item, Math.min(coolantCount, item.getDefaultMaxStackSize())));
-                } else {
-                    this.items.set(9, ItemStack.EMPTY);
                 }
-            } else {
-                this.items.set(9, ItemStack.EMPTY);
             }
-        } else {
-            this.items.set(9, ItemStack.EMPTY);
         }
         for (int i = 0; i < MAX_VIALS; i++) {
-            if (input.getBooleanOr("v_has_" + i, false)) {
-                if (input.getBooleanOr("v_spliced_" + i, false)) {
-                    DnaVialComponent src = readVial(input, "vs_" + i + "_");
-                    DnaVialComponent tgt = readVial(input, "vt_" + i + "_");
-                    if (src != null && tgt != null) {
-                        ItemStack vial = new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL);
-                        vial.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, new SplicedVialComponent(
-                                src, tgt, input.getLongOr("v_stick_" + i, 0L)
-                        ));
-                        this.items.set(i, vial);
-                        continue;
-                    }
-                }
-                DnaVialComponent parsed = readVial(input, "v_" + i + "_");
-                if (parsed == null) {
-                    String raw = input.getStringOr("v_mob_" + i, "");
-                    Identifier mob = raw.isEmpty() ? null : Identifier.tryParse(raw);
-                    if (mob != null && !mob.getPath().isEmpty()) {
-                        DnaVialComponent candidate = new DnaVialComponent(
-                                mob,
-                                input.getDoubleOr("v_units_" + i, 0.0),
-                                input.getIntOr("v_purity_" + i, 1),
-                                input.getStringOr("v_var_" + i, ""),
-                                DnaLifeStage.parseOrAdult(input.getStringOr("v_stage_" + i, DnaLifeStage.ADULT.getSerializedName())),
-                                input.getLongOr("v_tick_" + i, 0L),
-                                input.getStringOr("v_owner_" + i, "")
-                        );
-                        if (candidate.isValid()) {
-                            parsed = candidate;
-                        }
-                    }
-                }
-                if (parsed != null) {
-                    ItemStack vial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
-                    vial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, parsed);
+            if (!input.getBooleanOr("v_has_" + i, false)) {
+                continue;
+            }
+            if (input.getBooleanOr("v_spliced_" + i, false)) {
+                DnaVialComponent src = readLegacyVial(input, "vs_" + i + "_");
+                DnaVialComponent tgt = readLegacyVial(input, "vt_" + i + "_");
+                if (src != null && tgt != null) {
+                    ItemStack vial = new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL);
+                    vial.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, new SplicedVialComponent(
+                            src, tgt, input.getLongOr("v_stick_" + i, 0L)
+                    ));
                     this.items.set(i, vial);
-                } else {
-                    this.items.set(i, ItemStack.EMPTY);
+                    continue;
                 }
-            } else {
-                this.items.set(i, ItemStack.EMPTY);
+            }
+            DnaVialComponent parsed = readLegacyVial(input, "v_" + i + "_");
+            if (parsed == null) {
+                String raw = input.getStringOr("v_mob_" + i, "");
+                Identifier mob = raw.isEmpty() ? null : Identifier.tryParse(raw);
+                if (mob != null && !mob.getPath().isEmpty()) {
+                    DnaVialComponent candidate = new DnaVialComponent(
+                            mob,
+                            input.getDoubleOr("v_units_" + i, 0.0),
+                            input.getIntOr("v_purity_" + i, 1),
+                            input.getStringOr("v_var_" + i, ""),
+                            DnaLifeStage.parseOrAdult(input.getStringOr("v_stage_" + i, DnaLifeStage.ADULT.getSerializedName())),
+                            input.getLongOr("v_tick_" + i, 0L),
+                            input.getStringOr("v_owner_" + i, "")
+                    );
+                    if (candidate.isValid()) {
+                        parsed = candidate;
+                    }
+                }
+            }
+            if (parsed != null) {
+                ItemStack vial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
+                vial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, parsed);
+                this.items.set(i, vial);
             }
         }
-    }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
-    }
-
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
     }
 }

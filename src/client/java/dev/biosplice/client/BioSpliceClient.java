@@ -3,7 +3,9 @@ package dev.biosplice.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.client.identity.ClientDisguiseCache;
+import dev.biosplice.identity.MorphDisplayNameResolver;
 import dev.biosplice.client.screen.BioConveyorControllerScreen;
+import dev.biosplice.client.screen.CloneVatScreen;
 import dev.biosplice.client.screen.CryoFreezerScreen;
 import dev.biosplice.client.screen.DnaAnalyzerScreen;
 import dev.biosplice.client.screen.DnaSplicerScreen;
@@ -45,6 +47,20 @@ public final class BioSpliceClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        MorphDisplayNameResolver.registerClientLookup((entityId, uuid) -> {
+            if (entityId <= -30000 || ClientDisguiseCache.isDisguiseSuppressed()) {
+                return java.util.Optional.empty();
+            }
+            java.util.Optional<String> morphName = ClientMorphState.activeOverheadNameForEntity(entityId, uuid);
+            if (ClientMorphState.hasCustomSubjectNameForEntity(entityId, uuid) && morphName.isPresent()) {
+                return morphName;
+            }
+            String disguiseName = uuid != null ? ClientDisguiseCache.getOverrideName(uuid) : null;
+            if (disguiseName != null && !disguiseName.isBlank()) {
+                return java.util.Optional.of(disguiseName);
+            }
+            return morphName;
+        });
         ClientPlayNetworking.registerGlobalReceiver(MorphSyncPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientMorphState.update(payload)));
         ClientPlayNetworking.registerGlobalReceiver(MobMorphSyncPayload.TYPE, (payload, context) ->
@@ -71,7 +87,12 @@ public final class BioSpliceClient implements ClientModInitializer {
                     ClientDisguiseCache.reset();
                     ClientCctvController.exitFeed(client);
                     ClientMountSteering.reset();
-                    BlueprintHologramRenderer.clear();
+                    BlueprintHologramRenderer.resetCaches();
+                    BioSpliceMorphLayer.resetCaches();
+                    MobMorphRigLayer.reset();
+                    ClientMobTextureCache.reset();
+                    DirectionalMorphSkinCache.reset();
+                    CloneVatScreen.clearDrafts();
                 }));
 
         bloodArmKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -102,6 +123,9 @@ public final class BioSpliceClient implements ClientModInitializer {
         BlockEntityRenderers.register(BioSpliceRegistries.BLOOD_EXTRACTOR_BE, BloodExtractorRenderer::new);
         BlockEntityRenderers.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BE, BioConveyorControllerRenderer::new);
         BlockEntityRenderers.register(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BE, BioFusionControllerRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BE, CloneVatControllerRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.TISSUE_AUTOCLAVE_BE, TissueAutoclaveRenderer::new);
+        BlockEntityRenderers.register(BioSpliceRegistries.SAMPLE_EXTRACTOR_BE, SampleExtractorRenderer::new);
 
         MenuScreens.register(BioSpliceRegistries.CRYO_FREEZER_MENU, CryoFreezerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_ANALYZER_MENU, DnaAnalyzerScreen::new);
@@ -110,6 +134,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.POD_CONTROLLER_MENU, PodControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_RECONFIGURATOR_MENU, GlobalBioLinkScreen::new);
+        MenuScreens.register(BioSpliceRegistries.CLONE_VAT_MENU, CloneVatScreen::new);
         LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
         DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getGameTime() : 0L;
 

@@ -153,6 +153,17 @@ public final class RestraintRigKinematics {
 
     private RestraintRigKinematics() {}
 
+    public static float resolveLimbArmExtend(float baseExtend, BodySwapPlan.LimbState limbState) {
+        if (limbState == null) {
+            return Math.max(0.0f, baseExtend);
+        }
+        return switch (limbState) {
+            case BodySwapPlan.LimbState.Absorbed _ -> 0.0f;
+            case BodySwapPlan.LimbState.Absorbing a -> Math.max(0.0f, baseExtend) * a.cuffRetract().value();
+            case BodySwapPlan.LimbState.PlayerIntact _, BodySwapPlan.LimbState.Swapping _, BodySwapPlan.LimbState.Replaced _ -> Math.max(0.0f, baseExtend);
+        };
+    }
+
     public static ArmRigState evaluatePodRig(MorphPhase phase, TransformStage stage, int elapsedTicks, float stabilizeProgress) {
         if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
             return ArmRigState.IDLE;
@@ -216,19 +227,20 @@ public final class RestraintRigKinematics {
     }
 
     public static BoxDimensions computeBoxDimensions(ClampArchetype archetype, float bbWidth, float bbHeight, boolean slimArm) {
-        float safeW = Math.max(0.25f, Math.min(3.5f, Float.isFinite(bbWidth) ? bbWidth : 0.6f));
-        float safeH = Math.max(0.25f, Math.min(4.5f, Float.isFinite(bbHeight) ? bbHeight : 1.8f));
+        float safeW = Math.max(0.15f, Math.min(3.5f, Float.isFinite(bbWidth) ? bbWidth : 0.6f));
+        float safeH = Math.max(0.15f, Math.min(4.5f, Float.isFinite(bbHeight) ? bbHeight : 1.8f));
         ClampArchetype resolved = archetype != null ? archetype : ClampArchetype.HUMANOID_ARM;
         return switch (resolved) {
             case HUMANOID_ARM -> {
-                float scale = Math.max(0.65f, Math.min(1.85f, safeW / 0.6f));
+                float scale = Math.max(0.22f, Math.min(1.85f, safeW / 0.6f));
+                float hScale = Math.max(0.22f, Math.min(1.65f, safeH / 1.8f));
                 float hx = (slimArm ? 0.145f : 0.175f) * scale;
-                float hy = 0.175f * Math.max(0.75f, Math.min(1.65f, safeH / 1.8f));
+                float hy = 0.175f * hScale;
                 float hz = 0.175f * scale;
                 yield new BoxDimensions(hx, hy, hz);
             }
             case QUADRUPED_FORELEG -> {
-                float scale = Math.max(0.55f, Math.min(1.70f, safeW / 0.85f));
+                float scale = Math.max(0.22f, Math.min(1.70f, safeW / 0.85f));
                 yield new BoxDimensions(0.115f * scale, 0.105f * scale, 0.125f * scale);
             }
             case TORSO_CLAMP -> {
@@ -240,11 +252,25 @@ public final class RestraintRigKinematics {
     }
 
     public static BoxDimensions computeHumanoidLegCuffDimensions(float bbWidth, float bbHeight) {
-        float safeW = Math.max(0.25f, Math.min(3.5f, Float.isFinite(bbWidth) ? bbWidth : 0.6f));
-        float safeH = Math.max(0.25f, Math.min(4.5f, Float.isFinite(bbHeight) ? bbHeight : 1.8f));
-        float scale = Math.max(0.65f, Math.min(1.85f, safeW / 0.6f));
-        float hScale = Math.max(0.70f, Math.min(1.65f, safeH / 1.8f));
+        float safeW = Math.max(0.15f, Math.min(3.5f, Float.isFinite(bbWidth) ? bbWidth : 0.6f));
+        float safeH = Math.max(0.15f, Math.min(4.5f, Float.isFinite(bbHeight) ? bbHeight : 1.8f));
+        float scale = Math.max(0.22f, Math.min(1.85f, safeW / 0.6f));
+        float hScale = Math.max(0.22f, Math.min(1.65f, safeH / 1.8f));
         return new BoxDimensions(0.128f * scale, 0.068f * hScale, 0.128f * scale);
+    }
+
+    public static BoxDimensions computeLimbCuffDimensions(float limbLength, float limbThickness, boolean horizontalLimb) {
+        float safeLen = Math.max(0.12f, Float.isFinite(limbLength) ? limbLength : 0.75f);
+        float safeThick = Math.max(0.04f, Float.isFinite(limbThickness) ? limbThickness : 0.25f);
+        float axialHalf = Math.max(0.018f, safeLen * 0.05f);
+        float radialHalf = Math.max(0.022f, safeThick * 0.56f + 0.010f);
+        return horizontalLimb
+                ? new BoxDimensions(axialHalf, radialHalf, radialHalf)
+                : new BoxDimensions(radialHalf, axialHalf, radialHalf);
+    }
+
+    public static float computeInjectionPinOffset(float boxHalfAlongLimb) {
+        return Math.max(0.028f, boxHalfAlongLimb * 2.0f);
     }
 
     public static BoxDimensions computeLimblessCoreDimensions(float targetBbWidth, float targetBbHeight) {

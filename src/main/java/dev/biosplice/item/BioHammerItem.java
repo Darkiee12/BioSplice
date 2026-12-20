@@ -8,9 +8,11 @@ import dev.biosplice.block.BioFusionStructureValidator;
 import dev.biosplice.block.BioIntakePortBlock;
 import dev.biosplice.block.BioLinkRouterBlock;
 import dev.biosplice.block.BioPipeBlock;
+import dev.biosplice.block.CloneVatControllerBlockEntity;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
 import dev.biosplice.block.DnaReconfiguratorBlockEntity;
+import dev.biosplice.block.PipeNetwork;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.block.UplinkDishBlock;
 import net.minecraft.ChatFormatting;
@@ -56,6 +58,25 @@ public final class BioHammerItem extends Item {
             return InteractionResult.PASS;
         }
         BlockState state = level.getBlockState(pos);
+        if (PipeNetwork.isPipe(state.getBlock())) {
+            if (level.isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            if (!(level instanceof ServerLevel serverLevel) || !(player instanceof ServerPlayer sp)) {
+                return InteractionResult.PASS;
+            }
+            if (sp.getCooldowns().isOnCooldown(stack)) {
+                return InteractionResult.FAIL;
+            }
+            Direction side = PipeNetwork.resolveClickedSide(pos, context.getClickLocation(), context.getClickedFace());
+            boolean connected = PipeNetwork.toggleSide(serverLevel, pos, side);
+            String sideName = side.getName().substring(0, 1).toUpperCase(java.util.Locale.ROOT) + side.getName().substring(1);
+            sp.sendOverlayMessage(Component.literal("Pipe " + sideName + " side: " + (connected ? "Connected" : "Blocked"))
+                    .withStyle(connected ? ChatFormatting.AQUA : ChatFormatting.GOLD));
+            serverLevel.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.55f, connected ? 1.55f : 1.05f);
+            sp.getCooldowns().addCooldown(stack, 4);
+            return InteractionResult.SUCCESS;
+        }
         if (level.isClientSide()) {
             return AssemblyLockManager.isControllerBlock(state)
                     ? InteractionResult.SUCCESS
@@ -76,6 +97,10 @@ public final class BioHammerItem extends Item {
         if (be instanceof BioFusionControllerBlockEntity fusion) {
             sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);
             return handleFusion(serverLevel, sp, pos, fusion);
+        }
+        if (be instanceof CloneVatControllerBlockEntity vat) {
+            sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);
+            return vat.toggleHammerLock(serverLevel, sp);
         }
         if (be instanceof DnaReconfiguratorBlockEntity || be instanceof DnaAnalyzerBlockEntity) {
             sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);

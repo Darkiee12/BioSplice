@@ -2,6 +2,7 @@ package dev.biosplice.client;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.dna.DnaVialComponent;
@@ -10,6 +11,8 @@ import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -46,6 +49,31 @@ public final class ClientMobTextureCache {
 
     private ClientMobTextureCache() {}
 
+    public static void reset() {
+        releaseDynamicTextures();
+        PREVIEW_CACHE.clear();
+        TEXTURE_CACHE.clear();
+        FILLED_SKIN_CACHE.clear();
+        FILLED_PIXELS_CACHE.clear();
+        PALETTE_CACHE.clear();
+        cachedLevelHash = 0;
+    }
+
+    private static void releaseDynamicTextures() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getTextureManager() == null) {
+            return;
+        }
+        for (Identifier id : FILLED_SKIN_CACHE.values()) {
+            if (id != null && id.getPath().startsWith("dynamic/")) {
+                try {
+                    mc.getTextureManager().release(id);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     public static LivingEntity getPreviewEntity(Identifier mobId) {
         return getPreviewEntity(mobId, false, "");
     }
@@ -65,8 +93,7 @@ public final class ClientMobTextureCache {
             }
             int levelHash = System.identityHashCode(mc.level);
             if (levelHash != cachedLevelHash) {
-                PREVIEW_CACHE.clear();
-                TEXTURE_CACHE.clear();
+                reset();
                 cachedLevelHash = levelHash;
             }
             String skinRef = dna.hasCustomSkinUrl() ? dna.customSkinUrl() : dna.variant();
@@ -86,8 +113,7 @@ public final class ClientMobTextureCache {
         }
         int levelHash = System.identityHashCode(mc.level);
         if (levelHash != cachedLevelHash) {
-            PREVIEW_CACHE.clear();
-            TEXTURE_CACHE.clear();
+            reset();
             cachedLevelHash = levelHash;
         }
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
@@ -289,19 +315,32 @@ public final class ClientMobTextureCache {
         try (InputStream in = resOpt.get().open(); NativeImage src = NativeImage.read(in)) {
             int sw = src.getWidth();
             int sh = src.getHeight();
+            boolean[] usedUvMask = buildModelUvMask(mobId, isBaby, normVar, sw, sh);
             int[] rawArgb = new int[sw * sh];
             List<int[]> patches = new ArrayList<>();
             List<Integer> opaquePixels = new ArrayList<>();
             for (int y = 0; y < sh; y++) {
                 for (int x = 0; x < sw; x++) {
+                    int idx = y * sw + x;
                     int px = src.getPixel(x, y);
-                    rawArgb[y * sw + x] = px;
-                    if (((px >>> 24) & 0xFF) >= 160) {
+                    rawArgb[idx] = px;
+                    if (((px >>> 24) & 0xFF) >= 160 && (usedUvMask == null || usedUvMask[idx])) {
                         opaquePixels.add(px | 0xFF000000);
                     }
                 }
             }
-            PALETTE_CACHE.put(key, TargetPaletteExtractor.extractPalette(rawArgb));
+            int[] paletteInput = TargetPaletteExtractor.maskPixelsByUv(rawArgb, usedUvMask);
+            PALETTE_CACHE.put(key, TargetPaletteExtractor.extractPalette(paletteInput));
+            if (opaquePixels.isEmpty()) {
+                for (int y = 0; y < sh; y++) {
+                    for (int x = 0; x < sw; x++) {
+                        int px = src.getPixel(x, y);
+                        if (((px >>> 24) & 0xFF) >= 160) {
+                            opaquePixels.add(px | 0xFF000000);
+                        }
+                    }
+                }
+            }
             if (opaquePixels.isEmpty()) {
                 FILLED_SKIN_CACHE.put(key, rawTex);
                 return rawTex;
@@ -311,7 +350,9 @@ public final class ClientMobTextureCache {
                     boolean allOpaque = true;
                     for (int dy = 0; dy < 4 && allOpaque; dy++) {
                         for (int dx = 0; dx < 4; dx++) {
-                            if (((src.getPixel(x + dx, y + dy) >>> 24) & 0xFF) < 160) {
+                            int pxIdx = (y + dy) * sw + (x + dx);
+                            if (((src.getPixel(x + dx, y + dy) >>> 24) & 0xFF) < 160
+                                    || (usedUvMask != null && !usedUvMask[pxIdx])) {
                                 allOpaque = false;
                                 break;
                             }
@@ -322,19 +363,46 @@ public final class ClientMobTextureCache {
                     }
                 }
             }
+            int patchSize = 4;
+            if (patches.size() < 4) {
+                List<int[]> smallPatches = new ArrayList<>();
+                for (int y = 0; y <= sh - 2; y++) {
+                    for (int x = 0; x <= sw - 2; x++) {
+                        boolean allOpaque = true;
+                        for (int dy = 0; dy < 2 && allOpaque; dy++) {
+                            for (int dx = 0; dx < 2; dx++) {
+                                int pxIdx = (y + dy) * sw + (x + dx);
+                                if (((src.getPixel(x + dx, y + dy) >>> 24) & 0xFF) < 160
+                                        || (usedUvMask != null && !usedUvMask[pxIdx])) {
+                                    allOpaque = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (allOpaque) {
+                            smallPatches.add(new int[]{x, y});
+                        }
+                    }
+                }
+                if (!smallPatches.isEmpty()) {
+                    patches = smallPatches;
+                    patchSize = 2;
+                }
+            }
             NativeImage filled = new NativeImage(64, 64, false);
             int[] filledPixels = new int[64 * 64];
             int seed = key.hashCode();
             if (!patches.isEmpty()) {
-                for (int by = 0; by < 16; by++) {
-                    for (int bx = 0; bx < 16; bx++) {
+                int blocks = 64 / patchSize;
+                for (int by = 0; by < blocks; by++) {
+                    for (int bx = 0; bx < blocks; bx++) {
                         int h = Math.abs((bx * 73856093) ^ (by * 19349663) ^ seed);
                         int[] patch = patches.get(h % patches.size());
-                        for (int dy = 0; dy < 4; dy++) {
-                            for (int dx = 0; dx < 4; dx++) {
+                        for (int dy = 0; dy < patchSize; dy++) {
+                            for (int dx = 0; dx < patchSize; dx++) {
                                 int argb = src.getPixel(patch[0] + dx, patch[1] + dy) | 0xFF000000;
-                                int fx = bx * 4 + dx;
-                                int fy = by * 4 + dy;
+                                int fx = bx * patchSize + dx;
+                                int fy = by * patchSize + dy;
                                 filled.setPixel(fx, fy, argb);
                                 filledPixels[fy * 64 + fx] = argb;
                             }
@@ -361,6 +429,58 @@ public final class ClientMobTextureCache {
             dev.biosplice.BioSpliceMod.LOGGER.debug("Dynamic filled mob skin generation failed for {}", key, ex);
             FILLED_SKIN_CACHE.put(key, rawTex);
             return rawTex;
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static boolean[] buildModelUvMask(Identifier mobId, boolean isBaby, String variant, int sw, int sh) {
+        if (mobId == null || sw <= 0 || sh <= 0) {
+            return null;
+        }
+        LivingEntity living = getPreviewEntity(mobId, isBaby, variant);
+        if (living == null) {
+            return null;
+        }
+        try {
+            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+            EntityRenderer renderer = dispatcher.getRenderer(living);
+            if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
+                return null;
+            }
+            EntityModel model = livingRenderer.getModel();
+            if (model == null || model.root() == null) {
+                return null;
+            }
+            boolean[] mask = new boolean[sw * sh];
+            boolean[] marked = {false};
+            model.root().visit(new PoseStack(), (pose, path, idx, cube) -> {
+                if (cube.polygons == null) {
+                    return;
+                }
+                for (ModelPart.Polygon poly : cube.polygons) {
+                    ModelPart.Vertex[] verts = poly.vertices();
+                    if (verts == null || verts.length == 0) {
+                        continue;
+                    }
+                    float minU = Float.POSITIVE_INFINITY;
+                    float minV = Float.POSITIVE_INFINITY;
+                    float maxU = Float.NEGATIVE_INFINITY;
+                    float maxV = Float.NEGATIVE_INFINITY;
+                    for (ModelPart.Vertex v : verts) {
+                        if (v.u() < minU) minU = v.u();
+                        if (v.v() < minV) minV = v.v();
+                        if (v.u() > maxU) maxU = v.u();
+                        if (v.v() > maxV) maxV = v.v();
+                    }
+                    if (Float.isFinite(minU) && Float.isFinite(minV)) {
+                        TargetPaletteExtractor.markUvQuad(mask, sw, sh, minU, minV, maxU, maxV);
+                        marked[0] = true;
+                    }
+                }
+            });
+            return marked[0] ? mask : null;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

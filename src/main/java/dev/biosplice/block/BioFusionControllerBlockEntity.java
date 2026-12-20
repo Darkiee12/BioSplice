@@ -523,7 +523,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         }
         if (this.validationCooldown <= 0 || this.layout == null) {
             revalidateStructure();
-            this.validationCooldown = 20;
+            this.validationCooldown = this.stage.isActive() ? 20 : 40;
         } else {
             this.validationCooldown--;
         }

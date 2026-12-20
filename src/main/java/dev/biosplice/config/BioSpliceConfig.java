@@ -26,6 +26,8 @@ public final class BioSpliceConfig {
     public static final int MAX_CAMERA_SHAKE = 100;
     public static final int MIN_PARTICLE_DENSITY = 0;
     public static final int MAX_PARTICLE_DENSITY = 200;
+    public static final int MIN_CLONE_VAT_DURATION_SECONDS = 10;
+    public static final int MAX_CLONE_VAT_DURATION_SECONDS = 300;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile BioSpliceConfig instance = new BioSpliceConfig();
@@ -161,6 +163,7 @@ public final class BioSpliceConfig {
     public int particleDensity = 100;
     public boolean showStageLabelInHud = true;
     public boolean enableLiquidPulses = true;
+    public int cloneVatDurationSeconds = 60;
 
     public static BioSpliceConfig get() {
         return instance;
@@ -261,6 +264,7 @@ public final class BioSpliceConfig {
         copy.particleDensity = this.particleDensity;
         copy.showStageLabelInHud = this.showStageLabelInHud;
         copy.enableLiquidPulses = this.enableLiquidPulses;
+        copy.cloneVatDurationSeconds = this.cloneVatDurationSeconds;
         copy.clampAll();
         return copy;
     }
@@ -323,7 +327,12 @@ public final class BioSpliceConfig {
         bodyShakeIntensity = clampInt(bodyShakeIntensity, MIN_BODY_SHAKE, MAX_BODY_SHAKE);
         cameraShakeIntensity = clampInt(cameraShakeIntensity, MIN_CAMERA_SHAKE, MAX_CAMERA_SHAKE);
         particleDensity = clampInt(particleDensity, MIN_PARTICLE_DENSITY, MAX_PARTICLE_DENSITY);
+        cloneVatDurationSeconds = clampInt(cloneVatDurationSeconds, MIN_CLONE_VAT_DURATION_SECONDS, MAX_CLONE_VAT_DURATION_SECONDS);
         preset = detectPreset();
+    }
+
+    public int cloneVatDurationTicks() {
+        return clampInt(cloneVatDurationSeconds, MIN_CLONE_VAT_DURATION_SECONDS, MAX_CLONE_VAT_DURATION_SECONDS) * 20;
     }
 
     public int scaleParticleCount(int baseCount, double roll01) {

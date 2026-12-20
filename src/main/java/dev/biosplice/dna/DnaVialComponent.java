@@ -107,12 +107,17 @@ public record DnaVialComponent(
     }
 
     public static DnaVialComponent externalPlayer(String displayName, String skinUrl, boolean slim, boolean overrideName) {
+        return externalPlayer(displayName, skinUrl, slim, overrideName, DnaLifeStage.HUMAN);
+    }
+
+    public static DnaVialComponent externalPlayer(String displayName, String skinUrl, boolean slim, boolean overrideName, DnaLifeStage lifeStage) {
         CompoundTag tag = new CompoundTag();
         tag.putString(KEY_SKIN_URL, skinUrl == null ? "" : skinUrl);
         tag.putBoolean(KEY_SKIN_SLIM, slim);
         tag.putBoolean(KEY_OVERRIDE_NAME, overrideName);
         String label = (displayName != null && !displayName.isBlank()) ? displayName : "Custom Skin";
-        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl == null ? "" : skinUrl, DnaLifeStage.HUMAN, 0L, label, tag);
+        DnaLifeStage resolvedStage = lifeStage == null ? DnaLifeStage.HUMAN : lifeStage;
+        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl == null ? "" : skinUrl, resolvedStage, 0L, label, tag);
     }
 
     public boolean hasCustomSkinUrl() {

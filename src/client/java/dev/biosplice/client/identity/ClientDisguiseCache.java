@@ -239,6 +239,21 @@ public final class ClientDisguiseCache {
     public static void reset() {
         ACTIVE.clear();
         PREVIEW_SKINS.clear();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getTextureManager() != null) {
+            for (Identifier id : SKIN_TEXTURES.values()) {
+                if (id != null) {
+                    try {
+                        mc.getTextureManager().release(id);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        SKIN_TEXTURES.clear();
+        SKIN_PIXELS.clear();
+        FAILED_URLS.clear();
+        IN_FLIGHT.clear();
         lastFeedbackMessage = "";
         lastFeedbackSuccess = true;
         lastBioLinkStatus = null;

@@ -6,6 +6,8 @@
     "AvoidEntityGoalAccessor",
     "EntityPassengerMixin",
     "EntityThunderMixin",
+    "PlayerNameMixin",
+    "ServerPlayerNameMixin",
     "TemptGoalAccessor",
     "VillagerHostilesSensorAccessor"
   ],

@@ -47,12 +47,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-public class DnaReconfiguratorBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
+public class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity {
     public static final int TRITURATION_TICKS_TOTAL = 100;
     private static final int[] INPUT_SLOTS = new int[]{0, 2};
     private static final int[] OUTPUT_SLOTS = new int[]{1};
-
-    private final NonNullList<ItemStack> items = NonNullList.withSize(3, ItemStack.EMPTY);
 
     private int reconstructionPercent;
     private BioLinkStatus assemblyStatus = BioLinkStatus.MISSING_ROUTER;
@@ -96,7 +94,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
     };
 
     public DnaReconfiguratorBlockEntity(BlockPos pos, BlockState state) {
-        super(BioSpliceRegistries.DNA_RECONFIGURATOR_BE, pos, state);
+        super(BioSpliceRegistries.DNA_RECONFIGURATOR_BE, pos, state, 3);
     }
 
     public int reconstructionPercent() {
@@ -454,10 +452,9 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
                 this.worldPosition, success, message, resolvedName, resolvedSkinSource, resolvedSlim));
     }
 
-    private void syncUpdate() {
-        if (this.level != null) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
-        }
+    @Override
+    protected double stillValidDistanceSq() {
+        return 256.0;
     }
 
     @Override
@@ -471,22 +468,16 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
-            if (this.synthesizing) {
-                Containers.dropItemStack(this.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                        new ItemStack(BioSpliceRegistries.EMPTY_VIAL));
-                this.synthesizing = false;
-            }
-            Containers.dropContents(this.level, pos, this);
+    protected void beforeDropContents(BlockPos pos, BlockState state) {
+        if (this.level != null && this.synthesizing) {
+            Containers.dropItemStack(this.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+                    new ItemStack(BioSpliceRegistries.EMPTY_VIAL));
+            this.synthesizing = false;
         }
-        super.preRemoveSideEffects(pos, state);
     }
 
     @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
-        ContainerHelper.saveAllItems(output, items);
+    protected void saveMachineData(ValueOutput output) {
         output.putInt("reconstruction_percent", reconstructionPercent);
         output.putInt("assembly_status", assemblyStatus.id());
         output.putBoolean("synthesizing", synthesizing);
@@ -498,10 +489,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
-        items.clear();
-        ContainerHelper.loadAllItems(input, items);
+    protected void loadMachineData(ValueInput input) {
         reconstructionPercent = Math.max(0, Math.min(100, input.getIntOr("reconstruction_percent", 0)));
         assemblyStatus = BioLinkStatus.fromId(input.getIntOr("assembly_status", BioLinkStatus.MISSING_ROUTER.id()));
         synthesizing = input.getBooleanOr("synthesizing", false);
@@ -510,16 +498,6 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         pendingSkinSource = input.getStringOr("pending_skin", "");
         pendingSlim = input.getBooleanOr("pending_slim", false);
         pendingOverrideName = input.getBooleanOr("pending_override", false);
-    }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
-    }
-
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override
@@ -536,66 +514,5 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
     @Override
     public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
         return index == 1;
-    }
-
-    @Override
-    public int getContainerSize() {
-        return items.size();
-    }
-
-    @Override
-    public boolean isEmpty() {
-        for (ItemStack stack : items) {
-            if (!stack.isEmpty()) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    @Override
-    public ItemStack getItem(int slot) {
-        return items.get(slot);
-    }
-
-    @Override
-    public ItemStack removeItem(int slot, int amount) {
-        ItemStack removed = ContainerHelper.removeItem(items, slot, amount);
-        if (!removed.isEmpty()) {
-            setChanged();
-            syncUpdate();
-        }
-        return removed;
-    }
-
-    @Override
-    public ItemStack removeItemNoUpdate(int slot) {
-        return ContainerHelper.takeItem(items, slot);
-    }
-
-    @Override
-    public void setItem(int slot, ItemStack stack) {
-        items.set(slot, stack);
-        if (stack.getCount() > getMaxStackSize()) {
-            stack.setCount(getMaxStackSize());
-        }
-        setChanged();
-        syncUpdate();
-    }
-
-    @Override
-    public boolean stillValid(Player player) {
-        return this.level != null && player.distanceToSqr(
-                this.worldPosition.getX() + 0.5,
-                this.worldPosition.getY() + 0.5,
-                this.worldPosition.getZ() + 0.5
-        ) <= 256.0;
-    }
-
-    @Override
-    public void clearContent() {
-        items.clear();
-        setChanged();
-        syncUpdate();
     }
 }

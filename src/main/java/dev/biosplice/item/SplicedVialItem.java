@@ -13,9 +13,45 @@ import net.minecraft.world.item.component.TooltipDisplay;
 
 import java.util.function.Consumer;
 
-public class SplicedVialItem extends Item {
+public class SplicedVialItem extends Item implements DecayableVial {
     public SplicedVialItem(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public int basePurity(ItemStack stack) {
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        return comp == null ? 0 : comp.basePurity();
+    }
+
+    @Override
+    public int effectivePurity(ItemStack stack, long gameTime) {
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        if (comp == null) {
+            return 0;
+        }
+        return gameTime > 0L ? comp.combinedPurity(gameTime) : comp.basePurity();
+    }
+
+    @Override
+    public boolean isPreserved(ItemStack stack) {
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        if (comp == null) {
+            return true;
+        }
+        return comp.splicedAtTick() <= 0L
+                && (!comp.source().isHuman() || comp.source().extractedAtTick() <= 0L)
+                && (!comp.target().isHuman() || comp.target().extractedAtTick() <= 0L);
+    }
+
+    @Override
+    public boolean refreshCryo(ItemStack stack, long currentGameTime) {
+        SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        if (comp == null) {
+            return false;
+        }
+        stack.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, comp.refreshed(currentGameTime));
+        return true;
     }
 
     public static ItemStack create(DnaVialComponent source, DnaVialComponent target) {

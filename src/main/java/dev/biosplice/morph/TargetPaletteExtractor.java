@@ -88,6 +88,55 @@ public final class TargetPaletteExtractor {
         return out;
     }
 
+    public static void markUvQuad(
+            boolean[] mask,
+            int width,
+            int height,
+            float minU,
+            float minV,
+            float maxU,
+            float maxV
+    ) {
+        if (mask == null || width <= 0 || height <= 0 || mask.length < width * height) {
+            return;
+        }
+        float u0 = Math.max(0.0f, Math.min(1.0f, Math.min(minU, maxU)));
+        float u1 = Math.max(0.0f, Math.min(1.0f, Math.max(minU, maxU)));
+        float v0 = Math.max(0.0f, Math.min(1.0f, Math.min(minV, maxV)));
+        float v1 = Math.max(0.0f, Math.min(1.0f, Math.max(minV, maxV)));
+        int x0 = Math.max(0, Math.min(width - 1, (int) Math.floor(u0 * width)));
+        int x1 = Math.max(x0 + 1, Math.min(width, (int) Math.ceil(u1 * width)));
+        int y0 = Math.max(0, Math.min(height - 1, (int) Math.floor(v0 * height)));
+        int y1 = Math.max(y0 + 1, Math.min(height, (int) Math.ceil(v1 * height)));
+        for (int y = y0; y < y1; y++) {
+            int row = y * width;
+            for (int x = x0; x < x1; x++) {
+                mask[row + x] = true;
+            }
+        }
+    }
+
+    public static int[] maskPixelsByUv(int[] argbPixels, boolean[] usedUvMask) {
+        if (argbPixels == null || usedUvMask == null || usedUvMask.length != argbPixels.length) {
+            return argbPixels;
+        }
+        boolean anyMarked = false;
+        for (boolean marked : usedUvMask) {
+            if (marked) {
+                anyMarked = true;
+                break;
+            }
+        }
+        if (!anyMarked) {
+            return argbPixels;
+        }
+        int[] out = new int[argbPixels.length];
+        for (int i = 0; i < argbPixels.length; i++) {
+            out[i] = usedUvMask[i] ? argbPixels[i] : 0x00000000;
+        }
+        return out;
+    }
+
     public static int colorAt(int[] palette, int pulseIndex) {
         if (palette == null || palette.length == 0) {
             return FALLBACK_COLOR;

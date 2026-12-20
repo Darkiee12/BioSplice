@@ -26,13 +26,33 @@ public final class DirectionalMorphSkinCache {
             float torsoProgress,
             float headProgress
     ) {
+        return getOverlayTexture(
+                entityId, targetKey, targetPixels, frontierArgb,
+                limbsProgress, torsoProgress, headProgress,
+                DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS
+        );
+    }
+
+    public static Identifier getOverlayTexture(
+            UUID entityId,
+            String targetKey,
+            int[] targetPixels,
+            int frontierArgb,
+            float limbsProgress,
+            float torsoProgress,
+            float headProgress,
+            DirectionalSkinMath.TorsoSpreadOrigin torsoOrigin
+    ) {
         if (entityId == null || targetPixels == null || targetPixels.length < 64 * 64) {
             return null;
         }
+        DirectionalSkinMath.TorsoSpreadOrigin resolvedOrigin = torsoOrigin != null
+                ? torsoOrigin
+                : DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS;
         int qL = Math.max(0, Math.min(32, Math.round(limbsProgress * 32.0f)));
         int qT = Math.max(0, Math.min(32, Math.round(torsoProgress * 32.0f)));
         int qH = Math.max(0, Math.min(32, Math.round(headProgress * 32.0f)));
-        String stateKey = targetKey + "|" + qL + "|" + qT + "|" + qH;
+        String stateKey = targetKey + "|" + qL + "|" + qT + "|" + qH + "|" + resolvedOrigin.ordinal();
 
         CachedOverlay entry = OVERLAYS.computeIfAbsent(entityId, DirectionalMorphSkinCache::allocate);
         if (!stateKey.equals(entry.lastStateKey)) {
@@ -42,9 +62,9 @@ public final class DirectionalMorphSkinCache {
             for (int y = 0; y < 64; y++) {
                 int row = y * 64;
                 for (int x = 0; x < 64; x++) {
-                    if (DirectionalSkinMath.isPixelConverted(x, y, limbsProgress, torsoProgress, headProgress)) {
+                    if (DirectionalSkinMath.isPixelConverted(x, y, limbsProgress, torsoProgress, headProgress, resolvedOrigin)) {
                         int base = targetPixels[row + x] | 0xFF000000;
-                        if (DirectionalSkinMath.isFrontierPixel(x, y, limbsProgress, torsoProgress, headProgress)) {
+                        if (DirectionalSkinMath.isFrontierPixel(x, y, limbsProgress, torsoProgress, headProgress, resolvedOrigin)) {
                             int r = (((base >>> 16) & 0xFF) * 55 + fr * 45) / 100;
                             int g = (((base >>> 8) & 0xFF) * 55 + fg * 45) / 100;
                             int b = ((base & 0xFF) * 55 + fb * 45) / 100;

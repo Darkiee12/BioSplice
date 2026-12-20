@@ -59,4 +59,45 @@ class TargetPaletteExtractorTest {
         assertEquals(TargetPaletteExtractor.FALLBACK_COLOR, pal[0]);
         assertTrue((pal[0] >>> 24) == 0xFF);
     }
+
+    @Test
+    void uvMaskExcludesOpaqueWhiteBackgroundOutsideMappedQuads() {
+        int w = 32;
+        int h = 32;
+        int[] pixels = new int[w * h];
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = 0xFFFFFFFF;
+        }
+        boolean[] mask = new boolean[w * h];
+        TargetPaletteExtractor.markUvQuad(mask, w, h, 0.0f, 0.0f, 0.25f, 0.25f);
+        for (int y = 0; y < 8; y++) {
+            for (int x = 0; x < 8; x++) {
+                pixels[y * w + x] = 0xFF0C20DC;
+            }
+        }
+        int[] unmasked = TargetPaletteExtractor.extractPalette(pixels);
+        assertEquals(0xFFFFFFFF, unmasked[0]);
+
+        int[] maskedPixels = TargetPaletteExtractor.maskPixelsByUv(pixels, mask);
+        int[] maskedPalette = TargetPaletteExtractor.extractPalette(maskedPixels);
+        assertEquals(1, maskedPalette.length);
+        assertEquals(0xFF0C20DC, maskedPalette[0]);
+    }
+
+    @Test
+    void uvMaskPreservesGenuinelyWhiteMobInsideMappedQuads() {
+        int w = 16;
+        int h = 16;
+        int[] pixels = new int[w * h];
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = 0xFFF2F2F2;
+        }
+        boolean[] mask = new boolean[w * h];
+        TargetPaletteExtractor.markUvQuad(mask, w, h, 0.0f, 0.0f, 0.5f, 0.5f);
+        int[] maskedPalette = TargetPaletteExtractor.extractPalette(
+                TargetPaletteExtractor.maskPixelsByUv(pixels, mask)
+        );
+        assertEquals(1, maskedPalette.length);
+        assertEquals(0xFFF2F2F2, maskedPalette[0]);
+    }
 }

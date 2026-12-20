@@ -32,7 +32,7 @@ public class LabManualScreen extends Screen {
             "Bio-Fusion",
             "Conveyor",
             "Water & Lab",
-            "Global Bio-Link",
+            "Bio-Replicator",
             "Mob Samples"
     };
 
@@ -52,32 +52,36 @@ public class LabManualScreen extends Screen {
     }
 
     private void initLegend() {
-        legend.put('C', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_CASING_BLOCK), "Bio-Lab Casing", "Interchangeable with Containment Glass anywhere on the pod shell."));
-        legend.put('G', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Containment Glass (Block / Pane)", "Use Glass Panes for walls and Glass Blocks for roofs/floors — both work anywhere."));
+        legend.put('C', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_CASING_BLOCK), "Bio-Lab Casing", "Interchangeable with Lab Glass anywhere on the pod shell."));
+        legend.put('G', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Lab Glass (Block / Pane)", "Use Lab Glass Panes for walls and Lab Glass Blocks for roofs/floors — both work anywhere."));
         legend.put('D', new LegendEntry(new ItemStack(BioSpliceRegistries.AIRLOCK_DOOR_BLOCK), "Containment Airlock Door", "Modular 1x1 connectable door. Tile any size (2x2, 3x3, 3x4) for large mobs."));
         legend.put('O', new LegendEntry(new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "Pod Controller", "Place in any pod wall facing outward. Load Spliced Vial & click Start."));
         legend.put('A', new LegendEntry(new ItemStack(BioSpliceRegistries.RESTRAINT_ARM_BLOCK), "Robotic Restraint Arm", "4 required. Flush wall-mount blocks extending up to 10 blocks with DNA fluid pulses."));
         legend.put('H', new LegendEntry(new ItemStack(BioSpliceRegistries.STASIS_HELMET_RIG_BLOCK), "Stasis Helmet Rig", "1 required. Hang below ceiling center or embed inside the ceiling."));
-        legend.put('P', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_PIPE_BLOCK), "Bio-Fluid Pipe", "Connects Pump to Pod/Purifier, Blood Extractor to Analyzer, or Grinder to Extractor."));
+        legend.put('P', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_PIPE_BLOCK), "Bio-Fluid Pipe", "Connects Pump to Pod/Purifier/Deionizer or Grinder to Extractor."));
         legend.put('U', new LegendEntry(new ItemStack(BioSpliceRegistries.FLUID_PUMP_BLOCK), "Bio-Fluid Pump", "Place directly touching Water. Floods the Pod chamber & feeds the Vial Purifier."));
         legend.put('E', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "DNA Extractor", "Base unit. Hoppers: Top/Side vials, Bottom finished DNA vial. Shift-click to insert/take."));
-        legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Crushes mob samples for DNA Extractor or raw proteins (+12%/+8%/+4%/+10%) for Global Bio-Link."));
+        legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Crushes mob samples into titration droplets for the DNA Extractor below."));
         legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "DNA Fusion Splicer", "Splices Source + Target DNA, or refines 2 matching low-purity DNA vials into 1 higher-purity vial."));
         legend.put('V', new LegendEntry(new ItemStack(BioSpliceRegistries.VIAL_PURIFIER_BLOCK), "Vial Purifier", "Top: Any Vial (recycles Dirty, Wasted, DNA & Spliced). Side: Water/Pipe or Bucket. Bottom: Clean Vials."));
-        legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Pipe to a DNA Extractor (or load local vial), stand in front, press [V] to draw blood."));
+        legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Standalone! Insert Empty Bio-Vial & press [V] for Human DNA, or pipe to a Perfusion Reservoir."));
+        legend.put('t', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_TUBING_BLOCK), "Perfusion Tubing", "Glass conduit carrying Saline, Blood, or Lysate between wet-lab blocks."));
+        legend.put('r', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_RESERVOIR_BLOCK), "Perfusion Reservoir", "Stores up to 16 units of Saline or Blood for the Bio-Replicator."));
         legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Freezer", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice, Bottom out."));
-        legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Shows machine status or links to Global Bio-Link (Right-Click Sequencer, Shift+Click CCTV)."));
+        legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Shows machine status & telemetry (Shift+Click to view live CCTV camera feed)."));
         legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect random-purity DNA. Hopper-compatible."));
         legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Booth Core", "Center floor pad inside the 5x6x4 Booth. Hydraulic presses squeeze subjects above it."));
         legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
         legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
         legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
         legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Flush front-center of the 9x5x6 Twin-Chamber Bio-Fusion Assembly (2 isolated 3x3x3 bays)."));
-        legend.put('Q', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_RECONFIGURATOR_BLOCK), "DNA Reconfigurator", "Core skin sequencer. Accepts Empty Bio-Vials, tracks 0-100% raw protein mass, triturates in 5s."));
-        legend.put('Z', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_LINK_ROUTER_BLOCK), "Bio-Link Router", "Indoor uplink receiver. Bridges rooftop Uplink Dish to the DNA Reconfigurator."));
+        legend.put('Z', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_LINK_ROUTER_BLOCK), "Bio-Link Router", "Indoor uplink receiver. Bridges rooftop Uplink Dish to the Bio-Replicator Core."));
         legend.put('Y', new LegendEntry(new ItemStack(BioSpliceRegistries.UPLINK_DISH_BLOCK), "Phased-Array Uplink Dish", "Rooftop Starlink-style dish. Requires clear sky above; links within 12h / +32Y of Router."));
+        legend.put('v', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BLOCK), "Bio-Replicator Core", "Front-center of the 5x6x5 Bio-Replicator base. Tap with Assembly Hammer to seal the curved glass cylinder."));
+        legend.put('k', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_INTAKE_BLOCK), "Bio-Replicator Port", "Place in the 5x5 base. Hopper-friendly input for Bones, Sterile Tissue, Blood, Saline, and Vials, and bottom output for DNA Vials."));
+        legend.put('s', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Lab Glass or Stained Glass", "Forms the 3-tall glass walls. Hammering the Bio-Replicator Core seals all 48 blocks into a curved cylinder."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
-        legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial & titration droplets render here."));
+        legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial, droplets, or growing clone render here."));
     }
 
     private void initBlueprints() {
@@ -114,29 +118,13 @@ public class LabManualScreen extends Screen {
         blueprints.add(new Blueprint(
                 "Blood Extraction Rig",
                 List.of(
-                        new Layer("Layer 1 — Blood Station & Extractor (Y+0)", new String[]{
-                                ".....",
-                                "XPCE.",
-                                "....."
+                        new Layer("Layer 1 — Standalone Station & Reservoir (Y+0)", new String[]{
+                                "...",
+                                "Xtr",
+                                "..."
                         }, new String[]{
-                                "Place Blood Extractor (X), Bio-Pipe (P), Casing pillar (C), and DNA Extractor (E).",
-                                "Insert an Empty Bio-Vial into the DNA Extractor (E) — no vial needed on (X)."
-                        }),
-                        new Layer("Layer 2 — Pipe Riser & Air Gap (Y+1)", new String[]{
-                                ".....",
-                                ".PC_.",
-                                "....."
-                        }, new String[]{
-                                "Run Bio-Pipe (P) up beside the Casing pillar (C); keep above Extractor OPEN AIR!",
-                                "Crimson blood pulses through connected pipes while drawing blood."
-                        }),
-                        new Layer("Layer 3 — Overhead Blood Purifier (Y+2)", new String[]{
-                                ".....",
-                                ".PPB.",
-                                "....."
-                        }, new String[]{
-                                "Pipe (P) across into the Bio-Grinder/Purifier (B) directly above the open air gap.",
-                                "Stand in front of Blood Extractor (X) & press [V] — purified blood drips into (E)."
+                                "Standalone: Load Empty Bio-Vial into Blood Extractor (X) & press [V] for Human DNA.",
+                                "Optional: Pipe (t) to Perfusion Reservoir (r) with no vial loaded to bank Blood."
                         })
                 )
         ));
@@ -151,7 +139,7 @@ public class LabManualScreen extends Screen {
                                 "CCCCC",
                                 "CCCCC"
                         }, new String[]{
-                                "Starter 5x5 floor of Bio-Lab Casing or Containment Glass (fully interchangeable).",
+                                "Starter 5x5 floor of Bio-Lab Casing or Lab Glass (fully interchangeable).",
                                 "Any room size up to 9x9x9 interior (11x11 outer) and multiple Airlock Doors work."
                         }),
                         new Layer("Layer 2 — Lower Walls & Door (Y+1)", new String[]{
@@ -191,7 +179,7 @@ public class LabManualScreen extends Screen {
                                 "CGGGC",
                                 "CCCCC"
                         }, new String[]{
-                                "Seal the top completely with Bio-Lab Casing or Containment Glass.",
+                                "Seal the top completely with Bio-Lab Casing or Lab Glass.",
                                 "Load a Spliced Vial in the Pod Controller, step inside, and start!"
                         })
                 )
@@ -226,7 +214,7 @@ public class LabManualScreen extends Screen {
                                 "....."
                         }, new String[]{
                                 "Place Controller (K) on the left deck facing forward (toward Gate I), and 2x Emitter Arms (L) inside.",
-                                "Frame the booth with Casing (C) back wall/pillars and Containment Glass (G) side viewing bays."
+                                "Frame the booth with Casing (C) back wall/pillars and Lab Glass (G) side viewing bays."
                         }),
                         new Layer("Layer 3 — Upper Glass Bay & Portal Arch (Y+2)", new String[]{
                                 "CCCCC",
@@ -236,7 +224,7 @@ public class LabManualScreen extends Screen {
                                 ".....",
                                 "....."
                         }, new String[]{
-                                "Extend the 2-tall Containment Glass (G) side windows and front Casing (C) portal pillars.",
+                                "Extend the 2-tall Lab Glass (G) side windows and front Casing (C) portal pillars.",
                                 "Keep the 3-wide booth interior and portal opening clear so mobs ride smoothly into the presses."
                         }),
                         new Layer("Layer 4 — Armored Booth Roof & Skylight (Y+3)", new String[]{
@@ -247,7 +235,7 @@ public class LabManualScreen extends Screen {
                                 ".....",
                                 "....."
                         }, new String[]{
-                                "Cap the 5x3 booth roof with Bio-Lab Casing (C) and a center Containment Glass (G) skylight.",
+                                "Cap the 5x3 booth roof with Bio-Lab Casing (C) and a center Lab Glass (G) skylight.",
                                 "Hydraulic presses slowly squeeze mobs or players (fatal) into random-purity DNA vials (25% baby variant if supported)."
                         })
                 )
@@ -280,39 +268,67 @@ public class LabManualScreen extends Screen {
         ));
 
         blueprints.add(new Blueprint(
-                "Global Bio-Link Array",
+                "Bio-Replicator (5x6x5)",
                 List.of(
-                        new Layer("Layer 1 — Core Station & Monitor (Y+0)", new String[]{
-                                ".....",
-                                "MZQE.",
-                                "....."
+                        new Layer("Layer 1 — Base & Ports (Y+0)", new String[]{
+                                "CCCCC",
+                                "CkCkC",
+                                "CCkCC",
+                                "CkCkC",
+                                "CCvCC"
                         }, new String[]{
-                                "Place M, Router(Z), Reconfig(Q), Extractor(E).",
-                                "Click Q or M for Sequencer (Shift+M: CCTV)."
+                                "5x5 base: Core (v) front-center + Casing/Ports (k).",
+                                "Pipe Autoclave, Deionizer, Reservoir, & Extractor to Ports."
                         }),
-                        new Layer("Layer 2 — Pipe Link & Air Gap (Y+1)", new String[]{
-                                ".....",
-                                ".PC_.",
-                                "....."
+                        new Layer("Layer 2 — Lower Glass Wall (Y+1)", new String[]{
+                                "sssss",
+                                "s___s",
+                                "s___s",
+                                "s___s",
+                                "sssss"
                         }, new String[]{
-                                "Keep air (_) over (E); link parts within 6 blk.",
-                                "Raw Meat +12%: Beef/Pork/Mutton/Rabbit/Chicken."
+                                "Lab Glass or Stained Glass perimeter (48 total).",
+                                "Keep the 3x3x3 interior (_) open for the clone."
                         }),
-                        new Layer("Layer 3 — Grinder & Protein Yields (Y+2)", new String[]{
-                                ".....",
-                                ".PCB.",
-                                "....."
+                        new Layer("Layer 3 — Mid Glass Wall (Y+2)", new String[]{
+                                "sssss",
+                                "s___s",
+                                "s___s",
+                                "s___s",
+                                "sssss"
                         }, new String[]{
-                                "Grinder(B): +8% Fish, +4% Rotten/Eye, +10% Tag.",
-                                "Fill Reconstruction to 100% + load Empty Vial."
+                                "Tap Core (v) with Assembly Hammer to seal",
+                                "all 48 glass blocks into a curved cylinder."
                         }),
-                        new Layer("Layer 4 — Rooftop Uplink Dish (Y+3 / Sky)", new String[]{
+                        new Layer("Layer 4 — Upper Glass Wall (Y+3)", new String[]{
+                                "sssss",
+                                "s___s",
+                                "s___s",
+                                "s___s",
+                                "sssss"
+                        }, new String[]{
+                                "Needs: 206 Bones, 100 Sterile Tissue, 4 Blood, 4000 mL Saline.",
+                                "Lyse suspended clone to fill connected Sample Extractor vials."
+                        }),
+                        new Layer("Layer 5 — Suspension Rig Roof (Y+4)", new String[]{
+                                "CCCCC",
+                                "CACAC",
+                                "CCHCC",
+                                "CACAC",
+                                "CCCCC"
+                        }, new String[]{
+                                "Center Helmet (H) + 4 inner-corner Arms (A) + 20 Casings.",
+                                "Baby + Golden Dandelion = permanent baby."
+                        }),
+                        new Layer("Layer 6 — Roof Uplink Array (Y+5)", new String[]{
                                 ".....",
-                                ".Y...",
+                                "..Z..",
+                                "..Y..",
+                                ".....",
                                 "....."
                         }, new String[]{
-                                "Dish(Y) needs clear sky (<=12h / +32y from Z).",
-                                "Tabs: Mojang DB, URL, Local PNG + 0-XP Rename."
+                                "Mount Uplink Dish (Y) on center & Router (Z) flush behind it.",
+                                "Powers Player & Link tabs; File works offline."
                         })
                 )
         ));
@@ -427,7 +443,7 @@ public class LabManualScreen extends Screen {
         g.fill(cx + 8, cy + 18, cx + cw - 8, cy + 19, 0xFF164E63);
 
         Object[][] steps = {
-                {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Pipe Blood Extractor to DNA Extractor (or load local vial) & press [V]."},
+                {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Empty Bio-Vial into Blood Extractor & press [V] (no DNA Extractor needed)."},
                 {new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "2. Extract Mob DNA", "Grind mob samples at Y+2 above Extractor (keep Y+1 air!)."},
                 {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Source + Target DNA. Freeze Spliced Vials in Cryo-Freezer to stop decay."},
                 {new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "4. Build Pod + Water", "Up to 11x11 shell, tileable Airlock Doors, 4 Arms, Helmet, Water Pump."},

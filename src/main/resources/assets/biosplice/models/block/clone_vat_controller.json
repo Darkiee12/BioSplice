@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "top": "biosplice:block/dna_reconfigurator_top",
+    "front": "biosplice:block/dna_reconfigurator_front",
+    "side": "biosplice:block/dna_reconfigurator_side"
+  }
+}

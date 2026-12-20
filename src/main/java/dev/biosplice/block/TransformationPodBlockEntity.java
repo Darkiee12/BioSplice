@@ -72,8 +72,12 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     private int activeTotalTicks = MorphPhase.TOTAL_DURATION_TICKS;
     private String statusText = "STANDBY";
     private PodStatus status = PodStatus.STANDBY;
+    private String activeSubjectName = "";
+    private float activeTargetScaleRatio = 1.0f;
     private AABB activeChamberBounds;
     private float fluidFillLevel = 0.0f;
+    private ChamberLayout cachedChamberLayout;
+    private long cachedChamberLayoutTick = Long.MIN_VALUE;
 
     public static Set<BlockPos> activeFluidPods() {
         return Collections.unmodifiableSet(ACTIVE_FLUID_PODS);
@@ -431,7 +435,25 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         return currentId.equals(expectedSource.mobId());
     }
 
-    public ChamberLayout validateChamber() { return validateChamberDetailed().layout(); }
+    public ChamberLayout validateChamber() {
+        ChamberLayout layout = validateChamberDetailed().layout();
+        if (this.level != null) {
+            this.cachedChamberLayout = layout;
+            this.cachedChamberLayoutTick = this.level.getGameTime();
+        }
+        return layout;
+    }
+
+    public ChamberLayout validateChamberCached() {
+        if (this.level == null) {
+            return null;
+        }
+        long now = this.level.getGameTime();
+        if (this.cachedChamberLayoutTick != Long.MIN_VALUE && now >= this.cachedChamberLayoutTick && (now - this.cachedChamberLayoutTick) < 20L) {
+            return this.cachedChamberLayout;
+        }
+        return validateChamber();
+    }
 
     public ValidationResult validateChamberDetailed() {
         if (this.level == null) return new ValidationResult(null, "NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
@@ -643,8 +665,28 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             int elapsedTicks,
             int totalTicks
     ) {
+        updateRuntimeState(
+                phase, stage, scaleP, limbsP, torsoP, headP, overallP,
+                elapsedTicks, totalTicks, this.activeSubjectName, this.activeTargetScaleRatio
+        );
+    }
+
+    public void updateRuntimeState(
+            MorphPhase phase,
+            TransformStage stage,
+            float scaleP,
+            float limbsP,
+            float torsoP,
+            float headP,
+            float overallP,
+            int elapsedTicks,
+            int totalTicks,
+            String subjectName,
+            float targetScaleRatio
+    ) {
         MorphPhase prev = this.activePhase;
         TransformStage prevStage = this.activeStage;
+        String prevSubject = this.activeSubjectName;
         this.activePhase = phase;
         this.activeStage = stage == null ? TransformStage.IDLE : stage;
         this.scaleProgress = Math.max(0.0f, Math.min(1.0f, scaleP));
@@ -654,6 +696,12 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         this.overallProgress = Math.max(0.0f, Math.min(1.0f, overallP));
         this.activeElapsedTicks = elapsedTicks;
         this.activeTotalTicks = Math.max(1, totalTicks);
+        if (subjectName != null && !subjectName.isBlank()) {
+            this.activeSubjectName = subjectName.trim();
+        }
+        if (targetScaleRatio > 0.01f) {
+            this.activeTargetScaleRatio = targetScaleRatio;
+        }
         if (this.activeChamberBounds == null && phase != MorphPhase.IDLE && phase != MorphPhase.FAILED) {
             ChamberLayout layout = validateChamber();
             if (layout != null) {
@@ -670,21 +718,30 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             this.torsoProgress = 0.0f;
             this.headProgress = 0.0f;
             this.overallProgress = 0.0f;
+            this.activeSubjectName = "";
+            this.activeTargetScaleRatio = 1.0f;
             ACTIVE_FLUID_PODS.remove(this.worldPosition);
         }
-        this.statusText = this.activeStage != TransformStage.IDLE
-                ? this.activeStage.name()
-                : phase.name().replace('_', ' ');
-        this.status = switch (phase) {
-            case LOCKING -> PodStatus.ENGAGING_RESTRAINTS;
-            case INJECTING -> PodStatus.INJECTING;
-            case PARTIAL_MORPH -> PodStatus.TRANSFORMING;
-            case NEURAL_LOCK -> PodStatus.NEURAL_REMAP;
-            case STABILIZING -> PodStatus.STABILIZING;
-            default -> PodStatus.STANDBY;
-        };
+        if (phase == MorphPhase.IDLE) {
+            this.statusText = this.splicedVial != null ? "READY" : "STANDBY";
+            this.status = this.splicedVial != null ? PodStatus.READY : PodStatus.STANDBY;
+        } else {
+            this.statusText = this.activeStage == TransformStage.SCALE
+                    ? this.activeStage.formatDisplayLabel(this.activeSubjectName, this.activeTargetScaleRatio)
+                    : (this.activeStage != TransformStage.IDLE
+                    ? this.activeStage.displayLabel()
+                    : phase.name().replace('_', ' '));
+            this.status = switch (phase) {
+                case LOCKING -> PodStatus.ENGAGING_RESTRAINTS;
+                case INJECTING -> PodStatus.INJECTING;
+                case PARTIAL_MORPH -> PodStatus.TRANSFORMING;
+                case NEURAL_LOCK -> PodStatus.NEURAL_REMAP;
+                case STABILIZING -> PodStatus.STABILIZING;
+                default -> PodStatus.STANDBY;
+            };
+        }
         setChanged();
-        if (this.level != null && (prev != phase || prevStage != this.activeStage || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
+        if (this.level != null && (prev != phase || prevStage != this.activeStage || !prevSubject.equals(this.activeSubjectName) || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -725,6 +782,8 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         ACTIVE_FLUID_PODS.remove(this.worldPosition);
         this.statusText = "STANDBY";
         this.status = PodStatus.STANDBY;
+        this.activeSubjectName = "";
+        this.activeTargetScaleRatio = 1.0f;
         setChanged();
         if (this.level != null) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
@@ -786,6 +845,11 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     public float overallProgress() { return overallProgress; }
     public float fluidFillLevel() { return fluidFillLevel; }
     public AABB activeChamberBounds() { return activeChamberBounds; }
+    public String activeSubjectName() { return activeSubjectName; }
+    public float activeTargetScaleRatio() { return activeTargetScaleRatio; }
+    public boolean isLimblessTarget() {
+        return splicedVial != null && dev.biosplice.morph.MorphProportionMath.isLimblessSpecies(splicedVial.target().mobId().getPath());
+    }
 
     public record ChamberLayout(Vec3 center, AABB interiorBounds, Set<BlockPos> structureBlocks, List<BlockPos> doorBlocks, List<BlockPos> restraintArms, BlockPos helmetRigPos) {}
     public record ValidationResult(ChamberLayout layout, String errorText, PodStatus status) {}
@@ -803,6 +867,9 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        if (this.level instanceof ServerLevel sl) {
+            MorphManager.onPodRemoved(sl, pos);
+        }
         if (this.level != null) {
             Containers.dropContents(this.level, pos, this);
         }
@@ -812,9 +879,12 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
+        ContainerHelper.saveAllItems(output, slots);
         output.putBoolean("has_spliced", splicedVial != null);
         output.putString("status_text", statusText);
         output.putInt("status_code", status.id());
+        output.putString("subject_name", activeSubjectName);
+        output.putFloat("target_scale_ratio", activeTargetScaleRatio);
         output.putInt("active_phase", activePhase.ordinal());
         output.putFloat("fluid_fill", fluidFillLevel);
         if (activeChamberBounds != null && fluidFillLevel > 0.005f) {
@@ -837,8 +907,12 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
+        this.slots.clear();
+        ContainerHelper.loadAllItems(input, this.slots);
         this.statusText = input.getStringOr("status_text", "STANDBY");
         this.status = PodStatus.fromId(input.getIntOr("status_code", PodStatus.STANDBY.id()));
+        this.activeSubjectName = input.getStringOr("subject_name", "");
+        this.activeTargetScaleRatio = input.getFloatOr("target_scale_ratio", 1.0f);
         int phaseOrd = input.getIntOr("active_phase", 0);
         MorphPhase[] phases = MorphPhase.values();
         this.activePhase = (phaseOrd >= 0 && phaseOrd < phases.length) ? phases[phaseOrd] : MorphPhase.IDLE;
@@ -857,14 +931,29 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
             this.activeChamberBounds = null;
             ACTIVE_FLUID_PODS.remove(this.worldPosition);
         }
-        if (input.getBooleanOr("has_spliced", false)) {
+        ItemStack loadedSlot = this.slots.get(0);
+        if (!loadedSlot.isEmpty() && isValidSplicedStack(loadedSlot)) {
+            this.splicedVial = loadedSlot.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+        } else if (input.getBooleanOr("has_spliced", false)) {
             DnaVialComponent s = loadDna(input, "src_");
             DnaVialComponent d = loadDna(input, "dst_");
             this.splicedVial = (s != null && d != null) ? new SplicedVialComponent(s, d) : null;
         } else {
             this.splicedVial = null;
         }
-        rebuildSlot();
+        boolean isClientSync = this.level != null && this.level.isClientSide();
+        if (!isClientSync && this.activePhase != MorphPhase.IDLE && !MorphManager.isPodActive(this.worldPosition)) {
+            this.activePhase = MorphPhase.IDLE;
+            this.activeStage = TransformStage.IDLE;
+            this.fluidFillLevel = 0.0f;
+            this.activeChamberBounds = null;
+            ACTIVE_FLUID_PODS.remove(this.worldPosition);
+            this.statusText = this.splicedVial != null ? "READY" : "STANDBY";
+            this.status = this.splicedVial != null ? PodStatus.READY : PodStatus.STANDBY;
+        }
+        if (this.slots.get(0).isEmpty() && this.splicedVial != null) {
+            rebuildSlot();
+        }
     }
 
     @Override

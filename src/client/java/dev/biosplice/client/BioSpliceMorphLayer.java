@@ -6,6 +6,7 @@ import com.mojang.math.Axis;
 import dev.biosplice.block.RestraintArmBlock;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.BodySwapPlan;
+import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.RestraintRigKinematics;
@@ -92,8 +93,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         ClientMorphState.targetSkinUuid()
                 );
                 String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
+                DirectionalSkinMath.TorsoSpreadOrigin torsoOrigin = swapPlan.anatomy().isLimbless()
+                        ? DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE
+                        : DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS;
                 Identifier directionalTex = targetPixels != null
-                        ? DirectionalMorphSkinCache.getOverlayTexture(subjectPlayer.getUUID(), targetKey, targetPixels, liquidPalette[0], limbsP, torsoP, headP)
+                        ? DirectionalMorphSkinCache.getOverlayTexture(subjectPlayer.getUUID(), targetKey, targetPixels, liquidPalette[0], limbsP, torsoP, headP, torsoOrigin)
                         : null;
                 if (directionalTex != null) {
                     if (limbsP > 0.005f) {
@@ -131,13 +135,13 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     Identifier playerSkinTex = state.skin.body().texturePath();
                     if (swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing armAbsorb && armAbsorb.visibleFraction().value() > 0.01f) {
                         float armVis = armAbsorb.visibleFraction().value();
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armVis, liquidPalette[0]);
                     }
                     if (swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbing legAbsorb && legAbsorb.visibleFraction().value() > 0.01f) {
                         float legVis = legAbsorb.visibleFraction().value();
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legVis, liquidPalette[0]);
                     }
                 }
             }
@@ -151,8 +155,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float spineP = ClientMorphState.spineTiltProgress();
             float babyP = ClientMorphState.babyScaleProgress();
             float helmetP = ClientMorphState.helmetProgress();
-            float wristP = ClientMorphState.wristRestraintProgress() * armCuffRetract;
-            float ankleP = ClientMorphState.ankleRestraintProgress() * legCuffRetract;
+            float wristP = RestraintRigKinematics.resolveLimbArmExtend(ClientMorphState.wristRestraintProgress(), swapPlan.arms());
+            float ankleP = RestraintRigKinematics.resolveLimbArmExtend(ClientMorphState.ankleRestraintProgress(), swapPlan.legs());
             int ticks = ClientMorphState.elapsedTicks();
             boolean injecting = curPhase == MorphPhase.INJECTING
                     || curPhase == MorphPhase.PARTIAL_MORPH;
@@ -170,21 +174,42 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             boolean hasSpineTilt = curQuadruped && spineP > 0.02f;
             Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
             PlayerModel pm = getParentModel();
-            float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.52f, swapPlan.arms().absorbVisibleFraction()) : 0.52f;
-            float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.62f, swapPlan.legs().absorbVisibleFraction()) : 0.62f;
+            float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.56f, swapPlan.arms().absorbVisibleFraction()) : 0.56f;
+            float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.68f, swapPlan.legs().absorbVisibleFraction()) : 0.68f;
             float[] headPos = transformModelPartPoint(pm.head, 0.0f, -0.25f, 0.0f, modelToUpright);
+            float[] torsoCenterPos = transformModelPartPoint(pm.body, 0.0f, 0.375f, 0.0f, modelToUpright);
             float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
             float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
-            float armNormScale = Math.max(0.35f, Math.min(1.65f, (Math.abs(pm.rightArm.xScale) + Math.abs(pm.rightArm.zScale)) * 0.5f));
-            float legNormScale = Math.max(0.35f, Math.min(1.65f, (Math.abs(pm.rightLeg.xScale) + Math.abs(pm.rightLeg.zScale)) * 0.5f));
+            float babyCuffScale = curTargetBaby ? (1.0f - 0.50f * babyP) : 1.0f;
+            float armNormScale = Math.max(0.18f, Math.min(1.65f, (Math.abs(pm.rightArm.xScale) + Math.abs(pm.rightArm.zScale)) * 0.5f)) * babyCuffScale;
+            float legNormScale = Math.max(0.18f, Math.min(1.65f, (Math.abs(pm.rightLeg.xScale) + Math.abs(pm.rightLeg.zScale)) * 0.5f)) * babyCuffScale;
             float torsoNormP = ClientMorphState.torsoProgress();
             float armInwardBlend = 1.0f - Math.max(0.0f, 1.0f - Math.min(1.0f, armNormScale)) * 0.45f * torsoNormP;
             leftWristPos[0] *= armInwardBlend;
             rightWristPos[0] *= armInwardBlend;
-            float wristCuffHalf = Math.max(0.065f, Math.min(0.28f, 0.165f * armNormScale));
-            float ankleCuffHalf = Math.max(0.060f, Math.min(0.24f, 0.128f * legNormScale));
+            float armAbsorbShrink = wipingArms ? (0.72f + 0.28f * swapPlan.arms().absorbVisibleFraction()) : 1.0f;
+            float legAbsorbShrink = wipingLegs ? (0.72f + 0.28f * swapPlan.legs().absorbVisibleFraction()) : 1.0f;
+            float wristCuffHalf = Math.max(0.024f, Math.min(0.26f, 0.150f * armNormScale * armAbsorbShrink));
+            float ankleCuffHalf = Math.max(0.024f, Math.min(0.24f, 0.122f * legNormScale * legAbsorbShrink));
+            boolean defaultWristVertical = (!curQuadruped || spineP < 0.45f);
+            dev.biosplice.morph.RestraintAnchorMapper.AnchorSet playerAnchors = new dev.biosplice.morph.RestraintAnchorMapper.AnchorSet(
+                    new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(rightWristPos[0], rightWristPos[1], rightWristPos[2], wristCuffHalf, defaultWristVertical),
+                    new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(leftWristPos[0], leftWristPos[1], leftWristPos[2], wristCuffHalf, defaultWristVertical),
+                    new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(rightAnklePos[0], rightAnklePos[1], rightAnklePos[2], ankleCuffHalf, false),
+                    new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleCuffHalf, false)
+            );
+            dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout targetLimbLayout = ClientMorphState.isTransforming()
+                    ? ClientMobModelMorpher.getTargetLimbLayout(ClientMorphState.mobId(), curTargetBaby, ClientMorphState.targetVariant(), babyP)
+                    : dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
+            dev.biosplice.morph.RestraintAnchorMapper.AnchorSet resolvedAnchors = dev.biosplice.morph.RestraintAnchorMapper.resolveFor(
+                    mob, playerAnchors, targetLimbLayout, swapPlan
+            );
+            float torsoHalfX = Math.max(0.11f, Math.min(0.42f, 0.25f * Math.abs(pm.body.xScale) + 0.03f));
+            float torsoHalfY = Math.max(0.09f, Math.min(0.32f, 0.20f * Math.abs(pm.body.yScale) + 0.02f));
+            float torsoHalfZ = Math.max(0.09f, Math.min(0.38f, 0.14f * Math.abs(pm.body.zScale) + 0.03f));
+            RestraintRigKinematics.BoxDimensions torsoCoreDims = new RestraintRigKinematics.BoxDimensions(torsoHalfX, torsoHalfY, torsoHalfZ);
             float headPartScale = Math.max(0.45f, Math.min(1.35f, (Math.abs(pm.head.xScale) + Math.abs(pm.head.yScale) + Math.abs(pm.head.zScale)) / 3.0f));
 
             poseStack.pushPose();
@@ -215,7 +240,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         curTargetBaby,
                         ClientMorphState.targetVariant(),
                         babyP,
-                        swapPlan
+                        swapPlan,
+                        ClientMorphState.torsoProgress()
                 );
             }
 
@@ -266,40 +292,30 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         topY = (-0.54f + (targetTop - (-0.54f)) * anatomy) - dropOffset;
                         botY = (0.02f + (targetBot - 0.02f) * anatomy) - dropOffset;
                     }
-                    float rim = Math.max(0.055f, 0.10f * effHeadScale);
-                    drawBox(pose, vc, hx - halfW, topY, hz - halfW, hx + halfW, topY + rim, hz + halfW, 0xEE111827);
-                    drawBox(pose, vc, hx - halfW, botY - rim, hz - halfW, hx + halfW, botY, hz + halfW, 0xEE111827);
-                    drawBox(pose, vc, hx - (halfW - 0.01f), topY + rim, hz - (halfW - 0.01f), hx + (halfW - 0.01f), botY - rim, hz + (halfW - 0.01f), 0x6622D3EE);
-                    float tetherTop = Math.min(ceilingY, topY - 0.18f);
-                    float midY = tetherTop + (topY - tetherTop) * 0.55f;
-                    drawBeam(pose, vc, 0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, 0.05f, 0xCC1E293B);
-                    drawBeam(pose, vc, hx * 0.45f, midY, hz * 0.45f, hx, topY + 0.02f, hz, 0.05f, 0xCC1E293B);
-                    if (injecting && pulsesEnabled) {
-                        int pulseCycle = ticks / 20;
-                        for (int k = 0; k < 2; k++) {
-                            float phase = (pulsePos + k * 0.5f) % 1.0f;
-                            float pNext = Math.min(1.0f, phase + 0.14f);
-                            float[] s0 = RestraintBoxRenderer.evalArmSegment(0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, hx * 0.78f, midY + (topY - midY) * 0.55f, hz * 0.78f, hx, topY + 0.02f, hz, phase);
-                            float[] s1 = RestraintBoxRenderer.evalArmSegment(0.0f, tetherTop, 0.0f, hx * 0.45f, midY, hz * 0.45f, hx * 0.78f, midY + (topY - midY) * 0.55f, hz * 0.78f, hx, topY + 0.02f, hz, pNext);
-                            int pulseArgb = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + k);
-                            drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.068f, pulseArgb);
-                        }
-                    }
+                    RestraintBoxRenderer.renderStasisHelmetAssembly(
+                            pose, vc, ceilingY, hx, topY, botY, hz, halfW, halfW,
+                            helmetP, injecting, pulsesEnabled, pulsePos, liquidPalette, ticks / 20,
+                            rig.pinDepth(), rig.retracting()
+                    );
                 }
 
+                boolean[] usedAnchors = null;
                 if (wristP > 0.05f || ankleP > 0.05f) {
                     List<float[]> activeTargets = new ArrayList<>();
-                    float wristVertical = (!curQuadruped || spineP < 0.45f) ? 1.0f : 0.0f;
                     if (wristP > 0.05f) {
-                        activeTargets.add(new float[]{rightWristPos[0], rightWristPos[1], rightWristPos[2], wristP, wristVertical, wristCuffHalf});
-                        activeTargets.add(new float[]{leftWristPos[0], leftWristPos[1], leftWristPos[2], wristP, wristVertical, wristCuffHalf});
+                        var ru = resolvedAnchors.rightUpper();
+                        var lu = resolvedAnchors.leftUpper();
+                        activeTargets.add(new float[]{ru.x(), ru.y(), ru.z(), wristP, ru.verticalCuff() ? 1.0f : 0.0f, ru.cuffHalf()});
+                        activeTargets.add(new float[]{lu.x(), lu.y(), lu.z(), wristP, lu.verticalCuff() ? 1.0f : 0.0f, lu.cuffHalf()});
                     }
                     if (ankleP > 0.05f) {
-                        activeTargets.add(new float[]{rightAnklePos[0], rightAnklePos[1], rightAnklePos[2], ankleP, 0.0f, ankleCuffHalf});
-                        activeTargets.add(new float[]{leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleP, 0.0f, ankleCuffHalf});
+                        var rl = resolvedAnchors.rightLower();
+                        var ll = resolvedAnchors.leftLower();
+                        activeTargets.add(new float[]{rl.x(), rl.y(), rl.z(), ankleP, rl.verticalCuff() ? 1.0f : 0.0f, rl.cuffHalf()});
+                        activeTargets.add(new float[]{ll.x(), ll.y(), ll.z(), ankleP, ll.verticalCuff() ? 1.0f : 0.0f, ll.cuffHalf()});
                     }
                     float armP = Math.max(wristP, ankleP);
-                    renderConnectedArms(mc, subjectPlayer, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && pulsesEnabled, pulsePos, 0.9375f, liquidPalette, ticks / 20, rig, pose, vc);
+                    usedAnchors = renderConnectedArms(mc, subjectPlayer, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && pulsesEnabled, pulsePos, 0.9375f, liquidPalette, ticks / 20, rig, pose, vc);
                 }
 
                 if (swapPlan.anatomy().isLimbless()) {
@@ -307,9 +323,10 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             true, limbsPNow, curPhase, ClientMorphState.stabilizeProgress()
                     );
                     if (!(coreRig.phase() instanceof RestraintRigKinematics.RigPhase.Stowed)) {
-                        RestraintBoxRenderer.renderLimblessCoreArm(
-                                subjectPlayer, ClientMorphState.mobId(), coreRig,
-                                injecting && pulsesEnabled, pulsePos, liquidPalette, ticks / 20, pose, vc
+                        renderLimblessTorsoConnectedArm(
+                                mc, subjectPlayer, bodyRot, torsoCenterPos, torsoCoreDims, usedAnchors,
+                                coreRig, injecting && pulsesEnabled, pulsePos, 0.9375f,
+                                liquidPalette, ticks / 20, pose, vc
                         );
                     }
                 }
@@ -632,17 +649,25 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         }
     }
 
-    private record CachedArmAnchor(double x, double y, double z) {}
+    private record CachedArmAnchor(double x, double y, double z, Direction facing) {}
 
     private static net.minecraft.world.level.Level cachedArmScanLevel;
     private static BlockPos cachedArmScanCenter;
     private static long cachedArmScanTick = Long.MIN_VALUE;
     private static List<CachedArmAnchor> cachedArmAnchors = List.of();
 
+    public static void resetCaches() {
+        cachedArmScanLevel = null;
+        cachedArmScanCenter = null;
+        cachedArmScanTick = Long.MIN_VALUE;
+        cachedArmAnchors = List.of();
+    }
+
     private static List<CachedArmAnchor> getCachedArmAnchors(net.minecraft.world.level.Level level, BlockPos center) {
         long gameTime = level.getGameTime();
         if (level == cachedArmScanLevel
-                && center.equals(cachedArmScanCenter)
+                && cachedArmScanCenter != null
+                && center.distManhattan(cachedArmScanCenter) <= 2
                 && gameTime >= cachedArmScanTick
                 && (gameTime - cachedArmScanTick) < 20L) {
             return cachedArmAnchors;
@@ -664,9 +689,10 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             ? st.getValue(RestraintArmBlock.FACING)
                             : Direction.NORTH;
                     found.add(new CachedArmAnchor(
-                            cursor.getX() + 0.5 + facing.getStepX() * 0.52,
-                            cursor.getY() + 0.5,
-                            cursor.getZ() + 0.5 + facing.getStepZ() * 0.52
+                            cursor.getX() + 0.5 + facing.getStepX() * 0.505,
+                            cursor.getY() + 0.5 + facing.getStepY() * 0.505,
+                            cursor.getZ() + 0.5 + facing.getStepZ() * 0.505,
+                            facing
                     ));
                 }
             }
@@ -738,7 +764,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting && BioSpliceConfig.get().enableLiquidPulses, pulsePos, modelScale, palette, cycle, rigState, pose, vc);
     }
 
-    static void renderConnectedArms(
+    static boolean[] renderConnectedArms(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -754,34 +780,16 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             VertexConsumer vc
     ) {
         if (mc.level == null || subject == null) {
-            return;
+            return null;
         }
         RestraintRigKinematics.ArmRigState resolvedRig = rigState != null ? rigState : RestraintRigKinematics.ArmRigState.IDLE;
-        double px = subject.getX();
-        double py = subject.getY();
-        double pz = subject.getZ();
+        List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale);
+        if (armAnchors.isEmpty()) {
+            return null;
+        }
+
         float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subject).getScale()) * modelScale;
         float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subject).getScale()) * modelScale;
-        double rad = Math.toRadians(bodyRot);
-        float cos = (float) Math.cos(rad);
-        float sin = (float) Math.sin(rad);
-
-        BlockPos center = subject.blockPosition();
-        List<CachedArmAnchor> cached = getCachedArmAnchors(mc.level, center);
-        if (cached.isEmpty()) {
-            return;
-        }
-        List<float[]> armAnchors = new ArrayList<>(cached.size());
-        for (CachedArmAnchor anchor : cached) {
-            float wx = (float) (anchor.x() - px);
-            float wy = (float) (anchor.y() - py);
-            float wz = (float) (anchor.z() - pz);
-            float lx = (wx * cos + wz * sin) / pehkuiW;
-            float ly = 1.501f - (wy / pehkuiH);
-            float lz = (wx * sin - wz * cos) / pehkuiW;
-            armAnchors.add(new float[]{lx, ly, lz});
-        }
-
         boolean isPlayerSubject = subject instanceof net.minecraft.world.entity.player.Player;
         boolean slimArm = isPlayerSubject
                 && mc.getConnection() != null
@@ -798,80 +806,217 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
 
         boolean[] usedAnchor = new boolean[armAnchors.size()];
         for (float[] target : targets) {
-            int bestIdx = -1;
-            float bestDistSq = Float.MAX_VALUE;
+            int bestIdx = pickClosestAnchorIndex(armAnchors, usedAnchor, target[0], target[1], target[2], false);
+            if (bestIdx < 0) {
+                break;
+            }
+            usedAnchor[bestIdx] = true;
+            float limbP = target.length > 3 ? target[3] : restraintP;
+            boolean isHorizontalLimb = target.length <= 4 || target[4] >= 0.5f;
+            RestraintRigKinematics.BoxDimensions boxDims = baseBoxDims;
+            if (target.length > 5 && target[5] > 0.01f) {
+                float radialHalf = Math.max(0.022f, Math.min(0.26f, target[5]));
+                float axialHalf = Math.max(0.018f, Math.min(0.18f, radialHalf * 0.68f));
+                boxDims = isHorizontalLimb
+                        ? new RestraintRigKinematics.BoxDimensions(axialHalf, radialHalf, radialHalf)
+                        : new RestraintRigKinematics.BoxDimensions(radialHalf, axialHalf, radialHalf);
+            } else if (archetype == RestraintRigKinematics.ClampArchetype.HUMANOID_ARM && !isHorizontalLimb) {
+                boxDims = RestraintRigKinematics.computeHumanoidLegCuffDimensions(unscaledW, unscaledH);
+            }
+            float boxLatch = limbP >= 0.99f ? resolvedRig.boxLatch() : Math.max(0.0f, Math.min(1.0f, (limbP - 0.80f) / 0.20f));
+            renderSingleConnectedArm(
+                    armAnchors.get(bestIdx),
+                    target[0], target[1], target[2],
+                    limbP, boxLatch, boxDims, isHorizontalLimb,
+                    resolvedRig, injecting, pulsePos, liquidPalette, pulseCycle + bestIdx,
+                    pose, vc
+            );
+        }
+        return usedAnchor;
+    }
+
+    static void renderLimblessTorsoConnectedArm(
+            Minecraft mc,
+            net.minecraft.world.entity.Entity subject,
+            float bodyRot,
+            float[] torsoCenterPos,
+            RestraintRigKinematics.BoxDimensions torsoCoreDims,
+            boolean[] usedAnchors,
+            RestraintRigKinematics.ArmRigState coreRig,
+            boolean injecting,
+            float pulsePos,
+            float modelScale,
+            int[] liquidPalette,
+            int pulseCycle,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
+        if (mc.level == null || subject == null || torsoCenterPos == null || coreRig == null) {
+            return;
+        }
+        List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale);
+        if (armAnchors.isEmpty()) {
+            return;
+        }
+        boolean[] mask = (usedAnchors != null && usedAnchors.length == armAnchors.size()) ? usedAnchors : null;
+        int bestIdx = pickClosestAnchorIndex(armAnchors, mask, torsoCenterPos[0], torsoCenterPos[1], torsoCenterPos[2], true);
+        if (bestIdx < 0) {
+            return;
+        }
+        float extend = Math.max(0.0f, coreRig.boxExtend());
+        renderSingleConnectedArm(
+                armAnchors.get(bestIdx),
+                torsoCenterPos[0], torsoCenterPos[1], torsoCenterPos[2],
+                extend, coreRig.boxLatch(), torsoCoreDims, false,
+                coreRig, injecting, pulsePos, liquidPalette, pulseCycle + bestIdx + 3,
+                pose, vc
+        );
+    }
+
+    private static List<float[]> computeLocalArmAnchors(
+            Minecraft mc,
+            net.minecraft.world.entity.Entity subject,
+            float bodyRot,
+            float modelScale
+    ) {
+        double px = subject.getX();
+        double py = subject.getY();
+        double pz = subject.getZ();
+        float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subject).getScale()) * modelScale;
+        float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subject).getScale()) * modelScale;
+        double rad = Math.toRadians(bodyRot);
+        float cos = (float) Math.cos(rad);
+        float sin = (float) Math.sin(rad);
+
+        List<CachedArmAnchor> cached = getCachedArmAnchors(mc.level, subject.blockPosition());
+        if (cached.isEmpty()) {
+            return List.of();
+        }
+        List<float[]> armAnchors = new ArrayList<>(cached.size());
+        for (CachedArmAnchor anchor : cached) {
+            float wx = (float) (anchor.x() - px);
+            float wy = (float) (anchor.y() - py);
+            float wz = (float) (anchor.z() - pz);
+            float lx = (wx * cos + wz * sin) / pehkuiW;
+            float ly = 1.501f - (wy / pehkuiH);
+            float lz = (wx * sin - wz * cos) / pehkuiW;
+            float fnx = anchor.facing().getStepX();
+            float fnz = anchor.facing().getStepZ();
+            float lfx = fnx * cos + fnz * sin;
+            float lfz = fnx * sin - fnz * cos;
+            armAnchors.add(new float[]{lx, ly, lz, lfx, 0.0f, lfz});
+        }
+        return armAnchors;
+    }
+
+    private static int pickClosestAnchorIndex(
+            List<float[]> armAnchors,
+            boolean[] usedAnchor,
+            float targetX,
+            float targetY,
+            float targetZ,
+            boolean allowFallbackReuse
+    ) {
+        int bestIdx = -1;
+        float bestDistSq = Float.MAX_VALUE;
+        for (int i = 0; i < armAnchors.size(); i++) {
+            if (usedAnchor != null && usedAnchor[i]) {
+                continue;
+            }
+            float[] a = armAnchors.get(i);
+            float ddx = a[0] - targetX;
+            float ddy = (a[1] - targetY) * 1.4f;
+            float ddz = a[2] - targetZ;
+            float d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+            if (d2 < bestDistSq) {
+                bestDistSq = d2;
+                bestIdx = i;
+            }
+        }
+        if (bestIdx < 0 && allowFallbackReuse) {
             for (int i = 0; i < armAnchors.size(); i++) {
-                if (usedAnchor[i]) continue;
                 float[] a = armAnchors.get(i);
-                float ddx = a[0] - target[0];
-                float ddy = (a[1] - target[1]) * 1.4f;
-                float ddz = a[2] - target[2];
+                float ddx = a[0] - targetX;
+                float ddy = (a[1] - targetY) * 1.4f;
+                float ddz = a[2] - targetZ;
                 float d2 = ddx * ddx + ddy * ddy + ddz * ddz;
                 if (d2 < bestDistSq) {
                     bestDistSq = d2;
                     bestIdx = i;
                 }
             }
-            if (bestIdx < 0) {
-                break;
-            }
-            usedAnchor[bestIdx] = true;
-            float limbP = target.length > 3 ? target[3] : restraintP;
-            float[] a = armAnchors.get(bestIdx);
-            float tx = a[0] + (target[0] - a[0]) * limbP;
-            float ty = a[1] + (target[1] - a[1]) * limbP;
-            float tz = a[2] + (target[2] - a[2]) * limbP;
-            float bend = (target[1] > 0.7f ? 0.16f : -0.14f) * (0.35f + 0.65f * limbP);
-            float j1x = a[0] + (tx - a[0]) * 0.35f;
-            float j1y = a[1] + (ty - a[1]) * 0.35f + bend;
-            float j1z = a[2] + (tz - a[2]) * 0.35f;
-            float j2x = a[0] + (tx - a[0]) * 0.70f;
-            float j2y = a[1] + (ty - a[1]) * 0.70f + bend * 0.55f;
-            float j2z = a[2] + (tz - a[2]) * 0.70f;
+        }
+        return bestIdx;
+    }
 
-            int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + bestIdx);
+    private static void renderSingleConnectedArm(
+            float[] a,
+            float goalX,
+            float goalY,
+            float goalZ,
+            float limbP,
+            float boxLatch,
+            RestraintRigKinematics.BoxDimensions boxDims,
+            boolean isHorizontalLimb,
+            RestraintRigKinematics.ArmRigState resolvedRig,
+            boolean injecting,
+            float pulsePos,
+            int[] liquidPalette,
+            int paletteIndex,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
+        float tx = a[0] + (goalX - a[0]) * limbP;
+        float ty = a[1] + (goalY - a[1]) * limbP;
+        float tz = a[2] + (goalZ - a[2]) * limbP;
+        float bend = (goalY > 0.7f ? 0.16f : -0.14f) * (0.35f + 0.65f * limbP);
+        float j1x = a[0] + (tx - a[0]) * 0.35f;
+        float j1y = a[1] + (ty - a[1]) * 0.35f + bend;
+        float j1z = a[2] + (tz - a[2]) * 0.35f;
+        float j2x = a[0] + (tx - a[0]) * 0.70f;
+        float j2y = a[1] + (ty - a[1]) * 0.70f + bend * 0.55f;
+        float j2z = a[2] + (tz - a[2]) * 0.70f;
+
+        int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, paletteIndex);
+        if (a.length >= 6) {
             RestraintBoxRenderer.renderWallAperture(
-                    pose, vc, a[0], a[1], a[2], target[0], target[1], target[2],
+                    pose, vc, a[0], a[1], a[2], a[3], a[4], a[5],
+                    resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f, -1.0f
+            );
+        } else {
+            RestraintBoxRenderer.renderWallAperture(
+                    pose, vc, a[0], a[1], a[2], goalX, goalY, goalZ,
                     resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f
             );
-            if (limbP > 0.02f) {
-                drawBeam(pose, vc, a[0], a[1], a[2], j1x, j1y, j1z, 0.062f, 0xFF334155);
-                drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.048f, 0xFF283548);
-                drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.036f, 0xFF1E293B);
+        }
+        if (limbP > 0.02f) {
+            drawBeam(pose, vc, a[0], a[1], a[2], j1x, j1y, j1z, 0.062f, 0xFF334155);
+            drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.048f, 0xFF283548);
+            drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.036f, 0xFF1E293B);
 
-                drawBox(pose, vc, j1x - 0.075f, j1y - 0.075f, j1z - 0.075f, j1x + 0.075f, j1y + 0.075f, j1z + 0.075f, 0xFF475569);
-                drawBox(pose, vc, j2x - 0.065f, j2y - 0.065f, j2z - 0.065f, j2x + 0.065f, j2y + 0.065f, j2z + 0.065f, 0xFF475569);
-            }
+            drawBox(pose, vc, j1x - 0.075f, j1y - 0.075f, j1z - 0.075f, j1x + 0.075f, j1y + 0.075f, j1z + 0.075f, 0xFF475569);
+            drawBox(pose, vc, j2x - 0.065f, j2y - 0.065f, j2z - 0.065f, j2x + 0.065f, j2y + 0.065f, j2z + 0.065f, 0xFF475569);
+        }
 
-            boolean isHorizontalLimb = target.length <= 4 || target[4] >= 0.5f;
-            RestraintRigKinematics.BoxDimensions boxDims = baseBoxDims;
-            if (target.length > 5 && target[5] > 0.01f) {
-                float customH = Math.max(0.085f, Math.min(0.32f, target[5] * 1.10f));
-                boxDims = new RestraintRigKinematics.BoxDimensions(target[5], customH, target[5]);
-            } else if (archetype == RestraintRigKinematics.ClampArchetype.HUMANOID_ARM && !isHorizontalLimb) {
-                boxDims = RestraintRigKinematics.computeHumanoidLegCuffDimensions(unscaledW, unscaledH);
-            }
-            float boxLatch = limbP >= 0.99f ? resolvedRig.boxLatch() : Math.max(0.0f, Math.min(1.0f, (limbP - 0.80f) / 0.20f));
-            RestraintBoxRenderer.renderGrapplingHookAndCuff(
-                    pose, vc, a[0], a[1], a[2], tx, ty, tz, boxDims, limbP, boxLatch,
-                    resolvedRig.hookSpread(), -1.0f, primaryFluid, injecting && limbP > 0.65f);
+        RestraintBoxRenderer.renderGrapplingHookAndCuff(
+                pose, vc, a[0], a[1], a[2], tx, ty, tz, boxDims, limbP, boxLatch,
+                resolvedRig.hookSpread(), -1.0f, primaryFluid, injecting && limbP > 0.65f);
 
-            float tubeSlide = resolvedRig.tubeSlide();
-            float pinDepth = resolvedRig.pinDepth();
-            if (limbP > 0.85f && (tubeSlide > 0.01f || pinDepth > 0.01f)) {
-                float inwardX = Math.abs(target[0]) > 0.01f
-                        ? -Math.signum(target[0])
-                        : (Math.abs(tx - a[0]) > 0.01f ? Math.signum(tx - a[0]) : 0.0f);
-                RestraintBoxRenderer.renderParallelInjectorTubeAndPin(
-                        pose, vc,
-                        a[0], a[1], a[2],
-                        j1x, j1y, j1z,
-                        j2x, j2y, j2z,
-                        tx, ty, tz,
-                        tubeSlide, pinDepth, boxDims.halfX(), boxDims.halfY(), -1.0f, primaryFluid,
-                        injecting && limbP > 0.65f, pulsePos, liquidPalette, pulseCycle + bestIdx,
-                        inwardX, isHorizontalLimb, resolvedRig.retracting());
-            }
+        float tubeSlide = resolvedRig.tubeSlide();
+        float pinDepth = resolvedRig.pinDepth();
+        if (limbP > 0.85f && (tubeSlide > 0.01f || pinDepth > 0.01f)) {
+            float inwardX = Math.abs(goalX) > 0.01f
+                    ? -Math.signum(goalX)
+                    : (Math.abs(tx - a[0]) > 0.01f ? Math.signum(tx - a[0]) : 0.0f);
+            RestraintBoxRenderer.renderParallelInjectorTubeAndPin(
+                    pose, vc,
+                    a[0], a[1], a[2],
+                    j1x, j1y, j1z,
+                    j2x, j2y, j2z,
+                    tx, ty, tz,
+                    tubeSlide, pinDepth, boxDims.halfX(), boxDims.halfY(), -1.0f, primaryFluid,
+                    injecting && limbP > 0.65f, pulsePos, liquidPalette, paletteIndex,
+                    inwardX, isHorizontalLimb, resolvedRig.retracting());
         }
     }
 

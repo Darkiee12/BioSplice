@@ -18,6 +18,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.core.NonNullList;
+import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -355,13 +357,9 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
-        if (this.buffer.isEmpty()) {
-            output.putString("buffer_item", "");
-            output.putInt("buffer_count", 0);
-        } else {
-            output.putString("buffer_item", BuiltInRegistries.ITEM.getKey(this.buffer.getItem()).toString());
-            output.putInt("buffer_count", this.buffer.getCount());
-        }
+        NonNullList<ItemStack> single = NonNullList.withSize(1, ItemStack.EMPTY);
+        single.set(0, this.buffer);
+        ContainerHelper.saveAllItems(output, single);
         output.putBoolean("grinding", this.grinding);
         output.putInt("grind_ticks", this.grindTicks);
         output.putInt("liquid_color", this.liquidColor);
@@ -370,17 +368,23 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        String itemStr = input.getStringOr("buffer_item", "");
-        int count = input.getIntOr("buffer_count", 0);
-        if (itemStr.isEmpty() || count <= 0) {
-            this.buffer = ItemStack.EMPTY;
+        NonNullList<ItemStack> single = NonNullList.withSize(1, ItemStack.EMPTY);
+        ContainerHelper.loadAllItems(input, single);
+        if (!single.get(0).isEmpty()) {
+            this.buffer = single.get(0);
         } else {
-            Identifier id = Identifier.tryParse(itemStr);
-            if (id != null) {
-                var itemOpt = BuiltInRegistries.ITEM.getOptional(id);
-                this.buffer = itemOpt.map(item -> new ItemStack(item, count)).orElse(ItemStack.EMPTY);
-            } else {
+            String itemStr = input.getStringOr("buffer_item", "");
+            int count = input.getIntOr("buffer_count", 0);
+            if (itemStr.isEmpty() || count <= 0) {
                 this.buffer = ItemStack.EMPTY;
+            } else {
+                Identifier id = Identifier.tryParse(itemStr);
+                if (id != null) {
+                    var itemOpt = BuiltInRegistries.ITEM.getOptional(id);
+                    this.buffer = itemOpt.map(item -> new ItemStack(item, count)).orElse(ItemStack.EMPTY);
+                } else {
+                    this.buffer = ItemStack.EMPTY;
+                }
             }
         }
         this.grinding = input.getBooleanOr("grinding", false);

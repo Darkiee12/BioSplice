@@ -262,8 +262,9 @@ public final class ClientMorphState {
             return;
         }
         boolean firstPerson = mc.options.getCameraType().isFirstPerson();
-        String key = (LOCAL_STATE.phase == MorphPhase.MORPHED && firstPerson && mc.player != null)
-                ? LOCAL_STATE.mobId + ":fp"
+        LivingEntity shape = mc.player != null ? dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) : null;
+        String key = (LOCAL_STATE.phase == MorphPhase.MORPHED && firstPerson && mc.player != null && shape != null)
+                ? LOCAL_STATE.mobId + ":fp:" + mc.player.getId() + ":" + System.identityHashCode(shape)
                 : "none";
         if (!key.equals(lastVisionKey)) {
             lastVisionKey = key;
@@ -515,12 +516,10 @@ public final class ClientMorphState {
         }
 
         public float dissolveProgress() {
-            if (phase != MorphPhase.INJECTING && phase != MorphPhase.PARTIAL_MORPH) {
+            if (phase != MorphPhase.PARTIAL_MORPH) {
                 return 0.0f;
             }
-            int start = MorphPhase.lockingEnd(totalTicks);
-            int end = MorphPhase.partialEnd(totalTicks);
-            return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / (float) Math.max(1, end - start)));
+            return anatomyGrowthProgress();
         }
 
         public float anatomyGrowthProgress() {
@@ -626,8 +625,55 @@ public final class ClientMorphState {
     public static SubjectName subjectName() { return current().subjectName; }
 
     public static java.util.Optional<String> activeOverheadName() {
-        PlayerMorphState st = current();
-        if (st.phase == MorphPhase.IDLE || st.phase == MorphPhase.FAILED) {
+        return activeOverheadNameForState(current());
+    }
+
+    public static java.util.Optional<String> activeOverheadNameForEntity(int entityId, java.util.UUID playerUuid) {
+        if (entityId <= -30000) {
+            return java.util.Optional.empty();
+        }
+        Minecraft mc = Minecraft.getInstance();
+        PlayerMorphState st = null;
+        if (mc.player != null && mc.player.getId() == entityId) {
+            st = LOCAL_STATE;
+        } else if (entityId >= 0) {
+            st = REMOTE_PLAYER_STATES.get(entityId);
+        }
+        if (st == null && playerUuid != null && mc.level != null) {
+            net.minecraft.world.entity.player.Player matched = mc.level.getPlayerByUUID(playerUuid);
+            if (matched != null) {
+                st = (mc.player != null && matched.getId() == mc.player.getId())
+                        ? LOCAL_STATE
+                        : REMOTE_PLAYER_STATES.get(matched.getId());
+            }
+        }
+        return activeOverheadNameForState(st);
+    }
+
+    public static boolean hasCustomSubjectNameForEntity(int entityId, java.util.UUID playerUuid) {
+        if (entityId <= -30000) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        PlayerMorphState st = null;
+        if (mc.player != null && mc.player.getId() == entityId) {
+            st = LOCAL_STATE;
+        } else if (entityId >= 0) {
+            st = REMOTE_PLAYER_STATES.get(entityId);
+        }
+        if (st == null && playerUuid != null && mc.level != null) {
+            net.minecraft.world.entity.player.Player matched = mc.level.getPlayerByUUID(playerUuid);
+            if (matched != null) {
+                st = (mc.player != null && matched.getId() == mc.player.getId())
+                        ? LOCAL_STATE
+                        : REMOTE_PLAYER_STATES.get(matched.getId());
+            }
+        }
+        return st != null && st.phase != MorphPhase.IDLE && st.phase != MorphPhase.FAILED && st.subjectName.isCustom();
+    }
+
+    private static java.util.Optional<String> activeOverheadNameForState(PlayerMorphState st) {
+        if (st == null || st.phase == MorphPhase.IDLE || st.phase == MorphPhase.FAILED) {
             return java.util.Optional.empty();
         }
         boolean ready = st.phase == MorphPhase.MORPHED
@@ -862,22 +908,23 @@ public final class ClientMorphState {
     }
 
     public static RigAnatomy targetAnatomy() {
-        if (!isTransforming()) {
+        if (!isInsideChamber()) {
             return RigAnatomy.STANDARD_BIPED;
         }
         String path = mobPath();
-        boolean forceLimbless = "slime".equals(path) || "magma_cube".equals(path);
+        boolean forceLimbless = MorphProportionMath.isLimblessSpecies(path);
         boolean wingedHint = WINGED_MOBS.contains(path);
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
         return RigAnatomy.classify(props, isQuadrupedTarget(), wingedHint, forceLimbless);
     }
 
     public static BodySwapPlan bodySwapPlan() {
-        if (!isTransforming()) {
+        if (!isInsideChamber()) {
             return BodySwapPlan.INTACT;
         }
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
-        return BodySwapPlan.evaluate(props, targetAnatomy(), stageProgresses());
+        boolean fusedBody = MorphProportionMath.isFusedBodySpecies(mobPath());
+        return BodySwapPlan.evaluate(props, targetAnatomy(), stageProgresses(), fusedBody);
     }
 
     public static boolean isLimblessTarget() {

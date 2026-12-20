@@ -3,6 +3,7 @@ package dev.biosplice.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.TargetPaletteExtractor;
 
 public final class RestraintBoxRenderer {
     private RestraintBoxRenderer() {}
@@ -69,7 +70,6 @@ public final class RestraintBoxRenderer {
             int glowArgb,
             boolean active
     ) {
-        float open = Math.max(0.0f, Math.min(1.15f, openFrac));
         float dx = tx - ax;
         float dy = ty - ay;
         float dz = tz - az;
@@ -77,53 +77,286 @@ public final class RestraintBoxRenderer {
         float ux = len > 1e-4f ? dx / len : 1.0f;
         float uy = len > 1e-4f ? dy / len : 0.0f;
         float uz = len > 1e-4f ? dz / len : 0.0f;
+        renderWallAperture(pose, vc, ax, ay, az, ux, uy, uz, openFrac, glowArgb, active, -1.0f);
+    }
 
-        float refX = Math.abs(uy) < 0.85f ? 0.0f : 1.0f;
-        float refY = Math.abs(uy) < 0.85f ? 1.0f : 0.0f;
-        float refZ = 0.0f;
-        float nx = uy * refZ - uz * refY;
-        float ny = uz * refX - ux * refZ;
-        float nz = ux * refY - uy * refX;
-        float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (nLen > 1e-4f) {
-            nx /= nLen;
-            ny /= nLen;
-            nz /= nLen;
+    public static void renderWallAperture(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax,
+            float ay,
+            float az,
+            float fx,
+            float fy,
+            float fz,
+            float openFrac,
+            int glowArgb,
+            boolean active,
+            float upSign
+    ) {
+        float open = Math.max(0.0f, Math.min(1.0f, openFrac));
+        float fLen = (float) Math.sqrt(fx * fx + fy * fy + fz * fz);
+        float ux = fLen > 1e-4f ? fx / fLen : 0.0f;
+        float uy = fLen > 1e-4f ? fy / fLen : 0.0f;
+        float uz = fLen > 1e-4f ? fz / fLen : 1.0f;
+
+        float vx = 0.0f;
+        float vy = upSign >= 0.0f ? 1.0f : -1.0f;
+        float vz = 0.0f;
+        float rx = uy * vz - uz * vy;
+        float ry = uz * vx - ux * vz;
+        float rz = ux * vy - uy * vx;
+        float rLen = (float) Math.sqrt(rx * rx + ry * ry + rz * rz);
+        if (rLen > 1e-4f) {
+            rx /= rLen;
+            ry /= rLen;
+            rz /= rLen;
         } else {
-            nx = 0.0f;
-            ny = 1.0f;
-            nz = 0.0f;
+            rx = 1.0f;
+            ry = 0.0f;
+            rz = 0.0f;
         }
-        float bx = uy * nz - uz * ny;
-        float by = uz * nx - ux * nz;
-        float bz = ux * ny - uy * nx;
-
-        int bezel = 0xFF0F172A;
-        int petalCol = 0xFF334155;
-        int bayGlow = active ? ((glowArgb & 0x00FFFFFF) | 0xDD000000) : 0xCC22D3EE;
-        BioSpliceMorphLayer.drawBox(pose, vc, ax - 0.145f, ay - 0.145f, az - 0.145f, ax + 0.145f, ay + 0.145f, az + 0.145f, bezel);
-
-        if (open > 0.04f) {
-            float glowR = 0.055f + 0.060f * Math.min(1.0f, open);
-            float gx = ax + ux * 0.05f;
-            float gy = ay + uy * 0.05f;
-            float gz = az + uz * 0.05f;
-            BioSpliceMorphLayer.drawBox(pose, vc, gx - glowR, gy - glowR, gz - glowR, gx + glowR, gy + glowR, gz + glowR, bayGlow);
+        vx = uz * rx - ux * rz;
+        vy = ux * ry - uy * rx;
+        vz = uy * rz - uz * ry;
+        float vLen = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (vLen > 1e-4f) {
+            vx /= vLen;
+            vy /= vLen;
+            vz /= vLen;
+        }
+        if ((vy > 0.0f) != (upSign >= 0.0f)) {
+            vx = -vx;
+            vy = -vy;
+            vz = -vz;
         }
 
-        float slide = 0.055f + 0.115f * open;
-        float fwd = 0.075f + 0.035f * open;
-        float[][] dirs = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
-        for (float[] d : dirs) {
-            float px = ax + ux * fwd + (nx * d[0] + bx * d[1]) * slide;
-            float py = ay + uy * fwd + (ny * d[0] + by * d[1]) * slide;
-            float pz = az + uz * fwd + (nz * d[0] + bz * d[1]) * slide;
-            float tipX = px + ux * 0.045f + (nx * d[0] + bx * d[1]) * 0.035f;
-            float tipY = py + uy * 0.045f + (ny * d[0] + by * d[1]) * 0.035f;
-            float tipZ = pz + uz * 0.045f + (nz * d[0] + bz * d[1]) * 0.035f;
-            BioSpliceMorphLayer.drawBeam(pose, vc, px, py, pz, tipX, tipY, tipZ, 0.038f, petalCol);
-            if (open > 0.08f) {
-                BioSpliceMorphLayer.drawBox(pose, vc, tipX - 0.016f, tipY - 0.016f, tipZ - 0.016f, tipX + 0.016f, tipY + 0.016f, tipZ + 0.016f, bayGlow);
+        int frameCol = 0xFF0B111C;
+        int trackCol = 0xFF1E293B;
+        int slatCol = 0xFF334155;
+        int slatSeam = 0xFF0F172A;
+        int bayDark = 0xFF040812;
+        int bayGlow = active ? ((glowArgb & 0x00FFFFFF) | 0xDD000000) : (open > 0.05f ? 0xCC22D3EE : 0xCC22C55E);
+
+        float halfW = 0.30f;
+        float halfH = 0.30f;
+        float frameTh = 0.042f;
+        float faceOut = 0.012f;
+
+        drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -halfW, halfW, halfH - frameTh, halfH + 0.04f, faceOut, 0.045f, frameCol);
+        drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -halfW, halfW, -halfH, -halfH + frameTh, faceOut, 0.030f, frameCol);
+        drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -halfW, -halfW + frameTh, -halfH, halfH, faceOut, 0.032f, trackCol);
+        drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, halfW - frameTh, halfW, -halfH, halfH, faceOut, 0.032f, trackCol);
+
+        int ledCol = active ? 0xFFEE4444 : (open > 0.05f ? 0xFFFACC15 : 0xFF22C55E);
+        drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -halfW * 0.55f, halfW * 0.55f, halfH + 0.005f, halfH + 0.030f, faceOut + 0.022f, 0.014f, ledCol);
+
+        float innerW = halfW - frameTh;
+        float innerH = halfH - frameTh;
+        drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -innerW, innerW, -innerH, innerH, -0.010f, 0.014f, bayDark);
+
+        if (open > 0.03f) {
+            float glowH = innerH * Math.min(1.0f, open);
+            drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -innerW * 0.78f, innerW * 0.78f, -innerH, -innerH + glowH * 1.75f - innerH * 0.1f, 0.004f, 0.016f, bayGlow);
+        }
+
+        int slats = 4;
+        float baySpan = innerH * 2.0f;
+        float slatH = baySpan / slats;
+        float curtainBottom = -innerH + baySpan * open;
+        for (int i = 0; i < slats; i++) {
+            float sMin = curtainBottom + i * slatH;
+            float sMax = Math.min(innerH, sMin + slatH - 0.012f);
+            if (sMin >= innerH - 0.008f || sMax <= sMin + 0.005f) {
+                continue;
+            }
+            int col = (i == 0) ? 0xFF475569 : slatCol;
+            drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -innerW, innerW, sMin, sMax, faceOut + 0.006f, 0.020f, col);
+            if (sMax < innerH - 0.006f) {
+                drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -innerW, innerW, sMax, Math.min(innerH, sMax + 0.012f), faceOut + 0.004f, 0.016f, slatSeam);
+            }
+        }
+        if (curtainBottom < innerH - 0.01f) {
+            drawOrientedStrip(pose, vc, ax, ay, az, ux, uy, uz, rx, ry, rz, vx, vy, vz, -innerW * 0.85f, innerW * 0.85f, curtainBottom - 0.010f, curtainBottom + 0.012f, faceOut + 0.014f, 0.016f, bayGlow);
+        }
+    }
+
+    private static void drawOrientedStrip(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax, float ay, float az,
+            float ux, float uy, float uz,
+            float rx, float ry, float rz,
+            float vx, float vy, float vz,
+            float r0, float r1,
+            float v0, float v1,
+            float fwdOffset,
+            float thickness,
+            int argb
+    ) {
+        float rc = (r0 + r1) * 0.5f;
+        float vcMid = (v0 + v1) * 0.5f;
+        float rHalf = Math.abs(r1 - r0) * 0.5f;
+        float vHalf = Math.abs(v1 - v0) * 0.5f;
+        if (rHalf < 1e-4f || vHalf < 1e-4f) {
+            return;
+        }
+        float cx = ax + ux * fwdOffset + rx * rc + vx * vcMid;
+        float cy = ay + uy * fwdOffset + ry * rc + vy * vcMid;
+        float cz = az + uz * fwdOffset + rz * rc + vz * vcMid;
+        float p0x = cx - rx * rHalf;
+        float p0y = cy - ry * rHalf;
+        float p0z = cz - rz * rHalf;
+        float p1x = cx + rx * rHalf;
+        float p1y = cy + ry * rHalf;
+        float p1z = cz + rz * rHalf;
+        float rad = Math.max(0.006f, Math.min(vHalf, thickness));
+        if (vHalf > thickness * 1.4f) {
+            int steps = Math.max(1, Math.min(4, Math.round(vHalf / Math.max(0.012f, thickness))));
+            for (int s = 0; s < steps; s++) {
+                float f = steps == 1 ? 0.0f : (-1.0f + 2.0f * (s + 0.5f) / steps);
+                float off = f * (vHalf - rad * 0.6f);
+                BioSpliceMorphLayer.drawBeam(
+                        pose, vc,
+                        p0x + vx * off, p0y + vy * off, p0z + vz * off,
+                        p1x + vx * off, p1y + vy * off, p1z + vz * off,
+                        rad, argb
+                );
+            }
+        } else {
+            BioSpliceMorphLayer.drawBeam(pose, vc, p0x, p0y, p0z, p1x, p1y, p1z, rad, argb);
+        }
+    }
+
+    public static void renderStasisHelmetAssembly(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ceilingY,
+            float hx,
+            float topY,
+            float botY,
+            float hz,
+            float halfW,
+            float halfD,
+            float helmetP,
+            boolean injecting,
+            boolean pulsesEnabled,
+            float pulsePos,
+            int[] liquidPalette,
+            int pulseCycle,
+            float pinDepth,
+            boolean retracting
+    ) {
+        if (helmetP <= 0.01f) {
+            return;
+        }
+        int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle);
+        int blackFrame = 0xEE0B111C;
+        int blueGlass = 0x6622D3EE;
+        int accent = injecting ? ((primaryFluid & 0x00FFFFFF) | 0xDD000000) : 0xCC22D3EE;
+
+        float hatchOpen = Math.max(0.0f, Math.min(1.0f, helmetP * 1.6f));
+        float hatchHalf = 0.34f;
+        float frameTh = 0.045f;
+        BioSpliceMorphLayer.drawBox(pose, vc, -hatchHalf, ceilingY - 0.05f, -hatchHalf, hatchHalf, ceilingY + 0.02f, -hatchHalf + frameTh, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, -hatchHalf, ceilingY - 0.05f, hatchHalf - frameTh, hatchHalf, ceilingY + 0.02f, hatchHalf, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, -hatchHalf, ceilingY - 0.05f, -hatchHalf + frameTh, -hatchHalf + frameTh, ceilingY + 0.02f, hatchHalf - frameTh, 0xFF1E293B);
+        BioSpliceMorphLayer.drawBox(pose, vc, hatchHalf - frameTh, ceilingY - 0.05f, -hatchHalf + frameTh, hatchHalf, ceilingY + 0.02f, hatchHalf - frameTh, 0xFF1E293B);
+        BioSpliceMorphLayer.drawBox(pose, vc, -hatchHalf + frameTh, ceilingY - 0.04f, -hatchHalf + frameTh, hatchHalf - frameTh, ceilingY + 0.01f, hatchHalf - frameTh, 0xFF040812);
+        if (hatchOpen > 0.04f) {
+            float gSpan = (hatchHalf - frameTh) * 0.85f * hatchOpen;
+            BioSpliceMorphLayer.drawBox(pose, vc, -gSpan, ceilingY - 0.02f, -gSpan, gSpan, ceilingY + 0.02f, gSpan, accent);
+        }
+        float leafSpan = (hatchHalf - frameTh) * (1.0f - hatchOpen * 0.92f);
+        if (leafSpan > 0.015f) {
+            BioSpliceMorphLayer.drawBox(pose, vc, -(hatchHalf - frameTh), ceilingY - 0.01f, -(hatchHalf - frameTh), -(hatchHalf - frameTh) + leafSpan, ceilingY + 0.03f, hatchHalf - frameTh, 0xFF334155);
+            BioSpliceMorphLayer.drawBox(pose, vc, (hatchHalf - frameTh) - leafSpan, ceilingY - 0.01f, -(hatchHalf - frameTh), hatchHalf - frameTh, ceilingY + 0.03f, hatchHalf - frameTh, 0xFF334155);
+        }
+
+        float rim = Math.max(0.042f, Math.min(0.095f, (botY - topY) * 0.16f));
+        float corner = Math.max(0.022f, Math.min(0.044f, Math.min(halfW, halfD) * 0.16f));
+        BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, topY, hz - halfD, hx + halfW, topY + rim, hz + halfD, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, botY - rim, hz - halfD, hx + halfW, botY, hz + halfD, blackFrame);
+
+        float vMinY = topY + rim;
+        float vMaxY = botY - rim;
+        if (vMaxY > vMinY + 0.01f) {
+            BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, vMinY, hz - halfD, hx - halfW + corner, vMaxY, hz - halfD + corner, blackFrame);
+            BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - corner, vMinY, hz - halfD, hx + halfW, vMaxY, hz - halfD + corner, blackFrame);
+            BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, vMinY, hz + halfD - corner, hx - halfW + corner, vMaxY, hz + halfD, blackFrame);
+            BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - corner, vMinY, hz + halfD - corner, hx + halfW, vMaxY, hz + halfD, blackFrame);
+
+            float gThin = 0.012f;
+            float gx0 = hx - halfW + corner;
+            float gx1 = hx + halfW - corner;
+            float gz0 = hz - halfD + corner;
+            float gz1 = hz + halfD - corner;
+            if (gz1 > gz0 + 0.004f) {
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, vMinY, gz0, hx - halfW + gThin, vMaxY, gz1, blueGlass);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - gThin, vMinY, gz0, hx + halfW, vMaxY, gz1, blueGlass);
+            }
+            if (gx1 > gx0 + 0.004f) {
+                BioSpliceMorphLayer.drawBox(pose, vc, gx0, vMinY, hz - halfD, gx1, vMaxY, hz - halfD + gThin, blueGlass);
+                BioSpliceMorphLayer.drawBox(pose, vc, gx0, vMinY, hz + halfD - gThin, gx1, vMaxY, hz + halfD, blueGlass);
+            }
+            float midVisY = (vMinY + vMaxY) * 0.5f;
+            BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW - 0.008f, midVisY - 0.009f, hz - halfD - 0.008f, hx - halfW + corner, midVisY + 0.009f, hz + halfD + 0.008f, accent);
+            BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - corner, midVisY - 0.009f, hz - halfD - 0.008f, hx + halfW + 0.008f, midVisY + 0.009f, hz + halfD + 0.008f, accent);
+        }
+
+        float crownY = topY - 0.02f;
+        float tetherTop = Math.min(ceilingY, topY - 0.18f);
+        float j1x = hx * 0.35f;
+        float j1y = tetherTop + (crownY - tetherTop) * 0.36f;
+        float j1z = hz * 0.35f;
+        float j2x = hx * 0.72f;
+        float j2y = tetherTop + (crownY - tetherTop) * 0.72f;
+        float j2z = hz * 0.72f;
+        BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, tetherTop, 0.0f, j1x, j1y, j1z, 0.056f, 0xFF334155);
+        BioSpliceMorphLayer.drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.044f, 0xFF283548);
+        BioSpliceMorphLayer.drawBeam(pose, vc, j2x, j2y, j2z, hx, crownY + 0.03f, hz, 0.034f, 0xFF1E293B);
+        BioSpliceMorphLayer.drawBox(pose, vc, j1x - 0.065f, j1y - 0.055f, j1z - 0.065f, j1x + 0.065f, j1y + 0.055f, j1z + 0.065f, 0xFF475569);
+        BioSpliceMorphLayer.drawBox(pose, vc, j2x - 0.055f, j2y - 0.045f, j2z - 0.055f, j2x + 0.055f, j2y + 0.045f, j2z + 0.055f, 0xFF475569);
+
+        float crownR = Math.max(0.06f, Math.min(0.11f, halfW * 0.35f));
+        BioSpliceMorphLayer.drawBox(pose, vc, hx - crownR, topY - 0.055f, hz - crownR, hx + crownR, topY + 0.01f, hz + crownR, 0xFF1E293B);
+        BioSpliceMorphLayer.drawBox(pose, vc, hx - crownR * 0.65f, topY - 0.062f, hz - crownR * 0.65f, hx + crownR * 0.65f, topY - 0.03f, hz + crownR * 0.65f, accent);
+
+        int helixSteps = 14;
+        float helixRadius = 0.078f;
+        float[] prevPt = null;
+        for (int i = 0; i <= helixSteps; i++) {
+            float t = i / (float) helixSteps;
+            float[] spine = evalArmSegment(0.0f, tetherTop, 0.0f, j1x, j1y, j1z, j2x, j2y, j2z, hx, crownY, hz, t);
+            float angle = t * (float) (Math.PI * 5.0);
+            float ox = (float) Math.cos(angle) * helixRadius;
+            float oz = (float) Math.sin(angle) * helixRadius;
+            float[] curPt = new float[]{spine[0] + ox, spine[1], spine[2] + oz};
+            if (prevPt != null) {
+                BioSpliceMorphLayer.drawBeam(pose, vc, prevPt[0], prevPt[1], prevPt[2], curPt[0], curPt[1], curPt[2], 0.018f, 0x99CBD5E1);
+                if (injecting && pulsesEnabled) {
+                    float dist0 = Math.abs(t - pulsePos);
+                    float dist1 = Math.abs(t - ((pulsePos + 0.5f) % 1.0f));
+                    if (dist0 < 0.13f || dist1 < 0.13f) {
+                        int pCol = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + (dist1 < dist0 ? 1 : 0));
+                        BioSpliceMorphLayer.drawBeam(pose, vc, prevPt[0], prevPt[1], prevPt[2], curPt[0], curPt[1], curPt[2], 0.030f, pCol);
+                    }
+                }
+            }
+            prevPt = curPt;
+        }
+
+        if (helmetP > 0.90f && pinDepth > 0.02f) {
+            float pinLen = (0.065f + 0.065f * Math.min(1.0f, pinDepth)) * (retracting ? 0.7f : 1.0f);
+            float pinY = topY + rim * 0.5f;
+            float[][] dirs = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
+            for (float[] d : dirs) {
+                float outX = hx + d[0] * (halfW + 0.055f);
+                float outZ = hz + d[1] * (halfD + 0.055f);
+                float inX = hx + d[0] * Math.max(0.03f, halfW - pinLen);
+                float inZ = hz + d[1] * Math.max(0.03f, halfD - pinLen);
+                BioSpliceMorphLayer.drawBeam(pose, vc, outX, pinY, outZ, inX, pinY, inZ, 0.018f, 0xFFE2E8F0);
+                BioSpliceMorphLayer.drawBox(pose, vc, outX - 0.024f, pinY - 0.024f, outZ - 0.024f, outX + 0.024f, pinY + 0.024f, outZ + 0.024f, accent);
             }
         }
     }
@@ -240,33 +473,57 @@ public final class RestraintBoxRenderer {
         float hx = dims.halfX();
         float hy = dims.halfY();
         float hz = dims.halfZ();
-        float wall = Math.max(0.014f, Math.min(0.030f, Math.min(hx, hy) * 0.22f));
+        float wall = Math.max(0.006f, Math.min(0.026f, Math.min(hx, hy) * 0.22f));
+        float corner = Math.max(0.009f, Math.min(0.034f, Math.min(hx, hz) * 0.28f));
         float ox = hx + wall;
         float oz = hz + wall;
-        int steel = 0xEE1E293B;
-        int darkSteel = 0xEE0F172A;
-        int rail = glowing ? ((glowArgb & 0x00FFFFFF) | 0xDD000000) : 0xDD22D3EE;
+        int blackFrame = 0xEE0B111C;
+        int blueGlass = 0x6622D3EE;
+        int rail = glowing ? ((glowArgb & 0x00FFFFFF) | 0xCC000000) : 0xBB22D3EE;
 
-        float botY = upSign > 0.0f ? ty - hy - wall : ty + hy;
-        float botTopY = upSign > 0.0f ? ty - hy : ty + hy + wall;
-        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, botY, tz - oz, tx + ox, botTopY, tz + oz, darkSteel);
+        float minY = ty - hy;
+        float maxY = ty + hy;
+        float botY = upSign > 0.0f ? minY - wall : maxY;
+        float botTopY = upSign > 0.0f ? minY : maxY + wall;
 
-        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, ty - hy, tz - oz, tx - hx, ty + hy, tz + oz, steel);
-        BioSpliceMorphLayer.drawBox(pose, vc, tx + hx, ty - hy, tz - oz, tx + ox, ty + hy, tz + oz, steel);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, botY, tz - oz, tx + ox, botTopY, tz - oz + corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, botY, tz + oz - corner, tx + ox, botTopY, tz + oz, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, botY, tz - oz + corner, tx - ox + corner, botTopY, tz + oz - corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + ox - corner, botY, tz - oz + corner, tx + ox, botTopY, tz + oz - corner, blackFrame);
 
-        BioSpliceMorphLayer.drawBox(pose, vc, tx - hx, ty - hy, tz - oz, tx + hx, ty + hy, tz - hz, darkSteel);
-        BioSpliceMorphLayer.drawBox(pose, vc, tx - hx, ty - hy, tz + hz, tx + hx, ty + hy, tz + oz, darkSteel);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, minY, tz - oz, tx - ox + corner, maxY, tz - oz + corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + ox - corner, minY, tz - oz, tx + ox, maxY, tz - oz + corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, minY, tz + oz - corner, tx - ox + corner, maxY, tz + oz, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + ox - corner, minY, tz + oz - corner, tx + ox, maxY, tz + oz, blackFrame);
 
         float latchSlide = (1.0f - Math.max(0.0f, Math.min(1.0f, latch))) * (hy * 0.85f);
-        float topBase = upSign > 0.0f ? (ty + hy + latchSlide) : (ty - hy - wall - latchSlide);
-        float topEnd = upSign > 0.0f ? (ty + hy + wall + latchSlide) : (ty - hy - latchSlide);
-        float slotGap = Math.max(0.024f, hx * 0.32f);
-        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, topBase, tz - oz, tx - slotGap, topEnd, tz + oz, steel);
-        BioSpliceMorphLayer.drawBox(pose, vc, tx + slotGap, topBase, tz - oz, tx + ox, topEnd, tz + oz, steel);
+        float topBase = upSign > 0.0f ? (maxY + latchSlide) : (minY - wall - latchSlide);
+        float topEnd = upSign > 0.0f ? (maxY + wall + latchSlide) : (minY - latchSlide);
+        float slotGap = Math.max(0.010f, hx * 0.32f);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, topBase, tz - oz, tx - slotGap, topEnd, tz - oz + corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + slotGap, topBase, tz - oz, tx + ox, topEnd, tz - oz + corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, topBase, tz + oz - corner, tx - slotGap, topEnd, tz + oz, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + slotGap, topBase, tz + oz - corner, tx + ox, topEnd, tz + oz, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox, topBase, tz - oz + corner, tx - ox + corner, topEnd, tz + oz - corner, blackFrame);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + ox - corner, topBase, tz - oz + corner, tx + ox, topEnd, tz + oz - corner, blackFrame);
 
-        float trim = Math.max(0.006f, Math.min(0.011f, wall * 0.42f));
-        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox - trim, ty - trim, tz - oz - trim, tx - hx + trim, ty + trim, tz + oz + trim, rail);
-        BioSpliceMorphLayer.drawBox(pose, vc, tx + hx - trim, ty - trim, tz - oz - trim, tx + ox + trim, ty + trim, tz + oz + trim, rail);
+        float gMinX = tx - ox + corner;
+        float gMaxX = tx + ox - corner;
+        float gMinZ = tz - oz + corner;
+        float gMaxZ = tz + oz - corner;
+        float glassThin = Math.max(0.008f, wall * 0.55f);
+        if (gMaxZ > gMinZ + 0.004f) {
+            BioSpliceMorphLayer.drawBox(pose, vc, tx - hx - glassThin, minY, gMinZ, tx - hx, maxY, gMaxZ, blueGlass);
+            BioSpliceMorphLayer.drawBox(pose, vc, tx + hx, minY, gMinZ, tx + hx + glassThin, maxY, gMaxZ, blueGlass);
+        }
+        if (gMaxX > gMinX + 0.004f) {
+            BioSpliceMorphLayer.drawBox(pose, vc, gMinX, minY, tz - hz - glassThin, gMaxX, maxY, tz - hz, blueGlass);
+            BioSpliceMorphLayer.drawBox(pose, vc, gMinX, minY, tz + hz, gMaxX, maxY, tz + hz + glassThin, blueGlass);
+        }
+
+        float trim = Math.max(0.005f, Math.min(0.010f, wall * 0.38f));
+        BioSpliceMorphLayer.drawBox(pose, vc, tx - ox - trim, ty - trim, tz - oz - trim, tx - ox + corner, ty + trim, tz + oz + trim, rail);
+        BioSpliceMorphLayer.drawBox(pose, vc, tx + ox - corner, ty - trim, tz - oz - trim, tx + ox + trim, ty + trim, tz + oz + trim, rail);
     }
 
     public static void renderParallelInjectorTubeAndPin(
@@ -439,11 +696,11 @@ public final class RestraintBoxRenderer {
         float vy;
         float vz = tz;
         if (horizontalLimb) {
-            vx = tx + inwardX * (boxHalfX + 0.115f);
+            vx = tx + inwardX * RestraintRigKinematics.computeInjectionPinOffset(boxHalfX);
             vy = ty;
         } else {
-            vx = tx + inwardX * 0.045f;
-            vy = ty + upSign * (boxHalfY + 0.024f);
+            vx = tx + inwardX * (boxHalfX * 0.35f);
+            vy = ty + upSign * RestraintRigKinematics.computeInjectionPinOffset(boxHalfY);
         }
 
         float outX = -inwardX;
@@ -462,8 +719,10 @@ public final class RestraintBoxRenderer {
             BioSpliceMorphLayer.drawBeam(pose, vc, midX, midY, midZ, headX, headY, headZ, 0.029f, 0xFF475569);
         }
 
+        float pinScale = Math.max(0.45f, Math.min(1.0f, Math.max(boxHalfX, boxHalfY) / 0.12f));
+        float headHalf = 0.038f * pinScale;
         int headCol = strike.motion() == RestraintRigKinematics.InjectorMotion.STRIKING ? 0xFF94A3B8 : 0xFF64748B;
-        BioSpliceMorphLayer.drawBox(pose, vc, headX - 0.038f, headY - 0.038f, headZ - 0.038f, headX + 0.038f, headY + 0.038f, headZ + 0.038f, headCol);
+        BioSpliceMorphLayer.drawBox(pose, vc, headX - headHalf, headY - headHalf, headZ - headHalf, headX + headHalf, headY + headHalf, headZ + headHalf, headCol);
 
         float jawOpen = 0.024f + 0.042f * Math.max(strike.rearBack(), strike.pinExpose() * 0.5f);
         float aimDx = vx - headX;
@@ -589,92 +848,5 @@ public final class RestraintBoxRenderer {
         }
         float u = (t - 0.70f) / 0.30f;
         return new float[]{x2 + (x3 - x2) * u, y2 + (y3 - y2) * u, z2 + (z3 - z2) * u};
-    }
-
-    public static void renderLimblessCoreArm(
-            net.minecraft.world.entity.LivingEntity subject,
-            String targetMobId,
-            RestraintRigKinematics.ArmRigState coreRig,
-            boolean injecting,
-            float pulsePos,
-            int[] liquidPalette,
-            int pulseCycle,
-            PoseStack.Pose pose,
-            VertexConsumer vc
-    ) {
-        float extend = Math.max(0.0f, coreRig.boxExtend());
-        float targetW = 0.6f;
-        float targetH = 0.6f;
-        net.minecraft.resources.Identifier parsedId = targetMobId != null && !targetMobId.isBlank()
-                ? net.minecraft.resources.Identifier.tryParse(targetMobId)
-                : null;
-        var entityTypeOpt = parsedId != null
-                ? net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(parsedId)
-                : java.util.Optional.<net.minecraft.world.entity.EntityType<?>>empty();
-        if (entityTypeOpt.isPresent()) {
-            net.minecraft.world.entity.EntityDimensions dims = entityTypeOpt.get().getDimensions();
-            targetW = dims.width();
-            targetH = dims.height();
-        } else if (subject != null) {
-            float pehkuiW = Math.max(0.15f, virtuoel.pehkui.api.ScaleTypes.WIDTH.getScaleData(subject).getScale());
-            float pehkuiH = Math.max(0.15f, virtuoel.pehkui.api.ScaleTypes.HEIGHT.getScaleData(subject).getScale());
-            targetW = subject.getBbWidth() / pehkuiW;
-            targetH = subject.getBbHeight() / pehkuiH;
-        }
-        RestraintRigKinematics.BoxDimensions coreDims = RestraintRigKinematics.computeLimblessCoreDimensions(targetW, targetH);
-
-        float ax = 0.0f;
-        float ay = 0.35f;
-        float az = 1.42f;
-        float goalX = 0.0f;
-        float goalY = 0.38f;
-        float goalZ = Math.max(0.10f, coreDims.halfZ() * 1.15f);
-
-        float tx = ax + (goalX - ax) * extend;
-        float ty = ay + (goalY - ay) * extend;
-        float tz = az + (goalZ - az) * extend;
-        float bendY = -0.14f * (0.35f + 0.65f * extend);
-        float j1x = ax + (tx - ax) * 0.35f;
-        float j1y = ay + (ty - ay) * 0.35f + bendY;
-        float j1z = az + (tz - az) * 0.35f;
-        float j2x = ax + (tx - ax) * 0.70f;
-        float j2y = ay + (ty - ay) * 0.70f + bendY * 0.55f;
-        float j2z = az + (tz - az) * 0.70f;
-
-        int primaryFluid = dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + 3);
-        renderWallAperture(
-                pose, vc, ax, ay, az, goalX, goalY, goalZ,
-                coreRig.apertureOpen(), primaryFluid, injecting && extend > 0.45f
-        );
-        if (extend > 0.02f) {
-            float radiusScale = Math.max(0.55f, Math.min(1.15f, coreDims.halfX() / 0.135f));
-            BioSpliceMorphLayer.drawBeam(pose, vc, ax, ay, az, j1x, j1y, j1z, 0.056f * radiusScale, 0xFF334155);
-            BioSpliceMorphLayer.drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.044f * radiusScale, 0xFF283548);
-            BioSpliceMorphLayer.drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.032f * radiusScale, 0xFF1E293B);
-            float j1Half = 0.064f * radiusScale;
-            float j2Half = 0.054f * radiusScale;
-            BioSpliceMorphLayer.drawBox(pose, vc, j1x - j1Half, j1y - j1Half, j1z - j1Half, j1x + j1Half, j1y + j1Half, j1z + j1Half, 0xFF475569);
-            BioSpliceMorphLayer.drawBox(pose, vc, j2x - j2Half, j2y - j2Half, j2z - j2Half, j2x + j2Half, j2y + j2Half, j2z + j2Half, 0xFF475569);
-        }
-
-        renderGrapplingHookAndCuff(
-                pose, vc, ax, ay, az, tx, ty, tz, coreDims, extend, coreRig.boxLatch(),
-                coreRig.hookSpread(), -1.0f, primaryFluid, injecting && extend > 0.65f
-        );
-
-        float tubeSlide = coreRig.tubeSlide();
-        float pinDepth = coreRig.pinDepth();
-        if (extend > 0.85f && (tubeSlide > 0.01f || pinDepth > 0.01f)) {
-            renderParallelInjectorTubeAndPin(
-                    pose, vc,
-                    ax, ay, az,
-                    j1x, j1y, j1z,
-                    j2x, j2y, j2z,
-                    tx, ty, tz,
-                    tubeSlide, pinDepth, coreDims.halfX(), coreDims.halfY(), -1.0f, primaryFluid,
-                    injecting && extend > 0.65f, pulsePos, liquidPalette, pulseCycle + 3,
-                    0.0f, coreRig.retracting()
-            );
-        }
     }
 }

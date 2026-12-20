@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CVC",
+    "PHP",
+    "CRC"
+  ],
+  "key": {
+    "C": "biosplice:lab_casing",
+    "V": "biosplice:empty_vial",
+    "P": "biosplice:perfusion_tubing",
+    "H": "minecraft:hopper",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "biosplice:sample_extractor",
+    "count": 1
+  }
+}

@@ -79,7 +79,7 @@ public final class GlobalBioLinkValidator {
         visited.add(reconfigPos);
         int steps = 0;
 
-        while (!queue.isEmpty() && steps < 128) {
+        while (!queue.isEmpty() && steps < 256) {
             BlockPos cur = queue.poll();
             steps++;
             for (Direction dir : Direction.values()) {
@@ -103,7 +103,16 @@ public final class GlobalBioLinkValidator {
                         dishPos = next.immutable();
                     }
                     queue.add(next);
-                } else if (block instanceof BioPipeBlock || block instanceof LabMonitorBlock || block instanceof LabCasingBlock) {
+                } else if (block instanceof BioPipeBlock
+                        || block instanceof PerfusionTubingBlock
+                        || block instanceof LabMonitorBlock
+                        || block instanceof LabCasingBlock
+                        || block instanceof CloneVatControllerBlock
+                        || block instanceof CloneVatIntakeBlock
+                        || block instanceof StasisHelmetRigBlock
+                        || block instanceof RestraintArmBlock
+                        || block instanceof CloneVatGlassProxyBlock
+                        || block instanceof ContainmentGlassCubeBlock) {
                     queue.add(next);
                 }
             }
@@ -112,7 +121,7 @@ public final class GlobalBioLinkValidator {
         if (routerPos == null || analyzerPos == null || grinderPos == null) {
             BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
             for (int dx = -LOCAL_RADIUS; dx <= LOCAL_RADIUS; dx++) {
-                for (int dy = -3; dy <= 4; dy++) {
+                for (int dy = -3; dy <= 7; dy++) {
                     for (int dz = -LOCAL_RADIUS; dz <= LOCAL_RADIUS; dz++) {
                         cursor.set(reconfigPos.getX() + dx, reconfigPos.getY() + dy, reconfigPos.getZ() + dz);
                         if (!level.isLoaded(cursor)) {
@@ -148,6 +157,24 @@ public final class GlobalBioLinkValidator {
 
         ValidationResult base = evaluate(routerPos != null, dishPos != null, dishSky, analyzerPos != null, grinderPos != null);
         return new ValidationResult(base.status(), routerPos, dishPos, analyzerPos, grinderPos);
+    }
+
+    public static ValidationResult validateUplinkOnly(Level level, BlockPos originPos) {
+        ValidationResult full = validate(level, originPos);
+        boolean hasRouter = full.routerPos() != null;
+        boolean hasDish = full.dishPos() != null;
+        boolean dishSky = hasDish && level != null && UplinkDishBlock.hasSkyAccess(level, full.dishPos());
+        BioLinkStatus status;
+        if (!hasRouter) {
+            status = BioLinkStatus.MISSING_ROUTER;
+        } else if (!hasDish) {
+            status = BioLinkStatus.MISSING_DISH;
+        } else if (!dishSky) {
+            status = BioLinkStatus.DISH_NO_SKY;
+        } else {
+            status = BioLinkStatus.VALID;
+        }
+        return new ValidationResult(status, full.routerPos(), full.dishPos(), full.analyzerPos(), full.grinderPos());
     }
 
     private static BlockPos findSkyDishNear(Level level, BlockPos routerPos) {

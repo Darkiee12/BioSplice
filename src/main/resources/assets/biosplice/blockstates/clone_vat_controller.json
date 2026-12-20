@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "biosplice:block/clone_vat_controller"
+    },
+    "facing=east": {
+      "model": "biosplice:block/clone_vat_controller",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "biosplice:block/clone_vat_controller",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "biosplice:block/clone_vat_controller",
+      "y": 270
+    }
+  }
+}

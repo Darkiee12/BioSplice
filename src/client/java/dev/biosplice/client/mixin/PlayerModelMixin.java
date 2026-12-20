@@ -217,6 +217,16 @@ public abstract class PlayerModelMixin {
         if (swapPlan.hidePlayerHead()) {
             self.head.visible = false;
             self.hat.visible = false;
+        } else if (swapPlan.head() instanceof BodySwapPlan.RegionState.MergingIntoCore(dev.biosplice.type.UnitInterval visibleFraction)) {
+            float mergeScale = Math.max(0.05f, visibleFraction.value());
+            self.head.xScale *= mergeScale;
+            self.head.yScale *= mergeScale;
+            self.head.zScale *= mergeScale;
+            self.head.y += (1.0f - mergeScale) * 5.0f;
+            self.hat.xScale = self.head.xScale;
+            self.hat.yScale = self.head.yScale;
+            self.hat.zScale = self.head.zScale;
+            self.hat.y = self.head.y;
         }
         if (!targetProps.valid()) {
             if ("enderman".equals(mob) && g > 0.02f) {
@@ -488,9 +498,13 @@ public abstract class PlayerModelMixin {
 
         if (targetProps.hasSwappableHead()) {
             boolean hasSpineTilt = quad > 0.02f;
-            float align = hasSpineTilt
-                    ? MorphProportionMath.smoothRange(spineP, 0.0f, 0.85f)
-                    : MorphProportionMath.smoothRange(ClientMorphState.headProgress(), 0.0f, 0.85f);
+            float align = MorphProportionMath.headAlignProgress(
+                    hasSpineTilt,
+                    spineP,
+                    ClientMorphState.torsoProgress(),
+                    ClientMorphState.headProgress(),
+                    targetProps.hasSwappableTorso()
+            );
             if (align > 0.005f) {
                 boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
                 float babyP = ClientMorphState.babyScaleProgress();

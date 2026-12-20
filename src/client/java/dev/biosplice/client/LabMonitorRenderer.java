@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.biosplice.block.LabMonitorBlock;
 import dev.biosplice.block.LabMonitorBlockEntity;
+import dev.biosplice.morph.LabMonitorTelemetry;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -13,8 +14,11 @@ import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+
+import java.util.List;
 
 public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorBlockEntity, LabMonitorRenderer.MonitorState> {
     private final Font font;
@@ -26,6 +30,11 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
     @Override
     public MonitorState createRenderState() {
         return new MonitorState();
+    }
+
+    @Override
+    public int getViewDistance() {
+        return 32;
     }
 
     @Override
@@ -44,6 +53,9 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
         state.leftLabel = be.leftLabel();
         state.rightLabel = be.rightLabel();
         state.statusLine = be.statusLine();
+        state.detailLine = be.detailLine();
+        state.subDetailLine = be.subDetailLine();
+        state.trafficLight = be.trafficLight();
         state.primaryPercent = be.primaryPercent();
         state.secondaryPercent = be.secondaryPercent();
         state.fluidPercent = be.fluidPercent();
@@ -65,19 +77,30 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
         poseStack.scale(0.0085f, -0.0085f, 0.0085f);
 
         int fullBright = 0xF000F0;
-        drawRect(poseStack, collector, -48, -4, 48, 78, 0xEE071420, fullBright);
-        drawRect(poseStack, collector, -48, -4, 48, -2, 0xFF22D3EE, fullBright);
-        drawRect(poseStack, collector, -48, 76, 48, 78, 0xFF22D3EE, fullBright);
+        drawRect(poseStack, collector, -48, -4, 48, 78, 0.0f, 0xEE071420, fullBright);
+        drawRect(poseStack, collector, -48, -4, 48, -2, 0.25f, 0xFF22D3EE, fullBright);
+        drawRect(poseStack, collector, -48, 76, 48, 78, 0.25f, 0xFF22D3EE, fullBright);
 
-        if ("POD".equals(state.mode)) {
+        if ("ARM".equals(state.mode) || "HELMET".equals(state.mode)) {
+            String title = "ARM".equals(state.mode) ? "Robotic Arm" : "Neural Helmet";
+            drawCentered(poseStack, collector, title, 0, 0, 0xFF67E8F9, fullBright);
+            drawTrafficLight(poseStack, collector, -44, 12, state.trafficLight, fullBright);
+            int lightCol = state.trafficLight.argb();
+            drawLeft(poseStack, collector, trim(state.statusLine, 12), -24, 13, lightCol, fullBright);
+            drawWrapped(poseStack, collector, state.detailLine, -24, 24, 68, 3, 0xFFE2E8F0, fullBright);
+            if (!state.subDetailLine.isEmpty()) {
+                drawLeft(poseStack, collector, trim(state.subDetailLine, 16), -42, 56, 0xFF94A3B8, fullBright);
+            }
+            drawBar(poseStack, collector, -42, 67, 42, 72, state.primaryPercent, lightCol, fullBright);
+        } else if ("POD".equals(state.mode)) {
             drawCentered(poseStack, collector, "BioSplice Pod", 0, 1, 0xFF67E8F9, fullBright);
-            drawRect(poseStack, collector, -44, 12, -6, 30, 0xCC0E2A3A, fullBright);
-            drawRect(poseStack, collector, 6, 12, 44, 30, 0xCC13322A, fullBright);
+            drawRect(poseStack, collector, -44, 12, -6, 30, 0.25f, 0xCC0E2A3A, fullBright);
+            drawRect(poseStack, collector, 6, 12, 44, 30, 0.25f, 0xCC13322A, fullBright);
             drawCentered(poseStack, collector, trim(state.leftLabel, 8), -25, 17, 0xFFFDE047, fullBright);
             drawCentered(poseStack, collector, "->", 0, 17, 0xFF22D3EE, fullBright);
             drawCentered(poseStack, collector, trim(state.rightLabel, 8), 25, 17, 0xFF4ADE80, fullBright);
 
-            drawCentered(poseStack, collector, trim(state.statusLine, 15), 0, 34, 0xFFFFFFFF, fullBright);
+            drawCentered(poseStack, collector, trim(state.statusLine, 18), 0, 34, 0xFFFFFFFF, fullBright);
             drawCentered(poseStack, collector, state.primaryPercent + "% | Purity " + state.secondaryPercent + "%", 0, 45, 0xFF22D3EE, fullBright);
             drawBar(poseStack, collector, -42, 56, 42, 63, state.primaryPercent, 0xFF22D3EE, fullBright);
             drawBar(poseStack, collector, -42, 67, 42, 72, state.fluidPercent, 0xFF06B6D4, fullBright);
@@ -98,22 +121,61 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
         poseStack.popPose();
     }
 
-    private void drawRect(PoseStack ps, SubmitNodeCollector collector, float x0, float y0, float x1, float y1, int argb, int light) {
+    private void drawRect(PoseStack ps, SubmitNodeCollector collector, float x0, float y0, float x1, float y1, float zLayer, int argb, int light) {
+        ps.pushPose();
+        ps.translate(0.0f, 0.0f, zLayer);
         collector.submitTextBackground(ps, x0, y0, x1, y1, argb, Font.DisplayMode.NORMAL, light);
+        ps.popPose();
     }
 
     private void drawBar(PoseStack ps, SubmitNodeCollector collector, float x0, float y0, float x1, float y1, int pct, int fillArgb, int light) {
-        drawRect(ps, collector, x0, y0, x1, y1, 0xFF1E293B, light);
+        drawRect(ps, collector, x0, y0, x1, y1, 0.25f, 0xFF1E293B, light);
         float clamped = Math.max(0.0f, Math.min(1.0f, pct / 100.0f));
         if (clamped > 0.01f) {
-            drawRect(ps, collector, x0, y0, x0 + (x1 - x0) * clamped, y1, fillArgb, light);
+            drawRect(ps, collector, x0, y0, x0 + (x1 - x0) * clamped, y1, 0.50f, fillArgb, light);
         }
+    }
+
+    private void drawTrafficLight(PoseStack ps, SubmitNodeCollector collector, float x, float y, LabMonitorTelemetry.TrafficLight active, int light) {
+        drawRect(ps, collector, x, y, x + 16, y + 40, 0.25f, 0xFF0F172A, light);
+        drawRect(ps, collector, x + 1, y + 1, x + 15, y + 39, 0.50f, 0xFF1E293B, light);
+        int redCol = active == LabMonitorTelemetry.TrafficLight.RED ? 0xFFEF4444 : 0xFF3F1D1D;
+        int yelCol = active == LabMonitorTelemetry.TrafficLight.YELLOW ? 0xFFFACC15 : 0xFF3F3515;
+        int grnCol = active == LabMonitorTelemetry.TrafficLight.GREEN ? 0xFF22C55E : 0xFF143522;
+        drawRect(ps, collector, x + 3, y + 3, x + 13, y + 13, 0.75f, redCol, light);
+        drawRect(ps, collector, x + 3, y + 15, x + 13, y + 25, 0.75f, yelCol, light);
+        drawRect(ps, collector, x + 3, y + 27, x + 13, y + 37, 0.75f, grnCol, light);
+    }
+
+    private void drawLeft(PoseStack ps, SubmitNodeCollector collector, String text, float x, float y, int color, int light) {
+        var seq = Component.literal(text).getVisualOrderText();
+        ps.pushPose();
+        ps.translate(0.0f, 0.0f, 1.0f);
+        collector.submitText(ps, x, y, seq, false, Font.DisplayMode.NORMAL, light, color, 0, 0);
+        ps.popPose();
+    }
+
+    private void drawWrapped(PoseStack ps, SubmitNodeCollector collector, String text, float x, float y, int maxWidth, int maxLines, int color, int light) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        List<FormattedCharSequence> lines = font.split(Component.literal(text), maxWidth);
+        int count = Math.min(maxLines, lines.size());
+        ps.pushPose();
+        ps.translate(0.0f, 0.0f, 1.0f);
+        for (int i = 0; i < count; i++) {
+            collector.submitText(ps, x, y + i * 9.5f, lines.get(i), false, Font.DisplayMode.NORMAL, light, color, 0, 0);
+        }
+        ps.popPose();
     }
 
     private void drawCentered(PoseStack ps, SubmitNodeCollector collector, String text, float cx, float y, int color, int light) {
         var seq = Component.literal(text).getVisualOrderText();
         float x = cx - (font.width(seq) / 2.0f);
+        ps.pushPose();
+        ps.translate(0.0f, 0.0f, 1.0f);
         collector.submitText(ps, x, y, seq, false, Font.DisplayMode.NORMAL, light, color, 0, 0);
+        ps.popPose();
     }
 
     private static String trim(String s, int max) {
@@ -126,6 +188,9 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
         String leftLabel = "Empty";
         String rightLabel = "Empty";
         String statusLine = "Link Machine";
+        String detailLine = "";
+        String subDetailLine = "";
+        LabMonitorTelemetry.TrafficLight trafficLight = LabMonitorTelemetry.TrafficLight.GREEN;
         int primaryPercent;
         int secondaryPercent;
         int fluidPercent;

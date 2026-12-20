@@ -1,0 +1,21 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "glass": "biosplice:block/containment_glass",
+    "particle": "biosplice:block/containment_glass"
+  },
+  "elements": [
+    {
+      "from": [6, 6, 6],
+      "to": [10, 10, 10],
+      "faces": {
+        "north": {"texture": "#glass", "uv": [4, 4, 12, 12]},
+        "south": {"texture": "#glass", "uv": [4, 4, 12, 12]},
+        "east": {"texture": "#glass", "uv": [4, 4, 12, 12]},
+        "west": {"texture": "#glass", "uv": [4, 4, 12, 12]},
+        "up": {"texture": "#glass", "uv": [4, 4, 12, 12]},
+        "down": {"texture": "#glass", "uv": [4, 4, 12, 12]}
+      }
+    }
+  ]
+}

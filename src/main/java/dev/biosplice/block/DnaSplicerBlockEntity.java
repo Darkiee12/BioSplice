@@ -40,11 +40,10 @@ import java.util.HashSet;
 import java.util.Queue;
 import java.util.Set;
 
-public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
+public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
     private static final int TOTAL_TICKS = 80;
     private static final int[] INPUT_SLOTS = {0, 1};
     private static final int[] OUTPUT_SLOTS = {2, 3};
-    private final NonNullList<ItemStack> items = NonNullList.withSize(4, ItemStack.EMPTY);
     private int progress;
 
     private boolean clientHasSource;
@@ -69,7 +68,7 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
     };
 
     public DnaSplicerBlockEntity(BlockPos pos, BlockState state) {
-        super(BioSpliceRegistries.DNA_SPLICER_BE, pos, state);
+        super(BioSpliceRegistries.DNA_SPLICER_BE, pos, state, 4);
     }
 
     private int previewPurity() {
@@ -249,12 +248,6 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
         return null;
     }
 
-    private void syncUpdate() {
-        if (this.level != null) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
-        }
-    }
-
     public boolean clientHasSource() { return clientHasSource; }
     public boolean clientHasTarget() { return clientHasTarget; }
     public boolean clientHasOutput() { return clientHasOutput; }
@@ -265,14 +258,8 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
 
     @Override public Component getDisplayName() { return Component.literal("DNA Fusion Splicer"); }
     @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new DnaSplicerMenu(id, inv, this, this.data); }
-    @Override public int getContainerSize() { return items.size(); }
-    @Override public boolean isEmpty() { for (ItemStack s : items) if (!s.isEmpty()) return false; return true; }
-    @Override public ItemStack getItem(int slot) { return items.get(slot); }
     @Override public ItemStack removeItem(int slot, int amount) { ItemStack o = ContainerHelper.removeItem(items, slot, amount); if (!o.isEmpty()) { if (slot < 2) ruinIncompleteSplice(slot); setChanged(); syncUpdate(); } return o; }
-    @Override public ItemStack removeItemNoUpdate(int slot) { return ContainerHelper.takeItem(items, slot); }
     @Override public void setItem(int slot, ItemStack stack) { if (slot < 2 && stack.isEmpty() && !items.get(slot).isEmpty()) { items.set(slot, stack); ruinIncompleteSplice(slot); } else { items.set(slot, stack); } setChanged(); syncUpdate(); }
-    @Override public boolean stillValid(Player player) { return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0; }
-    @Override public void clearContent() { items.clear(); setChanged(); syncUpdate(); }
 
     @Override
     public int[] getSlotsForFace(Direction side) {
@@ -295,16 +282,7 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
-            Containers.dropContents(this.level, pos, this);
-        }
-        super.preRemoveSideEffects(pos, state);
-    }
-
-    @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
+    protected void saveMachineData(ValueOutput output) {
         output.putInt("progress", this.progress);
         output.putBoolean("has_src", !items.get(0).isEmpty());
         output.putBoolean("has_dst", !items.get(1).isEmpty());
@@ -314,20 +292,13 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
+    protected void loadMachineData(ValueInput input) {
         this.clientProgress = input.getIntOr("progress", 0);
         this.progress = this.clientProgress;
-        this.clientHasSource = input.getBooleanOr("has_src", false);
-        this.clientHasTarget = input.getBooleanOr("has_dst", false);
-        this.clientHasOutput = input.getBooleanOr("has_out", false);
-        this.clientSourceColor = input.getIntOr("src_col", 0xFF22D3EE);
-        this.clientTargetColor = input.getIntOr("dst_col", 0xFF4ADE80);
+        this.clientHasSource = input.getBooleanOr("has_src", !items.get(0).isEmpty());
+        this.clientHasTarget = input.getBooleanOr("has_dst", !items.get(1).isEmpty());
+        this.clientHasOutput = input.getBooleanOr("has_out", !items.get(2).isEmpty());
+        this.clientSourceColor = input.getIntOr("src_col", colorFor(getVial(0), 0xFF22D3EE));
+        this.clientTargetColor = input.getIntOr("dst_col", colorFor(getVial(1), 0xFF4ADE80));
     }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveWithoutMetadata(registries); }
-
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 }

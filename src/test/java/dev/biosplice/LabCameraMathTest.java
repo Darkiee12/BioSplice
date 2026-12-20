@@ -60,4 +60,38 @@ class LabCameraMathTest {
         assertEquals(3, cams.get(2).index());
         assertTrue(cams.stream().noneMatch(c -> c.pos().equals(new BlockPos(20, 64, 0))));
     }
+
+    @Test
+    void discoverConnectedCamerasIgnoresDisconnectedNearbyCameras() {
+        BlockPos origin = new BlockPos(0, 64, 0);
+        java.util.Set<BlockPos> assembly = java.util.Set.of(
+                new BlockPos(1, 64, 0),
+                new BlockPos(2, 64, 0)
+        );
+        Map<BlockPos, Direction> cameras = new HashMap<>();
+        cameras.put(new BlockPos(3, 64, 0), Direction.NORTH);
+        cameras.put(new BlockPos(0, 64, 2), Direction.SOUTH);
+
+        List<LabCameraMath.CameraEntry> found = LabCameraMath.discoverConnectedCameras(
+                origin,
+                16,
+                8,
+                256,
+                assembly::contains,
+                cameras::get
+        );
+        assertEquals(1, found.size());
+        assertEquals(new BlockPos(3, 64, 0), found.get(0).pos());
+        assertEquals(1, found.get(0).index());
+    }
+
+    @Test
+    void monitorLinkModeAllowsCamerasOnlyForAssemblyModes() {
+        assertTrue(dev.biosplice.block.LabMonitorBlockEntity.LinkMode.POD.supportsAssemblyCameras());
+        assertTrue(dev.biosplice.block.LabMonitorBlockEntity.LinkMode.ARM.supportsAssemblyCameras());
+        assertTrue(dev.biosplice.block.LabMonitorBlockEntity.LinkMode.HELMET.supportsAssemblyCameras());
+        assertTrue(dev.biosplice.block.LabMonitorBlockEntity.LinkMode.BIOLINK.supportsAssemblyCameras());
+        assertTrue(!dev.biosplice.block.LabMonitorBlockEntity.LinkMode.ANALYZER.supportsAssemblyCameras());
+        assertTrue(!dev.biosplice.block.LabMonitorBlockEntity.LinkMode.NONE.supportsAssemblyCameras());
+    }
 }

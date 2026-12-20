@@ -9,14 +9,21 @@ public final class DirectionalSkinMath {
         NONE
     }
 
+    public enum TorsoSpreadOrigin {
+        LIMB_SOCKETS,
+        CENTER_SPINE
+    }
+
     public record PixelMapping(BodyRegion region, float spreadCoord) {}
 
     private static final PixelMapping[][] LUT = new PixelMapping[64][64];
+    private static final PixelMapping[][] CENTER_LUT = new PixelMapping[64][64];
 
     static {
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
-                LUT[y][x] = computeMapping(x, y);
+                LUT[y][x] = computeMapping(x, y, TorsoSpreadOrigin.LIMB_SOCKETS);
+                CENTER_LUT[y][x] = computeMapping(x, y, TorsoSpreadOrigin.CENTER_SPINE);
             }
         }
     }
@@ -24,14 +31,29 @@ public final class DirectionalSkinMath {
     private DirectionalSkinMath() {}
 
     public static PixelMapping lookup(int x, int y) {
+        return lookup(x, y, TorsoSpreadOrigin.LIMB_SOCKETS);
+    }
+
+    public static PixelMapping lookup(int x, int y, TorsoSpreadOrigin torsoOrigin) {
         if (x < 0 || x >= 64 || y < 0 || y >= 64) {
             return new PixelMapping(BodyRegion.NONE, 1.0f);
         }
-        return LUT[y][x];
+        return torsoOrigin == TorsoSpreadOrigin.CENTER_SPINE ? CENTER_LUT[y][x] : LUT[y][x];
     }
 
     public static boolean isPixelConverted(int x, int y, float limbsProgress, float torsoProgress, float headProgress) {
-        PixelMapping m = lookup(x, y);
+        return isPixelConverted(x, y, limbsProgress, torsoProgress, headProgress, TorsoSpreadOrigin.LIMB_SOCKETS);
+    }
+
+    public static boolean isPixelConverted(
+            int x,
+            int y,
+            float limbsProgress,
+            float torsoProgress,
+            float headProgress,
+            TorsoSpreadOrigin torsoOrigin
+    ) {
+        PixelMapping m = lookup(x, y, torsoOrigin);
         if (m.region() == BodyRegion.NONE) {
             return false;
         }
@@ -53,7 +75,18 @@ public final class DirectionalSkinMath {
     }
 
     public static boolean isFrontierPixel(int x, int y, float limbsProgress, float torsoProgress, float headProgress) {
-        PixelMapping m = lookup(x, y);
+        return isFrontierPixel(x, y, limbsProgress, torsoProgress, headProgress, TorsoSpreadOrigin.LIMB_SOCKETS);
+    }
+
+    public static boolean isFrontierPixel(
+            int x,
+            int y,
+            float limbsProgress,
+            float torsoProgress,
+            float headProgress,
+            TorsoSpreadOrigin torsoOrigin
+    ) {
+        PixelMapping m = lookup(x, y, torsoOrigin);
         if (m.region() == BodyRegion.NONE) {
             return false;
         }
@@ -78,7 +111,7 @@ public final class DirectionalSkinMath {
         return (norm - 0.5f) * 0.10f;
     }
 
-    private static PixelMapping computeMapping(int x, int y) {
+    private static PixelMapping computeMapping(int x, int y, TorsoSpreadOrigin torsoOrigin) {
         if (y < 16) {
             int ox = x < 32 ? 0 : 32;
             return mapHeadBox(x - ox, y);
@@ -89,7 +122,7 @@ public final class DirectionalSkinMath {
                 return mapLimbBox(BodyRegion.LEG, x, ly);
             }
             if (x < 40) {
-                return mapTorsoBox(x - 16, ly);
+                return mapTorsoBox(x - 16, ly, torsoOrigin);
             }
             if (x < 56) {
                 return mapLimbBox(BodyRegion.ARM, x - 40, ly);
@@ -123,7 +156,22 @@ public final class DirectionalSkinMath {
         return new PixelMapping(region, clamp01(0.04f + bottomUp * 0.90f));
     }
 
-    private static PixelMapping mapTorsoBox(int lx, int ly) {
+    private static PixelMapping mapTorsoBox(int lx, int ly, TorsoSpreadOrigin torsoOrigin) {
+        if (torsoOrigin == TorsoSpreadOrigin.CENTER_SPINE) {
+            if (ly < 4) {
+                return new PixelMapping(BodyRegion.TORSO, 0.90f);
+            }
+            float vNorm = (ly - 4) / 11.0f;
+            float distFromCenterY = Math.abs(vNorm - 0.5f) * 2.0f;
+            if (lx < 4 || (lx >= 12 && lx < 16)) {
+                return new PixelMapping(BodyRegion.TORSO, clamp01(0.55f + distFromCenterY * 0.38f));
+            }
+            int faceX = lx < 12 ? (lx - 4) : (lx - 16);
+            float hNorm = Math.max(0.0f, Math.min(1.0f, faceX / 7.0f));
+            float distFromCenterX = Math.abs(hNorm - 0.5f) * 2.0f;
+            float radial = Math.min(1.0f, (float) Math.hypot(distFromCenterX * 0.78f, distFromCenterY * 0.85f));
+            return new PixelMapping(BodyRegion.TORSO, clamp01(0.02f + radial * 0.88f));
+        }
         if (ly < 4) {
             if (lx >= 4 && lx < 12) {
                 return new PixelMapping(BodyRegion.TORSO, 0.05f);

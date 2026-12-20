@@ -45,7 +45,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 
-public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
+public class DnaAnalyzerBlockEntity extends BioContainerBlockEntity {
     private static final int[] VIAL_SLOT = {1};
     private static final int[] SIDE_SLOTS = {0, 1};
     private static final List<Identifier> MOB_CODES = buildMobCodes();
@@ -56,7 +56,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
         return List.copyOf(list);
     }
 
-    private final NonNullList<ItemStack> guiSlots = NonNullList.withSize(2, ItemStack.EMPTY);
+    private final NonNullList<ItemStack> guiSlots = this.items;
     private boolean hasVial;
     private Identifier mobId;
     private double sampleUnits;
@@ -90,7 +90,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     };
 
     public DnaAnalyzerBlockEntity(BlockPos pos, BlockState state) {
-        super(BioSpliceRegistries.DNA_ANALYZER_BE, pos, state);
+        super(BioSpliceRegistries.DNA_ANALYZER_BE, pos, state, 2);
     }
 
     public void serverTick() {
@@ -237,12 +237,31 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
         return true;
     }
 
+    public boolean isAtMaxPurity() {
+        if (this.purity >= 100) {
+            return true;
+        }
+        if (this.mobId == null) {
+            return false;
+        }
+        double totalUnits = this.sampleUnits + this.pendingUnits;
+        double target90 = DnaVialComponent.HUMAN_DNA_ID.equals(this.mobId)
+                ? DnaVialComponent.PLAYER_TARGET_90
+                : MobDnaProfile.byId(this.mobId)
+                        .map(MobDnaProfile::target90)
+                        .orElseGet(() -> MobCompatRegistry.resolveTarget90(this.mobId));
+        return PurityMath.purityPercent(totalUnits, target90) >= 100;
+    }
+
     public boolean canAcceptSample(ItemStack stack) {
         if (stack.isEmpty() || !this.hasVial || !isAssemblyValid()) {
             return false;
         }
         if (stack.is(Items.GOLDEN_DANDELION)) {
             return this.mobId != null && this.stage == DnaLifeStage.BABY;
+        }
+        if (isAtMaxPurity()) {
+            return false;
         }
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
@@ -265,7 +284,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     }
 
     public boolean feedSample(ItemStack stack, boolean wholeStack) {
-        if (!this.hasVial || !isAssemblyValid()) return false;
+        if (!this.hasVial || !isAssemblyValid() || isAtMaxPurity()) return false;
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (sample == null) return false;
@@ -334,12 +353,6 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     private void triggerHatchPulse() {
         if (this.level != null) {
             this.level.playSound(null, this.worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.6f, 1.5f);
-        }
-    }
-
-    private void syncUpdate() {
-        if (this.level != null) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
 
@@ -447,13 +460,9 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
 
     @Override public Component getDisplayName() { return Component.literal("DNA Extractor"); }
     @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { rebuildVialSlotItem(); return new DnaAnalyzerMenu(id, inv, this, this.data); }
-    @Override public int getContainerSize() { return guiSlots.size(); }
-    @Override public boolean isEmpty() { for (ItemStack s : guiSlots) if (!s.isEmpty()) return false; return true; }
-    @Override public ItemStack getItem(int slot) { return guiSlots.get(slot); }
     @Override public ItemStack removeItem(int slot, int amount) { if (slot == 1 && isProcessing()) return ItemStack.EMPTY; ItemStack out = ContainerHelper.removeItem(guiSlots, slot, amount); if (slot == 1 && !out.isEmpty()) syncFromVialSlot(guiSlots.get(1)); else if (!out.isEmpty()) setChanged(); return out; }
     @Override public ItemStack removeItemNoUpdate(int slot) { ItemStack out = ContainerHelper.takeItem(guiSlots, slot); if (slot == 1) syncFromVialSlot(ItemStack.EMPTY); return out; }
     @Override public void setItem(int slot, ItemStack stack) { guiSlots.set(slot, stack); if (slot == 1) syncFromVialSlot(stack); else setChanged(); }
-    @Override public boolean stillValid(Player player) { return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0; }
     @Override public void clearContent() { guiSlots.clear(); syncFromVialSlot(ItemStack.EMPTY); }
 
     @Override
@@ -485,16 +494,14 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
-            Containers.dropContents(this.level, pos, this);
+    protected void beforeSaveItems() {
+        if (this.hasVial) {
+            rebuildVialSlotItem();
         }
-        super.preRemoveSideEffects(pos, state);
     }
 
     @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
+    protected void saveMachineData(ValueOutput output) {
         output.putBoolean("has_vial", hasVial);
         output.putString("mob_id", mobId == null ? "" : mobId.toString());
         output.putDouble("sample_units", sampleUnits);
@@ -508,8 +515,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
+    protected void loadMachineData(ValueInput input) {
         this.hasVial = input.getBooleanOr("has_vial", false);
         String mobStr = input.getStringOr("mob_id", "");
         this.mobId = mobStr.isEmpty() ? null : Identifier.tryParse(mobStr);
@@ -521,12 +527,8 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
         this.pendingUnits = input.getDoubleOr("pending_units", 0.0);
         this.processTicks = input.getIntOr("process_ticks", 0);
         this.totalProcessTicks = input.getIntOr("total_process_ticks", 0);
-        rebuildVialSlotItem();
+        if (this.hasVial) {
+            rebuildVialSlotItem();
+        }
     }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveWithoutMetadata(registries); }
-
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 }

@@ -1,6 +1,7 @@
 package dev.biosplice.client.mixin;
 
 import com.mojang.authlib.GameProfile;
+import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
@@ -41,8 +42,16 @@ public abstract class PlayerInfoMixin {
             return;
         }
         String overrideName = ClientDisguiseCache.getOverrideName(profile.id());
+        if (ClientMorphState.hasCustomSubjectNameForEntity(-1, profile.id())) {
+            ClientMorphState.activeOverheadNameForEntity(-1, profile.id())
+                    .ifPresent(name -> cir.setReturnValue(Component.literal(name)));
+            return;
+        }
         if (overrideName != null) {
             cir.setReturnValue(Component.literal(overrideName));
+            return;
         }
+        ClientMorphState.activeOverheadNameForEntity(-1, profile.id())
+                .ifPresent(name -> cir.setReturnValue(Component.literal(name)));
     }
 }

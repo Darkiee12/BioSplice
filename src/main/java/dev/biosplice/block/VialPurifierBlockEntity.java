@@ -2,6 +2,7 @@ package dev.biosplice.block;
 
 import dev.biosplice.config.BioSpliceParticles;
 
+import dev.biosplice.item.PurifiableVial;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -40,13 +41,12 @@ import java.util.HashSet;
 import java.util.Queue;
 import java.util.Set;
 
-public class VialPurifierBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
+public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     private static final int TOTAL_TICKS = 60;
     private static final int MAX_WATER = 100;
     private static final int[] TOP_SLOTS = {0};
     private static final int[] SIDE_SLOTS = {1};
     private static final int[] BOTTOM_SLOTS = {2, 1};
-    private final NonNullList<ItemStack> items = NonNullList.withSize(3, ItemStack.EMPTY);
     private int waterLevel;
     private int progress;
     private int clientDirtyCount;
@@ -66,7 +66,7 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
     };
 
     public VialPurifierBlockEntity(BlockPos pos, BlockState state) {
-        super(BioSpliceRegistries.VIAL_PURIFIER_BE, pos, state);
+        super(BioSpliceRegistries.VIAL_PURIFIER_BE, pos, state, 3);
     }
 
     public boolean acceptDirtyVial(int count) {
@@ -88,10 +88,7 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
     }
 
     public static boolean isPurifiableVial(ItemStack stack) {
-        return stack.is(BioSpliceRegistries.DIRTY_VIAL)
-                || stack.is(BioSpliceRegistries.WASTED_VIAL)
-                || stack.is(BioSpliceRegistries.DNA_VIAL)
-                || stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL);
+        return PurifiableVial.isPurifiable(stack);
     }
 
     public boolean quickInsertDirty(ItemStack stack) {
@@ -281,12 +278,6 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
         return null;
     }
 
-    private void syncUpdate() {
-        if (this.level != null) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
-        }
-    }
-
     public int getWaterLevel() { return waterLevel; }
     public int getDirtyCount() { return clientDirtyCount; }
     public int getCleanCount() { return clientCleanCount; }
@@ -294,14 +285,6 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
 
     @Override public Component getDisplayName() { return Component.literal("Vial Purifier"); }
     @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new VialPurifierMenu(id, inv, this, this.data); }
-    @Override public int getContainerSize() { return items.size(); }
-    @Override public boolean isEmpty() { for (ItemStack s : items) if (!s.isEmpty()) return false; return true; }
-    @Override public ItemStack getItem(int slot) { return items.get(slot); }
-    @Override public ItemStack removeItem(int slot, int amount) { ItemStack o = ContainerHelper.removeItem(items, slot, amount); if (!o.isEmpty()) { setChanged(); syncUpdate(); } return o; }
-    @Override public ItemStack removeItemNoUpdate(int slot) { return ContainerHelper.takeItem(items, slot); }
-    @Override public void setItem(int slot, ItemStack stack) { items.set(slot, stack); setChanged(); syncUpdate(); }
-    @Override public boolean stillValid(Player player) { return player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0; }
-    @Override public void clearContent() { items.clear(); setChanged(); syncUpdate(); }
 
     @Override
     public int[] getSlotsForFace(Direction side) {
@@ -330,16 +313,7 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
-            Containers.dropContents(this.level, pos, this);
-        }
-        super.preRemoveSideEffects(pos, state);
-    }
-
-    @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
+    protected void saveMachineData(ValueOutput output) {
         output.putInt("water_level", this.waterLevel);
         output.putInt("progress", this.progress);
         output.putInt("dirty_count", isPurifiableVial(items.get(0)) ? items.get(0).getCount() : 0);
@@ -347,17 +321,10 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
+    protected void loadMachineData(ValueInput input) {
         this.waterLevel = input.getIntOr("water_level", 0);
         this.progress = input.getIntOr("progress", 0);
-        this.clientDirtyCount = input.getIntOr("dirty_count", 0);
-        this.clientCleanCount = input.getIntOr("clean_count", 0);
+        this.clientDirtyCount = input.getIntOr("dirty_count", isPurifiableVial(items.get(0)) ? items.get(0).getCount() : 0);
+        this.clientCleanCount = input.getIntOr("clean_count", items.get(2).is(BioSpliceRegistries.EMPTY_VIAL) ? items.get(2).getCount() : 0);
     }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveWithoutMetadata(registries); }
-
-    @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 }

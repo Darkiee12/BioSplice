@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "biosplice:block/clone_vat_glass_proxy"
+    }
+  }
+}

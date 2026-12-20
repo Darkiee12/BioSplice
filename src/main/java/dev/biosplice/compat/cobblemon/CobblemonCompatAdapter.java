@@ -30,6 +30,23 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private static final String KEY_DISPLAY_NAME = "display_name";
     private static final String KEY_TYPE_HUE = "type_hue";
     private static final String KEY_SCALE_MODIFIER = "scale_modifier";
+    private static final Set<String> QUADRUPED_POKEMON = Set.of(
+            "eevee", "vaporeon", "jolteon", "flareon", "espeon", "umbreon", "leafeon", "glaceon", "sylveon",
+            "vulpix", "ninetales", "growlithe", "arcanine", "ponyta", "rapidash", "persian", "rhyhorn",
+            "bulbasaur", "ivysaur", "venusaur", "chikorita", "bayleef", "meganium", "cyndaquil", "quilava",
+            "houndour", "houndoom", "phanpy", "donphan", "stantler", "raikou", "entei", "suicune",
+            "poochyena", "mightyena", "zigzagoon", "linoone", "electrike", "manectric", "skitty", "delcatty",
+            "numel", "camerupt", "torkoal", "absol", "turtwig", "grotle", "torterra", "shinx", "luxio", "luxray",
+            "glameow", "purugly", "stunky", "skuntank", "hippopotas", "hippowdon", "swinub", "piloswine", "mamoswine",
+            "heatran", "lillipup", "herdier", "stoutland", "purrloin", "liepard", "blitzle", "zebstrika",
+            "deerling", "sawsbuck", "cobalion", "terrakion", "virizion", "keldeo", "fennekin", "litleo", "pyroar",
+            "skiddo", "gogoat", "furfrou", "espurr", "xerneas", "litten", "torracat", "rockruff", "lycanroc",
+            "mudbray", "mudsdale", "solgaleo", "yamper", "boltund", "wooloo", "dubwool", "nickit", "thievul",
+            "zacian", "zamazenta", "glastrier", "spectrier", "wyrdeer", "sprigatito", "lechonk", "oinkologne",
+            "fidough", "dachsbun", "maschiff", "mabosstiff", "greavard", "houndstone", "clodsire", "cyclizar",
+            "koraidon", "miraidon", "chienpao", "tinglu", "wochien", "gougingfire", "ragingbolt", "ironboulder",
+            "ironcrown", "ironleaves", "tauros", "miltank", "mareep", "girafarig", "farigiraf", "zorua"
+    );
 
     private final Class<?> pokemonEntityClass;
     private final Method entityGetPokemon;
@@ -708,9 +725,19 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     }
                 }
             }
+            Object species = pokemonGetSpecies.invoke(pokemon);
+            if (species != null) {
+                Object rawName = speciesGetName.invoke(species);
+                if (rawName instanceof String name) {
+                    String normalized = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                    if (QUADRUPED_POKEMON.contains(normalized)) {
+                        return Optional.of(MobArchetype.QUADRUPED);
+                    }
+                }
+            }
             Object hitbox = formGetHitbox.invoke(form);
             if (hitbox instanceof net.minecraft.world.entity.EntityDimensions dims) {
-                if (dims.width() > dims.height() * 1.35f) {
+                if (dims.width() >= dims.height() * 1.05f) {
                     return Optional.of(MobArchetype.QUADRUPED);
                 }
                 return Optional.of(MobArchetype.BIPED);

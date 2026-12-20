@@ -90,7 +90,6 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(yDeg)));
         long now = System.currentTimeMillis();
         float pulse = state.locked ? (float) Math.abs(Math.sin(now / 220.0)) : 0.0f;
-        float flowT = (now % 520L) / 520.0f;
 
         if (state.showFirstPersonArm && state.playerSkin != null) {
             PlayerModel model = state.slimArm ? this.slimModel : this.classicModel;
@@ -121,46 +120,58 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         }
 
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            drawBox(pose, vc, -0.22f, 0.96f, -0.44f, 0.22f, 1.04f, 0.14f, 0xFF1E293B);
-            drawBox(pose, vc, -0.17f, 1.04f, -0.42f, 0.17f, 1.08f, 0.10f, 0xFF334155);
-            drawBox(pose, vc, -0.23f, 0.98f, -0.44f, -0.20f, 1.02f, 0.14f, 0xCC22D3EE);
-            drawBox(pose, vc, 0.20f, 0.98f, -0.44f, 0.23f, 1.02f, 0.14f, 0xCC22D3EE);
+            drawBox(pose, vc, -0.22f, 0.96f, -0.44f, 0.22f, 1.04f, 0.10f, 0xFF1E293B);
+            drawBox(pose, vc, -0.17f, 1.04f, -0.42f, 0.17f, 1.07f, 0.08f, 0xFF334155);
+            drawBox(pose, vc, -0.23f, 0.98f, -0.44f, -0.20f, 1.02f, 0.10f, 0xCC22D3EE);
+            drawBox(pose, vc, 0.20f, 0.98f, -0.44f, 0.23f, 1.02f, 0.10f, 0xCC22D3EE);
 
-            float clampClose = state.locked ? 0.0f : 0.08f;
-            drawBox(pose, vc, -0.20f - clampClose, 1.06f, -0.34f, -0.15f - clampClose, 1.24f, -0.24f, 0xFF475569);
-            drawBox(pose, vc, 0.15f + clampClose, 1.06f, -0.34f, 0.20f + clampClose, 1.24f, -0.24f, 0xFF475569);
-            drawBox(pose, vc, -0.19f - clampClose, 1.22f, -0.34f, 0.19f + clampClose, 1.27f, -0.24f, state.locked ? 0xEE22D3EE : 0xFF334155);
+            float clampClose = state.locked ? 0.0f : 0.07f;
+            drawBox(pose, vc, -0.20f - clampClose, 1.05f, -0.35f, -0.15f - clampClose, 1.23f, -0.27f, 0xFF475569);
+            drawBox(pose, vc, 0.15f + clampClose, 1.05f, -0.35f, 0.20f + clampClose, 1.23f, -0.27f, 0xFF475569);
+            drawBox(pose, vc, -0.19f - clampClose, 1.21f, -0.35f, 0.19f + clampClose, 1.25f, -0.27f, state.locked ? 0xDD22D3EE : 0xFF334155);
 
-            drawBox(pose, vc, -0.20f - clampClose, 1.06f, -0.10f, -0.15f - clampClose, 1.24f, 0.00f, 0xFF475569);
-            drawBox(pose, vc, 0.15f + clampClose, 1.06f, -0.10f, 0.20f + clampClose, 1.24f, 0.00f, 0xFF475569);
-            drawBox(pose, vc, -0.19f - clampClose, 1.22f, -0.10f, 0.19f + clampClose, 1.27f, 0.00f, state.locked ? 0xEE22D3EE : 0xFF334155);
+            drawBox(pose, vc, -0.20f - clampClose, 1.05f, -0.05f, -0.15f - clampClose, 1.23f, 0.03f, 0xFF475569);
+            drawBox(pose, vc, 0.15f + clampClose, 1.05f, -0.05f, 0.20f + clampClose, 1.23f, 0.03f, 0xFF475569);
+            drawBox(pose, vc, -0.19f - clampClose, 1.21f, -0.05f, 0.19f + clampClose, 1.25f, 0.03f, state.locked ? 0xDD22D3EE : 0xFF334155);
 
-            drawBox(pose, vc, -0.07f, 0.98f, 0.18f, 0.07f, 1.38f, 0.32f, 0xFF1E293B);
-            drawBox(pose, vc, -0.05f, 1.32f, -0.18f, 0.05f, 1.42f, 0.24f, 0xFF334155);
-            drawBox(pose, vc, -0.06f, 1.34f, 0.16f, 0.06f, 1.44f, 0.28f, 0xDD22D3EE);
+            drawBox(pose, vc, -0.28f, 0.98f, -0.20f, -0.21f, 1.46f, -0.12f, 0xFF1E293B);
+            drawBox(pose, vc, -0.24f, 1.40f, -0.20f, 0.05f, 1.46f, -0.12f, 0xFF334155);
+            drawBox(pose, vc, -0.29f, 1.41f, -0.205f, -0.20f, 1.45f, -0.115f, 0xDD22D3EE);
 
-            float drop = state.locked ? 0.12f + pulse * 0.08f : 0.0f;
-            drawBox(pose, vc, -0.055f, 1.22f - drop, -0.22f, 0.055f, 1.40f - drop, -0.11f, 0x66E0F2FE);
+            float drop = state.locked ? 0.09f + pulse * 0.04f : 0.0f;
+            float barrelBottom = 1.25f - drop;
+            float barrelTop = 1.40f - drop;
+            drawBox(pose, vc, -0.045f, barrelBottom, -0.205f, 0.045f, barrelTop, -0.115f, 0x66E0F2FE);
             if (state.locked) {
-                drawBox(pose, vc, -0.038f, 1.23f - drop, -0.205f, 0.038f, 1.36f - drop, -0.125f, 0xEEEF4444);
+                drawBox(pose, vc, -0.030f, barrelBottom + 0.01f, -0.190f, 0.030f, barrelTop - 0.02f, -0.130f, 0xEEEF4444);
             }
-            drawBox(pose, vc, -0.014f, 1.08f - drop, -0.175f, 0.014f, 1.22f - drop, -0.145f, state.locked ? 0xFFEF4444 : 0xFFCBD5E1);
+            drawBox(pose, vc, -0.012f, barrelBottom - 0.12f, -0.172f, 0.012f, barrelBottom, -0.148f, state.locked ? 0xFFEF4444 : 0xFFCBD5E1);
 
-            if (state.locked) {
-                float pz = -0.16f + flowT * 0.44f;
-                drawBox(pose, vc, -0.03f, 1.38f, pz, 0.03f, 1.44f, pz + 0.09f, 0xFFEF4444);
-            }
+            int tubeShell = 0x55E0F2FE;
+            int tubeCore = state.locked ? 0xEEEF4444 : 0x4494A3B8;
+            drawBox(pose, vc, -0.022f, barrelTop, -0.182f, 0.022f, 1.56f, -0.138f, tubeShell);
+            drawBox(pose, vc, -0.012f, barrelTop, -0.172f, 0.012f, 1.55f, -0.148f, tubeCore);
+
+            drawBox(pose, vc, -0.022f, 1.52f, -0.182f, 0.022f, 1.564f, 0.362f, tubeShell);
+            drawBox(pose, vc, -0.012f, 1.53f, -0.172f, 0.012f, 1.554f, 0.352f, tubeCore);
+
+            float downBottom = state.hasVial ? 1.46f : 1.12f;
+            drawBox(pose, vc, -0.022f, downBottom, 0.318f, 0.022f, 1.56f, 0.362f, tubeShell);
+            drawBox(pose, vc, -0.012f, downBottom, 0.328f, 0.012f, 1.55f, 0.352f, tubeCore);
 
             if (state.hasVial) {
-                drawBox(pose, vc, -0.12f, 1.02f, 0.26f, 0.12f, 1.06f, 0.48f, 0xFF1E293B);
+                drawBox(pose, vc, -0.12f, 0.98f, 0.23f, 0.12f, 1.04f, 0.45f, 0xFF1E293B);
                 if (state.purity > 0) {
                     float fillRatio = Math.max(0.06f, Math.min(1.0f, state.purity / 100.0f));
-                    float liquidTop = 1.08f + fillRatio * 0.40f;
-                    drawBox(pose, vc, -0.075f, 1.08f, 0.295f, 0.075f, liquidTop, 0.445f, 0xEEEF4444);
+                    float liquidTop = 1.06f + fillRatio * 0.34f;
+                    drawBox(pose, vc, -0.072f, 1.06f, 0.268f, 0.072f, liquidTop, 0.412f, 0xEEEF4444);
                 }
-                drawBox(pose, vc, -0.095f, 1.06f, 0.275f, 0.095f, 1.52f, 0.465f, 0x55E0F2FE);
-                drawBox(pose, vc, -0.055f, 1.52f, 0.315f, 0.055f, 1.59f, 0.425f, 0xFF64748B);
-                drawBox(pose, vc, -0.075f, 1.59f, 0.295f, 0.075f, 1.64f, 0.445f, 0xFF94A3B8);
+                drawBox(pose, vc, -0.092f, 1.04f, 0.248f, 0.092f, 1.42f, 0.432f, 0x55E0F2FE);
+                drawBox(pose, vc, -0.058f, 1.42f, 0.282f, 0.058f, 1.47f, 0.398f, 0xFF475569);
+                drawBox(pose, vc, -0.072f, 1.47f, 0.268f, 0.072f, 1.50f, 0.412f, 0xFF94A3B8);
+            } else {
+                drawBox(pose, vc, -0.10f, 0.98f, 0.26f, 0.10f, 1.14f, 0.44f, 0xFF1E293B);
+                drawBox(pose, vc, -0.06f, 1.14f, 0.30f, 0.06f, 1.18f, 0.38f, state.locked ? 0xEEEF4444 : 0xFF64748B);
             }
         });
         poseStack.popPose();

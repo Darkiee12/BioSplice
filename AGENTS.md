@@ -1,28 +1,40 @@
 # AGENTS.md
 
-Fabric mod for Minecraft **26.3** (unobfuscated) implementing a sci-fi DNA analysis and *Animorphs*-style partial morphing system powered by Woodwalkers, AzureLib, and Pehkui Rebuilt.
+BioSplice is a Fabric mod for **Minecraft 26.3** (Java 25, unobfuscated Mojang mappings) implementing DNA extraction/splicing, *Animorphs*-style progressive morphing, and the **Bio-Replicator** cloning system.
 
-## Commands
+## Commands (Windows PowerShell)
 
-```bash
-./gradlew build
-./gradlew runClient
-./gradlew runServer
-./gradlew runDatagen
-./gradlew genSources
+WSL has JRE-only Java (no `javac`); always run Gradle on Windows with JDK 25:
+
+```powershell
+$env:JAVA_HOME='<path-to-jdk-25>'
+$env:GRADLE_USER_HOME='<path-to-gradle-home>'
+.\gradlew.bat test build --no-daemon --console=plain
 ```
 
-## Canonical Docs
+- Build output: `build/libs/biosplice-0.1.0+26.3.jar`
+- **Never** touch or overwrite `<your-minecraft-mods-dir>/` — the user installs jars manually.
 
-- Product & technical contract: `docs/SPEC.md`
-- Phased implementation checklist: `docs/PLAN.md`
+## Non-Negotiable Rules
 
-## Stack & Dependencies
+- **Zero code comments**: Never write `//`, `/* */`, or Javadoc comments in Java files. Express intent through domain types, named constants, and cohesive methods.
+- **Strict type-driven Java 25**: Use `enum`, `record`, `sealed interface`, and exhaustive `switch` expressions; keep pure math/validation testable in JUnit 5 (`src/test/java/dev/biosplice/`).
+- **Player-friendly UI copy**: Keep screen labels, tooltips, and chat messages free of technical/dev jargon; prefer 16×16 item icons + tooltips over cramped text.
+- **Keep docs/UI in sync on every machine or block change**: Update `en_us.json`, `docs/blocks.md`, `LabManualScreen.java`, `BlueprintHologramRenderer.java`, block entity display names, and feedback messages together.
 
-- **Minecraft**: `26.3` (unobfuscated; do not use Yarn/Intermediary remapping)
-- **Gradle Plugin**: `net.fabricmc.fabric-loom` (non-remapping)
-- **Fabric API**: `0.169.4+26.3`
-- **Woodwalkers**: `fabric-8.4.0` (with **CraftedCore** `fabric-8.3.2`)
-- **AzureLib**: `4.1.13`
-- **Pehkui Rebuilt**: `3.9.1+26.3`
-- **Optional Interop**: Jade (`26.3.5+fabric`), JEI (soft plugin), Team Reborn Energy API (soft adapter)
+## Stack & Layout
+
+- **Minecraft / Loader / Loom**: `26.3` (unobfuscated) · Fabric Loader `0.20.1` · Fabric Loom `1.20.2` (non-remapping, `splitEnvironmentSourceSets()`) · Fabric API `0.169.4+26.3`
+- **Dependencies**: Woodwalkers, CraftedCore, AzureLib, Pehkui Rebuilt; `compileOnly` Jade & ModMenu; soft-reflection Cobblemon compat.
+- **Source sets**:
+  - `src/main/java/dev/biosplice/` — `assembly/`, `block/`, `chimera/`, `command/`, `compat/cobblemon/`, `config/`, `dna/`, `identity/`, `item/`, `menu/`, `mixin/`, `morph/`, `network/`, `registry/`, `type/`, `vat/`
+  - `src/client/java/dev/biosplice/client/` — renderers, `BlueprintHologramRenderer`, `screen/` (`LabManualScreen`, `CloneVatScreen`, etc.), `identity/`, `compat/`, `mixin/`
+  - `src/test/java/dev/biosplice/` — JUnit 5 unit tests (no Minecraft bootstrap needed)
+
+## Repo Skills (`.agents/skills/`)
+
+Load the matching skill before non-trivial work in that area:
+
+- `.agents/skills/biosplice-multiblock-and-manual/SKILL.md` — Multiblock contracts (especially merged **Bio-Replicator**), hopper I/O, GUI icon patterns, and the Lab Manual / Hologram / Lang sync checklist.
+- `.agents/skills/biosplice-morph-and-compat/SKILL.md` — Smooth Transformation Pod transitions, quadruped spine tilt, Cobblemon compat, and `/biosplice stripgear` gear handling.
+- `.agents/skills/biosplice-mc26-build-and-verify/SKILL.md` — Windows JDK 25 Gradle workflow, MC 26.3 unobfuscated API gotchas, and verification boundaries.

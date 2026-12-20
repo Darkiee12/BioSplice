@@ -10,6 +10,7 @@ import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
+import dev.biosplice.identity.MorphDisplayNameResolver;
 import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.type.Purity;
@@ -87,6 +88,40 @@ public final class MorphManager {
         MorphInteractionManager.onPlayerUnmorphed(player);
         clearSavedState(player.level().getServer(), player.getUUID());
         MorphNetworkSync.syncIdle(player);
+        MorphDisplayNameResolver.refreshTabListName(player);
+    }
+
+    public static Optional<String> activeDisplayName(UUID playerUuid) {
+        if (playerUuid == null) {
+            return Optional.empty();
+        }
+        MorphSession session = SESSIONS.get(playerUuid);
+        if (session == null || session.phase == MorphPhase.IDLE || session.phase == MorphPhase.FAILED) {
+            return Optional.empty();
+        }
+        boolean ready = session.phase == MorphPhase.MORPHED
+                || session.phase == MorphPhase.STABILIZING
+                || session.phase == MorphPhase.NEURAL_LOCK
+                || session.progress.headProgress() >= 0.5f;
+        if (!ready) {
+            return Optional.empty();
+        }
+        String resolved = session.subjectName.resolveDisplayName(session.targetDna.displayLabel());
+        if (resolved == null || resolved.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(resolved);
+    }
+
+    public static boolean hasCustomSubjectName(UUID playerUuid) {
+        if (playerUuid == null) {
+            return false;
+        }
+        MorphSession session = SESSIONS.get(playerUuid);
+        return session != null
+                && session.phase != MorphPhase.IDLE
+                && session.phase != MorphPhase.FAILED
+                && session.subjectName.isCustom();
     }
 
     public static void init() {
@@ -111,6 +146,23 @@ public final class MorphManager {
         });
         ServerTickEvents.END_SERVER_TICK.register(MorphManager::tickAll);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            for (var entry : List.copyOf(SESSIONS.entrySet())) {
+                UUID playerId = entry.getKey();
+                MorphSession session = entry.getValue();
+                if (session.phase.isMorphed()) {
+                    saveMorphedState(server, playerId, session);
+                } else if (session.phase.isTransforming()) {
+                    ServerPlayer activePlayer = server.getPlayerList().getPlayer(playerId);
+                    if (activePlayer != null) {
+                        rollbackPlayerSession(activePlayer, session);
+                    } else if (session.podPos != null) {
+                        rollbackOrphanedPod(server, session.podPos, session.chamber, session.totalTicks);
+                    }
+                }
+            }
+            for (MobMorphSession mobSession : List.copyOf(MOB_SESSIONS.values())) {
+                rollbackMobSession(server, mobSession);
+            }
             SESSIONS.clear();
             MOB_SESSIONS.clear();
             BioFusionControllerBlockEntity.clearActiveRegistry();
@@ -140,22 +192,11 @@ public final class MorphManager {
             BioConveyorControllerBlockEntity.onPlayerDisconnect(disconnecting);
             MorphSession removed = SESSIONS.remove(disconnecting.getUUID());
             if (removed != null) {
-                disconnecting.setNoGravity(false);
                 if (removed.phase.isMorphed()) {
+                    disconnecting.setNoGravity(false);
                     saveMorphedState(server, disconnecting.getUUID(), removed);
                 } else {
-                    if (removed.phase.isTransforming() && disconnecting.level() instanceof ServerLevel sl) {
-                        if (removed.chamber != null) {
-                            openChamberDoors(sl, removed.chamber, true);
-                        }
-                        if (removed.podPos != null) {
-                            updatePod(sl, removed.podPos, MorphPhase.IDLE, 0, removed.totalTicks, false);
-                        }
-                    }
-                    MorphShapeApplier.resetPehkui(disconnecting);
-                    PlayerDisguiseManager.clearFromTransformation(disconnecting);
-                    MorphInteractionManager.onPlayerUnmorphed(disconnecting);
-                    MorphNetworkSync.syncIdleToWatchers(disconnecting);
+                    rollbackPlayerSession(disconnecting, removed);
                 }
             }
         });
@@ -274,6 +315,105 @@ public final class MorphManager {
             }
         }
         return false;
+    }
+
+    public static boolean isPodActive(BlockPos podPos) {
+        if (podPos == null) {
+            return false;
+        }
+        if (MOB_SESSIONS.containsKey(podPos)) {
+            return true;
+        }
+        for (MorphSession session : SESSIONS.values()) {
+            if (session.phase.isTransforming() && podPos.equals(session.podPos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void onPodRemoved(ServerLevel level, BlockPos podPos) {
+        if (level == null || podPos == null) {
+            return;
+        }
+        for (var entry : List.copyOf(SESSIONS.entrySet())) {
+            MorphSession session = entry.getValue();
+            if (session.phase.isTransforming() && podPos.equals(session.podPos)) {
+                SESSIONS.remove(entry.getKey(), session);
+                ServerPlayer player = level.getServer().getPlayerList().getPlayer(entry.getKey());
+                if (player != null) {
+                    rollbackPlayerSession(player, session);
+                } else if (session.chamber != null) {
+                    openChamberDoors(level, session.chamber, true);
+                }
+            }
+        }
+        MobMorphSession mobSession = MOB_SESSIONS.remove(podPos.immutable());
+        if (mobSession != null) {
+            rollbackMobSession(level.getServer(), mobSession);
+        }
+    }
+
+    private static void rollbackPlayerSession(ServerPlayer player, MorphSession session) {
+        player.setNoGravity(false);
+        if (session.phase.isTransforming() && player.level() instanceof ServerLevel sl) {
+            if (session.chamber != null) {
+                openChamberDoors(sl, session.chamber, true);
+            }
+            if (session.podPos != null) {
+                updatePod(sl, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
+            }
+        }
+        MorphShapeApplier.resetPehkui(player);
+        updateShapeInternal(player, null);
+        PlayerDisguiseManager.clearFromTransformation(player);
+        MorphInteractionManager.onPlayerUnmorphed(player);
+        clearTransformationEffects(player);
+        MorphNetworkSync.syncIdleToWatchers(player);
+    }
+
+    private static void clearTransformationEffects(ServerPlayer player) {
+        player.removeEffect(MobEffects.SLOWNESS);
+        player.removeEffect(MobEffects.MINING_FATIGUE);
+        player.removeEffect(MobEffects.NAUSEA);
+        player.removeEffect(MobEffects.DARKNESS);
+        player.removeEffect(MobEffects.BLINDNESS);
+    }
+
+    private static void rollbackMobSession(MinecraftServer server, MobMorphSession session) {
+        ServerLevel level = server.getLevel(session.dimension);
+        if (level == null) {
+            return;
+        }
+        Entity raw = level.getEntity(session.entityId);
+        if (raw instanceof LivingEntity subject) {
+            restoreMobControls(subject, session);
+            MorphShapeApplier.resetPehkui(subject);
+        }
+        if (session.chamber != null) {
+            openChamberDoors(level, session.chamber, true);
+        }
+        if (session.podPos != null) {
+            updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
+        }
+        MorphNetworkSync.syncMobIdle(level, session);
+    }
+
+    private static void rollbackOrphanedPod(
+            MinecraftServer server,
+            BlockPos podPos,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            int totalTicks
+    ) {
+        for (ServerLevel sl : server.getAllLevels()) {
+            if (sl.getBlockEntity(podPos) instanceof TransformationPodBlockEntity) {
+                if (chamber != null) {
+                    openChamberDoors(sl, chamber, true);
+                }
+                updatePod(sl, podPos, MorphPhase.IDLE, 0, totalTicks, false);
+                return;
+            }
+        }
     }
 
     public static boolean isSubjectActive(UUID playerId) {
@@ -620,7 +760,8 @@ public final class MorphManager {
         Entity raw = level.getEntity(session.entityId);
         if (!(raw instanceof LivingEntity subject) || !subject.isAlive()) {
             openChamberDoors(level, session.chamber, true);
-            updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
+            boolean mobDied = raw != null;
+            updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, mobDied);
             MorphNetworkSync.syncMobIdle(level, session);
             return false;
         }
@@ -765,30 +906,37 @@ public final class MorphManager {
         }
 
         if (t % 4 == 0 || t == 1 || stage != prevStage || session.phase != prevPhase) {
-            updatePodProgress(level, session.podPos, session.phase, session.progress);
+            String subjectLabel = session.subjectName instanceof SubjectName.Custom(String customName)
+                    ? customName
+                    : subject.getDisplayName().getString();
+            float scaleRatio = computeMobTargetScaleRatio(level, subject, session);
+            updatePodProgress(level, session.podPos, session.phase, session.progress, subjectLabel, scaleRatio);
             MorphNetworkSync.syncMob(level, subject, session);
         }
         return true;
     }
 
-    private static void applyMobTargetPehkuiScale(ServerLevel level, LivingEntity subject, MobMorphSession session, int durationTicks) {
-        float targetScale = 1.0f;
+    private static float computeMobTargetScaleRatio(ServerLevel level, LivingEntity subject, MobMorphSession session) {
         LivingEntity sample = MorphShapeApplier.createSampleEntity(level, session.targetDna);
         if (sample != null) {
             float targetH = Math.max(0.25f, sample.getBbHeight());
             float curH = Math.max(0.25f, subject.getBbHeight());
-            targetScale = Math.max(0.28f, Math.min(6.0f, targetH / curH));
-        } else {
-            Identifier targetId = (session.targetDna.isBaby() && "frog".equals(session.targetDna.mobId().getPath()))
-                    ? Identifier.withDefaultNamespace("tadpole")
-                    : session.targetDna.mobId();
-            Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(targetId);
-            if (typeOpt.isPresent()) {
-                float targetH = typeOpt.get().getDimensions().height() * (session.targetDna.isBaby() ? 0.5f : 1.0f);
-                float curH = Math.max(0.25f, subject.getBbHeight());
-                targetScale = Math.max(0.28f, Math.min(6.0f, targetH / curH));
-            }
+            return Math.max(0.28f, Math.min(6.0f, targetH / curH));
         }
+        Identifier targetId = (session.targetDna.isBaby() && "frog".equals(session.targetDna.mobId().getPath()))
+                ? Identifier.withDefaultNamespace("tadpole")
+                : session.targetDna.mobId();
+        Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(targetId);
+        if (typeOpt.isPresent()) {
+            float targetH = typeOpt.get().getDimensions().height() * (session.targetDna.isBaby() ? 0.5f : 1.0f);
+            float curH = Math.max(0.25f, subject.getBbHeight());
+            return Math.max(0.28f, Math.min(6.0f, targetH / curH));
+        }
+        return 1.0f;
+    }
+
+    private static void applyMobTargetPehkuiScale(ServerLevel level, LivingEntity subject, MobMorphSession session, int durationTicks) {
+        float targetScale = computeMobTargetScaleRatio(level, subject, session);
         MorphShapeApplier.applyPehkuiScale(subject, targetScale, Math.max(10, durationTicks));
     }
 
@@ -919,9 +1067,6 @@ public final class MorphManager {
                 }
                 MorphShapeApplier.resetPehkui(player);
                 MorphShapeApplier.applyWoodwalkersShape(level, player, session, session.targetDna.isBaby());
-                if (session.targetDna.isHuman()) {
-                    ChimeraAttachments.clear(player);
-                }
                 if (session.targetDna.isHuman() && session.targetDna.hasCustomSkinUrl()) {
                     PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
                 } else {
@@ -953,6 +1098,7 @@ public final class MorphManager {
                 level.playSound(null, session.podPos, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 1.0f, 0.85f);
                 updatePod(level, session.podPos, MorphPhase.IDLE, 0, 1000, true);
                 if (session.targetDna.isHuman()) {
+                    ChimeraAttachments.clear(player);
                     String targetUuid = session.targetDna.variant();
                     if (!session.targetDna.hasCustomSkinUrl() && !session.targetDna.isBaby() && (targetUuid.isEmpty() || targetUuid.equals(player.getStringUUID()))) {
                         PlayerDisguiseManager.clearFromTransformation(player);
@@ -968,6 +1114,7 @@ public final class MorphManager {
                     session.stability = UnitInterval.ONE;
                     saveMorphedState(level.getServer(), player.getUUID(), session);
                     MorphNetworkSync.sync(player, session);
+                    MorphDisplayNameResolver.refreshTabListName(player);
                     return true;
                 }
                 session.phase = MorphPhase.MORPHED;
@@ -975,18 +1122,23 @@ public final class MorphManager {
                 session.stability = UnitInterval.ONE;
                 saveMorphedState(level.getServer(), player.getUUID(), session);
                 MorphNetworkSync.sync(player, session);
+                MorphDisplayNameResolver.refreshTabListName(player);
                 return true;
             }
         }
 
         if (t % 4 == 0 || t == 1 || stage != prevStage || session.phase != prevPhase) {
-            updatePodProgress(level, session.podPos, session.phase, session.progress);
+            String subjectLabel = session.subjectName instanceof SubjectName.Custom(String customName)
+                    ? customName
+                    : player.getName().getString();
+            float scaleRatio = computePlayerTargetScaleRatio(level, player, session);
+            updatePodProgress(level, session.podPos, session.phase, session.progress, subjectLabel, scaleRatio);
             MorphNetworkSync.sync(player, session);
         }
         return true;
     }
 
-    private static void applyTargetPehkuiScale(ServerLevel level, ServerPlayer player, MorphSession session, int durationTicks) {
+    private static float computePlayerTargetScaleRatio(ServerLevel level, ServerPlayer player, MorphSession session) {
         LivingEntity sample = MorphShapeApplier.createSampleEntity(level, session.targetDna);
         LivingEntity currentShape = PlayerShape.getCurrentShape(player);
         float curH = currentShape != null
@@ -1004,7 +1156,11 @@ public final class MorphManager {
             float rel = MobCompatRegistry.resolveTargetScale(session.targetDna.mobId(), null);
             targetH = 1.8f * rel * (session.targetDna.isBaby() ? 0.58f : 1.0f);
         }
-        float targetScale = Math.max(0.28f, Math.min(6.0f, targetH / curH));
+        return Math.max(0.28f, Math.min(6.0f, targetH / curH));
+    }
+
+    private static void applyTargetPehkuiScale(ServerLevel level, ServerPlayer player, MorphSession session, int durationTicks) {
+        float targetScale = computePlayerTargetScaleRatio(level, player, session);
         MorphShapeApplier.applyPehkuiScale(player, targetScale, Math.max(10, durationTicks));
     }
 
@@ -1096,7 +1252,14 @@ public final class MorphManager {
         }
     }
 
-    private static void updatePodProgress(Level level, BlockPos pos, MorphPhase phase, TransformProgressEngine progress) {
+    private static void updatePodProgress(
+            Level level,
+            BlockPos pos,
+            MorphPhase phase,
+            TransformProgressEngine progress,
+            String subjectName,
+            float targetScaleRatio
+    ) {
         if (level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod && progress != null) {
             int scaledProgress = Math.round(progress.overallProgress() * 1000.0f);
             pod.updateRuntimeState(
@@ -1108,7 +1271,9 @@ public final class MorphManager {
                     progress.headProgress(),
                     progress.overallProgress(),
                     scaledProgress,
-                    1000
+                    1000,
+                    subjectName,
+                    targetScaleRatio
             );
         }
     }

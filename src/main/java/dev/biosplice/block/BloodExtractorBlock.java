@@ -80,7 +80,7 @@ public class BloodExtractorBlock extends Block implements EntityBlock {
             return InteractionResult.SUCCESS;
         }
         if (level.getBlockEntity(pos) instanceof BloodExtractorBlockEntity be) {
-            if (player.isShiftKeyDown()) {
+            if (player.isShiftKeyDown() || (be.hasVial() && be.currentPurity() >= 99)) {
                 be.insertOrExtractVial(sp, ItemStack.EMPTY);
             } else {
                 BloodExtractorBlockEntity.toggleForPlayer(sp);

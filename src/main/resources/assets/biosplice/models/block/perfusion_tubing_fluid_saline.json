@@ -1,0 +1,21 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "fluid": "minecraft:block/light_blue_concrete",
+    "particle": "biosplice:block/containment_glass"
+  },
+  "elements": [
+    {
+      "from": [6.75, 6.75, 6.75],
+      "to": [9.25, 9.25, 9.25],
+      "faces": {
+        "north": {"texture": "#fluid", "uv": [4, 4, 12, 12]},
+        "south": {"texture": "#fluid", "uv": [4, 4, 12, 12]},
+        "east": {"texture": "#fluid", "uv": [4, 4, 12, 12]},
+        "west": {"texture": "#fluid", "uv": [4, 4, 12, 12]},
+        "up": {"texture": "#fluid", "uv": [4, 4, 12, 12]},
+        "down": {"texture": "#fluid", "uv": [4, 4, 12, 12]}
+      }
+    }
+  ]
+}

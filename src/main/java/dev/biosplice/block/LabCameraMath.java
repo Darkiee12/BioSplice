@@ -4,15 +4,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Queue;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 public final class LabCameraMath {
     public static final double LENS_FORWARD_OFFSET = 0.56;
     public static final int DEFAULT_DISCOVERY_RADIUS = 16;
     public static final int MAX_MONITOR_CAMERAS = 8;
+    public static final int MAX_ASSEMBLY_SCAN_BLOCKS = 512;
 
     public record CameraEntry(BlockPos pos, Direction facing, int index) {
         public String label() {
@@ -79,6 +85,55 @@ public final class LabCameraMath {
                 }
             }
         }
+        return sortAndIndex(found, maxCount);
+    }
+
+    public static List<CameraEntry> discoverConnectedCameras(
+            BlockPos origin,
+            int maxDistance,
+            int maxCount,
+            int maxVisited,
+            Predicate<BlockPos> isAssemblyMember,
+            Function<BlockPos, Direction> cameraFacingLookup
+    ) {
+        if (origin == null || maxDistance < 0 || maxCount <= 0 || maxVisited <= 0
+                || isAssemblyMember == null || cameraFacingLookup == null) {
+            return List.of();
+        }
+        int r = Math.min(32, maxDistance);
+        double maxDistSq = (double) r * r;
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        List<RawCamera> found = new ArrayList<>();
+        BlockPos start = origin.immutable();
+        queue.add(start);
+        visited.add(start);
+        int steps = 0;
+        while (!queue.isEmpty() && steps < maxVisited) {
+            BlockPos cur = queue.poll();
+            steps++;
+            for (Direction dir : Direction.values()) {
+                BlockPos next = cur.relative(dir).immutable();
+                if (!visited.add(next)) {
+                    continue;
+                }
+                double distSq = next.distSqr(start);
+                if (distSq > maxDistSq) {
+                    continue;
+                }
+                Direction facing = cameraFacingLookup.apply(next);
+                if (facing != null) {
+                    found.add(new RawCamera(next, facing, distSq));
+                    queue.add(next);
+                } else if (isAssemblyMember.test(next)) {
+                    queue.add(next);
+                }
+            }
+        }
+        return sortAndIndex(found, maxCount);
+    }
+
+    private static List<CameraEntry> sortAndIndex(List<RawCamera> found, int maxCount) {
         found.sort(Comparator
                 .comparingDouble(RawCamera::distSqr)
                 .thenComparingInt(c -> c.pos.getX())

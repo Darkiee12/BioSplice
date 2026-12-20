@@ -1,0 +1,117 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "biosplice:block/perfusion_tubing_core"
+      }
+    },
+    {
+      "when": {"north": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_arm"}
+    },
+    {
+      "when": {"south": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_arm", "y": 180}
+    },
+    {
+      "when": {"east": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_arm", "y": 90}
+    },
+    {
+      "when": {"west": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_arm", "y": 270}
+    },
+    {
+      "when": {"up": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_arm", "x": 270}
+    },
+    {
+      "when": {"down": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_arm", "x": 90}
+    },
+    {
+      "when": {"fluid": "saline"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline"}
+    },
+    {
+      "when": {"fluid": "saline", "north": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline_arm"}
+    },
+    {
+      "when": {"fluid": "saline", "south": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline_arm", "y": 180}
+    },
+    {
+      "when": {"fluid": "saline", "east": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline_arm", "y": 90}
+    },
+    {
+      "when": {"fluid": "saline", "west": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline_arm", "y": 270}
+    },
+    {
+      "when": {"fluid": "saline", "up": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline_arm", "x": 270}
+    },
+    {
+      "when": {"fluid": "saline", "down": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_saline_arm", "x": 90}
+    },
+    {
+      "when": {"fluid": "blood"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood"}
+    },
+    {
+      "when": {"fluid": "blood", "north": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood_arm"}
+    },
+    {
+      "when": {"fluid": "blood", "south": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood_arm", "y": 180}
+    },
+    {
+      "when": {"fluid": "blood", "east": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood_arm", "y": 90}
+    },
+    {
+      "when": {"fluid": "blood", "west": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood_arm", "y": 270}
+    },
+    {
+      "when": {"fluid": "blood", "up": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood_arm", "x": 270}
+    },
+    {
+      "when": {"fluid": "blood", "down": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_blood_arm", "x": 90}
+    },
+    {
+      "when": {"fluid": "lysate"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate"}
+    },
+    {
+      "when": {"fluid": "lysate", "north": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate_arm"}
+    },
+    {
+      "when": {"fluid": "lysate", "south": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate_arm", "y": 180}
+    },
+    {
+      "when": {"fluid": "lysate", "east": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate_arm", "y": 90}
+    },
+    {
+      "when": {"fluid": "lysate", "west": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate_arm", "y": 270}
+    },
+    {
+      "when": {"fluid": "lysate", "up": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate_arm", "x": 270}
+    },
+    {
+      "when": {"fluid": "lysate", "down": "true"},
+      "apply": {"model": "biosplice:block/perfusion_tubing_fluid_lysate_arm", "x": 90}
+    }
+  ]
+}

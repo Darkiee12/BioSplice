@@ -21,7 +21,7 @@ public final class BioFusionBlueprint {
                             "CCCCCCCCC"
                     },
                     new String[]{
-                            "9x5 solid Bio-Lab Casing or Containment Glass Block floor.",
+                            "9x5 solid Bio-Lab Casing or Lab Glass floor.",
                             "Supports two isolated 3x3x3 bays (Bay A Left, Bay B Right) with a center divider."
                     }
             ),
@@ -77,7 +77,7 @@ public final class BioFusionBlueprint {
                             "CCCCPCCCC"
                     },
                     new String[]{
-                            "Seal the 9x5 roof with Bio-Lab Casing or Containment Glass Blocks.",
+                            "Seal the 9x5 roof with Bio-Lab Casing or Lab Glass.",
                             "Place Bio-Pipes (P) directly above both Stasis Helmets (H) and the front center pillar."
                     }
             ),

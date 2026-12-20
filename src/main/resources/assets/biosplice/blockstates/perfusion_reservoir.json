@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": {"model": "biosplice:block/perfusion_reservoir"},
+    "facing=south": {"model": "biosplice:block/perfusion_reservoir", "y": 180},
+    "facing=west": {"model": "biosplice:block/perfusion_reservoir", "y": 270},
+    "facing=east": {"model": "biosplice:block/perfusion_reservoir", "y": 90}
+  }
+}

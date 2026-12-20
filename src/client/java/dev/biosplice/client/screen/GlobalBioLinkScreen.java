@@ -94,6 +94,8 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     private float skinRotX = DEFAULT_ROT_X;
     private float skinRotY = DEFAULT_ROT_Y;
     private boolean draggingSkin = false;
+    private double lastDragMouseX = 0.0;
+    private double lastDragMouseY = 0.0;
     private boolean stateRestored = false;
     private boolean screenClosed = false;
     private SequencerCacheKey openCacheKey;
@@ -490,7 +492,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                         previewSlim = resolved.slim();
                         statusIsError = false;
                         statusMessage = "Loaded Mojang DNA: " + resolved.canonicalName();
-                        if (subjectBox != null && subjectBox.getValue().trim().isEmpty()) {
+                        if (subjectBox != null) {
                             subjectBox.setValue(SubjectName.sanitize(resolved.canonicalName()).wireValue());
                         }
                         ClientDisguiseCache.getOrDownloadSkinTexture(resolved.skinUrl());
@@ -656,13 +658,17 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         int x = leftPos;
         int y = topPos;
 
-        if (event.button() == 0 && inRect(mx, my, x + 10, y + 28, 98, 86)) {
+        if (event.button() == 0 && inRect(mx, my, x + 10, y + 28, 98, 100)) {
             if (doubleClick) {
                 skinRotX = DEFAULT_ROT_X;
                 skinRotY = DEFAULT_ROT_Y;
                 saveUiState();
             }
+            this.setFocused(null);
+            this.setDragging(true);
             draggingSkin = true;
+            lastDragMouseX = mx;
+            lastDragMouseY = my;
             return true;
         }
 
@@ -743,8 +749,12 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (draggingSkin && event.button() == 0) {
-            skinRotY = (skinRotY - (float) dragX * 2.5f) % 360.0f;
-            skinRotX = Mth.clamp(skinRotX + (float) dragY * 2.0f, MIN_ROT_X, MAX_ROT_X);
+            double dx = (dragX != 0.0 || dragY != 0.0) ? dragX : (event.x() - lastDragMouseX);
+            double dy = (dragX != 0.0 || dragY != 0.0) ? dragY : (event.y() - lastDragMouseY);
+            lastDragMouseX = event.x();
+            lastDragMouseY = event.y();
+            skinRotY = (skinRotY - (float) dx * 2.5f) % 360.0f;
+            skinRotX = Mth.clamp(skinRotX + (float) dy * 2.0f, MIN_ROT_X, MAX_ROT_X);
             return true;
         }
         return super.mouseDragged(event, dragX, dragY);
@@ -754,6 +764,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     public boolean mouseReleased(MouseButtonEvent event) {
         if (draggingSkin && event.button() == 0) {
             draggingSkin = false;
+            this.setDragging(false);
             saveUiState();
             return true;
         }

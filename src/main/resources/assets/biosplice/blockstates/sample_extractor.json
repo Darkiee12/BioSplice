@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": {"model": "biosplice:block/sample_extractor"},
+    "facing=south": {"model": "biosplice:block/sample_extractor", "y": 180},
+    "facing=west": {"model": "biosplice:block/sample_extractor", "y": 270},
+    "facing=east": {"model": "biosplice:block/sample_extractor", "y": 90}
+  }
+}

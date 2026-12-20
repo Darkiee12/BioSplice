@@ -99,6 +99,22 @@ public final class MorphProportionMath {
             return isValid() ? Math.max(0.01f, maxZ - minZ) : 0.0f;
         }
 
+        public float centerX() {
+            return isValid() ? (minX + maxX) * 0.5f : 0.0f;
+        }
+
+        public float centerY() {
+            return isValid() ? (minY + maxY) * 0.5f : 0.0f;
+        }
+
+        public float centerZ() {
+            return isValid() ? (minZ + maxZ) * 0.5f : 0.0f;
+        }
+
+        public float volume() {
+            return isValid() ? sizeX() * sizeY() * sizeZ() : 0.0f;
+        }
+
         public PartBounds includePoint(float x, float y, float z) {
             return new PartBounds(
                     Math.min(minX, x),
@@ -237,13 +253,13 @@ public final class MorphProportionMath {
             if (containsAny(seg, "wing", "flipper", "fin")) {
                 return PartRegion.WINGS;
             }
-            if (containsAny(seg, "arm", "tentacle", "front_leg", "foreleg")) {
+            if (containsAny(seg, "arm", "front_leg", "foreleg")) {
                 return PartRegion.ARMS_WINGS;
             }
             if (containsAny(seg, "leg", "foot", "feet", "hoof", "paw", "hind", "thigh", "calf")) {
                 return PartRegion.LEGS;
             }
-            if (containsAny(seg, "tail", "stinger")) {
+            if (containsAny(seg, "tail", "stinger", "tentacle")) {
                 return PartRegion.TAIL;
             }
             if (containsAny(seg, "beak", "bill", "snout", "muzzle", "nose", "horn", "antler", "crest", "feather", "comb", "wattle", "gill", "antenna", "mandible", "tusk", "trunk")
@@ -467,6 +483,20 @@ public final class MorphProportionMath {
         return Math.max(headProgress, smoothRange(torsoProgress, 0.30f, 1.0f) * 0.85f);
     }
 
+    public static float headAlignProgress(
+            boolean hasSpineTilt,
+            float spineProgress,
+            float torsoProgress,
+            float headProgress,
+            boolean hasSwappableTorso
+    ) {
+        if (hasSpineTilt) {
+            return smoothRange(spineProgress, 0.0f, 0.85f);
+        }
+        float drive = hasSwappableTorso ? Math.max(headProgress, torsoProgress) : headProgress;
+        return smoothRange(drive, 0.0f, 0.85f);
+    }
+
     public static boolean shouldHidePlayerRegion(float stageProgress, boolean regionSwappable) {
         return regionSwappable && swapFactor(stageProgress) >= HIDE_PLAYER_PART_THRESHOLD;
     }
@@ -493,11 +523,11 @@ public final class MorphProportionMath {
     }
 
     public static float limbAbsorbVisibleFrac(float limbsProgress) {
-        return 1.0f - smoothRange(limbsProgress, 0.08f, 0.88f);
+        return 1.0f - smoothRange(limbsProgress, 0.48f, 0.94f);
     }
 
     public static float limbAbsorbCuffRetract(float limbsProgress) {
-        return 1.0f - smoothRange(limbsProgress, 0.68f, 0.92f);
+        return 1.0f - smoothRange(limbsProgress, 0.86f, 0.98f);
     }
 
     public static float limbBudVisibleFrac(float limbsProgress) {
@@ -521,22 +551,90 @@ public final class MorphProportionMath {
             float centerX
     ) {
         String low = partPath == null ? "" : partPath.toLowerCase(Locale.ROOT);
+        float ax = Math.abs(spanX);
+        float ay = Math.abs(spanY);
+        float az = Math.abs(spanZ);
         if (low.contains("dorsal") || low.contains("top_fin")) {
-            return ClipDirection.NEG_Y;
+            return ay > 1e-3f ? ClipDirection.NEG_Y : ClipDirection.POS_Z;
         }
-        if (low.contains("left")) {
-            return ClipDirection.POS_X;
-        }
-        if (low.contains("right")) {
-            return ClipDirection.NEG_X;
-        }
-        if (Math.abs(spanZ) > Math.abs(spanX) * 1.25f && Math.abs(spanZ) > Math.abs(spanY)) {
+        if (az > ax * 1.25f && az >= ay * 0.65f) {
             return ClipDirection.POS_Z;
         }
-        if (Math.abs(centerX) > 0.01f) {
-            return centerX < 0.0f ? ClipDirection.NEG_X : ClipDirection.POS_X;
+        if (ax > 1e-3f) {
+            if (low.contains("left")) {
+                return ClipDirection.POS_X;
+            }
+            if (low.contains("right")) {
+                return ClipDirection.NEG_X;
+            }
+            if (Math.abs(centerX) > 0.01f) {
+                return centerX < 0.0f ? ClipDirection.NEG_X : ClipDirection.POS_X;
+            }
+            return ClipDirection.POS_X;
         }
-        return ClipDirection.POS_Z;
+        return az >= ay ? ClipDirection.POS_Z : ClipDirection.POS_Y;
+    }
+
+    public static String wingChainRootPath(String partPath) {
+        if (partPath == null || partPath.isBlank()) {
+            return "";
+        }
+        String[] segments = partPath.split("/");
+        StringBuilder sb = new StringBuilder();
+        for (String seg : segments) {
+            if (!sb.isEmpty()) {
+                sb.append('/');
+            }
+            sb.append(seg);
+            if (classifyPartPath(seg) == PartRegion.WINGS) {
+                return sb.toString();
+            }
+        }
+        return partPath;
+    }
+
+    public static float wingSegmentGrowth(float totalGrowth, float offsetBefore, float segmentSpan, float totalSpan) {
+        if (totalGrowth <= 0.0f) {
+            return 0.0f;
+        }
+        if (totalGrowth >= 1.0f) {
+            return 1.0f;
+        }
+        if (totalSpan <= 1e-4f || segmentSpan <= 1e-4f) {
+            return totalGrowth;
+        }
+        float start = offsetBefore / totalSpan;
+        float end = (offsetBefore + segmentSpan) / totalSpan;
+        if (end <= start + 1e-5f) {
+            return totalGrowth;
+        }
+        return Math.max(0.0f, Math.min(1.0f, (totalGrowth - start) / (end - start)));
+    }
+
+    public static boolean isLimblessSpecies(String mobPath) {
+        if (mobPath == null || mobPath.isBlank()) {
+            return false;
+        }
+        String p = mobPath.toLowerCase(Locale.ROOT);
+        return switch (p) {
+            case "endermite", "silverfish", "slime", "magma_cube", "shulker",
+                 "ghast", "blaze", "breeze", "cod", "salmon", "tropical_fish",
+                 "pufferfish", "tadpole", "phantom", "squid", "glow_squid",
+                 "guardian", "elder_guardian" -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean isFusedBodySpecies(String mobPath) {
+        if (mobPath == null || mobPath.isBlank()) {
+            return false;
+        }
+        String p = mobPath.toLowerCase(Locale.ROOT);
+        return switch (p) {
+            case "squid", "glow_squid", "ghast", "slime", "magma_cube",
+                 "bee", "endermite", "silverfish", "pufferfish", "tadpole" -> true;
+            default -> false;
+        };
     }
 
     public static boolean hasBodyFeaturesForSpecies(String mobPath) {
@@ -551,7 +649,7 @@ public final class MorphProportionMath {
                  "piglin", "piglin_brute", "zombified_piglin",
                  "creeper", "enderman", "slime", "magma_cube", "shulker", "iron_golem", "snow_golem",
                  "copper_golem", "pig", "cow", "mooshroom", "sheep", "spider", "cave_spider", "warden",
-                 "breeze", "blaze", "ghast", "creaking" -> false;
+                 "breeze", "blaze", "creaking" -> false;
             default -> true;
         };
     }

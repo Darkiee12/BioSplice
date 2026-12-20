@@ -1,0 +1,1307 @@
+package dev.biosplice.block;
+
+import dev.biosplice.assembly.AssemblyLockManager;
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.config.BioSpliceParticles;
+import dev.biosplice.dna.DnaLifeStage;
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.identity.MojangProfileResolver;
+import dev.biosplice.identity.SkinPngSanitizer;
+import dev.biosplice.identity.SkinUplinkService;
+import dev.biosplice.menu.CloneVatMenu;
+import dev.biosplice.network.CloneVatActionPayload;
+import dev.biosplice.network.CloneVatSynthesizePayload;
+import dev.biosplice.network.GlobalBioLinkStatusPayload;
+import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.type.SubjectName;
+import dev.biosplice.vat.CloneVatResources;
+import dev.biosplice.vat.CloneVatStage;
+import dev.biosplice.vat.CloneVatState;
+import dev.biosplice.vat.CloneVatStructureValidator;
+import dev.biosplice.vat.CloneVatTimeline;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Containers;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
+import java.util.UUID;
+
+public class CloneVatControllerBlockEntity extends BioContainerBlockEntity {
+    public sealed interface LysisTransferResult permits LysisTransferResult.Complete, LysisTransferResult.Partial, LysisTransferResult.Blocked {
+        record Complete(int filledVials) implements LysisTransferResult {}
+        record Partial(int filledVials, int remainingVials) implements LysisTransferResult {}
+        record Blocked(String reason) implements LysisTransferResult {}
+    }
+
+    public static final int LYSIS_DURATION_TICKS = 80;
+    private static final long SYNTHESIZE_COOLDOWN_TICKS = 20L;
+    private static final int[] INPUT_SLOTS = new int[]{0, 2, 3};
+    private static final int[] OUTPUT_SLOTS = new int[]{1, 3};
+
+    private CloneVatState vatState = CloneVatState.AcceptingInput.EMPTY;
+
+    private boolean formed;
+    private CloneVatStructureValidator.Status structureStatus = CloneVatStructureValidator.Status.MISSING_BASE;
+    private BioLinkStatus uplinkStatus = BioLinkStatus.MISSING_ROUTER;
+    private int glassTintRgb = 0x38BDF8;
+    private final Map<BlockPos, String> savedGlassBlocks = new HashMap<>();
+
+    private boolean babyMode;
+    private boolean autoSpin;
+    private int targetYawDegrees;
+
+    private UUID requesterUuid;
+
+    private boolean lookupInFlight;
+    private long lookupToken;
+    private long lastLookupTick = Long.MIN_VALUE;
+
+    private final ContainerData data = new ContainerData() {
+        @Override
+        public int get(int index) {
+            return switch (index) {
+                case 0 -> bones();
+                case 1 -> meatUnits();
+                case 2 -> bloodSamples();
+                case 3 -> waterBuckets();
+                case 4 -> stage().id();
+                case 5 -> progressPercent();
+                case 6 -> formed ? 1 : 0;
+                case 7 -> structureStatus.ordinal();
+                case 8 -> babyMode ? 1 : 0;
+                case 9 -> autoSpin ? 1 : 0;
+                case 10 -> targetYawDegrees;
+                case 11 -> (worldPosition.getX() >>> 16) & 0xFFFF;
+                case 12 -> worldPosition.getX() & 0xFFFF;
+                case 13 -> worldPosition.getY();
+                case 14 -> (worldPosition.getZ() >>> 16) & 0xFFFF;
+                case 15 -> worldPosition.getZ() & 0xFFFF;
+                case 16 -> uplinkStatus.id();
+                default -> 0;
+            };
+        }
+
+        @Override
+        public void set(int index, int value) {
+        }
+
+        @Override
+        public int getCount() {
+            return 17;
+        }
+    };
+
+    public CloneVatControllerBlockEntity(BlockPos pos, BlockState state) {
+        super(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BE, pos, state, 4);
+    }
+
+    public CloneVatState vatState() {
+        return vatState;
+    }
+
+    public int bones() {
+        return vatState instanceof CloneVatState.AcceptingInput input ? input.bones() : 0;
+    }
+
+    public int meatUnits() {
+        return vatState instanceof CloneVatState.AcceptingInput input ? input.meatUnits() : 0;
+    }
+
+    public int bloodSamples() {
+        return vatState instanceof CloneVatState.AcceptingInput input ? input.bloodSamples() : 0;
+    }
+
+    public boolean addPipedBlood(int amount) {
+        if (amount <= 0 || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
+            return false;
+        }
+        if (input.bloodSamples() >= CloneVatResources.REQUIRED_BLOOD_SAMPLES) {
+            return false;
+        }
+        this.vatState = input.withBloodSamples(input.bloodSamples() + amount);
+        setChanged();
+        syncUpdate();
+        return true;
+    }
+
+    public int waterBuckets() {
+        return vatState instanceof CloneVatState.AcceptingInput input ? input.waterBuckets() : 0;
+    }
+
+    public boolean isFormed() {
+        return formed;
+    }
+
+    public CloneVatStructureValidator.Status structureStatus() {
+        return structureStatus;
+    }
+
+    public int glassTintRgb() {
+        return glassTintRgb;
+    }
+
+    public CloneVatStage stage() {
+        return vatState.stage();
+    }
+
+    public int progressTicks() {
+        return vatState.progressTicks();
+    }
+
+    public int totalTicks() {
+        return Math.max(1, vatState.totalTicks());
+    }
+
+    public int lysisTicks() {
+        return vatState.lysisTicks();
+    }
+
+    public float lysisProgress() {
+        if (!(vatState instanceof CloneVatState.Lysing lysing)) {
+            return 0.0f;
+        }
+        return Math.max(0.0f, Math.min(1.0f, lysing.lysisTicks() / (float) LYSIS_DURATION_TICKS));
+    }
+
+    public int progressPercent() {
+        return switch (vatState) {
+            case CloneVatState.AcceptingInput ignored -> 0;
+            case CloneVatState.Synthesizing s -> Math.min(100, (s.progressTicks() * 100) / Math.max(1, s.totalTicks()));
+            case CloneVatState.Suspended ignored -> 100;
+            case CloneVatState.Lysing l -> Math.min(100, (l.lysisTicks() * 100) / LYSIS_DURATION_TICKS);
+        };
+    }
+
+    public boolean isBabyMode() {
+        return babyMode;
+    }
+
+    public boolean isAutoSpin() {
+        return autoSpin;
+    }
+
+    public int targetYawDegrees() {
+        return targetYawDegrees;
+    }
+
+    public String activeSubjectName() {
+        return vatState.activeSubject().subjectName();
+    }
+
+    public String activeSkinSource() {
+        return vatState.activeSubject().skinSource();
+    }
+
+    public boolean activeSlim() {
+        return vatState.activeSubject().slim();
+    }
+
+    public boolean activeBabyMode() {
+        return vatState instanceof CloneVatState.AcceptingInput ? babyMode : vatState.activeSubject().babyMode();
+    }
+
+    public Direction facing() {
+        BlockState state = getBlockState();
+        return state.hasProperty(CloneVatControllerBlock.FACING)
+                ? state.getValue(CloneVatControllerBlock.FACING)
+                : Direction.NORTH;
+    }
+
+    public BlockPos centerBasePos() {
+        return CloneVatStructureValidator.computeCenterBase(this.worldPosition, facing());
+    }
+
+    public boolean hasAllResources() {
+        return vatState instanceof CloneVatState.AcceptingInput input && input.hasAllResources();
+    }
+
+    public boolean insertEmptyVial(ItemStack source) {
+        if (source == null || source.isEmpty() || !source.is(BioSpliceRegistries.EMPTY_VIAL)) {
+            return false;
+        }
+        ItemStack slot = items.get(0);
+        if (slot.isEmpty()) {
+            int move = Math.min(source.getCount(), CloneVatResources.OUTPUT_VIAL_COUNT);
+            items.set(0, source.split(move));
+            setChanged();
+            syncUpdate();
+            return true;
+        }
+        if (slot.is(BioSpliceRegistries.EMPTY_VIAL) && slot.getCount() < CloneVatResources.OUTPUT_VIAL_COUNT) {
+            int space = CloneVatResources.OUTPUT_VIAL_COUNT - slot.getCount();
+            int move = Math.min(source.getCount(), space);
+            slot.grow(move);
+            source.shrink(move);
+            setChanged();
+            syncUpdate();
+            return true;
+        }
+        return false;
+    }
+
+    public boolean insertGoldenDandelion(ItemStack source) {
+        if (!(this.vatState instanceof CloneVatState.AcceptingInput) || !babyMode
+                || source == null || source.isEmpty() || !source.is(Items.GOLDEN_DANDELION)) {
+            return false;
+        }
+        if (!items.get(2).isEmpty()) {
+            return false;
+        }
+        items.set(2, source.split(1));
+        setChanged();
+        syncUpdate();
+        return true;
+    }
+
+    public boolean hasRoomForIngredient(ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
+            return false;
+        }
+        if (CloneVatResources.boneUnitsForStack(stack) > 0) {
+            return input.bones() < CloneVatResources.REQUIRED_BONES;
+        }
+        if (CloneVatResources.meatUnitsForStack(stack) > 0) {
+            return input.meatUnits() < CloneVatResources.REQUIRED_MEAT_UNITS;
+        }
+        if (CloneVatResources.isBloodItem(stack)) {
+            return input.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES;
+        }
+        if (CloneVatResources.isSalineInput(stack)) {
+            return input.waterBuckets() < CloneVatResources.REQUIRED_WATER_BUCKETS;
+        }
+        return false;
+    }
+
+    public boolean feedIngredient(ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
+            return false;
+        }
+        int boneYield = CloneVatResources.boneUnitsForStack(stack);
+        if (boneYield > 0 && input.bones() < CloneVatResources.REQUIRED_BONES) {
+            stack.shrink(1);
+            this.vatState = input.withBones(input.bones() + boneYield);
+            onIngredientAccepted(SoundEvents.BONE_BLOCK_PLACE, 1.15f);
+            return true;
+        }
+        int meatYield = CloneVatResources.meatUnitsForStack(stack);
+        if (meatYield > 0 && input.meatUnits() < CloneVatResources.REQUIRED_MEAT_UNITS) {
+            stack.shrink(1);
+            this.vatState = input.withMeatUnits(input.meatUnits() + meatYield);
+            onIngredientAccepted(SoundEvents.BREWING_STAND_BREW, 1.25f);
+            return true;
+        }
+        if (CloneVatResources.isBloodItem(stack) && input.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES) {
+            stack.shrink(1);
+            this.vatState = input.withBloodSamples(input.bloodSamples() + 1);
+            onIngredientAccepted(SoundEvents.BOTTLE_EMPTY, 0.9f);
+            return true;
+        }
+        if (CloneVatResources.isSalineInput(stack) && input.waterBuckets() < CloneVatResources.REQUIRED_WATER_BUCKETS) {
+            boolean wasWaterBucket = CloneVatResources.isWaterBucket(stack);
+            stack.shrink(1);
+            this.vatState = input.withWaterBuckets(input.waterBuckets() + 1);
+            onIngredientAccepted(wasWaterBucket ? SoundEvents.BUCKET_EMPTY : SoundEvents.BOTTLE_EMPTY, 1.05f);
+            return true;
+        }
+        return false;
+    }
+
+    private void onIngredientAccepted(net.minecraft.sounds.SoundEvent sound, float pitch) {
+        setChanged();
+        syncUpdate();
+        if (this.level instanceof ServerLevel sl) {
+            BlockPos center = centerBasePos();
+            sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, 0.45f, pitch);
+            BioSpliceParticles.send(sl, ParticleTypes.HAPPY_VILLAGER,
+                    center.getX() + 0.5, center.getY() + 1.5, center.getZ() + 0.5,
+                    4, 0.25, 0.25, 0.25, 0.01);
+        }
+    }
+
+    public void refreshStructure() {
+        if (this.level == null) {
+            return;
+        }
+        CloneVatStructureValidator.ValidationResult result =
+                CloneVatStructureValidator.validateWorld(this.level, this.worldPosition, facing());
+        boolean changed = false;
+        if (this.structureStatus != result.status()) {
+            this.structureStatus = result.status();
+            changed = true;
+        }
+        if (result.isValid() && !this.formed) {
+            this.glassTintRgb = result.glassTintRgb();
+            changed = true;
+        }
+        BioLinkStatus nextUplink = GlobalBioLinkValidator.validateUplinkOnly(this.level, this.worldPosition).status();
+        if (this.uplinkStatus != nextUplink) {
+            this.uplinkStatus = nextUplink;
+            changed = true;
+        }
+        if (changed) {
+            setChanged();
+            syncUpdate();
+        }
+    }
+
+    public InteractionResult toggleHammerLock(ServerLevel serverLevel, ServerPlayer player) {
+        if (this.formed || AssemblyLockManager.isAssemblyLocked(serverLevel, this.worldPosition)) {
+            if (this.vatState instanceof CloneVatState.Synthesizing || this.vatState instanceof CloneVatState.Lysing || this.lookupInFlight) {
+                player.sendOverlayMessage(Component.literal("Wait for the active cycle to finish before unlocking.").withStyle(ChatFormatting.RED));
+                serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.9f);
+                return InteractionResult.FAIL;
+            }
+            if (this.vatState instanceof CloneVatState.Suspended) {
+                player.sendOverlayMessage(Component.literal("Lyse the suspended clone before unlocking.").withStyle(ChatFormatting.YELLOW));
+                serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.9f);
+                return InteractionResult.FAIL;
+            }
+            restoreGlassWalls(serverLevel);
+            AssemblyLockManager.unlock(serverLevel, this.worldPosition);
+            this.formed = false;
+            refreshStructure();
+            setChanged();
+            syncUpdate();
+            player.sendOverlayMessage(Component.literal("Bio-Replicator assembly unlocked").withStyle(ChatFormatting.AQUA));
+            serverLevel.playSound(null, this.worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.9f, 1.15f);
+            BlockPos center = centerBasePos();
+            BioSpliceParticles.send(serverLevel, ParticleTypes.CLOUD,
+                    center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
+                    16, 0.7, 0.9, 0.7, 0.02);
+            return InteractionResult.SUCCESS;
+        }
+
+        CloneVatStructureValidator.ValidationResult validation =
+                CloneVatStructureValidator.validateWorld(serverLevel, this.worldPosition, facing());
+        this.structureStatus = validation.status();
+        if (!validation.isValid()) {
+            player.sendOverlayMessage(Component.literal("Cannot form Bio-Replicator: " + shortSealLabel(validation.status())).withStyle(ChatFormatting.RED));
+            player.sendSystemMessage(Component.literal("[Bio-Replicator] " + validation.status().message()).withStyle(ChatFormatting.RED));
+            serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.4f);
+            for (BlockPos err : validation.errorPositions()) {
+                BioSpliceParticles.send(serverLevel, red, err.getX() + 0.5, err.getY() + 0.5, err.getZ() + 0.5, 8, 0.25, 0.25, 0.25, 0.01);
+            }
+            setChanged();
+            syncUpdate();
+            return InteractionResult.FAIL;
+        }
+
+        GlobalBioLinkValidator.ValidationResult uplink = GlobalBioLinkValidator.validateUplinkOnly(serverLevel, this.worldPosition);
+        this.uplinkStatus = uplink.status();
+        if (!uplink.valid()) {
+            player.sendOverlayMessage(Component.literal("Cannot form Bio-Replicator: " + uplink.status().displayText()).withStyle(ChatFormatting.RED));
+            serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            BlockPos errPos = uplink.dishPos() != null ? uplink.dishPos() : this.worldPosition;
+            DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.4f);
+            BioSpliceParticles.send(serverLevel, red, errPos.getX() + 0.5, errPos.getY() + 0.5, errPos.getZ() + 0.5, 10, 0.3, 0.3, 0.3, 0.01);
+            setChanged();
+            syncUpdate();
+            return InteractionResult.FAIL;
+        }
+
+        Set<BlockPos> exclusive = new HashSet<>();
+        Set<BlockPos> shell = new HashSet<>();
+        exclusive.add(this.worldPosition.immutable());
+        for (BlockPos intake : validation.intakeBlocks()) {
+            exclusive.add(intake.immutable());
+        }
+        for (BlockPos glassPos : validation.glassWallBlocks()) {
+            exclusive.add(glassPos.immutable());
+        }
+        for (BlockPos uplinkPos : validation.uplinkBlocks()) {
+            exclusive.add(uplinkPos.immutable());
+        }
+        if (uplink.routerPos() != null) {
+            exclusive.add(uplink.routerPos().immutable());
+        }
+        if (uplink.dishPos() != null) {
+            exclusive.add(uplink.dishPos().immutable());
+        }
+        for (BlockPos basePos : validation.baseBlocks()) {
+            if (!exclusive.contains(basePos)) {
+                Block b = serverLevel.getBlockState(basePos).getBlock();
+                if (AssemblyLockManager.isSharedShellBlock(b)) {
+                    shell.add(basePos.immutable());
+                } else {
+                    exclusive.add(basePos.immutable());
+                }
+            }
+        }
+        for (BlockPos capPos : validation.capBlocks()) {
+            Block b = serverLevel.getBlockState(capPos).getBlock();
+            if (AssemblyLockManager.isSharedShellBlock(b)) {
+                shell.add(capPos.immutable());
+            } else {
+                exclusive.add(capPos.immutable());
+            }
+        }
+
+        AssemblyLockManager.LockResult lockResult = AssemblyLockManager.tryLock(
+                serverLevel, "clone_vat", this.worldPosition, exclusive, shell);
+        if (!lockResult.locked()) {
+            player.sendOverlayMessage(Component.literal(lockResult.message()).withStyle(ChatFormatting.RED));
+            serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            return InteractionResult.FAIL;
+        }
+
+        this.savedGlassBlocks.clear();
+        this.glassTintRgb = validation.glassTintRgb();
+        BlockState proxyState = BioSpliceRegistries.CLONE_VAT_GLASS_PROXY_BLOCK.defaultBlockState();
+        for (BlockPos glassPos : validation.glassWallBlocks()) {
+            Block currentBlock = serverLevel.getBlockState(glassPos).getBlock();
+            Identifier blockId = BuiltInRegistries.BLOCK.getKey(currentBlock);
+            this.savedGlassBlocks.put(glassPos.immutable(), blockId.toString());
+            serverLevel.setBlock(glassPos, proxyState, Block.UPDATE_ALL);
+        }
+
+        this.formed = true;
+        setChanged();
+        syncUpdate();
+        player.sendOverlayMessage(Component.literal("Bio-Replicator assembly locked").withStyle(ChatFormatting.GREEN));
+        serverLevel.playSound(null, this.worldPosition, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.7f, 1.3f);
+        BlockPos center = validation.centerBasePos();
+        BioSpliceParticles.send(serverLevel, ParticleTypes.ELECTRIC_SPARK,
+                center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
+                24, 0.9, 1.1, 0.9, 0.04);
+        return InteractionResult.SUCCESS;
+    }
+
+    private void restoreGlassWalls(ServerLevel serverLevel) {
+        Iterator<Map.Entry<BlockPos, String>> it = this.savedGlassBlocks.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<BlockPos, String> entry = it.next();
+            BlockPos pos = entry.getKey();
+            if (!serverLevel.isLoaded(pos)) {
+                continue;
+            }
+            if (serverLevel.getBlockState(pos).is(BioSpliceRegistries.CLONE_VAT_GLASS_PROXY_BLOCK)) {
+                Identifier id = Identifier.tryParse(entry.getValue());
+                Block restored = id != null ? BuiltInRegistries.BLOCK.getValue(id) : BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK;
+                if (restored == Blocks.AIR) {
+                    restored = BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK;
+                }
+                serverLevel.setBlock(pos, restored.defaultBlockState(), Block.UPDATE_ALL);
+            }
+            it.remove();
+        }
+    }
+
+    public void handleAction(ServerPlayer player, CloneVatActionPayload payload) {
+        switch (payload.action()) {
+            case ROTATE_CW -> {
+                this.targetYawDegrees = (this.targetYawDegrees + 45) % 360;
+                setChanged();
+                syncUpdate();
+            }
+            case ROTATE_CCW -> {
+                this.targetYawDegrees = (this.targetYawDegrees + 315) % 360;
+                setChanged();
+                syncUpdate();
+            }
+            case TOGGLE_AUTO_SPIN -> {
+                this.autoSpin = !this.autoSpin;
+                setChanged();
+                syncUpdate();
+            }
+            case TOGGLE_BABY_MODE -> {
+                if (!(this.vatState instanceof CloneVatState.AcceptingInput) || this.lookupInFlight) {
+                    return;
+                }
+                this.babyMode = !this.babyMode;
+                if (!this.babyMode) {
+                    ejectGoldenDandelion(player);
+                }
+                setChanged();
+                syncUpdate();
+            }
+            case LYSE -> triggerLyse(player);
+        }
+    }
+
+    private static String shortSealLabel(CloneVatStructureValidator.Status status) {
+        return switch (status) {
+            case VALID -> "Valid";
+            case MISSING_BASE -> "Base incomplete";
+            case MISSING_GLASS -> "Glass wall incomplete";
+            case INTERIOR_BLOCKED -> "Interior blocked";
+            case MISSING_CAP -> "Roof cap incomplete";
+        };
+    }
+
+    private void triggerLyse(ServerPlayer player) {
+        if (!this.formed || !(this.vatState instanceof CloneVatState.Suspended suspended)) {
+            if (player != null) {
+                sendStatus(player, false, "No suspended clone ready to lyse.", "", "", false);
+            }
+            return;
+        }
+        DnaVialComponent probe = buildDnaComponent(suspended.subject());
+        if (probe == null || !hasReadySampleExtractor(probe)) {
+            if (player != null) {
+                sendStatus(player, false, "Connect a Sample Extractor loaded with Empty Bio-Vials via Perfusion Tubing first.", "", "", false);
+            }
+            if (this.level instanceof ServerLevel sl) {
+                sl.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.7f, 0.9f);
+            }
+            return;
+        }
+        this.vatState = suspended.beginLysis();
+        this.requesterUuid = player != null ? player.getUUID() : null;
+        setChanged();
+        syncUpdate();
+        PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+        if (this.level instanceof ServerLevel sl) {
+            sl.playSound(null, this.worldPosition, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.7f, 1.35f);
+        }
+        if (player != null) {
+            CloneVatState.SubjectProfile subj = suspended.subject();
+            sendStatus(player, true, "Lysing suspended clone...", subj.subjectName(), subj.skinSource(), subj.slim());
+        }
+    }
+
+    private void ejectGoldenDandelion(ServerPlayer player) {
+        ItemStack dandelion = items.get(2);
+        if (dandelion.isEmpty()) {
+            return;
+        }
+        items.set(2, ItemStack.EMPTY);
+        if (player != null) {
+            if (!player.getInventory().add(dandelion) && this.level != null) {
+                Containers.dropItemStack(this.level, player.getX(), player.getY() + 0.5, player.getZ(), dandelion);
+            }
+        } else if (this.level != null) {
+            Containers.dropItemStack(this.level, this.worldPosition.getX() + 0.5,
+                    this.worldPosition.getY() + 1.0, this.worldPosition.getZ() + 0.5, dandelion);
+        }
+    }
+
+    public void serverTick() {
+        if (this.level == null) {
+            return;
+        }
+        long gameTime = this.level.getGameTime();
+        if (!this.formed && !this.savedGlassBlocks.isEmpty() && this.level instanceof ServerLevel sl && gameTime % 20 == 0) {
+            int before = this.savedGlassBlocks.size();
+            restoreGlassWalls(sl);
+            if (this.savedGlassBlocks.size() != before) {
+                setChanged();
+            }
+        }
+        if (gameTime % 60 == 0) {
+            refreshStructure();
+        }
+        switch (this.vatState) {
+            case CloneVatState.Lysing lysing -> {
+                if (!this.formed) {
+                    resetActiveCycleState();
+                    setChanged();
+                    syncUpdate();
+                    PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                    return;
+                }
+                CloneVatState.Lysing next = lysing.advance();
+                this.vatState = next;
+                if (this.level instanceof ServerLevel sl && next.lysisTicks() % 4 == 0) {
+                    BlockPos center = centerBasePos();
+                    double cx = center.getX() + 0.5;
+                    double cy = center.getY() + 1.12 + lysisProgress() * 2.25;
+                    double cz = center.getZ() + 0.5;
+                    BioSpliceParticles.send(sl, new DustParticleOptions(0x22D3EE, 1.1f), cx, cy, cz, 8, 0.42, 0.08, 0.42, 0.03);
+                    BioSpliceParticles.send(sl, ParticleTypes.GLOW, cx, cy, cz, 4, 0.32, 0.12, 0.32, 0.02);
+                    setChanged();
+                    syncUpdate();
+                }
+                if (next.lysisTicks() >= LYSIS_DURATION_TICKS) {
+                    completeLysis(next);
+                }
+                return;
+            }
+            case CloneVatState.Suspended ignored -> {
+                return;
+            }
+            case CloneVatState.AcceptingInput input -> {
+                if (gameTime % 4 == 0) {
+                    for (int n = 0; n < 4; n++) {
+                        ItemStack feed = items.get(3);
+                        if (feed.isEmpty()) {
+                            break;
+                        }
+                        boolean wasWater = CloneVatResources.isWaterBucket(feed);
+                        if (!feedIngredient(feed)) {
+                            break;
+                        }
+                        if (feed.isEmpty()) {
+                            items.set(3, wasWater ? new ItemStack(Items.BUCKET) : ItemStack.EMPTY);
+                            break;
+                        }
+                        if (wasWater) {
+                            break;
+                        }
+                    }
+                }
+                if (gameTime % 20 == 0 && this.vatState instanceof CloneVatState.AcceptingInput latest
+                        && (latest.waterBuckets() < CloneVatResources.REQUIRED_WATER_BUCKETS
+                        || latest.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES)) {
+                    pullConnectedSupplies(latest);
+                }
+                return;
+            }
+            case CloneVatState.Synthesizing synth -> {
+                if (!this.formed) {
+                    return;
+                }
+                int nextTicks = synth.progressTicks() + 1;
+                CloneVatTimeline.Frame frame = CloneVatTimeline.evaluate(nextTicks, synth.totalTicks(), true, false);
+                CloneVatStage nextPhase = frame.stage().isRunning() ? frame.stage() : synth.phase();
+                boolean stageChanged = synth.phase() != nextPhase;
+                CloneVatState.Synthesizing updated = synth.advance(nextTicks, nextPhase);
+                this.vatState = updated;
+
+                if (this.level instanceof ServerLevel sl) {
+                    if (nextTicks % 10 == 0) {
+                        BlockPos center = centerBasePos();
+                        double cx = center.getX() + 0.5;
+                        double cy = center.getY() + 1.1 + frame.printerRingHeight() * 2.4;
+                        double cz = center.getZ() + 0.5;
+                        if (nextPhase == CloneVatStage.FLESH_GROWTH) {
+                            BioSpliceParticles.send(sl, new DustParticleOptions(0xC81E1E, 1.1f), cx, cy, cz, 5, 0.35, 0.2, 0.35, 0.01);
+                        } else if (nextPhase == CloneVatStage.SKIN_SPREAD) {
+                            BioSpliceParticles.send(sl, ParticleTypes.END_ROD, cx, cy, cz, 3, 0.3, 0.25, 0.3, 0.01);
+                        } else {
+                            BioSpliceParticles.send(sl, ParticleTypes.BUBBLE_POP, cx, cy, cz, 3, 0.3, 0.25, 0.3, 0.01);
+                        }
+                    }
+                    if (stageChanged) {
+                        sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 0.45f,
+                                nextPhase == CloneVatStage.SKIN_SPREAD ? 1.4f : 1.0f);
+                        setChanged();
+                        syncUpdate();
+                    } else if (nextTicks % (nextPhase == CloneVatStage.SKIN_SPREAD ? 4 : 10) == 0) {
+                        setChanged();
+                        syncUpdate();
+                    }
+                }
+
+                if (nextTicks >= updated.totalTicks()) {
+                    completeSynthesis(updated);
+                }
+            }
+        }
+    }
+
+    private void pullConnectedSupplies(CloneVatState.AcceptingInput input) {
+        if (this.level == null) {
+            return;
+        }
+        BlockPos center = centerBasePos();
+        Set<BlockPos> visited = new HashSet<>();
+        Set<BlockPos> seeds = new HashSet<>();
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        int radius = CloneVatStructureValidator.BASE_RADIUS;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                BlockPos base = center.offset(dx, 0, dz);
+                visited.add(base);
+                seeds.add(base);
+                queue.add(base);
+                BlockPos cap = center.offset(dx, CloneVatStructureValidator.CYLINDER_HEIGHT + 1, dz);
+                visited.add(cap);
+                seeds.add(cap);
+                queue.add(cap);
+            }
+        }
+        int pipeSteps = 0;
+        while (!queue.isEmpty() && pipeSteps < 128) {
+            BlockPos cur = queue.poll();
+            if (!seeds.contains(cur)) {
+                pipeSteps++;
+            }
+            for (Direction dir : Direction.values()) {
+                if (!PipeNetwork.canTraverse(this.level, cur, dir)) {
+                    continue;
+                }
+                BlockPos next = cur.relative(dir);
+                if (!visited.add(next) || !this.level.isLoaded(next)) {
+                    continue;
+                }
+                if (input.waterBuckets() < CloneVatResources.REQUIRED_WATER_BUCKETS) {
+                    if (this.level.getBlockEntity(next) instanceof PerfusionReservoirBlockEntity reservoir && reservoir.consumeSaline(1)) {
+                        this.vatState = input.withWaterBuckets(input.waterBuckets() + 1);
+                        setChanged();
+                        syncUpdate();
+                        return;
+                    }
+                    if (this.level.getBlockEntity(next) instanceof WaterDeionizerBlockEntity deionizer && deionizer.consumeSaline(1)) {
+                        this.vatState = input.withWaterBuckets(input.waterBuckets() + 1);
+                        setChanged();
+                        syncUpdate();
+                        return;
+                    }
+                    if (this.level.getBlockEntity(next) instanceof BioFluidPumpBlockEntity pump && pump.consumeWater(1)) {
+                        this.vatState = input.withWaterBuckets(input.waterBuckets() + 1);
+                        setChanged();
+                        syncUpdate();
+                        return;
+                    }
+                }
+                if (input.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES) {
+                    if (this.level.getBlockEntity(next) instanceof PerfusionReservoirBlockEntity reservoir && reservoir.consumeBlood(1)) {
+                        this.vatState = input.withBloodSamples(input.bloodSamples() + 1);
+                        setChanged();
+                        syncUpdate();
+                        return;
+                    }
+                }
+                Block b = this.level.getBlockState(next).getBlock();
+                if (b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock
+                        || b instanceof BioFluidPumpBlock || b instanceof WaterDeionizerBlock
+                        || b instanceof PerfusionReservoirBlock) {
+                    queue.add(next);
+                }
+            }
+        }
+    }
+
+    public void handleSynthesizeRequest(ServerPlayer player, CloneVatSynthesizePayload payload) {
+        if (this.level == null) {
+            return;
+        }
+        refreshStructure();
+        if (!this.formed) {
+            sendStatus(player, false, "Right-click this block with an Assembly Hammer to seal the vat.", "", "", false);
+            return;
+        }
+        if (!(this.vatState instanceof CloneVatState.AcceptingInput input) || this.lookupInFlight) {
+            sendStatus(player, false, this.vatState instanceof CloneVatState.Suspended
+                    ? "Lyse the suspended clone before starting another."
+                    : "A cycle is already active in this chamber.", "", "", false);
+            return;
+        }
+        long nowTick = this.level.getGameTime();
+        if (this.lastLookupTick != Long.MIN_VALUE && nowTick - this.lastLookupTick < SYNTHESIZE_COOLDOWN_TICKS) {
+            sendStatus(player, false, "Please wait a second before trying again.", "", "", false);
+            return;
+        }
+        if (input.bones() < CloneVatResources.REQUIRED_BONES) {
+            sendStatus(player, false, "Need more Bones (" + input.bones() + "/" + CloneVatResources.REQUIRED_BONES + ").", "", "", false);
+            return;
+        }
+        if (input.meatUnits() < CloneVatResources.REQUIRED_MEAT_UNITS) {
+            sendStatus(player, false, "Need more Tissue (" + input.meatUnits() + "/" + CloneVatResources.REQUIRED_MEAT_UNITS + ").", "", "", false);
+            return;
+        }
+        if (input.bloodSamples() < CloneVatResources.REQUIRED_BLOOD_SAMPLES) {
+            sendStatus(player, false, "Need more Blood Samples (" + input.bloodSamples() + "/" + CloneVatResources.REQUIRED_BLOOD_SAMPLES + ").", "", "", false);
+            return;
+        }
+        if (input.waterBuckets() < CloneVatResources.REQUIRED_WATER_BUCKETS) {
+            sendStatus(player, false, "Need more Saline (" + (input.waterBuckets() * 1000) + "/" + (CloneVatResources.REQUIRED_WATER_BUCKETS * 1000) + " mL).", "", "", false);
+            return;
+        }
+
+        this.lastLookupTick = nowTick;
+        String cleanSubject = SubjectName.sanitize(payload.subjectName()).wireValue();
+        MinecraftServer server = player.level().getServer();
+        UUID playerId = player.getUUID();
+
+        switch (payload.mode()) {
+            case MOJANG -> {
+                if (!this.uplinkStatus.isValid()) {
+                    sendStatus(player, false, "Online skin lookup needs a Bio-Link Router and a sky-lit Uplink Dish (" + this.uplinkStatus.displayText() + ").", "", "", false);
+                    return;
+                }
+                if (!MojangProfileResolver.isValidUsername(payload.input())) {
+                    sendStatus(player, false, "That doesn't look like a valid Minecraft username.", "", "", false);
+                    return;
+                }
+                this.lookupInFlight = true;
+                long token = ++this.lookupToken;
+                sendStatus(player, true, "Finding player skin...", "", "", false);
+                SkinUplinkService.resolveMojangAsync(server, payload.input(), cleanSubject, outcome -> onSkinResolved(server, playerId, token, outcome));
+            }
+            case URL -> {
+                if (!this.uplinkStatus.isValid()) {
+                    sendStatus(player, false, "Link download needs a Bio-Link Router and a sky-lit Uplink Dish (" + this.uplinkStatus.displayText() + ").", "", "", false);
+                    return;
+                }
+                String normalizedUrl;
+                try {
+                    normalizedUrl = MojangProfileResolver.validateSkinUrl(payload.input());
+                } catch (IllegalArgumentException ex) {
+                    sendStatus(player, false, "Invalid skin link: " + ex.getMessage(), "", "", false);
+                    return;
+                }
+                this.lookupInFlight = true;
+                long token = ++this.lookupToken;
+                sendStatus(player, true, "Checking skin link...", "", "", false);
+                SkinUplinkService.resolveUrlAsync(server, normalizedUrl, cleanSubject, payload.slim(), outcome -> onSkinResolved(server, playerId, token, outcome));
+            }
+            case LOCAL -> {
+                if (payload.pngBytes() == null || payload.pngBytes().length == 0 || payload.pngBytes().length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
+                    sendStatus(player, false, "Pick a valid PNG skin file first.", "", "", false);
+                    return;
+                }
+                this.lookupInFlight = true;
+                long token = ++this.lookupToken;
+                sendStatus(player, true, "Loading skin file...", "", "", false);
+                SkinUplinkService.resolveLocalAsync(server, payload.pngBytes(), cleanSubject, payload.slim(), outcome -> onSkinResolved(server, playerId, token, outcome));
+            }
+        }
+    }
+
+    private void onSkinResolved(MinecraftServer server, UUID playerId, long token, SkinUplinkService.Outcome outcome) {
+        if (token != this.lookupToken) {
+            return;
+        }
+        this.lookupInFlight = false;
+        if (this.isRemoved() || this.level == null || !this.level.isLoaded(this.worldPosition)) {
+            return;
+        }
+        ServerPlayer live = SkinUplinkService.findOnlinePlayer(server, playerId);
+        if (!outcome.isSuccess()) {
+            if (live != null) {
+                sendStatus(live, false, "Could not load skin: " + outcome.errorMessage(), "", "", false);
+            }
+            return;
+        }
+        SkinUplinkService.ResolvedSkin r = outcome.resolved();
+        beginSynthesis(live, r.subjectName(), r.skinSource(), r.slim(), r.overrideName());
+    }
+
+    private void beginSynthesis(ServerPlayer player, String subjectName, String skinSource, boolean slim, boolean overrideName) {
+        if (this.level == null || !this.formed || !(this.vatState instanceof CloneVatState.AcceptingInput input) || !input.hasAllResources()) {
+            return;
+        }
+        boolean lockBaby = false;
+        if (this.babyMode) {
+            ItemStack dandelion = items.get(2);
+            if (dandelion.is(Items.GOLDEN_DANDELION)) {
+                dandelion.shrink(1);
+                if (dandelion.isEmpty()) {
+                    items.set(2, ItemStack.EMPTY);
+                }
+                lockBaby = true;
+            }
+        }
+
+        CloneVatState.SubjectProfile profile = new CloneVatState.SubjectProfile(
+                subjectName, skinSource, slim, overrideName, this.babyMode, lockBaby);
+        this.vatState = input.startSynthesis(profile, BioSpliceConfig.get().cloneVatDurationTicks());
+        this.requesterUuid = player != null ? player.getUUID() : null;
+        setChanged();
+        syncUpdate();
+
+        if (this.level instanceof ServerLevel sl) {
+            sl.playSound(null, this.worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.65f, 1.25f);
+        }
+        if (player != null) {
+            sendStatus(player, true, "Replicating " + subjectName + "...", subjectName, skinSource, slim);
+        }
+    }
+
+    private void completeSynthesis(CloneVatState.Synthesizing synth) {
+        CloneVatState.SubjectProfile subject = synth.subject();
+        UUID notifyId = this.requesterUuid;
+
+        this.vatState = synth.complete();
+        this.requesterUuid = null;
+        setChanged();
+        syncUpdate();
+
+        if (this.level instanceof ServerLevel sl) {
+            sl.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.85f, 1.2f);
+            BlockPos center = centerBasePos();
+            BioSpliceParticles.send(sl, ParticleTypes.GLOW,
+                    center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
+                    18, 0.45, 0.7, 0.45, 0.02);
+            if (notifyId != null && sl.getServer() != null) {
+                ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
+                if (player != null) {
+                    sendStatus(player, true, subject.subjectName() + " suspended in chamber — click Lyse to extract.",
+                            subject.subjectName(), subject.skinSource(), subject.slim());
+                }
+            }
+        }
+    }
+
+    private static DnaVialComponent buildDnaComponent(CloneVatState.SubjectProfile subject) {
+        if (subject.skinSource().isEmpty()) {
+            return null;
+        }
+        DnaLifeStage lifeStage = subject.babyMode()
+                ? (subject.babyLocked() ? DnaLifeStage.BABY_LOCKED : DnaLifeStage.BABY)
+                : DnaLifeStage.HUMAN;
+        return DnaVialComponent.externalPlayer(
+                subject.subjectName().isEmpty() ? "Clone" : subject.subjectName(),
+                subject.skinSource(),
+                subject.slim(),
+                subject.overrideName(),
+                lifeStage
+        );
+    }
+
+    private void completeLysis(CloneVatState.Lysing lysing) {
+        UUID notifyId = this.requesterUuid;
+        CloneVatState.SubjectProfile subject = lysing.subject();
+        String label = subject.subjectName().isEmpty() ? "clone" : subject.subjectName();
+        DnaVialComponent component = buildDnaComponent(subject);
+        int needed = lysing.remainingLysateVials();
+
+        LysisTransferResult result = component == null
+                ? new LysisTransferResult.Blocked("Clone genetic data missing.")
+                : transferLysateToSampleExtractor(component, needed);
+
+        switch (result) {
+            case LysisTransferResult.Complete(int filled) -> {
+                this.vatState = lysing.finish();
+                this.requesterUuid = null;
+                setChanged();
+                syncUpdate();
+                PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                notifyLysisOutcome(notifyId, true,
+                        "Lysed " + label + " — filled " + filled + "x DNA Vials in Sample Extractor.",
+                        SoundEvents.BREWING_STAND_BREW, 1.4f, true);
+            }
+            case LysisTransferResult.Partial(int filled, int remaining) -> {
+                this.vatState = lysing.revertWithRemaining(remaining);
+                this.requesterUuid = null;
+                setChanged();
+                syncUpdate();
+                PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                notifyLysisOutcome(notifyId, true,
+                        "Filled " + filled + "x DNA Vials — " + remaining + "x lysate remaining. Load more Empty Bio-Vials and Lyse again.",
+                        SoundEvents.BREWING_STAND_BREW, 1.15f, false);
+            }
+            case LysisTransferResult.Blocked(String reason) -> {
+                this.vatState = lysing.revertWithRemaining(needed);
+                this.requesterUuid = null;
+                setChanged();
+                syncUpdate();
+                PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                notifyLysisOutcome(notifyId, false, reason, SoundEvents.VILLAGER_NO, 0.9f, false);
+            }
+        }
+    }
+
+    private void resetActiveCycleState() {
+        this.vatState = CloneVatState.AcceptingInput.EMPTY;
+        this.requesterUuid = null;
+    }
+
+    private void notifyLysisOutcome(UUID notifyId, boolean success, String msg, net.minecraft.sounds.SoundEvent sound, float pitch, boolean emitEndRod) {
+        if (this.level instanceof ServerLevel sl) {
+            sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, 0.85f, pitch);
+            if (emitEndRod) {
+                BlockPos center = centerBasePos();
+                BioSpliceParticles.send(sl, ParticleTypes.END_ROD,
+                        center.getX() + 0.5, center.getY() + 2.6, center.getZ() + 0.5,
+                        14, 0.4, 0.35, 0.4, 0.02);
+            }
+            if (notifyId != null && sl.getServer() != null) {
+                ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
+                if (player != null) {
+                    sendStatus(player, success, msg, "", "", false);
+                }
+            }
+        }
+    }
+
+    private boolean hasReadySampleExtractor(DnaVialComponent component) {
+        return findReadySampleExtractorPath(component) != null;
+    }
+
+    private LysisTransferResult transferLysateToSampleExtractor(DnaVialComponent component, int maxVials) {
+        if (this.level == null) {
+            return new LysisTransferResult.Blocked("Chamber level unavailable.");
+        }
+        int totalFilled = 0;
+        int remaining = maxVials;
+        while (remaining > 0) {
+            List<BlockPos> path = findReadySampleExtractorPath(component);
+            if (path == null || path.isEmpty()) {
+                break;
+            }
+            BlockPos extractorPos = path.get(path.size() - 1);
+            if (!(this.level.getBlockEntity(extractorPos) instanceof SampleExtractorBlockEntity extractor)) {
+                break;
+            }
+            int filled = extractor.receiveLysate(component, remaining);
+            if (filled <= 0) {
+                break;
+            }
+            totalFilled += filled;
+            remaining -= filled;
+            if (this.level instanceof ServerLevel sl) {
+                BioSpliceParticles.send(sl, new DustParticleOptions(0x22D3EE, 1.15f),
+                        extractorPos.getX() + 0.5, extractorPos.getY() + 0.85, extractorPos.getZ() + 0.5,
+                        12, 0.25, 0.2, 0.25, 0.02);
+            }
+        }
+        if (totalFilled <= 0) {
+            return new LysisTransferResult.Blocked("Connect a Sample Extractor loaded with Empty Bio-Vials via Perfusion Tubing.");
+        }
+        if (remaining > 0) {
+            return new LysisTransferResult.Partial(totalFilled, remaining);
+        }
+        return new LysisTransferResult.Complete(totalFilled);
+    }
+
+    private List<BlockPos> findReadySampleExtractorPath(DnaVialComponent component) {
+        if (this.level == null) {
+            return null;
+        }
+        BlockPos center = centerBasePos();
+        Set<BlockPos> visited = new HashSet<>();
+        Set<BlockPos> seeds = new HashSet<>();
+        Map<BlockPos, BlockPos> parent = new HashMap<>();
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        int radius = CloneVatStructureValidator.BASE_RADIUS;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                BlockPos base = center.offset(dx, 0, dz);
+                visited.add(base);
+                seeds.add(base);
+                queue.add(base);
+            }
+        }
+        int pipeSteps = 0;
+        while (!queue.isEmpty() && pipeSteps < 128) {
+            BlockPos cur = queue.poll();
+            if (!seeds.contains(cur)) {
+                pipeSteps++;
+            }
+            for (Direction dir : Direction.values()) {
+                BlockPos next = cur.relative(dir);
+                if (!visited.add(next) || !this.level.isLoaded(next)) {
+                    continue;
+                }
+                if (this.level.getBlockEntity(next) instanceof SampleExtractorBlockEntity extractor
+                        && extractor.canReceiveLysate(component)) {
+                    parent.put(next, cur);
+                    return reconstructPipePath(next, parent, seeds);
+                }
+                Block b = this.level.getBlockState(next).getBlock();
+                if (b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock) {
+                    parent.put(next, cur);
+                    queue.add(next);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<BlockPos> reconstructPipePath(BlockPos target, Map<BlockPos, BlockPos> parent, Set<BlockPos> seeds) {
+        List<BlockPos> reversed = new ArrayList<>();
+        BlockPos cur = target;
+        while (cur != null && !seeds.contains(cur)) {
+            reversed.add(cur);
+            cur = parent.get(cur);
+        }
+        List<BlockPos> path = new ArrayList<>(reversed.size());
+        for (int i = reversed.size() - 1; i >= 0; i--) {
+            path.add(reversed.get(i));
+        }
+        return path;
+    }
+
+    private void sendStatus(ServerPlayer player, boolean success, String message, String resolvedName, String resolvedSkinSource, boolean resolvedSlim) {
+        ServerPlayNetworking.send(player, new GlobalBioLinkStatusPayload(
+                this.worldPosition, success, message, resolvedName, resolvedSkinSource, resolvedSlim));
+    }
+
+    @Override
+    protected double stillValidDistanceSq() {
+        return 256.0;
+    }
+
+    @Override
+    public Component getDisplayName() {
+        return Component.literal("Bio-Replicator");
+    }
+
+    @Override
+    public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
+        return new CloneVatMenu(containerId, playerInventory, this, this.data);
+    }
+
+    @Override
+    protected void beforeDropContents(BlockPos pos, BlockState state) {
+        if (this.level instanceof ServerLevel sl) {
+            if (this.formed || !this.savedGlassBlocks.isEmpty()) {
+                restoreGlassWalls(sl);
+                this.formed = false;
+            }
+            AssemblyLockManager.unlock(sl, pos);
+        }
+        if (this.level != null && this.vatState instanceof CloneVatState.Synthesizing) {
+            this.vatState = CloneVatState.AcceptingInput.EMPTY;
+        }
+    }
+
+    @Override
+    protected void saveMachineData(ValueOutput output) {
+        CloneVatState.SubjectProfile subj = vatState.activeSubject();
+        output.putInt("bones", bones());
+        output.putInt("meat_units", meatUnits());
+        output.putInt("blood_samples", bloodSamples());
+        output.putInt("water_buckets", waterBuckets());
+        output.putBoolean("formed", formed);
+        output.putString("structure_status_name", structureStatus.name());
+        output.putInt("glass_tint", glassTintRgb);
+        output.putInt("stage", stage().id());
+        output.putInt("progress_ticks", progressTicks());
+        output.putInt("total_ticks", totalTicks());
+        output.putInt("lysis_ticks", lysisTicks());
+        output.putInt("remaining_lysate_vials", vatState.remainingLysateVials());
+        output.putBoolean("baby_mode", babyMode);
+        output.putBoolean("auto_spin", autoSpin);
+        output.putInt("target_yaw", targetYawDegrees);
+        output.putString("active_subject", subj.subjectName());
+        output.putString("active_skin", subj.skinSource());
+        output.putBoolean("active_slim", subj.slim());
+        output.putBoolean("active_override", subj.overrideName());
+        output.putBoolean("active_baby_mode", subj.babyMode());
+        output.putBoolean("active_baby_locked", subj.babyLocked());
+        output.putString("requester_uuid", requesterUuid != null ? requesterUuid.toString() : "");
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<BlockPos, String> entry : savedGlassBlocks.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append(';');
+            }
+            BlockPos p = entry.getKey();
+            sb.append(p.getX()).append(',').append(p.getY()).append(',').append(p.getZ()).append('=').append(entry.getValue());
+        }
+        output.putString("saved_glass_blocks", sb.toString());
+    }
+
+    @Override
+    protected void loadMachineData(ValueInput input) {
+        int loadedBones = input.getIntOr("bones", 0);
+        int loadedMeat = input.getIntOr("meat_units", 0);
+        int loadedBlood = input.getIntOr("blood_samples", 0);
+        int loadedWater = input.getIntOr("water_buckets", 0);
+        formed = input.getBooleanOr("formed", false);
+        String statusName = input.getStringOr("structure_status_name", "");
+        if (!statusName.isEmpty()) {
+            CloneVatStructureValidator.Status parsed = CloneVatStructureValidator.Status.MISSING_BASE;
+            for (CloneVatStructureValidator.Status s : CloneVatStructureValidator.Status.values()) {
+                if (s.name().equals(statusName)) {
+                    parsed = s;
+                    break;
+                }
+            }
+            structureStatus = parsed;
+        } else {
+            int statusOrd = input.getIntOr("structure_status", 0);
+            CloneVatStructureValidator.Status[] values = CloneVatStructureValidator.Status.values();
+            structureStatus = (statusOrd >= 0 && statusOrd < values.length) ? values[statusOrd] : CloneVatStructureValidator.Status.MISSING_BASE;
+        }
+        glassTintRgb = input.getIntOr("glass_tint", 0x38BDF8) & 0xFFFFFF;
+        CloneVatStage loadedStage = CloneVatStage.fromId(input.getIntOr("stage", 0));
+        int loadedProgress = Math.max(0, input.getIntOr("progress_ticks", 0));
+        int loadedTotal = Math.max(20, input.getIntOr("total_ticks", CloneVatResources.DEFAULT_DURATION_TICKS));
+        int loadedLysis = Math.max(0, Math.min(LYSIS_DURATION_TICKS, input.getIntOr("lysis_ticks", 0)));
+        int loadedRemaining = Math.max(0, Math.min(CloneVatResources.OUTPUT_VIAL_COUNT,
+                input.getIntOr("remaining_lysate_vials", loadedStage == CloneVatStage.COMPLETE ? CloneVatResources.OUTPUT_VIAL_COUNT : 0)));
+        babyMode = input.getBooleanOr("baby_mode", false);
+        autoSpin = input.getBooleanOr("auto_spin", false);
+        targetYawDegrees = Math.floorMod(input.getIntOr("target_yaw", 0), 360);
+        CloneVatState.SubjectProfile loadedProfile = new CloneVatState.SubjectProfile(
+                input.getStringOr("active_subject", ""),
+                input.getStringOr("active_skin", ""),
+                input.getBooleanOr("active_slim", false),
+                input.getBooleanOr("active_override", false),
+                input.getBooleanOr("active_baby_mode", false),
+                input.getBooleanOr("active_baby_locked", false)
+        );
+        this.vatState = CloneVatState.restore(
+                loadedStage,
+                loadedBones,
+                loadedMeat,
+                loadedBlood,
+                loadedWater,
+                loadedProgress,
+                loadedTotal,
+                loadedLysis,
+                loadedRemaining,
+                loadedProfile
+        );
+        String rawRequester = input.getStringOr("requester_uuid", "");
+        if (!rawRequester.isEmpty()) {
+            try {
+                requesterUuid = UUID.fromString(rawRequester);
+            } catch (IllegalArgumentException ignored) {
+                requesterUuid = null;
+            }
+        } else {
+            requesterUuid = null;
+        }
+        savedGlassBlocks.clear();
+        String rawGlass = input.getStringOr("saved_glass_blocks", "");
+        if (!rawGlass.isEmpty()) {
+            for (String token : rawGlass.split(";")) {
+                int eq = token.indexOf('=');
+                if (eq <= 0 || eq >= token.length() - 1) {
+                    continue;
+                }
+                String[] coords = token.substring(0, eq).split(",");
+                if (coords.length != 3) {
+                    continue;
+                }
+                try {
+                    BlockPos p = new BlockPos(Integer.parseInt(coords[0]), Integer.parseInt(coords[1]), Integer.parseInt(coords[2]));
+                    savedGlassBlocks.put(p, token.substring(eq + 1));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+    }
+
+    @Override
+    public int[] getSlotsForFace(Direction side) {
+        return side == Direction.DOWN ? OUTPUT_SLOTS : INPUT_SLOTS;
+    }
+
+    @Override
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+        return false;
+    }
+
+    @Override
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+        return index == 1 || (index == 3 && stack.is(Items.BUCKET));
+    }
+}

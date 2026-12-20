@@ -94,12 +94,18 @@ public class LabMonitorScreen extends Screen {
         String mode = monitor != null ? monitor.mode() : "NONE";
         String status = monitor != null ? monitor.statusLine() : "OFFLINE";
 
-        g.text(font, "Lab Console Monitor", panelX + 12, panelY + 8, 0xFF67E8F9);
+        String title = "Lab Console Monitor";
+        g.text(font, title, panelX + 12, panelY + 8, 0xFF67E8F9);
         int badgeColor = monitor != null && monitor.isPodRunning() ? 0xFF38BDF8 : 0xFF4ADE80;
-        String badge = fitText(status, 110);
+        int maxBadgeW = Math.max(80, panelW - 32 - font.width(title));
+        String badge = fitText(status, maxBadgeW);
         g.text(font, badge, panelX + panelW - 12 - font.width(badge), panelY + 8, badgeColor);
 
-        if ("POD".equals(mode) && monitor != null) {
+        if ("ARM".equals(mode) && monitor != null) {
+            renderRigTelemetryBody(g, monitor, "Robotic Restraint Arm");
+        } else if ("HELMET".equals(mode) && monitor != null) {
+            renderRigTelemetryBody(g, monitor, "Neural Stasis Helmet");
+        } else if ("POD".equals(mode) && monitor != null) {
             renderPodBody(g, monitor, mouseX, mouseY);
         } else if ("ANALYZER".equals(mode) && monitor != null) {
             renderAnalyzerBody(g, monitor);
@@ -113,23 +119,59 @@ public class LabMonitorScreen extends Screen {
         if (!feedbackMessage.isEmpty()) {
             g.centeredText(font, feedbackMessage, panelX + panelW / 2, footerLineY - 10, 0xFFF87171);
         }
-        if (cameras.isEmpty()) {
-            g.text(font, "No Lab Cameras in range (16 blocks)", panelX + 12, panelY + panelH - 23, 0xFF64748B);
+        if (cameras.isEmpty() && monitor != null && monitor.linkMode().supportsAssemblyCameras()) {
+            g.text(font, "No Lab Cameras attached", panelX + 12, panelY + panelH - 23, 0xFF64748B);
         }
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 
+    private void renderRigTelemetryBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor, String title) {
+        int cardX = panelX + 16;
+        int cardY = panelY + 28;
+        int cardW = panelW - 32;
+        int cardH = cameras.size() > 4 ? 118 : 128;
+        dev.biosplice.morph.LabMonitorTelemetry.TrafficLight light = monitor.trafficLight();
+        int accent = light.argb();
+        g.fill(cardX, cardY, cardX + cardW, cardY + cardH, 0xCC0A1828);
+        g.outline(cardX, cardY, cardW, cardH, accent);
+
+        g.text(font, title, cardX + 12, cardY + 10, 0xFF67E8F9);
+
+        int lx = cardX + 14;
+        int ly = cardY + 28;
+        g.fill(lx, ly, lx + 24, ly + 66, 0xFF0F172A);
+        g.outline(lx, ly, 24, 66, 0xFF334155);
+        g.fill(lx + 4, ly + 4, lx + 20, ly + 20, light == dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.RED ? 0xFFEF4444 : 0xFF3F1D1D);
+        g.fill(lx + 4, ly + 25, lx + 20, ly + 41, light == dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.YELLOW ? 0xFFFACC15 : 0xFF3F3515);
+        g.fill(lx + 4, ly + 46, lx + 20, ly + 62, light == dev.biosplice.morph.LabMonitorTelemetry.TrafficLight.GREEN ? 0xFF22C55E : 0xFF143522);
+
+        int tx = lx + 34;
+        int tw = cardW - 58;
+        g.text(font, monitor.statusLine(), tx, ly + 2, accent);
+        var wrapped = font.split(net.minecraft.network.chat.Component.literal(monitor.detailLine()), tw);
+        for (int i = 0; i < Math.min(3, wrapped.size()); i++) {
+            g.text(font, wrapped.get(i), tx, ly + 18 + i * 11, 0xFFE2E8F0);
+        }
+        if (!monitor.subDetailLine().isEmpty()) {
+            g.text(font, fitText(monitor.subDetailLine(), tw), tx, ly + 54, 0xFF94A3B8);
+        }
+        drawProgressBar(g, cardX + 14, cardY + cardH - 18, cardW - 28, 8, monitor.primaryPercent(), accent);
+    }
+
     private void renderPodBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor, int mouseX, int mouseY) {
+        boolean running = monitor.isPodRunning();
         int cardTop = panelY + 24;
-        int cardH = cameras.size() > 4 ? 128 : 138;
+        int footerLineY = cameras.size() > 4 ? panelY + panelH - 46 : panelY + panelH - 36;
+        int availH = footerLineY - cardTop - 6;
+        int stripH = running ? 44 : 0;
+        int cardH = running ? Math.max(82, availH - stripH - 5) : Math.max(108, availH);
         int sideW = (panelW - 88) / 2;
         int leftX = panelX + 12;
         int rightX = panelX + panelW - 12 - sideW;
         int midX = leftX + sideW + 6;
         int midW = rightX - midX - 6;
 
-        boolean running = monitor.isPodRunning();
         g.fill(leftX, cardTop, leftX + sideW, cardTop + cardH, running ? 0xCC0D2840 : 0xCC0B1E30);
         g.outline(leftX, cardTop, sideW, cardH, running ? 0xFF38BDF8 : 0xFF1E3A5F);
 
@@ -144,45 +186,64 @@ public class LabMonitorScreen extends Screen {
         DnaVialComponent dstDna = buildPreviewVial(monitor.targetMobId(), monitor.targetVariant(), monitor.targetIsBaby());
 
         int entityTop = cardTop + 16;
-        int entityBottom = running ? cardTop + 74 : cardTop + cardH - 22;
+        int entityBottom = cardTop + cardH - 18;
 
         DnaVialComponent leftDisplayDna = srcDna;
         if (running && dstDna != null && monitor.torsoPercent() >= 55) {
             leftDisplayDna = dstDna;
         }
         renderPreviewEntity(g, leftDisplayDna, leftX + 6, entityTop, leftX + sideW - 6, entityBottom, mouseX, mouseY);
-        renderPreviewEntity(g, dstDna, rightX + 6, cardTop + 16, rightX + sideW - 6, cardTop + cardH - 22, mouseX, mouseY);
+        renderPreviewEntity(g, dstDna, rightX + 6, entityTop, rightX + sideW - 6, entityBottom, mouseX, mouseY);
 
-        if (running) {
-            TransformStage stage = parseStage(monitor.stageName());
-            String stageText = "STAGE: " + stage.name();
-            g.centeredText(font, fitText(stageText, sideW - 8), leftX + sideW / 2, entityBottom + 2, 0xFF67E8F9);
-            int barX = leftX + 8;
-            int barW = sideW - 16;
-            int barY = entityBottom + 13;
-            drawMiniStageBar(g, "Scale", monitor.scalePercent(), barX, barY, barW, stage == TransformStage.SCALE);
-            drawMiniStageBar(g, "Limbs", monitor.limbsPercent(), barX, barY + 11, barW, stage == TransformStage.LIMBS);
-            drawMiniStageBar(g, "Torso", monitor.torsoPercent(), barX, barY + 22, barW, stage == TransformStage.TORSO);
-            drawMiniStageBar(g, "Head", monitor.headPercent(), barX, barY + 33, barW, stage == TransformStage.HEAD);
-        } else {
-            g.centeredText(font, fitText(monitor.leftLabel(), sideW - 10), leftX + sideW / 2, cardTop + cardH - 15, 0xFFFDE047);
-        }
-
-        g.centeredText(font, fitText(monitor.rightLabel(), sideW - 10), rightX + sideW / 2, cardTop + cardH - 15, 0xFF4ADE80);
+        g.centeredText(font, fitText(monitor.leftLabel(), sideW - 10), leftX + sideW / 2, cardTop + cardH - 13, running ? 0xFFE0F2FE : 0xFFFDE047);
+        g.centeredText(font, fitText(monitor.rightLabel(), sideW - 10), rightX + sideW / 2, cardTop + cardH - 13, 0xFF4ADE80);
 
         int centerX = midX + midW / 2;
-        g.centeredText(font, "->", centerX, cardTop + 34, 0xFF22D3EE);
         int overall = monitor.primaryPercent();
-        g.centeredText(font, overall + "%", centerX, cardTop + 48, 0xFFFFFFFF);
-        drawProgressBar(g, midX + 2, cardTop + 60, midW - 4, 7, overall, 0xFF22D3EE);
-
-        g.centeredText(font, "Purity", centerX, cardTop + 76, 0xFF94A3B8);
         int purity = monitor.secondaryPercent();
         int purityCol = purity >= 90 ? 0xFF4ADE80 : (purity >= 60 ? 0xFFFACC15 : 0xFFF87171);
-        g.centeredText(font, purity + "%", centerX, cardTop + 86, purityCol);
 
-        g.centeredText(font, "Fluid", centerX, cardTop + 102, 0xFF94A3B8);
-        drawProgressBar(g, midX + 2, cardTop + 113, midW - 4, 6, monitor.fluidPercent(), 0xFF06B6D4);
+        int topSlotY = cardTop + 10;
+        g.centeredText(font, "->", centerX, topSlotY, 0xFF22D3EE);
+        g.centeredText(font, overall + "%", centerX, topSlotY + 12, 0xFFFFFFFF);
+        drawProgressBar(g, midX + 2, topSlotY + 23, midW - 4, 6, overall, 0xFF22D3EE);
+
+        int purityY = cardTop + cardH / 2 + 2;
+        g.centeredText(font, "Purity " + purity + "%", centerX, purityY, purityCol);
+
+        int fluidY = cardTop + cardH - 22;
+        g.centeredText(font, "Fluid", centerX, fluidY, 0xFF94A3B8);
+        drawProgressBar(g, midX + 2, fluidY + 10, midW - 4, 5, monitor.fluidPercent(), 0xFF06B6D4);
+
+        if (running) {
+            int stripX = leftX;
+            int stripY = cardTop + cardH + 5;
+            int stripW = panelW - 24;
+            g.fill(stripX, stripY, stripX + stripW, stripY + stripH, 0xCC091828);
+            g.outline(stripX, stripY, stripW, stripH, 0xFF155E75);
+
+            TransformStage stage = parseStage(monitor.stageName());
+            String targetPath = monitor.targetMobId() != null && monitor.targetMobId().contains(":")
+                    ? monitor.targetMobId().substring(monitor.targetMobId().indexOf(':') + 1)
+                    : (monitor.targetMobId() == null ? "" : monitor.targetMobId());
+            String stageTitle = (stage == TransformStage.HEAD && dev.biosplice.morph.MorphProportionMath.isFusedBodySpecies(targetPath))
+                    ? "Fusing Cranium"
+                    : stage.displayLabel();
+            g.text(font, fitText("Phase: " + stageTitle, stripW - 48), stripX + 8, stripY + 5, 0xFF67E8F9);
+            String pctText = overall + "%";
+            g.text(font, pctText, stripX + stripW - 8 - font.width(pctText), stripY + 5, 0xFFE0F2FE);
+
+            int colGap = 12;
+            int colW = (stripW - 16 - colGap) / 2;
+            int col1X = stripX + 8;
+            int col2X = col1X + colW + colGap;
+            int row1Y = stripY + 18;
+            int row2Y = stripY + 30;
+            drawMiniStageBar(g, "Scale", monitor.scalePercent(), col1X, row1Y, colW, stage == TransformStage.SCALE);
+            drawMiniStageBar(g, "Limbs", monitor.limbsPercent(), col2X, row1Y, colW, stage == TransformStage.LIMBS);
+            drawMiniStageBar(g, "Torso", monitor.torsoPercent(), col1X, row2Y, colW, stage == TransformStage.TORSO || stage == TransformStage.BODY_FEATURES);
+            drawMiniStageBar(g, "Head", monitor.headPercent(), col2X, row2Y, colW, stage == TransformStage.HEAD || stage == TransformStage.HEAD_FEATURES);
+        }
     }
 
     private void renderAnalyzerBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor) {
@@ -199,7 +260,7 @@ public class LabMonitorScreen extends Screen {
     }
 
     private void drawMiniStageBar(GuiGraphicsExtractor g, String label, int pct, int x, int y, int w, boolean active) {
-        int labelW = 34;
+        int labelW = 36;
         int col = active ? 0xFF38BDF8 : (pct >= 100 ? 0xFF4ADE80 : 0xFF94A3B8);
         g.text(font, label, x, y, col);
         drawProgressBar(g, x + labelW, y + 2, Math.max(20, w - labelW), 5, pct, active ? 0xFF38BDF8 : 0xFF4ADE80);
@@ -232,9 +293,13 @@ public class LabMonitorScreen extends Screen {
             return;
         }
         int boxH = Math.max(24, y1 - y0);
-        int scale = Math.max(12, Math.min(26, boxH / 3));
+        float bbH = Math.max(0.35f, entity.getBbHeight());
+        float bbW = Math.max(0.35f, entity.getBbWidth());
+        float maxDim = Math.max(bbH, bbW * 1.15f);
+        int scale = Math.round((boxH * 0.56f) / maxDim);
+        scale = Math.max(11, Math.min(34, scale));
         if (dna.isHuman() && dna.isBaby()) {
-            scale = Math.max(10, (int) (scale * 0.7f));
+            scale = Math.max(10, (int) (scale * 0.72f));
         }
         InventoryScreen.extractEntityInInventoryFollowsMouse(
                 g, x0, y0, x1, y1, scale, 0.0625f, (float) mouseX, (float) mouseY, entity
@@ -282,7 +347,9 @@ public class LabMonitorScreen extends Screen {
         if (font.width(text) <= maxW) {
             return text;
         }
-        return font.plainSubstrByWidth(text, Math.max(12, maxW - 4));
+        String ellipsis = "...";
+        int ellW = font.width(ellipsis);
+        return font.plainSubstrByWidth(text, Math.max(12, maxW - ellW)) + ellipsis;
     }
 
     @Override

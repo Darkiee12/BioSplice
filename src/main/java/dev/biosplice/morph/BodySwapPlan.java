@@ -36,7 +36,7 @@ public record BodySwapPlan(
     public UnitInterval tailGrowth() { return features.tail(); }
     public UnitInterval headAppendageGrowth() { return features.headAppendages(); }
 
-    public static final float ABSORB_START_THRESHOLD = 0.08f;
+    public static final float ABSORB_START_THRESHOLD = 0.48f;
 
     public static final BodySwapPlan INTACT = new BodySwapPlan(
             RigAnatomy.STANDARD_BIPED,
@@ -52,14 +52,17 @@ public record BodySwapPlan(
     public sealed interface LimbState permits
             LimbState.PlayerIntact,
             LimbState.Absorbing,
+            LimbState.Absorbed,
             LimbState.Swapping,
             LimbState.Replaced {
 
         PlayerIntact PLAYER_INTACT = new PlayerIntact();
+        Absorbed ABSORBED = new Absorbed();
         Replaced REPLACED = new Replaced();
 
         record PlayerIntact() implements LimbState {}
         record Absorbing(UnitInterval visibleFraction, UnitInterval cuffRetract) implements LimbState {}
+        record Absorbed() implements LimbState {}
         record Swapping(UnitInterval swapFactor, boolean hidePlayerPart) implements LimbState {}
         record Replaced() implements LimbState {}
 
@@ -67,6 +70,7 @@ public record BodySwapPlan(
             return switch (this) {
                 case PlayerIntact p -> false;
                 case Absorbing a -> true;
+                case Absorbed a -> true;
                 case Swapping s -> s.hidePlayerPart();
                 case Replaced r -> true;
             };
@@ -76,9 +80,14 @@ public record BodySwapPlan(
             return this instanceof Absorbing;
         }
 
+        default boolean isAbsorbed() {
+            return this instanceof Absorbed;
+        }
+
         default float absorbVisibleFraction() {
             return switch (this) {
                 case Absorbing a -> a.visibleFraction().value();
+                case Absorbed a -> 0.0f;
                 case PlayerIntact _, Swapping _, Replaced _ -> 1.0f;
             };
         }
@@ -86,13 +95,14 @@ public record BodySwapPlan(
         default float cuffRetractFactor() {
             return switch (this) {
                 case Absorbing a -> a.cuffRetract().value();
+                case Absorbed a -> 0.0f;
                 case PlayerIntact _, Swapping _, Replaced _ -> 1.0f;
             };
         }
 
         default float targetSwapFactor() {
             return switch (this) {
-                case PlayerIntact _, Absorbing _ -> 0.0f;
+                case PlayerIntact _, Absorbing _, Absorbed _ -> 0.0f;
                 case Swapping s -> s.swapFactor().value();
                 case Replaced _ -> 1.0f;
             };
@@ -101,29 +111,44 @@ public record BodySwapPlan(
 
     public sealed interface RegionState permits
             RegionState.PlayerIntact,
+            RegionState.MergingIntoCore,
+            RegionState.Merged,
             RegionState.Swapping,
             RegionState.Replaced {
 
         PlayerIntact PLAYER_INTACT = new PlayerIntact();
+        Merged MERGED = new Merged();
         Replaced REPLACED = new Replaced();
 
         record PlayerIntact() implements RegionState {}
+        record MergingIntoCore(UnitInterval visibleFraction) implements RegionState {}
+        record Merged() implements RegionState {}
         record Swapping(UnitInterval swapFactor, boolean hidePlayerPart) implements RegionState {}
         record Replaced() implements RegionState {}
 
         default boolean hidePlayerPart() {
             return switch (this) {
-                case PlayerIntact p -> false;
+                case PlayerIntact _ -> false;
+                case MergingIntoCore m -> m.visibleFraction().value() <= 0.05f;
+                case Merged _ -> true;
                 case Swapping s -> s.hidePlayerPart();
-                case Replaced r -> true;
+                case Replaced _ -> true;
             };
         }
 
         default float targetSwapFactor() {
             return switch (this) {
-                case PlayerIntact p -> 0.0f;
+                case PlayerIntact _, MergingIntoCore _, Merged _ -> 0.0f;
                 case Swapping s -> s.swapFactor().value();
-                case Replaced r -> 1.0f;
+                case Replaced _ -> 1.0f;
+            };
+        }
+
+        default float mergeScaleFactor() {
+            return switch (this) {
+                case MergingIntoCore m -> m.visibleFraction().value();
+                case Merged _ -> 0.0f;
+                case PlayerIntact _, Swapping _, Replaced _ -> 1.0f;
             };
         }
     }
@@ -162,6 +187,15 @@ public record BodySwapPlan(
             RigAnatomy anatomy,
             StageProgresses progresses
     ) {
+        return evaluate(props, anatomy, progresses, false);
+    }
+
+    public static BodySwapPlan evaluate(
+            MorphProportionMath.TargetProportions props,
+            RigAnatomy anatomy,
+            StageProgresses progresses,
+            boolean fusedBody
+    ) {
         if (anatomy == null || progresses == null) {
             return INTACT;
         }
@@ -177,10 +211,40 @@ public record BodySwapPlan(
 
         LimbState armState = evaluateLimb(anatomy.isArmless(), limbsP, effLimbP, swappableLimbs);
         LimbState legState = evaluateLimb(anatomy.isLegless(), limbsP, effLimbP, swappableLimbs);
-        RegionState torsoState = evaluateRegion(torsoP, safeProps.hasSwappableTorso());
-        RegionState headState = evaluateRegion(headP, safeProps.hasSwappableHead());
+        RegionState torsoState;
+        RegionState headState;
+        if (fusedBody) {
+            if (headP <= 0.02f) {
+                headState = RegionState.PLAYER_INTACT;
+                torsoState = RegionState.PLAYER_INTACT;
+            } else if (headP < 0.50f) {
+                float visible = 1.0f - (headP / 0.50f);
+                headState = new RegionState.MergingIntoCore(UnitInterval.ofClamped(visible));
+                torsoState = RegionState.PLAYER_INTACT;
+            } else {
+                headState = RegionState.MERGED;
+                if (!safeProps.hasSwappableTorso()) {
+                    torsoState = RegionState.PLAYER_INTACT;
+                } else {
+                    float swap = MorphProportionMath.smoothRange(headP, 0.50f, 0.98f);
+                    if (swap <= RenderOpacity.HIDDEN_THRESHOLD) {
+                        torsoState = RegionState.PLAYER_INTACT;
+                    } else if (swap >= RenderOpacity.OPAQUE_THRESHOLD) {
+                        torsoState = RegionState.REPLACED;
+                    } else {
+                        boolean hide = swap >= MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD;
+                        torsoState = new RegionState.Swapping(UnitInterval.ofClamped(swap), hide);
+                    }
+                }
+            }
+        } else {
+            torsoState = evaluateRegion(torsoP, safeProps.hasSwappableTorso());
+            headState = evaluateRegion(headP, safeProps.hasSwappableHead());
+        }
 
-        float headScaleP = MorphProportionMath.headScaleProgress(torsoP, headP, safeProps.hasSwappableTorso());
+        float headScaleP = fusedBody
+                ? 0.0f
+                : MorphProportionMath.headScaleProgress(torsoP, headP, safeProps.hasSwappableTorso());
         float bodyFeatP = progresses.bodyFeatures().value();
         float headFeatP = progresses.headFeatures().value();
         UnitInterval wingG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));
@@ -201,6 +265,9 @@ public record BodySwapPlan(
 
     private static LimbState evaluateLimb(boolean absentInTarget, float rawLimbsP, float effLimbP, boolean swappableLimbs) {
         if (absentInTarget) {
+            if (rawLimbsP >= 0.98f) {
+                return LimbState.ABSORBED;
+            }
             if (rawLimbsP > ABSORB_START_THRESHOLD) {
                 return new LimbState.Absorbing(
                         UnitInterval.ofClamped(MorphProportionMath.limbAbsorbVisibleFrac(rawLimbsP)),

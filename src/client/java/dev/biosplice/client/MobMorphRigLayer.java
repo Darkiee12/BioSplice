@@ -33,6 +33,10 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         return last != null && (System.currentTimeMillis() - last) < windowMs;
     }
 
+    public static void reset() {
+        LAST_PLAYER_RIG_RENDER_MS.clear();
+    }
+
     public MobMorphRigLayer(RenderLayerParent<S, M> parent) {
         super(parent);
     }
@@ -69,6 +73,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         boolean targetBaby = false;
         String targetVariant = "";
         boolean targetIsQuad = false;
+        boolean targetIsLimbless = false;
+        float stabilizeP = 0.0f;
+        dev.biosplice.morph.BodySwapPlan swapPlan = dev.biosplice.morph.BodySwapPlan.INTACT;
         RestraintRigKinematics.ArmRigState rigState = RestraintRigKinematics.ArmRigState.IDLE;
 
         ClientMorphState.PlayerShapeMatch matchedPlayer = ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc);
@@ -78,9 +85,12 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 renderedShape = matchedPlayer.shape();
                 markPlayerRigRendered(matchedPlayer.player().getId());
                 phase = ClientMorphState.phase();
+                swapPlan = ClientMorphState.bodySwapPlan();
+                targetIsLimbless = swapPlan.anatomy().isLimbless();
+                stabilizeP = ClientMorphState.stabilizeProgress();
                 helmetP = ClientMorphState.helmetProgress();
-                wristP = ClientMorphState.wristRestraintProgress();
-                ankleP = ClientMorphState.ankleRestraintProgress();
+                wristP = RestraintRigKinematics.resolveLimbArmExtend(ClientMorphState.wristRestraintProgress(), swapPlan.arms());
+                ankleP = RestraintRigKinematics.resolveLimbArmExtend(ClientMorphState.ankleRestraintProgress(), swapPlan.legs());
                 ticks = ClientMorphState.elapsedTicks();
                 helmetWorldY = ClientMorphState.helmetY();
                 restrained = ClientMorphState.isRestrained();
@@ -125,6 +135,22 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             targetBaby = vis.targetBaby();
             targetVariant = vis.targetVariant();
             targetIsQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
+            String mobTargetPath = vis.targetMobId() != null && vis.targetMobId().contains(":")
+                    ? vis.targetMobId().substring(vis.targetMobId().indexOf(':') + 1)
+                    : (vis.targetMobId() == null ? "" : vis.targetMobId());
+            targetIsLimbless = MorphProportionMath.isLimblessSpecies(mobTargetPath);
+            stabilizeP = vis.stabilizeProgress();
+            if (targetIsLimbless) {
+                dev.biosplice.morph.BodySwapPlan.LimbState mobLimbState = limbsP >= 0.98f
+                        ? dev.biosplice.morph.BodySwapPlan.LimbState.ABSORBED
+                        : (limbsP > dev.biosplice.morph.BodySwapPlan.ABSORB_START_THRESHOLD
+                        ? new dev.biosplice.morph.BodySwapPlan.LimbState.Absorbing(
+                                dev.biosplice.type.UnitInterval.ofClamped(MorphProportionMath.limbAbsorbVisibleFrac(limbsP)),
+                                dev.biosplice.type.UnitInterval.ofClamped(MorphProportionMath.limbAbsorbCuffRetract(limbsP)))
+                        : dev.biosplice.morph.BodySwapPlan.LimbState.PLAYER_INTACT);
+                wristP = RestraintRigKinematics.resolveLimbArmExtend(wristP, mobLimbState);
+                ankleP = RestraintRigKinematics.resolveLimbArmExtend(ankleP, mobLimbState);
+            }
             rigState = vis.rigState();
         }
 
@@ -418,6 +444,18 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         final float finalAnkleP = ankleP;
         final RestraintRigKinematics.ArmRigState finalRig = rigState;
 
+        final boolean finalTargetLimbless = targetIsLimbless;
+        final float finalLimbsP = limbsP;
+        final float finalStabilizeP = stabilizeP;
+        final float finalBodyCenterX = foundBody[0] ? (bodyBounds[0] + bodyBounds[3]) * 0.5f : 0.0f;
+        final float finalBodyCenterY = foundBody[0] ? (bodyBounds[1] + bodyBounds[4]) * 0.5f : (1.50f - bbH * 0.5f);
+        final float finalBodyHalfX = Math.max(0.11f, Math.min(0.42f, bodyWidth * 0.5f + 0.03f));
+        final float finalBodyHalfY = Math.max(0.09f, Math.min(0.32f, bodyHeight * 0.45f + 0.02f));
+        final float finalBodyHalfZ = Math.max(0.09f, Math.min(0.38f, bodyDepth * 0.5f + 0.03f));
+        final int[] finalLiquidPalette = ClientMobTextureCache.resolveTargetPalette(targetMobId, targetBaby, targetVariant, "");
+        final int finalPulseCycle = ticks / 20;
+        final boolean finalPulsesEnabled = dev.biosplice.config.BioSpliceConfig.get().enableLiquidPulses;
+
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(BioSpliceMorphLayer.RIG_TEX), (pose, vc) -> {
             if (finalRig.preScanProgress() > 0.005f && finalRig.preScanProgress() < 0.995f) {
                 float scanHalf = Math.max(1.35f, finalHalfW + 0.95f);
@@ -478,28 +516,15 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 float dropOffset = (1.0f - finalHelmetP) * dropSpan;
                 float top = finalHeadTopY - dropOffset;
                 float bot = top + finalHeadH;
-                float rim = Math.max(0.03f, Math.min(0.055f, finalHeadH * 0.12f));
-                BioSpliceMorphLayer.drawBox(pose, vc, finalHeadX - finalHeadHalfX, top, finalHeadZ - finalHeadHalfZ, finalHeadX + finalHeadHalfX, top + rim, finalHeadZ + finalHeadHalfZ, 0xEE111827);
-                BioSpliceMorphLayer.drawBox(pose, vc, finalHeadX - finalHeadHalfX, bot - rim, finalHeadZ - finalHeadHalfZ, finalHeadX + finalHeadHalfX, bot, finalHeadZ + finalHeadHalfZ, 0xEE111827);
-                BioSpliceMorphLayer.drawBox(pose, vc, finalHeadX - finalHeadHalfX + 0.01f, top + rim, finalHeadZ - finalHeadHalfZ + 0.01f, finalHeadX + finalHeadHalfX - 0.01f, bot - rim, finalHeadZ + finalHeadHalfZ - 0.01f, 0x8822D3EE);
-                float elbowX = finalHeadX * 0.45f;
-                float elbowY = ceilingY + (top - ceilingY) * 0.52f;
-                float elbowZ = finalHeadZ * 0.45f;
-                BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, ceilingY, 0.0f, elbowX, elbowY, elbowZ, 0.042f, 0xCC1E293B);
-                BioSpliceMorphLayer.drawBeam(pose, vc, elbowX, elbowY, elbowZ, finalHeadX, top + 0.02f, finalHeadZ, 0.042f, 0xCC1E293B);
-                if (injecting) {
-                    float t0 = pulsePos;
-                    float t1 = Math.min(1.0f, t0 + 0.14f);
-                    float px0 = t0 < 0.5f ? elbowX * (t0 * 2.0f) : elbowX + (finalHeadX - elbowX) * ((t0 - 0.5f) * 2.0f);
-                    float py0 = t0 < 0.5f ? ceilingY + (elbowY - ceilingY) * (t0 * 2.0f) : elbowY + (top - elbowY) * ((t0 - 0.5f) * 2.0f);
-                    float pz0 = t0 < 0.5f ? elbowZ * (t0 * 2.0f) : elbowZ + (finalHeadZ - elbowZ) * ((t0 - 0.5f) * 2.0f);
-                    float px1 = t1 < 0.5f ? elbowX * (t1 * 2.0f) : elbowX + (finalHeadX - elbowX) * ((t1 - 0.5f) * 2.0f);
-                    float py1 = t1 < 0.5f ? ceilingY + (elbowY - ceilingY) * (t1 * 2.0f) : elbowY + (top - elbowY) * ((t1 - 0.5f) * 2.0f);
-                    float pz1 = t1 < 0.5f ? elbowZ * (t1 * 2.0f) : elbowZ + (finalHeadZ - elbowZ) * ((t1 - 0.5f) * 2.0f);
-                    BioSpliceMorphLayer.drawBeam(pose, vc, px0, py0, pz0, px1, py1, pz1, 0.058f, 0xEE38BDF8);
-                }
+                RestraintBoxRenderer.renderStasisHelmetAssembly(
+                        pose, vc, ceilingY, finalHeadX, top, bot, finalHeadZ,
+                        finalHeadHalfX, finalHeadHalfZ, finalHelmetP,
+                        injecting, finalPulsesEnabled, pulsePos, finalLiquidPalette, finalPulseCycle,
+                        finalRig.pinDepth(), finalRig.retracting()
+                );
             }
 
+            boolean[] usedAnchors = null;
             if (finalWristP > 0.05f || finalAnkleP > 0.05f) {
                 java.util.List<float[]> activeTargets = new java.util.ArrayList<>();
                 if (finalQuadruped) {
@@ -557,7 +582,31 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                     }
                 }
                 float armP = Math.max(finalWristP, finalAnkleP);
-                BioSpliceMorphLayer.renderConnectedArms(mc, finalSubject, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, finalRig, pose, vc);
+                usedAnchors = BioSpliceMorphLayer.renderConnectedArms(mc, finalSubject, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && finalPulsesEnabled, pulsePos, 1.0f, finalLiquidPalette, finalPulseCycle, finalRig, pose, vc);
+            }
+
+            if (finalTargetLimbless) {
+                RestraintRigKinematics.ArmRigState coreRig = RestraintRigKinematics.evaluateLimblessCoreRig(
+                        true, finalLimbsP, finalPhase, finalStabilizeP
+                );
+                if (!(coreRig.phase() instanceof RestraintRigKinematics.RigPhase.Stowed)) {
+                    BioSpliceMorphLayer.renderLimblessTorsoConnectedArm(
+                            mc,
+                            finalSubject,
+                            state.bodyRot,
+                            new float[]{finalBodyCenterX, finalBodyCenterY, finalBodyZ},
+                            new RestraintRigKinematics.BoxDimensions(finalBodyHalfX, finalBodyHalfY, finalBodyHalfZ),
+                            usedAnchors,
+                            coreRig,
+                            injecting && finalPulsesEnabled,
+                            pulsePos,
+                            1.0f,
+                            finalLiquidPalette,
+                            finalPulseCycle,
+                            pose,
+                            vc
+                    );
+                }
             }
         });
     }

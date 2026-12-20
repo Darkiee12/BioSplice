@@ -149,8 +149,25 @@ public final class BioSpliceHudOverlay implements HudElement {
         graphics.fill(barX - 6, barY - 14, barX + barW + 6, barY + 12, 0xAA0F172A);
         graphics.fill(barX, barY, barX + barW, barY + 6, 0xFF1E293B);
         graphics.fill(barX, barY, barX + (int) (barW * overall), barY + 6, 0xFF22D3EE);
+        String stageLabel = stage.displayLabel();
+        if (stage == TransformStage.HEAD && dev.biosplice.morph.MorphProportionMath.isFusedBodySpecies(ClientMorphState.mobPath())) {
+            stageLabel = "Fusing Cranium";
+        } else if (stage == TransformStage.SCALE) {
+            String subjectLabel = ClientMorphState.subjectName() instanceof dev.biosplice.type.SubjectName.Custom(String customName)
+                    ? customName
+                    : (mc.player != null ? mc.player.getName().getString() : "Subject");
+            float targetScaleRatio = 1.0f;
+            if (!ClientMorphState.mobId().isEmpty()) {
+                net.minecraft.resources.Identifier targetId = net.minecraft.resources.Identifier.tryParse(ClientMorphState.mobId());
+                if (targetId != null) {
+                    float rel = dev.biosplice.compat.MobCompatRegistry.resolveTargetScale(targetId, null);
+                    targetScaleRatio = rel * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
+                }
+            }
+            stageLabel = stage.formatDisplayLabel(subjectLabel, targetScaleRatio);
+        }
         String label = BioSpliceConfig.get().showStageLabelInHud
-                ? String.format(Locale.ROOT, "%s  %d%%", stage.displayLabel(), pct)
+                ? String.format(Locale.ROOT, "%s  %d%%", stageLabel, pct)
                 : String.format(Locale.ROOT, "%d%%", pct);
         graphics.centeredText(font, label, w / 2, barY - 11, 0xFFE0F2FE);
     }

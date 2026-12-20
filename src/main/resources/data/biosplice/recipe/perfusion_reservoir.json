@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CPC",
+    "GGG",
+    "CPC"
+  ],
+  "key": {
+    "C": "biosplice:lab_casing",
+    "P": "biosplice:perfusion_tubing",
+    "G": "biosplice:containment_glass_cube"
+  },
+  "result": {
+    "id": "biosplice:perfusion_reservoir",
+    "count": 1
+  }
+}

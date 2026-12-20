@@ -1,6 +1,7 @@
 package dev.biosplice.command;
 
 import dev.biosplice.chimera.ChimeraAttachments;
+import dev.biosplice.morph.MorphInteractionManager;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -28,8 +29,45 @@ public final class BioSpliceCommands {
                                         ))
                                 )
                         )
+                        .then(Commands.literal("stripgear")
+                                .executes(ctx -> stripGearSelf(ctx.getSource()))
+                                .then(Commands.argument("targets", EntityArgument.players())
+                                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                        .executes(ctx -> stripGearTargets(
+                                                ctx.getSource(),
+                                                EntityArgument.getPlayers(ctx, "targets")
+                                        ))
+                                )
+                        )
                 )
         );
+    }
+
+    private static int stripGearSelf(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        int removed = MorphInteractionManager.stripMobGear(source.getLevel(), player);
+        if (removed == 0) {
+            source.sendFailure(Component.literal("You have no attached mob gear to remove."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Removed attached mob gear and returned it to your inventory."), false);
+        return removed;
+    }
+
+    private static int stripGearTargets(CommandSourceStack source, Collection<ServerPlayer> targets) {
+        int clearedPlayers = 0;
+        for (ServerPlayer target : targets) {
+            if (MorphInteractionManager.stripMobGear(source.getLevel(), target) > 0) {
+                clearedPlayers++;
+            }
+        }
+        if (clearedPlayers == 0) {
+            source.sendFailure(Component.literal("No targeted players had attached mob gear."));
+            return 0;
+        }
+        int finalCleared = clearedPlayers;
+        source.sendSuccess(() -> Component.literal("Removed attached mob gear from " + finalCleared + " player(s)."), true);
+        return clearedPlayers;
     }
 
     private static int unfuseSelf(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {

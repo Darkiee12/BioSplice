@@ -3,6 +3,7 @@ package dev.biosplice.assembly;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.biosplice.block.BioFusionControllerBlock;
+import dev.biosplice.block.CloneVatControllerBlock;
 import dev.biosplice.block.ContainmentGlassBlock;
 import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
@@ -266,6 +267,7 @@ public final class AssemblyLockManager {
         return b instanceof TransformationPodBlock
                 || b instanceof BioFusionControllerBlock
                 || b instanceof DnaReconfiguratorBlock
-                || b instanceof DnaAnalyzerBlock;
+                || b instanceof DnaAnalyzerBlock
+                || b instanceof CloneVatControllerBlock;
     }
 }

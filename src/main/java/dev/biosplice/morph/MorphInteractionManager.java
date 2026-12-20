@@ -968,6 +968,41 @@ public final class MorphInteractionManager {
         return false;
     }
 
+    public static int stripMobGear(ServerLevel level, ServerPlayer target) {
+        if (level == null || target == null) {
+            return 0;
+        }
+        UUID id = target.getUUID();
+        int removed = 0;
+        ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
+        if (armor != null && !armor.isEmpty()) {
+            returnItem(level, target, armor);
+            removed++;
+        }
+        ItemStack saddle = EQUIPPED_SADDLES.remove(id);
+        if (saddle != null && !saddle.isEmpty()) {
+            ACTIVE_STEER_TICKS.remove(id);
+            LURE_BOOST_UNTIL.remove(id);
+            ServerPlayNetworking.send(target, MountSteerApplyPayload.INACTIVE);
+            for (Entity passenger : List.copyOf(target.getPassengers())) {
+                passenger.stopRiding();
+            }
+            returnItem(level, target, saddle);
+            removed++;
+        }
+        SimpleContainer bag = SADDLEBAGS.remove(id);
+        if (bag != null && !bag.isEmpty()) {
+            flushSaddlebag(level, target, bag);
+            removed++;
+        }
+        if (removed > 0) {
+            syncShapeEquipment(target);
+            level.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
+            target.sendOverlayMessage(Component.literal("Attached mob gear removed").withStyle(ChatFormatting.YELLOW));
+        }
+        return removed;
+    }
+
     private static boolean isHorseArmor(ItemStack stack) {
         return stack.is(Items.LEATHER_HORSE_ARMOR)
                 || stack.is(Items.COPPER_HORSE_ARMOR)
