@@ -1,30 +1,53 @@
 package dev.biosplice.chimera;
 
 import com.mojang.serialization.Codec;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 
 import java.util.List;
 import java.util.Locale;
 
 public enum ChimeraSlot {
-    HEAD_CREST("head_crest"),
-    BACK_WINGS("back_wings"),
-    TAIL_APPENDAGE("tail_appendage"),
-    LIMB_ACCENT("limb_accent"),
-    AURA_TRAIL("aura_trail");
+    HEAD_CREST(0, "head_crest"),
+    BACK_WINGS(1, "back_wings"),
+    TAIL_APPENDAGE(2, "tail_appendage"),
+    LIMB_ACCENT(3, "limb_accent"),
+    AURA_TRAIL(4, "aura_trail");
 
     public static final Codec<ChimeraSlot> CODEC = Codec.STRING.xmap(
             ChimeraSlot::fromSerializedName,
             ChimeraSlot::serializedName
     );
 
+    public static final StreamCodec<ByteBuf, ChimeraSlot> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(
+            ChimeraSlot::fromWireId,
+            ChimeraSlot::wireId
+    );
+
+    private final int wireId;
     private final String serializedName;
 
-    ChimeraSlot(String serializedName) {
+    ChimeraSlot(int wireId, String serializedName) {
+        this.wireId = wireId;
         this.serializedName = serializedName;
+    }
+
+    public int wireId() {
+        return wireId;
     }
 
     public String serializedName() {
         return serializedName;
+    }
+
+    public static ChimeraSlot fromWireId(int id) {
+        for (ChimeraSlot slot : values()) {
+            if (slot.wireId == id) {
+                return slot;
+            }
+        }
+        return HEAD_CREST;
     }
 
     public static ChimeraSlot fromSerializedName(String raw) {

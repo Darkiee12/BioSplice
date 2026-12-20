@@ -1,6 +1,9 @@
 package dev.biosplice.chimera;
 
 import com.mojang.serialization.Codec;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -9,25 +12,45 @@ import net.minecraft.world.entity.player.Player;
 import java.util.Locale;
 
 public enum ChimeraArchetype {
-    QUADRUPED("quadruped"),
-    BIPED("biped"),
-    FLYING("flying"),
-    AQUATIC("aquatic"),
-    ARTHROPOD("arthropod");
+    QUADRUPED(0, "quadruped"),
+    BIPED(1, "biped"),
+    FLYING(2, "flying"),
+    AQUATIC(3, "aquatic"),
+    ARTHROPOD(4, "arthropod");
 
     public static final Codec<ChimeraArchetype> CODEC = Codec.STRING.xmap(
             ChimeraArchetype::fromSerializedName,
             ChimeraArchetype::serializedName
     );
 
+    public static final StreamCodec<ByteBuf, ChimeraArchetype> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(
+            ChimeraArchetype::fromWireId,
+            ChimeraArchetype::wireId
+    );
+
+    private final int wireId;
     private final String serializedName;
 
-    ChimeraArchetype(String serializedName) {
+    ChimeraArchetype(int wireId, String serializedName) {
+        this.wireId = wireId;
         this.serializedName = serializedName;
+    }
+
+    public int wireId() {
+        return wireId;
     }
 
     public String serializedName() {
         return serializedName;
+    }
+
+    public static ChimeraArchetype fromWireId(int id) {
+        for (ChimeraArchetype value : values()) {
+            if (value.wireId == id) {
+                return value;
+            }
+        }
+        return QUADRUPED;
     }
 
     public static ChimeraArchetype fromSerializedName(String raw) {

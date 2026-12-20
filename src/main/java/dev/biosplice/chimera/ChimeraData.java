@@ -59,24 +59,16 @@ public record ChimeraData(
         public ChimeraData decode(ByteBuf buf) {
             String mobId = ByteBufCodecs.STRING_UTF8.decode(buf);
             String displayName = ByteBufCodecs.STRING_UTF8.decode(buf);
-            int archOrd = ByteBufCodecs.VAR_INT.decode(buf);
-            ChimeraArchetype[] archValues = ChimeraArchetype.values();
-            ChimeraArchetype arch = (archOrd >= 0 && archOrd < archValues.length)
-                    ? archValues[archOrd]
-                    : ChimeraArchetype.QUADRUPED;
+            ChimeraArchetype arch = ChimeraArchetype.STREAM_CODEC.decode(buf);
             RgbColor primary = RgbColor.STREAM_CODEC.decode(buf);
             RgbColor secondary = RgbColor.STREAM_CODEC.decode(buf);
             int count = ByteBufCodecs.VAR_INT.decode(buf);
             if (count < 0 || count > MAX_SLOTS) {
                 throw new IllegalArgumentException("Invalid ChimeraSlot count: " + count);
             }
-            ChimeraSlot[] slotValues = ChimeraSlot.values();
             List<ChimeraSlot> slots = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                int slotOrd = ByteBufCodecs.VAR_INT.decode(buf);
-                if (slotOrd >= 0 && slotOrd < slotValues.length) {
-                    slots.add(slotValues[slotOrd]);
-                }
+                slots.add(ChimeraSlot.STREAM_CODEC.decode(buf));
             }
             UnitInterval progress = UnitInterval.STREAM_CODEC.decode(buf);
             return new ChimeraData(mobId, displayName, arch, primary, secondary, slots, progress);
@@ -86,14 +78,14 @@ public record ChimeraData(
         public void encode(ByteBuf buf, ChimeraData value) {
             ByteBufCodecs.STRING_UTF8.encode(buf, value.donorMobId());
             ByteBufCodecs.STRING_UTF8.encode(buf, value.donorDisplayName());
-            ByteBufCodecs.VAR_INT.encode(buf, value.archetype().ordinal());
+            ChimeraArchetype.STREAM_CODEC.encode(buf, value.archetype());
             RgbColor.STREAM_CODEC.encode(buf, value.primaryColor());
             RgbColor.STREAM_CODEC.encode(buf, value.secondaryColor());
             List<ChimeraSlot> slots = value.activeSlots();
             int count = Math.min(MAX_SLOTS, slots.size());
             ByteBufCodecs.VAR_INT.encode(buf, count);
             for (int i = 0; i < count; i++) {
-                ByteBufCodecs.VAR_INT.encode(buf, slots.get(i).ordinal());
+                ChimeraSlot.STREAM_CODEC.encode(buf, slots.get(i));
             }
             UnitInterval.STREAM_CODEC.encode(buf, value.graftProgress());
         }

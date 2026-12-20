@@ -2,15 +2,24 @@ package dev.biosplice.dna;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.biosplice.type.Purity;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+
+import java.util.Objects;
 
 public record SplicedVialComponent(
         DnaVialComponent source,
         DnaVialComponent target,
         long splicedAtTick
 ) {
+    public SplicedVialComponent {
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(target, "target");
+        splicedAtTick = Math.max(0L, splicedAtTick);
+    }
+
     public SplicedVialComponent(DnaVialComponent source, DnaVialComponent target) {
         this(source, target, 0L);
     }
@@ -35,15 +44,8 @@ public record SplicedVialComponent(
     public int combinedPurity(long gameTime) {
         int sP = source.effectivePurity(gameTime);
         int tP = target.effectivePurity(gameTime);
-        int p = Math.min(sP, tP);
-        if (splicedAtTick > 0L && gameTime > splicedAtTick) {
-            long elapsed = gameTime - splicedAtTick;
-            if (elapsed > 6000L) {
-                int decay = (int) ((elapsed - 6000L) / 1200L);
-                p = Math.max(15, p - decay);
-            }
-        }
-        return p;
+        Purity base = Purity.clamped(Math.min(sP, tP));
+        return SampleDecay.apply(base, splicedAtTick, gameTime).value();
     }
 
     public SplicedVialComponent refreshed(long currentGameTime) {

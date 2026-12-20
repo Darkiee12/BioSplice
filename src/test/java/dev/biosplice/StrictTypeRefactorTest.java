@@ -4,8 +4,13 @@ import dev.biosplice.block.BioLinkStatus;
 import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.block.FusionStage;
 import dev.biosplice.block.PodStatus;
+import dev.biosplice.chimera.ChimeraArchetype;
+import dev.biosplice.chimera.ChimeraSlot;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.DnaLifeStage;
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.dna.SampleDecay;
+import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.CopperOxidation;
 import dev.biosplice.morph.MorphPhase;
@@ -21,6 +26,7 @@ import dev.biosplice.type.Purity;
 import dev.biosplice.type.RenderOpacity;
 import dev.biosplice.type.RgbColor;
 import dev.biosplice.type.UnitInterval;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.WeatheringCopper;
 import org.junit.jupiter.api.Test;
 
@@ -386,6 +392,57 @@ class StrictTypeRefactorTest {
 
         assertTrue(milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED));
         assertFalse(milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED));
+    }
+
+    @Test
+    void sampleDecayNeverRaisesLowPurityOrOverflowsOnLargeTicks() {
+        assertEquals(10, SampleDecay.apply(Purity.clamped(10), 100L, 100_000L).value());
+        assertEquals(15, SampleDecay.apply(Purity.clamped(80), 100L, Long.MAX_VALUE).value());
+        assertEquals(80, SampleDecay.apply(Purity.clamped(80), 100L, 6100L).value());
+        assertEquals(79, SampleDecay.apply(Purity.clamped(80), 100L, 7300L).value());
+
+        CompoundTag extra = new CompoundTag();
+        extra.putString(DnaVialComponent.KEY_SKIN_URL, "https://textures.minecraft.net/texture/test");
+        DnaVialComponent blood = new DnaVialComponent(
+                DnaVialComponent.HUMAN_DNA_ID, 5.0, 68, "uuid-1", DnaLifeStage.BABY, 100L, "Alex", extra
+        );
+        DnaVialComponent addedNaN = blood.addPlayerBlood(Double.NaN, 200L);
+        assertEquals(5.0, addedNaN.sampleUnits(), 1e-6);
+        assertTrue(addedNaN.purity() > 0);
+        assertEquals("https://textures.minecraft.net/texture/test", addedNaN.customSkinUrl());
+
+        DnaVialComponent addedInf = blood.addPlayerBlood(Double.POSITIVE_INFINITY, 200L);
+        assertEquals(5.0, addedInf.sampleUnits(), 1e-6);
+
+        DnaVialComponent lowBlood = new DnaVialComponent(
+                DnaVialComponent.HUMAN_DNA_ID, 0.5, 10, "uuid-2", DnaLifeStage.BABY, 100L, "Steve", new CompoundTag()
+        );
+        assertEquals(10, lowBlood.effectivePurity(500_000L));
+
+        SplicedVialComponent spliced = new SplicedVialComponent(lowBlood, lowBlood, 100L);
+        assertEquals(10, spliced.combinedPurity(500_000L));
+        assertEquals(0L, new SplicedVialComponent(lowBlood, lowBlood, -50L).splicedAtTick());
+        assertThrows(NullPointerException.class, () -> new SplicedVialComponent(null, lowBlood, 0L));
+        assertThrows(NullPointerException.class, () -> new SplicedVialComponent(lowBlood, null, 0L));
+    }
+
+    @Test
+    void chimeraEnumWireIdsRoundTripAndFallback() {
+        Set<Integer> archIds = new HashSet<>();
+        for (ChimeraArchetype a : ChimeraArchetype.values()) {
+            assertTrue(archIds.add(a.wireId()));
+            assertEquals(a, ChimeraArchetype.fromWireId(a.wireId()));
+        }
+        assertEquals(ChimeraArchetype.QUADRUPED, ChimeraArchetype.fromWireId(-1));
+        assertEquals(ChimeraArchetype.QUADRUPED, ChimeraArchetype.fromWireId(99));
+
+        Set<Integer> slotIds = new HashSet<>();
+        for (ChimeraSlot s : ChimeraSlot.values()) {
+            assertTrue(slotIds.add(s.wireId()));
+            assertEquals(s, ChimeraSlot.fromWireId(s.wireId()));
+        }
+        assertEquals(ChimeraSlot.HEAD_CREST, ChimeraSlot.fromWireId(-1));
+        assertEquals(ChimeraSlot.HEAD_CREST, ChimeraSlot.fromWireId(99));
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

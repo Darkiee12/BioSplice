@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.type.Purity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -220,15 +221,10 @@ public record DnaVialComponent(
     }
 
     public int effectivePurity(long currentGameTime) {
-        if (!isHuman() || extractedAtTick <= 0L || currentGameTime <= extractedAtTick) {
+        if (!isHuman()) {
             return purity;
         }
-        long elapsed = currentGameTime - extractedAtTick;
-        if (elapsed <= 6000L) {
-            return purity;
-        }
-        int decay = (int) ((elapsed - 6000L) / 1200L);
-        return Math.max(15, purity - decay);
+        return SampleDecay.apply(Purity.clamped(purity), extractedAtTick, currentGameTime).value();
     }
 
     public DnaVialComponent refreshed(long currentGameTime) {
@@ -239,14 +235,14 @@ public record DnaVialComponent(
     }
 
     public DnaVialComponent addPlayerBlood(double addedUnits, long currentGameTime) {
-        double nextUnits = this.sampleUnits + Math.max(0.0, addedUnits);
+        double nextUnits = SampleDecay.addUnits(this.sampleUnits, addedUnits);
         int nextPurity = PurityMath.purityPercent(nextUnits, PLAYER_TARGET_90);
         DnaLifeStage nextStage = computeHumanStage(nextUnits, this.stage);
-        return new DnaVialComponent(HUMAN_DNA_ID, nextUnits, nextPurity, variant, nextStage, currentGameTime, ownerName);
+        return new DnaVialComponent(HUMAN_DNA_ID, nextUnits, nextPurity, variant, nextStage, currentGameTime, ownerName, this.extraData);
     }
 
     public DnaVialComponent addSamples(MobDnaProfile profile, double addedUnits, String newVariant) {
-        double nextUnits = this.sampleUnits + Math.max(0.0, addedUnits);
+        double nextUnits = SampleDecay.addUnits(this.sampleUnits, addedUnits);
         int nextPurity = PurityMath.purityPercent(nextUnits, profile.target90());
         String resolvedVariant = (newVariant != null && !newVariant.isEmpty()) ? newVariant : this.variant;
         DnaLifeStage nextStage = this.stage.isBabyLocked()
@@ -256,7 +252,7 @@ public record DnaVialComponent(
     }
 
     public DnaVialComponent addEntitySamples(LivingEntity entity, double addedUnits, String newVariant, CompoundTag newExtraData) {
-        double nextUnits = this.sampleUnits + Math.max(0.0, addedUnits);
+        double nextUnits = SampleDecay.addUnits(this.sampleUnits, addedUnits);
         double target90 = MobCompatRegistry.resolveTarget90(this.mobId);
         int nextPurity = PurityMath.purityPercent(nextUnits, target90);
         String resolvedVariant = (newVariant != null && !newVariant.isEmpty()) ? newVariant : this.variant;

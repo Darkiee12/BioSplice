@@ -5,6 +5,7 @@ import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseRequestPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -28,6 +29,8 @@ public final class PlayerDisguiseManager {
     private PlayerDisguiseManager() {}
 
     public static void init() {
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> ACTIVE.clear());
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> ACTIVE.remove(handler.player.getUUID()));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer joining = handler.player;
             for (PlayerDisguiseState state : ACTIVE.values()) {
