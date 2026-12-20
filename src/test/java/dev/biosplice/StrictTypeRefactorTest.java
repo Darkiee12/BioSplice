@@ -256,14 +256,23 @@ class StrictTypeRefactorTest {
 
         TransformProgressEngine engine = new TransformProgressEngine();
         BioSpliceConfig cfg = new BioSpliceConfig();
-        for (int i = 0; i < 800 && !engine.isCompleted(); i++) {
+        for (int i = 0; i < 1500 && !engine.isCompleted(); i++) {
             engine.tick(cfg);
             TransformProgress s = engine.state();
             if (s instanceof TransformProgress.InfusingTorso) {
                 assertEquals(1.0f, engine.limbsProgress());
+                assertEquals(0.0f, engine.bodyFeaturesProgress());
+                assertEquals(0.0f, engine.headProgress());
+            } else if (s instanceof TransformProgress.DevelopingBodyFeatures) {
+                assertEquals(1.0f, engine.torsoProgress());
                 assertEquals(0.0f, engine.headProgress());
             } else if (s instanceof TransformProgress.RemappingHead) {
                 assertEquals(1.0f, engine.torsoProgress());
+                assertEquals(1.0f, engine.bodyFeaturesProgress());
+                assertEquals(0.0f, engine.headFeaturesProgress());
+                assertEquals(0.0f, engine.finalizeProgress());
+            } else if (s instanceof TransformProgress.DevelopingHeadFeatures) {
+                assertEquals(1.0f, engine.headProgress());
                 assertEquals(0.0f, engine.finalizeProgress());
             }
         }
@@ -970,6 +979,72 @@ class StrictTypeRefactorTest {
         assertTrue(allay.hasTalent(dev.biosplice.morph.MorphSpeciesTraits.Talent.SLOW_FALL));
         var chicken = dev.biosplice.morph.MorphSpeciesTraits.forSpecies("chicken");
         assertFalse(chicken.hasTalent(dev.biosplice.morph.MorphSpeciesTraits.Talent.PASSIVE_REGEN));
+    }
+
+    @Test
+    void featureDevelopmentStagesRunOrSkipBySpeciesAndRespectConfigSpeed() {
+        BioSpliceConfig cfg = new BioSpliceConfig();
+        cfg.overallSpeedMultiplier = 2.0;
+        cfg.bodyFeaturesStageSpeed = 2.0;
+        cfg.headFeaturesStageSpeed = 2.0;
+
+        TransformProgressEngine full = new TransformProgressEngine(true, true);
+        boolean sawBodyFeatures = false;
+        boolean sawHeadFeatures = false;
+        for (int i = 0; i < 800 && !full.isCompleted(); i++) {
+            full.tick(cfg);
+            if (full.stage() == TransformStage.BODY_FEATURES) {
+                sawBodyFeatures = true;
+            }
+            if (full.stage() == TransformStage.HEAD_FEATURES) {
+                sawHeadFeatures = true;
+            }
+        }
+        assertTrue(full.isCompleted());
+        assertTrue(sawBodyFeatures);
+        assertTrue(sawHeadFeatures);
+
+        TransformProgressEngine skipped = new TransformProgressEngine(false, false);
+        boolean skippedSawBody = false;
+        boolean skippedSawHead = false;
+        for (int i = 0; i < 800 && !skipped.isCompleted(); i++) {
+            skipped.tick(cfg);
+            if (skipped.stage() == TransformStage.BODY_FEATURES) {
+                skippedSawBody = true;
+            }
+            if (skipped.stage() == TransformStage.HEAD_FEATURES) {
+                skippedSawHead = true;
+            }
+        }
+        assertTrue(skipped.isCompleted());
+        assertFalse(skippedSawBody);
+        assertFalse(skippedSawHead);
+    }
+
+    @Test
+    void restraintPhysicsUseDampedHarmonicSpringAndApertureBeforeLaunch() {
+        assertEquals(0.0f, dev.biosplice.morph.RestraintRigKinematics.dampedHarmonic(0.0f, 0.42f, 9.0f), 1e-4f);
+        assertEquals(1.0f, dev.biosplice.morph.RestraintRigKinematics.dampedHarmonic(1.0f, 0.42f, 9.0f), 1e-4f);
+        float peak = 0.0f;
+        for (int i = 1; i < 40; i++) {
+            peak = Math.max(peak, dev.biosplice.morph.RestraintRigKinematics.dampedHarmonic(i / 40.0f, 0.42f, 9.0f));
+        }
+        assertTrue(peak > 1.05f);
+
+        assertTrue(dev.biosplice.morph.RestraintRigKinematics.inertialAccelerate(0.5f) < 0.30f);
+        assertTrue(dev.biosplice.morph.RestraintRigKinematics.inertialDecelerate(0.5f) > 0.80f);
+
+        var apertureOpening = dev.biosplice.morph.RestraintRigKinematics.evaluatePodRig(
+                MorphPhase.LOCKING, TransformStage.LOCKING, 28, 0.0f
+        );
+        assertTrue(apertureOpening.apertureOpen() > 0.25f);
+        assertEquals(0.0f, apertureOpening.boxExtend(), 1e-4f);
+
+        var midFlight = dev.biosplice.morph.RestraintRigKinematics.evaluatePodRig(
+                MorphPhase.LOCKING, TransformStage.LOCKING, 48, 0.0f
+        );
+        assertTrue(midFlight.boxExtend() > 0.25f);
+        assertTrue(midFlight.hookSpread() > 0.20f);
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

@@ -52,7 +52,7 @@ public class BioSpliceConfigScreen extends Screen {
         int topY = compact ? 20 : 28;
         int footerH = compact ? 18 : 20;
         int availH = Math.max(126, this.height - topY - footerH - 12);
-        int rowH = Math.max(17, Math.min(22, availH / 7));
+        int rowH = Math.max(16, Math.min(21, availH / 8));
         int widgetH = Math.min(20, Math.max(15, rowH - 2));
         int sectionGap = compact ? 2 : 5;
         int boxW = 40;
@@ -137,6 +137,25 @@ public class BioSpliceConfigScreen extends Screen {
                 () -> working.headStageSpeed,
                 val -> working.headStageSpeed = val,
                 "Speed of neck-upward head skin spread across mouth, nose, eyes, and hair."
+        );
+
+        y += rowH;
+        addDoubleControl(
+                leftX, y, sliderW, boxW, boxGap, widgetH,
+                "Body Features", "x",
+                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                () -> working.bodyFeaturesStageSpeed,
+                val -> working.bodyFeaturesStageSpeed = val,
+                "Speed of wings, fins, and tail growing out of the transformed body."
+        );
+
+        addDoubleControl(
+                rightX, y, sliderW, boxW, boxGap, widgetH,
+                "Head Features", "x",
+                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                () -> working.headFeaturesStageSpeed,
+                val -> working.headFeaturesStageSpeed = val,
+                "Speed of ears, horns, snouts, beaks, and gills growing out of the remapped head."
         );
 
         y += rowH + sectionGap;

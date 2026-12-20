@@ -20,7 +20,7 @@ final class MorphSession {
     boolean isCurrentlyBaby;
     CopperOxidation copperOxidation;
     boolean pendingShapeRestore = false;
-    final TransformProgressEngine progress = new TransformProgressEngine();
+    final TransformProgressEngine progress;
     final SequenceMilestones milestones = new SequenceMilestones();
     MorphPhase phase = MorphPhase.LOCKING;
     int elapsedTicks = 0;
@@ -42,6 +42,11 @@ final class MorphSession {
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.imperfect = purity.value() < 90;
         this.isCurrentlyBaby = targetDna.isBaby();
+        String targetPath = targetDna.mobId().getPath();
+        this.progress = new TransformProgressEngine(
+                MorphProportionMath.hasBodyFeaturesForSpecies(targetPath),
+                MorphProportionMath.hasHeadFeaturesForSpecies(targetPath)
+        );
         this.copperOxidation = CopperOxidation.initial(
                 MobDnaProfile.parseCopperWeatherState(targetDna.variant()),
                 MobDnaProfile.isCopperWaxed(targetDna.variant())

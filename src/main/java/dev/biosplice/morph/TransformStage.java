@@ -10,8 +10,10 @@ public enum TransformStage {
     SCALE(2, "Resizing Subject"),
     LIMBS(3, "Infusing Limbs"),
     TORSO(4, "Infusing Torso"),
-    HEAD(5, "Remapping Head"),
-    FINALIZE(6, "Stabilizing");
+    BODY_FEATURES(5, "Developing Body Features"),
+    HEAD(6, "Remapping Head"),
+    HEAD_FEATURES(7, "Developing Head Features"),
+    FINALIZE(8, "Stabilizing");
 
     public static final StreamCodec<ByteBuf, TransformStage> STREAM_CODEC =
             ByteBufCodecs.VAR_INT.map(TransformStage::fromWireId, TransformStage::wireId);
@@ -39,8 +41,10 @@ public enum TransformStage {
             case 2 -> SCALE;
             case 3 -> LIMBS;
             case 4 -> TORSO;
-            case 5 -> HEAD;
-            case 6 -> FINALIZE;
+            case 5 -> BODY_FEATURES;
+            case 6 -> HEAD;
+            case 7 -> HEAD_FEATURES;
+            case 8 -> FINALIZE;
             default -> IDLE;
         };
     }

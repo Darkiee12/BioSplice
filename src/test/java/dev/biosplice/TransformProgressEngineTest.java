@@ -39,7 +39,9 @@ class TransformProgressEngineTest {
                 TransformStage.SCALE,
                 TransformStage.LIMBS,
                 TransformStage.TORSO,
+                TransformStage.BODY_FEATURES,
                 TransformStage.HEAD,
+                TransformStage.HEAD_FEATURES,
                 TransformStage.FINALIZE
         ), visited);
         assertEquals(1.0f, engine.overallProgress(), 1e-4f);

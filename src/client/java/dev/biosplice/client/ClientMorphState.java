@@ -65,7 +65,9 @@ public final class ClientMorphState {
         float scaleProgress = 0.0f;
         float limbsProgress = 0.0f;
         float torsoProgress = 0.0f;
+        float bodyFeaturesProgress = 0.0f;
         float headProgress = 0.0f;
+        float headFeaturesProgress = 0.0f;
         float overallProgress = 0.0f;
 
         void reset() {
@@ -91,7 +93,9 @@ public final class ClientMorphState {
             scaleProgress = 0.0f;
             limbsProgress = 0.0f;
             torsoProgress = 0.0f;
+            bodyFeaturesProgress = 0.0f;
             headProgress = 0.0f;
+            headFeaturesProgress = 0.0f;
             overallProgress = 0.0f;
         }
     }
@@ -169,7 +173,9 @@ public final class ClientMorphState {
         target.scaleProgress = payload.progresses().scale().value();
         target.limbsProgress = payload.progresses().limbs().value();
         target.torsoProgress = payload.progresses().torso().value();
+        target.bodyFeaturesProgress = payload.progresses().bodyFeatures().value();
         target.headProgress = payload.progresses().head().value();
+        target.headFeaturesProgress = payload.progresses().headFeatures().value();
         target.overallProgress = payload.progresses().overall().value();
 
         String path = mobPathFor(target.mobId);
@@ -806,7 +812,9 @@ public final class ClientMorphState {
         }
         if (st.stage == TransformStage.LIMBS
                 || st.stage == TransformStage.TORSO
+                || st.stage == TransformStage.BODY_FEATURES
                 || st.stage == TransformStage.HEAD
+                || st.stage == TransformStage.HEAD_FEATURES
                 || st.stage == TransformStage.FINALIZE
                 || st.phase == MorphPhase.NEURAL_LOCK) {
             return 1.0f;
@@ -820,7 +828,9 @@ public final class ClientMorphState {
                 st.scaleProgress,
                 st.limbsProgress,
                 st.torsoProgress,
+                st.bodyFeaturesProgress,
                 st.headProgress,
+                st.headFeaturesProgress,
                 st.overallProgress
         );
     }

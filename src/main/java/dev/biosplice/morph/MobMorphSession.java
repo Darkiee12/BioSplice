@@ -21,7 +21,7 @@ final class MobMorphSession {
     final int totalTicks;
     final boolean wasNoAi;
     final boolean wasNoGravity;
-    final TransformProgressEngine progress = new TransformProgressEngine();
+    final TransformProgressEngine progress;
     final SequenceMilestones milestones = new SequenceMilestones();
     MorphPhase phase = MorphPhase.LOCKING;
     int elapsedTicks = 0;
@@ -47,5 +47,10 @@ final class MobMorphSession {
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.wasNoAi = wasNoAi;
         this.wasNoGravity = wasNoGravity;
+        String targetPath = targetDna.mobId().getPath();
+        this.progress = new TransformProgressEngine(
+                MorphProportionMath.hasBodyFeaturesForSpecies(targetPath),
+                MorphProportionMath.hasHeadFeaturesForSpecies(targetPath)
+        );
     }
 }

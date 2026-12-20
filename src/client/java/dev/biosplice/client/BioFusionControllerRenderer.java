@@ -261,22 +261,28 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
         float j2x = ax + (tipX - ax) * 0.70f;
         float j2y = ay + (targetY - ay) * 0.70f + 0.04f;
         float j2z = az + (tipZ - az) * 0.70f;
-        drawBeam(pose, vc, ax, ay, az, j1x, j1y, j1z, 0.052f, 0xFF334155);
-        drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.042f, 0xFF283548);
-        drawBeam(pose, vc, j2x, j2y, j2z, tipX, targetY, tipZ, 0.034f, 0xFF1E293B);
-        float reachDist = (float) Math.hypot(tipX - ax, tipZ - az);
-        if (reachDist > 2.5f) {
-            int collars = Math.min(8, (int) (reachDist / 1.8f));
-            for (int c = 1; c <= collars; c++) {
-                float u = c / (float) (collars + 1);
-                float cx = ax + (tipX - ax) * u;
-                float cy = ay + (targetY - ay) * u + (float) Math.sin(u * Math.PI) * 0.07f;
-                float cz = az + (tipZ - az) * u;
-                drawBox(pose, vc, cx - 0.068f, cy - 0.068f, cz - 0.068f, cx + 0.068f, cy + 0.068f, cz + 0.068f, 0xFF475569);
+        RestraintBoxRenderer.renderWallAperture(
+                pose, vc, ax, ay, az, bayX, targetY, bayZ, rig.apertureOpen(), fluidArgb, injecting && extend > 0.55f
+        );
+        if (extend > 0.02f) {
+            drawBeam(pose, vc, ax, ay, az, j1x, j1y, j1z, 0.052f, 0xFF334155);
+            drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.042f, 0xFF283548);
+            drawBeam(pose, vc, j2x, j2y, j2z, tipX, targetY, tipZ, 0.034f, 0xFF1E293B);
+            float reachDist = (float) Math.hypot(tipX - ax, tipZ - az);
+            if (reachDist > 2.5f) {
+                int collars = Math.min(8, (int) (reachDist / 1.8f));
+                for (int c = 1; c <= collars; c++) {
+                    float u = c / (float) (collars + 1);
+                    float cx = ax + (tipX - ax) * u;
+                    float cy = ay + (targetY - ay) * u + (float) Math.sin(u * Math.PI) * 0.07f;
+                    float cz = az + (tipZ - az) * u;
+                    drawBox(pose, vc, cx - 0.068f, cy - 0.068f, cz - 0.068f, cx + 0.068f, cy + 0.068f, cz + 0.068f, 0xFF475569);
+                }
             }
+            RestraintBoxRenderer.renderGrapplingHookAndCuff(
+                    pose, vc, ax, ay, az, tipX, targetY, tipZ, dims, extend, rig.boxLatch(),
+                    rig.hookSpread(), 1.0f, fluidArgb, injecting && extend > 0.75f);
         }
-        RestraintBoxRenderer.renderOpenRectangularBox(
-                pose, vc, tipX, targetY, tipZ, dims, rig.boxLatch(), 1.0f, fluidArgb, injecting && extend > 0.75f);
         if (extend > 0.85f && (rig.tubeSlide() > 0.01f || rig.pinDepth() > 0.01f)) {
             float dx = tipX - ax;
             float inferredInwardX = Math.abs(dx) > 1e-3f ? Math.signum(dx) : 0.0f;

@@ -817,13 +817,19 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float j2y = a[1] + (ty - a[1]) * 0.70f + bend * 0.55f;
             float j2z = a[2] + (tz - a[2]) * 0.70f;
 
-            drawBox(pose, vc, a[0] - 0.11f, a[1] - 0.11f, a[2] - 0.11f, a[0] + 0.11f, a[1] + 0.11f, a[2] + 0.11f, 0xFF1E293B);
-            drawBeam(pose, vc, a[0], a[1], a[2], j1x, j1y, j1z, 0.062f, 0xFF334155);
-            drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.048f, 0xFF283548);
-            drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.036f, 0xFF1E293B);
+            int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + bestIdx);
+            RestraintBoxRenderer.renderWallAperture(
+                    pose, vc, a[0], a[1], a[2], target[0], target[1], target[2],
+                    resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f
+            );
+            if (limbP > 0.02f) {
+                drawBeam(pose, vc, a[0], a[1], a[2], j1x, j1y, j1z, 0.062f, 0xFF334155);
+                drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.048f, 0xFF283548);
+                drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.036f, 0xFF1E293B);
 
-            drawBox(pose, vc, j1x - 0.075f, j1y - 0.075f, j1z - 0.075f, j1x + 0.075f, j1y + 0.075f, j1z + 0.075f, 0xFF475569);
-            drawBox(pose, vc, j2x - 0.065f, j2y - 0.065f, j2z - 0.065f, j2x + 0.065f, j2y + 0.065f, j2z + 0.065f, 0xFF475569);
+                drawBox(pose, vc, j1x - 0.075f, j1y - 0.075f, j1z - 0.075f, j1x + 0.075f, j1y + 0.075f, j1z + 0.075f, 0xFF475569);
+                drawBox(pose, vc, j2x - 0.065f, j2y - 0.065f, j2z - 0.065f, j2x + 0.065f, j2y + 0.065f, j2z + 0.065f, 0xFF475569);
+            }
 
             boolean isHorizontalLimb = target.length <= 4 || target[4] >= 0.5f;
             RestraintRigKinematics.BoxDimensions boxDims = baseBoxDims;
@@ -834,9 +840,9 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 boxDims = RestraintRigKinematics.computeHumanoidLegCuffDimensions(unscaledW, unscaledH);
             }
             float boxLatch = limbP >= 0.99f ? resolvedRig.boxLatch() : Math.max(0.0f, Math.min(1.0f, (limbP - 0.80f) / 0.20f));
-            int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + bestIdx);
-            RestraintBoxRenderer.renderOpenRectangularBox(
-                    pose, vc, tx, ty, tz, boxDims, boxLatch, -1.0f, primaryFluid, injecting && limbP > 0.65f);
+            RestraintBoxRenderer.renderGrapplingHookAndCuff(
+                    pose, vc, a[0], a[1], a[2], tx, ty, tz, boxDims, limbP, boxLatch,
+                    resolvedRig.hookSpread(), -1.0f, primaryFluid, injecting && limbP > 0.65f);
 
             float tubeSlide = resolvedRig.tubeSlide();
             float pinDepth = resolvedRig.pinDepth();

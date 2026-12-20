@@ -56,6 +56,175 @@ public final class RestraintBoxRenderer {
         }
     }
 
+    public static void renderWallAperture(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax,
+            float ay,
+            float az,
+            float tx,
+            float ty,
+            float tz,
+            float openFrac,
+            int glowArgb,
+            boolean active
+    ) {
+        float open = Math.max(0.0f, Math.min(1.15f, openFrac));
+        float dx = tx - ax;
+        float dy = ty - ay;
+        float dz = tz - az;
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        float ux = len > 1e-4f ? dx / len : 1.0f;
+        float uy = len > 1e-4f ? dy / len : 0.0f;
+        float uz = len > 1e-4f ? dz / len : 0.0f;
+
+        float refX = Math.abs(uy) < 0.85f ? 0.0f : 1.0f;
+        float refY = Math.abs(uy) < 0.85f ? 1.0f : 0.0f;
+        float refZ = 0.0f;
+        float nx = uy * refZ - uz * refY;
+        float ny = uz * refX - ux * refZ;
+        float nz = ux * refY - uy * refX;
+        float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nLen > 1e-4f) {
+            nx /= nLen;
+            ny /= nLen;
+            nz /= nLen;
+        } else {
+            nx = 0.0f;
+            ny = 1.0f;
+            nz = 0.0f;
+        }
+        float bx = uy * nz - uz * ny;
+        float by = uz * nx - ux * nz;
+        float bz = ux * ny - uy * nx;
+
+        int bezel = 0xFF0F172A;
+        int petalCol = 0xFF334155;
+        int bayGlow = active ? ((glowArgb & 0x00FFFFFF) | 0xDD000000) : 0xCC22D3EE;
+        BioSpliceMorphLayer.drawBox(pose, vc, ax - 0.145f, ay - 0.145f, az - 0.145f, ax + 0.145f, ay + 0.145f, az + 0.145f, bezel);
+
+        if (open > 0.04f) {
+            float glowR = 0.055f + 0.060f * Math.min(1.0f, open);
+            float gx = ax + ux * 0.05f;
+            float gy = ay + uy * 0.05f;
+            float gz = az + uz * 0.05f;
+            BioSpliceMorphLayer.drawBox(pose, vc, gx - glowR, gy - glowR, gz - glowR, gx + glowR, gy + glowR, gz + glowR, bayGlow);
+        }
+
+        float slide = 0.055f + 0.115f * open;
+        float fwd = 0.075f + 0.035f * open;
+        float[][] dirs = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
+        for (float[] d : dirs) {
+            float px = ax + ux * fwd + (nx * d[0] + bx * d[1]) * slide;
+            float py = ay + uy * fwd + (ny * d[0] + by * d[1]) * slide;
+            float pz = az + uz * fwd + (nz * d[0] + bz * d[1]) * slide;
+            float tipX = px + ux * 0.045f + (nx * d[0] + bx * d[1]) * 0.035f;
+            float tipY = py + uy * 0.045f + (ny * d[0] + by * d[1]) * 0.035f;
+            float tipZ = pz + uz * 0.045f + (nz * d[0] + bz * d[1]) * 0.035f;
+            BioSpliceMorphLayer.drawBeam(pose, vc, px, py, pz, tipX, tipY, tipZ, 0.038f, petalCol);
+            if (open > 0.08f) {
+                BioSpliceMorphLayer.drawBox(pose, vc, tipX - 0.016f, tipY - 0.016f, tipZ - 0.016f, tipX + 0.016f, tipY + 0.016f, tipZ + 0.016f, bayGlow);
+            }
+        }
+    }
+
+    public static void renderGrapplingHookAndCuff(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax,
+            float ay,
+            float az,
+            float tx,
+            float ty,
+            float tz,
+            RestraintRigKinematics.BoxDimensions dims,
+            float extend,
+            float latch,
+            float hookSpread,
+            float upSign,
+            int glowArgb,
+            boolean glowing
+    ) {
+        if (extend <= 0.02f) {
+            return;
+        }
+        float clampedLatch = Math.max(0.0f, Math.min(1.0f, latch));
+        float spread = Math.max(0.0f, Math.min(1.0f, hookSpread));
+        float dx = tx - ax;
+        float dy = ty - ay;
+        float dz = tz - az;
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        float ux = len > 1e-4f ? dx / len : 1.0f;
+        float uy = len > 1e-4f ? dy / len : 0.0f;
+        float uz = len > 1e-4f ? dz / len : 0.0f;
+
+        float refX = Math.abs(uy) < 0.85f ? 0.0f : 1.0f;
+        float refY = Math.abs(uy) < 0.85f ? 1.0f : 0.0f;
+        float refZ = 0.0f;
+        float nx = uy * refZ - uz * refY;
+        float ny = uz * refX - ux * refZ;
+        float nz = ux * refY - uy * refX;
+        float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nLen > 1e-4f) {
+            nx /= nLen;
+            ny /= nLen;
+            nz /= nLen;
+        } else {
+            nx = 0.0f;
+            ny = 1.0f;
+            nz = 0.0f;
+        }
+        float bx = uy * nz - uz * ny;
+        float by = uz * nx - ux * nz;
+        float bz = ux * ny - uy * nx;
+
+        int clawMetal = 0xFF334155;
+        int clawTip = 0xFFE2E8F0;
+        int accent = glowing ? ((glowArgb & 0x00FFFFFF) | 0xEE000000) : 0xEE38BDF8;
+
+        if (clampedLatch < 0.92f) {
+            float hubX = tx - ux * 0.09f;
+            float hubY = ty - uy * 0.09f;
+            float hubZ = tz - uz * 0.09f;
+            BioSpliceMorphLayer.drawBox(pose, vc, hubX - 0.052f, hubY - 0.052f, hubZ - 0.052f, hubX + 0.052f, hubY + 0.052f, hubZ + 0.052f, 0xFF1E293B);
+            BioSpliceMorphLayer.drawBox(pose, vc, hubX - 0.028f, hubY - 0.028f, hubZ - 0.028f, hubX + 0.028f, hubY + 0.028f, hubZ + 0.028f, accent);
+
+            float radius = Math.max(dims.halfX(), dims.halfY()) * (0.75f + 0.85f * spread) * (1.0f - 0.25f * clampedLatch);
+            float prongFwd = 0.14f + 0.08f * spread;
+            float hookIn = 0.06f + 0.08f * clampedLatch;
+            for (int i = 0; i < 4; i++) {
+                float angle = (float) (i * Math.PI * 0.5 + Math.PI * 0.25);
+                float c = (float) Math.cos(angle);
+                float s = (float) Math.sin(angle);
+                float rx = nx * c + bx * s;
+                float ry = ny * c + by * s;
+                float rz = nz * c + bz * s;
+
+                float kneeX = hubX + ux * (prongFwd * 0.55f) + rx * radius;
+                float kneeY = hubY + uy * (prongFwd * 0.55f) + ry * radius;
+                float kneeZ = hubZ + uz * (prongFwd * 0.55f) + rz * radius;
+
+                float tipX = hubX + ux * prongFwd + rx * Math.max(0.035f, radius - hookIn);
+                float tipY = hubY + uy * prongFwd + ry * Math.max(0.035f, radius - hookIn);
+                float tipZ = hubZ + uz * prongFwd + rz * Math.max(0.035f, radius - hookIn);
+
+                BioSpliceMorphLayer.drawBeam(pose, vc, hubX, hubY, hubZ, kneeX, kneeY, kneeZ, 0.024f, clawMetal);
+                BioSpliceMorphLayer.drawBeam(pose, vc, kneeX, kneeY, kneeZ, tipX, tipY, tipZ, 0.017f, clawTip);
+                BioSpliceMorphLayer.drawBox(pose, vc, kneeX - 0.022f, kneeY - 0.022f, kneeZ - 0.022f, kneeX + 0.022f, kneeY + 0.022f, kneeZ + 0.022f, accent);
+            }
+        }
+
+        if (clampedLatch > 0.35f) {
+            float cuffScale = Math.min(1.0f, (clampedLatch - 0.35f) / 0.65f);
+            RestraintRigKinematics.BoxDimensions scaledDims = new RestraintRigKinematics.BoxDimensions(
+                    dims.halfX() * (0.75f + 0.25f * cuffScale),
+                    dims.halfY() * (0.75f + 0.25f * cuffScale),
+                    dims.halfZ() * (0.75f + 0.25f * cuffScale)
+            );
+            renderOpenRectangularBox(pose, vc, tx, ty, tz, scaledDims, clampedLatch, upSign, glowArgb, glowing);
+        }
+    }
+
     public static void renderOpenRectangularBox(
             PoseStack.Pose pose,
             VertexConsumer vc,

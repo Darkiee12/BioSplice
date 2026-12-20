@@ -100,6 +100,7 @@ public final class ClientMobModelMorpher {
             final MorphProportionMath.PartBounds[] headAppendages = {MorphProportionMath.PartBounds.EMPTY};
             final MorphProportionMath.PartBounds[] torso = {MorphProportionMath.PartBounds.EMPTY};
             final MorphProportionMath.PartBounds[] tail = {MorphProportionMath.PartBounds.EMPTY};
+            final MorphProportionMath.PartBounds[] wings = {MorphProportionMath.PartBounds.EMPTY};
             final Map<String, MorphProportionMath.PartBounds> armParts = new HashMap<>();
             final Map<String, MorphProportionMath.PartBounds> legParts = new HashMap<>();
             final Map<String, float[]> headSkullByPath = new HashMap<>();
@@ -125,6 +126,7 @@ public final class ClientMobModelMorpher {
                     case HEAD_APPENDAGE -> headAppendages[0] = headAppendages[0].union(cb);
                     case TORSO -> torso[0] = torso[0].union(cb);
                     case TAIL -> tail[0] = tail[0].union(cb);
+                    case WINGS -> wings[0] = wings[0].union(cb);
                     case ARMS_WINGS -> armParts.merge(topPartBucket(partPath), cb, MorphProportionMath.PartBounds::union);
                     case LEGS -> legParts.merge(topPartBucket(partPath), cb, MorphProportionMath.PartBounds::union);
                     default -> {}
@@ -147,7 +149,7 @@ public final class ClientMobModelMorpher {
             MorphProportionMath.PartBounds repArm = pickLargestPart(armParts);
             MorphProportionMath.PartBounds repLeg = pickLargestPart(legParts);
             return MorphProportionMath.computeProportions(
-                    whole[0], repHead, torso[0], repArm, repLeg, tail[0], headAppendages[0], legParts.size()
+                    whole[0], repHead, torso[0], repArm, repLeg, tail[0], headAppendages[0], wings[0], legParts.size()
             );
         } catch (Throwable ex) {
             return MorphProportionMath.TargetProportions.IDENTITY;
@@ -202,6 +204,7 @@ public final class ClientMobModelMorpher {
         float limbsSwap = swapPlan.targetLimbsSwapFactor();
         float torsoSwap = swapPlan.torso().targetSwapFactor();
         float headSwap = swapPlan.head().targetSwapFactor();
+        float wingGrowth = swapPlan.wingGrowth().value();
         float tailGrowth = swapPlan.tailGrowth().value();
         float headAppendageGrowth = swapPlan.headAppendageGrowth().value();
         MorphProportionMath.TargetProportions props = getProportions(mobIdStr, isBaby, variant);
@@ -248,21 +251,25 @@ public final class ClientMobModelMorpher {
         float limbsAlpha = MorphProportionMath.swapVisualAlpha(limbsSwap);
         float torsoAlpha = MorphProportionMath.swapVisualAlpha(torsoSwap);
         float headAlpha = MorphProportionMath.swapVisualAlpha(headSwap);
+        float wingAlpha = wingGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * wingGrowth) : 0.0f;
         float tailAlpha = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * tailGrowth) : 0.0f;
         float headAppAlpha = headAppendageGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * headAppendageGrowth) : 0.0f;
         RenderOpacity.DrawBucket limbsBucket = RenderOpacity.DrawBucket.classify(limbsAlpha);
         RenderOpacity.DrawBucket torsoBucket = RenderOpacity.DrawBucket.classify(torsoAlpha);
         RenderOpacity.DrawBucket headBucket = RenderOpacity.DrawBucket.classify(headAlpha);
+        RenderOpacity.DrawBucket wingBucket = RenderOpacity.DrawBucket.classify(wingAlpha);
         RenderOpacity.DrawBucket tailBucket = RenderOpacity.DrawBucket.classify(tailAlpha);
         RenderOpacity.DrawBucket headAppBucket = RenderOpacity.DrawBucket.classify(headAppAlpha);
         boolean hasCutout = limbsBucket == RenderOpacity.DrawBucket.CUTOUT
                 || torsoBucket == RenderOpacity.DrawBucket.CUTOUT
                 || headBucket == RenderOpacity.DrawBucket.CUTOUT
+                || wingBucket == RenderOpacity.DrawBucket.CUTOUT
                 || tailBucket == RenderOpacity.DrawBucket.CUTOUT
                 || headAppBucket == RenderOpacity.DrawBucket.CUTOUT;
         boolean hasTranslucent = limbsBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || torsoBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || headBucket == RenderOpacity.DrawBucket.TRANSLUCENT
+                || wingBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || tailBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || headAppBucket == RenderOpacity.DrawBucket.TRANSLUCENT;
 
@@ -273,11 +280,11 @@ public final class ClientMobModelMorpher {
 
         if (hasCutout) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
+                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
         }
         if (hasTranslucent) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
+                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
         }
 
         poseStack.popPose();
@@ -293,6 +300,8 @@ public final class ClientMobModelMorpher {
             float limbsAlpha,
             float torsoAlpha,
             float headAlpha,
+            float wingGrowth,
+            float wingAlpha,
             float tailGrowth,
             float tailAlpha,
             float headAppendageGrowth,
@@ -308,6 +317,22 @@ public final class ClientMobModelMorpher {
             Map<String, float[]> skullByPath = collectHeadSkullBounds(model.root());
             model.root().visit(visitStack, (partPose, partPath, idx, cube) -> {
                 MorphProportionMath.PartRegion region = cachedRegion(partPath);
+                if (region == MorphProportionMath.PartRegion.WINGS) {
+                    if (wingGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(wingAlpha) != pass) {
+                        return;
+                    }
+                    int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(wingAlpha * 255.0f)));
+                    int color = (a << 24) | 0xFFFFFF;
+                    MorphProportionMath.ClipDirection dir = MorphProportionMath.pickWingClipDirection(
+                            partPath,
+                            cube.maxX - cube.minX,
+                            cube.maxY - cube.minY,
+                            cube.maxZ - cube.minZ,
+                            (cube.minX + cube.maxX) * 0.5f
+                    );
+                    compileClippedCube(partPose, vc, cube, wingGrowth, dir, packedLight, color);
+                    return;
+                }
                 if (region == MorphProportionMath.PartRegion.TAIL) {
                     if (tailGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(tailAlpha) != pass) {
                         return;

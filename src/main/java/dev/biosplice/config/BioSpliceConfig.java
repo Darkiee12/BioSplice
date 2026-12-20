@@ -31,18 +31,20 @@ public final class BioSpliceConfig {
     private static volatile BioSpliceConfig instance = new BioSpliceConfig();
 
     public enum Preset {
-        CINEMATIC("Cinematic", 0.6, 1.0, 0.8, 0.8, 0.7, 5, 100, 50, 125),
-        BALANCED("Balanced", 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35, 100),
-        SNAPPY("Snappy", 2.0, 1.5, 1.5, 1.5, 1.5, 2, 75, 20, 75),
-        COMFORT("Comfort", 1.2, 1.0, 1.0, 1.0, 1.0, 3, 30, 0, 50),
-        CUSTOM("Custom", 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35, 100);
+        CINEMATIC("Cinematic", 0.6, 1.0, 0.8, 0.8, 0.75, 0.7, 0.75, 5, 100, 50, 125),
+        BALANCED("Balanced", 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35, 100),
+        SNAPPY("Snappy", 2.0, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 2, 75, 20, 75),
+        COMFORT("Comfort", 1.2, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3, 30, 0, 50),
+        CUSTOM("Custom", 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35, 100);
 
         private final String displayName;
         private final double overallSpeed;
         private final double scaleSpeed;
         private final double limbsSpeed;
         private final double torsoSpeed;
+        private final double bodyFeaturesSpeed;
         private final double headSpeed;
+        private final double headFeaturesSpeed;
         private final int timeoutMinutes;
         private final int bodyShake;
         private final int cameraShake;
@@ -54,7 +56,9 @@ public final class BioSpliceConfig {
                 double scaleSpeed,
                 double limbsSpeed,
                 double torsoSpeed,
+                double bodyFeaturesSpeed,
                 double headSpeed,
+                double headFeaturesSpeed,
                 int timeoutMinutes,
                 int bodyShake,
                 int cameraShake,
@@ -65,7 +69,9 @@ public final class BioSpliceConfig {
             this.scaleSpeed = scaleSpeed;
             this.limbsSpeed = limbsSpeed;
             this.torsoSpeed = torsoSpeed;
+            this.bodyFeaturesSpeed = bodyFeaturesSpeed;
             this.headSpeed = headSpeed;
+            this.headFeaturesSpeed = headFeaturesSpeed;
             this.timeoutMinutes = timeoutMinutes;
             this.bodyShake = bodyShake;
             this.cameraShake = cameraShake;
@@ -92,8 +98,16 @@ public final class BioSpliceConfig {
             return torsoSpeed;
         }
 
+        public double bodyFeaturesSpeed() {
+            return bodyFeaturesSpeed;
+        }
+
         public double headSpeed() {
             return headSpeed;
+        }
+
+        public double headFeaturesSpeed() {
+            return headFeaturesSpeed;
         }
 
         public int timeoutMinutes() {
@@ -138,7 +152,9 @@ public final class BioSpliceConfig {
     public double scaleStageSpeed = 1.0;
     public double limbsStageSpeed = 1.0;
     public double torsoStageSpeed = 1.0;
+    public double bodyFeaturesStageSpeed = 1.0;
     public double headStageSpeed = 1.0;
+    public double headFeaturesStageSpeed = 1.0;
     public int safetyTimeoutMinutes = 3;
     public int bodyShakeIntensity = 100;
     public int cameraShakeIntensity = 35;
@@ -236,7 +252,9 @@ public final class BioSpliceConfig {
         copy.scaleStageSpeed = this.scaleStageSpeed;
         copy.limbsStageSpeed = this.limbsStageSpeed;
         copy.torsoStageSpeed = this.torsoStageSpeed;
+        copy.bodyFeaturesStageSpeed = this.bodyFeaturesStageSpeed;
         copy.headStageSpeed = this.headStageSpeed;
+        copy.headFeaturesStageSpeed = this.headFeaturesStageSpeed;
         copy.safetyTimeoutMinutes = this.safetyTimeoutMinutes;
         copy.bodyShakeIntensity = this.bodyShakeIntensity;
         copy.cameraShakeIntensity = this.cameraShakeIntensity;
@@ -258,7 +276,9 @@ public final class BioSpliceConfig {
         this.scaleStageSpeed = resolved.scaleSpeed();
         this.limbsStageSpeed = resolved.limbsSpeed();
         this.torsoStageSpeed = resolved.torsoSpeed();
+        this.bodyFeaturesStageSpeed = resolved.bodyFeaturesSpeed();
         this.headStageSpeed = resolved.headSpeed();
+        this.headFeaturesStageSpeed = resolved.headFeaturesSpeed();
         this.safetyTimeoutMinutes = resolved.timeoutMinutes();
         this.bodyShakeIntensity = resolved.bodyShake();
         this.cameraShakeIntensity = resolved.cameraShake();
@@ -275,7 +295,9 @@ public final class BioSpliceConfig {
                     && approx(scaleStageSpeed, candidate.scaleSpeed())
                     && approx(limbsStageSpeed, candidate.limbsSpeed())
                     && approx(torsoStageSpeed, candidate.torsoSpeed())
+                    && approx(bodyFeaturesStageSpeed, candidate.bodyFeaturesSpeed())
                     && approx(headStageSpeed, candidate.headSpeed())
+                    && approx(headFeaturesStageSpeed, candidate.headFeaturesSpeed())
                     && safetyTimeoutMinutes == candidate.timeoutMinutes()
                     && bodyShakeIntensity == candidate.bodyShake()
                     && cameraShakeIntensity == candidate.cameraShake()
@@ -294,7 +316,9 @@ public final class BioSpliceConfig {
         scaleStageSpeed = clampDouble(scaleStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         limbsStageSpeed = clampDouble(limbsStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         torsoStageSpeed = clampDouble(torsoStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
+        bodyFeaturesStageSpeed = clampDouble(bodyFeaturesStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         headStageSpeed = clampDouble(headStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
+        headFeaturesStageSpeed = clampDouble(headFeaturesStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         safetyTimeoutMinutes = clampInt(safetyTimeoutMinutes, MIN_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES);
         bodyShakeIntensity = clampInt(bodyShakeIntensity, MIN_BODY_SHAKE, MAX_BODY_SHAKE);
         cameraShakeIntensity = clampInt(cameraShakeIntensity, MIN_CAMERA_SHAKE, MAX_CAMERA_SHAKE);

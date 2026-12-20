@@ -58,7 +58,9 @@ final class MorphNetworkSync {
                         session.progress.scaleProgress(),
                         session.progress.limbsProgress(),
                         session.progress.torsoProgress(),
+                        session.progress.bodyFeaturesProgress(),
                         session.progress.headProgress(),
+                        session.progress.headFeaturesProgress(),
                         session.progress.overallProgress()
                 )
         );

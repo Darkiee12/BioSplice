@@ -11,9 +11,24 @@ public record BodySwapPlan(
         RegionState head,
         UnitInterval effectiveLimbSwap,
         UnitInterval headScaleProgress,
+        UnitInterval wingGrowth,
         UnitInterval tailGrowth,
         UnitInterval headAppendageGrowth
 ) {
+    public BodySwapPlan(
+            RigAnatomy anatomy,
+            LimbState arms,
+            LimbState legs,
+            RegionState torso,
+            RegionState head,
+            UnitInterval effectiveLimbSwap,
+            UnitInterval headScaleProgress,
+            UnitInterval tailGrowth,
+            UnitInterval headAppendageGrowth
+    ) {
+        this(anatomy, arms, legs, torso, head, effectiveLimbSwap, headScaleProgress, tailGrowth, tailGrowth, headAppendageGrowth);
+    }
+
     public static final float ABSORB_START_THRESHOLD = 0.08f;
 
     public static final BodySwapPlan INTACT = new BodySwapPlan(
@@ -22,6 +37,7 @@ public record BodySwapPlan(
             LimbState.PLAYER_INTACT,
             RegionState.PLAYER_INTACT,
             RegionState.PLAYER_INTACT,
+            UnitInterval.ZERO,
             UnitInterval.ZERO,
             UnitInterval.ZERO,
             UnitInterval.ZERO,
@@ -131,6 +147,7 @@ public record BodySwapPlan(
         return targetLimbsSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
                 || torso.targetSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
                 || head.targetSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
+                || wingGrowth.value() > RenderOpacity.HIDDEN_THRESHOLD
                 || tailGrowth.value() > RenderOpacity.HIDDEN_THRESHOLD
                 || headAppendageGrowth.value() > RenderOpacity.HIDDEN_THRESHOLD;
     }
@@ -159,8 +176,11 @@ public record BodySwapPlan(
         RegionState headState = evaluateRegion(headP, safeProps.hasSwappableHead());
 
         float headScaleP = MorphProportionMath.headScaleProgress(torsoP, headP, safeProps.hasSwappableTorso());
-        float tailG = MorphProportionMath.tailGrowthVisibleFrac(torsoP);
-        float headAppG = MorphProportionMath.headAppendageGrowthVisibleFrac(headP);
+        float bodyFeatP = progresses.bodyFeatures().value();
+        float headFeatP = progresses.headFeatures().value();
+        float wingG = MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP);
+        float tailG = MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP);
+        float headAppG = MorphProportionMath.featureStageGrowthVisibleFrac(headFeatP);
 
         return new BodySwapPlan(
                 anatomy,
@@ -170,6 +190,7 @@ public record BodySwapPlan(
                 headState,
                 UnitInterval.ofClamped(effLimbP),
                 UnitInterval.ofClamped(headScaleP),
+                UnitInterval.ofClamped(wingG),
                 UnitInterval.ofClamped(tailG),
                 UnitInterval.ofClamped(headAppG)
         );

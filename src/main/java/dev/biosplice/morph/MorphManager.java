@@ -658,7 +658,11 @@ public final class MorphManager {
             if (t % 4 == 0) {
                 BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 1.0, c.z, 8, 0.5, 0.8, 0.5, 0.03);
             }
-        } else if (stage == TransformStage.LIMBS || stage == TransformStage.TORSO || stage == TransformStage.HEAD) {
+        } else if (stage == TransformStage.LIMBS
+                || stage == TransformStage.TORSO
+                || stage == TransformStage.BODY_FEATURES
+                || stage == TransformStage.HEAD
+                || stage == TransformStage.HEAD_FEATURES) {
             if (prevStage == TransformStage.SCALE || prevStage == TransformStage.LOCKING) {
                 if (session.milestones.triggerOnce(SequenceMilestones.Milestone.SCALE_APPLIED)) {
                     applyMobTargetPehkuiScale(level, subject, session, 20);
@@ -844,7 +848,11 @@ public final class MorphManager {
             if (t % 4 == 0) {
                 BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 1.0, c.z, 8, 0.5, 0.8, 0.5, 0.03);
             }
-        } else if (stage == TransformStage.LIMBS || stage == TransformStage.TORSO || stage == TransformStage.HEAD) {
+        } else if (stage == TransformStage.LIMBS
+                || stage == TransformStage.TORSO
+                || stage == TransformStage.BODY_FEATURES
+                || stage == TransformStage.HEAD
+                || stage == TransformStage.HEAD_FEATURES) {
             if (prevStage == TransformStage.SCALE || prevStage == TransformStage.LOCKING) {
                 if (session.milestones.triggerOnce(SequenceMilestones.Milestone.SCALE_APPLIED)) {
                     applyTargetPehkuiScale(level, player, session, 20);
