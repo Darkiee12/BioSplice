@@ -55,8 +55,10 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
 
     private int reconstructionPercent;
     private BioLinkStatus assemblyStatus = BioLinkStatus.MISSING_ROUTER;
+    private static final long SYNTHESIZE_COOLDOWN_TICKS = 20L;
     private boolean synthesizing;
     private boolean lookupInFlight;
+    private long lastLookupTick = Long.MIN_VALUE;
     private int triturationTicks;
 
     private String pendingSubjectName = "";
@@ -195,6 +197,11 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             sendStatus(player, false, "Trituration already in progress.", "", "", false);
             return;
         }
+        long nowTick = this.level.getGameTime();
+        if (this.lastLookupTick != Long.MIN_VALUE && nowTick - this.lastLookupTick < SYNTHESIZE_COOLDOWN_TICKS) {
+            sendStatus(player, false, "Uplink cooling down. Try again in a moment.", "", "", false);
+            return;
+        }
         if (this.reconstructionPercent < 100) {
             sendStatus(player, false, "DNA at " + this.reconstructionPercent + "%. Feed raw meat until 100%.", "", "", false);
             return;
@@ -209,6 +216,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return;
         }
 
+        this.lastLookupTick = nowTick;
         String cleanSubject = sanitizeSubjectName(payload.subjectName());
 
         switch (payload.mode()) {

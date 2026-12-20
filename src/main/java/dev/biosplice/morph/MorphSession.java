@@ -48,6 +48,15 @@ final class MorphSession {
         );
     }
 
+    static MorphSession morphed(DnaVialComponent targetDna, Purity purity) {
+        MorphSession s = new MorphSession(null, null, targetDna, targetDna, purity);
+        s.phase = MorphPhase.MORPHED;
+        s.morphedTicks = 0;
+        s.stability = UnitInterval.ONE;
+        s.progress.completeImmediately();
+        return s;
+    }
+
     static MorphSession restored(MorphPersistenceData.SavedMorph saved) {
         MorphSession s = new MorphSession(
                 null,
@@ -65,6 +74,7 @@ final class MorphSession {
                 saved.nextWeatheringTick()
         );
         s.stability = UnitInterval.ONE;
+        s.progress.completeImmediately();
         return s;
     }
 }

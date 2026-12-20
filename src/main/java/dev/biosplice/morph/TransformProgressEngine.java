@@ -83,6 +83,10 @@ public final class TransformProgressEngine {
         return Math.max(10, Math.round(SCALE_BASE_TICKS / clampSpeed(cfg.overallSpeedMultiplier * cfg.scaleStageSpeed)));
     }
 
+    public void completeImmediately() {
+        this.state = new TransformProgress.Completed(false);
+    }
+
     public TransformProgress state() { return state; }
     public MorphPhase toMorphPhase() { return state.toMorphPhase(); }
     public float overallProgress() { return state.overall().value(); }

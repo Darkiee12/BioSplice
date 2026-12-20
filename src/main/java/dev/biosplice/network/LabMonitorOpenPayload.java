@@ -1,21 +1,24 @@
 package dev.biosplice.network;
 
+import dev.biosplice.BioSpliceMod;
 import dev.biosplice.block.LabCameraMath;
-import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public record LabMonitorOpenPayload(
         BlockPos monitorPos,
         List<LabCameraMath.CameraEntry> cameras
 ) implements CustomPacketPayload {
-    public static final Type<LabMonitorOpenPayload> TYPE = new Type<>(BioSpliceRegistries.id("lab_monitor_open"));
+    public static final Type<LabMonitorOpenPayload> TYPE =
+            new Type<>(Identifier.fromNamespaceAndPath(BioSpliceMod.MOD_ID, "lab_monitor_open"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, LabMonitorOpenPayload> STREAM_CODEC = StreamCodec.of(
             (buf, val) -> {
@@ -49,6 +52,15 @@ public record LabMonitorOpenPayload(
                 return new LabMonitorOpenPayload(pos, List.copyOf(cams));
             }
     );
+
+    public LabMonitorOpenPayload {
+        Objects.requireNonNull(monitorPos, "monitorPos");
+        Objects.requireNonNull(cameras, "cameras");
+        if (cameras.size() > LabCameraMath.MAX_MONITOR_CAMERAS) {
+            throw new IllegalArgumentException("LabMonitorOpenPayload exceeds MAX_MONITOR_CAMERAS: " + cameras.size());
+        }
+        cameras = List.copyOf(cameras);
+    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {

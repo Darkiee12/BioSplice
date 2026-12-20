@@ -51,7 +51,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -121,7 +121,8 @@ public final class MorphManager {
                 SESSIONS.put(player.getUUID(), restored);
             }
             for (var entry : SESSIONS.entrySet()) {
-                if (!entry.getKey().equals(player.getUUID()) && entry.getValue().phase == MorphPhase.MORPHED) {
+                MorphPhase entryPhase = entry.getValue().phase;
+                if (!entry.getKey().equals(player.getUUID()) && (entryPhase.isMorphed() || entryPhase.isTransforming())) {
                     ServerPlayer other = server.getPlayerList().getPlayer(entry.getKey());
                     if (other != null) {
                         MorphNetworkSync.syncToWatcher(player, other, entry.getValue());
@@ -130,13 +131,25 @@ public final class MorphManager {
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            MorphSession removed = SESSIONS.remove(handler.player.getUUID());
+            ServerPlayer disconnecting = handler.player;
+            MorphSession removed = SESSIONS.remove(disconnecting.getUUID());
             if (removed != null) {
-                handler.player.setNoGravity(false);
-                if (removed.phase == MorphPhase.MORPHED) {
-                    saveMorphedState(server, handler.player.getUUID(), removed);
+                disconnecting.setNoGravity(false);
+                if (removed.phase.isMorphed()) {
+                    saveMorphedState(server, disconnecting.getUUID(), removed);
                 } else {
-                    MorphInteractionManager.onPlayerUnmorphed(handler.player);
+                    if (removed.phase.isTransforming() && disconnecting.level() instanceof ServerLevel sl) {
+                        if (removed.chamber != null) {
+                            openChamberDoors(sl, removed.chamber, true);
+                        }
+                        if (removed.podPos != null) {
+                            updatePod(sl, removed.podPos, MorphPhase.IDLE, 0, removed.totalTicks, false);
+                        }
+                    }
+                    MorphShapeApplier.resetPehkui(disconnecting);
+                    PlayerDisguiseManager.clearFromTransformation(disconnecting);
+                    MorphInteractionManager.onPlayerUnmorphed(disconnecting);
+                    MorphNetworkSync.syncIdleToWatchers(disconnecting);
                 }
             }
         });
@@ -144,23 +157,34 @@ public final class MorphManager {
             if (entity instanceof ServerPlayer player) {
                 MorphSession existing = SESSIONS.get(player.getUUID());
                 if (existing != null) {
-                    if (existing.phase == MorphPhase.MORPHED) {
+                    if (existing.phase.isMorphed()) {
                         existing.copperOxidation = existing.copperOxidation.unlockStatue();
                         player.setNoGravity(false);
                         return;
                     }
-                    SESSIONS.remove(player.getUUID());
-                    player.setNoGravity(false);
-                    MorphShapeApplier.resetPehkui(player);
-                    updateShapeInternal(player, null);
-                    MorphInteractionManager.onPlayerUnmorphed(player);
-                    MorphNetworkSync.syncIdle(player);
+                    SESSIONS.remove(player.getUUID(), existing);
+                    if (existing.phase.isTransforming()) {
+                        if (player.level() instanceof ServerLevel sl) {
+                            if (existing.chamber != null) {
+                                openChamberDoors(sl, existing.chamber, true);
+                            }
+                            if (existing.podPos != null) {
+                                updatePod(sl, existing.podPos, MorphPhase.IDLE, 0, existing.totalTicks, false);
+                            }
+                        }
+                        player.setNoGravity(false);
+                        MorphShapeApplier.resetPehkui(player);
+                        updateShapeInternal(player, null);
+                        PlayerDisguiseManager.clearFromTransformation(player);
+                        MorphInteractionManager.onPlayerUnmorphed(player);
+                        MorphNetworkSync.syncIdle(player);
+                    }
                 }
             }
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             MorphSession session = SESSIONS.get(newPlayer.getUUID());
-            if (session != null && session.phase == MorphPhase.MORPHED) {
+            if (session != null && session.phase.isMorphed()) {
                 session.pendingShapeRestore = true;
             }
         });
@@ -169,15 +193,15 @@ public final class MorphManager {
                 return true;
             }
             MorphSession breakerSession = SESSIONS.get(player.getUUID());
-            if (breakerSession != null && breakerSession.phase != MorphPhase.MORPHED && breakerSession.phase != MorphPhase.IDLE) {
+            if (breakerSession != null && breakerSession.phase.isTransforming()) {
                 return false;
             }
             if (isPlayerLockedInsideSealedChamber(serverLevel, player)) {
                 return false;
             }
-            for (var entry : SESSIONS.entrySet()) {
+            for (var entry : List.copyOf(SESSIONS.entrySet())) {
                 MorphSession active = entry.getValue();
-                if (active.phase == MorphPhase.MORPHED || active.phase == MorphPhase.IDLE) {
+                if (!active.phase.isTransforming() || active.chamber == null || active.podPos == null) {
                     continue;
                 }
                 if (active.chamber.structureBlocks().contains(pos) || active.podPos.equals(pos)) {
@@ -207,7 +231,7 @@ public final class MorphManager {
             return false;
         }
         for (MorphSession session : SESSIONS.values()) {
-            if (session.phase != MorphPhase.IDLE && session.phase != MorphPhase.MORPHED
+            if (session.phase.isTransforming()
                     && session.chamber != null && session.chamber.doorBlocks().contains(doorPos)) {
                 return true;
             }
@@ -248,7 +272,7 @@ public final class MorphManager {
 
     public static boolean isSubjectActive(UUID playerId) {
         MorphSession session = SESSIONS.get(playerId);
-        return session != null && session.phase != MorphPhase.IDLE && session.phase != MorphPhase.MORPHED;
+        return session != null && session.phase.isTransforming();
     }
 
     public static boolean isMobSubjectActive(UUID entityId) {
@@ -297,7 +321,7 @@ public final class MorphManager {
 
     public static boolean tryAbort(ServerPlayer player) {
         MorphSession session = SESSIONS.get(player.getUUID());
-        if (session == null || session.phase != MorphPhase.LOCKING) {
+        if (session == null || !session.phase.canAbort()) {
             return false;
         }
         SESSIONS.remove(player.getUUID());
@@ -383,10 +407,7 @@ public final class MorphManager {
         }
         MorphInteractionManager.onPlayerUnmorphed(player);
         MorphShapeApplier.resetPehkui(player);
-        MorphSession session = new MorphSession(null, null, targetDna, targetDna, Purity.FULL);
-        session.phase = MorphPhase.MORPHED;
-        session.morphedTicks = 0;
-        session.stability = UnitInterval.ONE;
+        MorphSession session = MorphSession.morphed(targetDna, Purity.FULL);
         SESSIONS.put(player.getUUID(), session);
         MorphShapeApplier.applyWoodwalkersShape(level, player, session, targetDna.isBaby());
         saveMorphedState(level.getServer(), player.getUUID(), session);
@@ -491,24 +512,23 @@ public final class MorphManager {
         for (ServerLevel world : server.getAllLevels()) {
             MorphVisualEffects.tickAmbientShedding(world);
         }
-        Iterator<Map.Entry<UUID, MorphSession>> it = SESSIONS.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, MorphSession> entry = it.next();
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+        for (Map.Entry<UUID, MorphSession> entry : List.copyOf(SESSIONS.entrySet())) {
+            UUID playerId = entry.getKey();
+            MorphSession session = entry.getValue();
+            ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             if (player == null) {
-                it.remove();
+                SESSIONS.remove(playerId, session);
                 continue;
             }
-            MorphSession session = entry.getValue();
             if (!tickSession(player, session)) {
-                it.remove();
+                SESSIONS.remove(playerId, session);
             }
         }
-        Iterator<Map.Entry<BlockPos, MobMorphSession>> mobIt = MOB_SESSIONS.entrySet().iterator();
-        while (mobIt.hasNext()) {
-            Map.Entry<BlockPos, MobMorphSession> entry = mobIt.next();
-            if (!tickMobSession(server, entry.getValue())) {
-                mobIt.remove();
+        for (Map.Entry<BlockPos, MobMorphSession> entry : List.copyOf(MOB_SESSIONS.entrySet())) {
+            BlockPos podPos = entry.getKey();
+            MobMorphSession session = entry.getValue();
+            if (!tickMobSession(server, session)) {
+                MOB_SESSIONS.remove(podPos, session);
             }
         }
     }
@@ -931,7 +951,7 @@ public final class MorphManager {
             BioSpliceParticles.send(level, ParticleTypes.HAPPY_VILLAGER, player.getX(), player.getY() + 0.8, player.getZ(), 16, 0.4, 0.4, 0.4, 0.05);
             if (session.targetDna.isHuman()) {
                 String targetUuid = session.targetDna.variant();
-                if (targetUuid.isEmpty() || targetUuid.equals(player.getStringUUID())) {
+                if (!session.targetDna.hasCustomSkinUrl() && (targetUuid.isEmpty() || targetUuid.equals(player.getStringUUID()))) {
                     clearSavedState(level.getServer(), player.getUUID());
                     MorphNetworkSync.syncIdle(player);
                     return false;

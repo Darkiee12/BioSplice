@@ -3,6 +3,7 @@ package dev.biosplice;
 import dev.biosplice.block.BioLinkStatus;
 import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.block.FusionStage;
+import dev.biosplice.block.LabCameraMath;
 import dev.biosplice.block.PodStatus;
 import dev.biosplice.chimera.ChimeraArchetype;
 import dev.biosplice.chimera.ChimeraSlot;
@@ -23,9 +24,13 @@ import dev.biosplice.morph.TransformProgress;
 import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
+import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.network.LeashSyncPayload;
+import dev.biosplice.network.LocalSkinSyncPayload;
+import dev.biosplice.network.MorphSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.MountSteerInputPayload;
+import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.network.SynthesizeMode;
 import dev.biosplice.type.IndexedState;
 import dev.biosplice.type.Purity;
@@ -36,6 +41,7 @@ import dev.biosplice.type.UnitInterval;
 import dev.biosplice.type.YawDegrees;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -46,6 +52,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -540,6 +547,82 @@ class StrictTypeRefactorTest {
         RegistryFriendlyByteBuf hugeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
         hugeCount.writeVarInt(LeashSyncPayload.MAX_LINKS + 1);
         assertThrows(IllegalArgumentException.class, () -> LeashSyncPayload.STREAM_CODEC.decode(hugeCount));
+    }
+
+    @Test
+    void morphPhasePredicatesAndImmediateCompletionPreserveStateInvariants() {
+        assertTrue(MorphPhase.LOCKING.isTransforming());
+        assertTrue(MorphPhase.INJECTING.isTransforming());
+        assertTrue(MorphPhase.PARTIAL_MORPH.isTransforming());
+        assertTrue(MorphPhase.NEURAL_LOCK.isTransforming());
+        assertTrue(MorphPhase.STABILIZING.isTransforming());
+        assertFalse(MorphPhase.IDLE.isTransforming());
+        assertFalse(MorphPhase.MORPHED.isTransforming());
+        assertFalse(MorphPhase.REVERTING.isTransforming());
+        assertFalse(MorphPhase.FAILED.isTransforming());
+
+        assertTrue(MorphPhase.MORPHED.isMorphed());
+        assertFalse(MorphPhase.FAILED.isMorphed());
+        assertTrue(MorphPhase.LOCKING.canAbort());
+        assertFalse(MorphPhase.INJECTING.canAbort());
+        assertTrue(MorphPhase.IDLE.isTerminal());
+        assertTrue(MorphPhase.FAILED.isTerminal());
+        assertFalse(MorphPhase.MORPHED.isTerminal());
+
+        TransformProgressEngine engine = new TransformProgressEngine();
+        engine.completeImmediately();
+        assertTrue(engine.isCompleted());
+        assertFalse(engine.isTimedOut());
+        assertEquals(TransformStage.FINALIZE, engine.stage());
+        assertEquals(1.0f, engine.scaleProgress());
+        assertEquals(1.0f, engine.limbsProgress());
+        assertEquals(1.0f, engine.torsoProgress());
+        assertEquals(1.0f, engine.headProgress());
+        assertEquals(1.0f, engine.overallProgress());
+    }
+
+    @Test
+    void skinDisguiseMonitorAndMorphSyncPayloadsEnforceMultiplayerBounds() {
+        byte[] skinBytes = new byte[]{7, 8, 9};
+        LocalSkinSyncPayload skin = new LocalSkinSyncPayload("local:abc", skinBytes);
+        skinBytes[0] = 42;
+        assertEquals(7, skin.pngBytes()[0]);
+        assertThrows(NullPointerException.class, () -> new LocalSkinSyncPayload(null, new byte[0]));
+        assertThrows(IllegalArgumentException.class, () -> new LocalSkinSyncPayload(
+                "local:big", new byte[SkinPngSanitizer.MAX_OUTPUT_BYTES + 1]
+        ));
+
+        UUID id = UUID.randomUUID();
+        PlayerDisguiseSyncPayload disguise = new PlayerDisguiseSyncPayload(id, true, null, null, false, false);
+        assertEquals("", disguise.displayName());
+        assertEquals("", disguise.skinUrl());
+        assertThrows(NullPointerException.class, () -> new PlayerDisguiseSyncPayload(null, false, "", "", false, false));
+
+        MorphSyncPayload morph = new MorphSyncPayload(
+                10, MorphPhase.MORPHED, null, null, "minecraft:wolf", "Wolf", null, null, false,
+                Purity.FULL, -5, 0, UnitInterval.ONE, false,
+                Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN,
+                TransformStage.FINALIZE, StageProgresses.ofClamped(1f, 1f, 1f, 1f, 1f)
+        );
+        assertEquals(0, morph.elapsedTicks());
+        assertEquals(1, morph.totalTicks());
+        assertEquals(0.0, morph.chamberX());
+        assertEquals(0.0, morph.chamberY());
+        assertEquals(0.0, morph.chamberZ());
+        assertEquals(0.0, morph.helmetY());
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        MorphSyncPayload.STREAM_CODEC.encode(buf, morph);
+        MorphSyncPayload decoded = MorphSyncPayload.STREAM_CODEC.decode(buf);
+        assertEquals(MorphPhase.MORPHED, decoded.phase());
+        assertEquals(TransformStage.FINALIZE, decoded.stage());
+        assertEquals(0, decoded.elapsedTicks());
+        assertEquals(1, decoded.totalTicks());
+
+        List<LabCameraMath.CameraEntry> tooManyCams = new ArrayList<>();
+        for (int i = 0; i <= LabCameraMath.MAX_MONITOR_CAMERAS; i++) {
+            tooManyCams.add(new LabCameraMath.CameraEntry(BlockPos.ZERO, Direction.NORTH, i + 1));
+        }
+        assertThrows(IllegalArgumentException.class, () -> new LabMonitorOpenPayload(BlockPos.ZERO, tooManyCams));
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

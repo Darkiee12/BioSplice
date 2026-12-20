@@ -43,7 +43,7 @@ final class MorphNetworkSync {
                 session.targetDna.displayLabel(),
                 targetSkinUuid,
                 targetVariant,
-                session.targetDna.isBaby(),
+                session.isCurrentlyBaby,
                 session.purity,
                 session.elapsedTicks,
                 session.totalTicks,
@@ -65,13 +65,30 @@ final class MorphNetworkSync {
     }
 
     static void syncIdle(ServerPlayer player) {
-        MorphSyncPayload payload = new MorphSyncPayload(
-                player.getId(),
+        MorphSyncPayload payload = idlePayload(player.getId());
+        broadcastPlayerMorph(player, player.position(), payload);
+    }
+
+    static void syncIdleToWatchers(ServerPlayer player) {
+        MorphSyncPayload payload = idlePayload(player.getId());
+        Vec3 center = player.position();
+        if (player.level() instanceof ServerLevel sl) {
+            for (ServerPlayer watcher : sl.players()) {
+                if (watcher != player && watcher.distanceToSqr(center.x, center.y, center.z) <= 96.0 * 96.0) {
+                    ServerPlayNetworking.send(watcher, payload);
+                }
+            }
+        }
+    }
+
+    private static MorphSyncPayload idlePayload(int entityId) {
+        return new MorphSyncPayload(
+                entityId,
                 MorphPhase.IDLE, "", "", "", "", "", "", false,
                 Purity.ZERO, 0, MorphPhase.TOTAL_DURATION_TICKS, UnitInterval.ZERO,
                 false, 0.0, 0.0, 0.0, 0.0,
-                TransformStage.IDLE, StageProgresses.ZERO);
-        broadcastPlayerMorph(player, player.position(), payload);
+                TransformStage.IDLE, StageProgresses.ZERO
+        );
     }
 
     private static void broadcastPlayerMorph(ServerPlayer subject, Vec3 center, MorphSyncPayload payload) {

@@ -30,7 +30,17 @@ public final class PlayerDisguiseManager {
 
     public static void init() {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> ACTIVE.clear());
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> ACTIVE.remove(handler.player.getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID uuid = handler.player.getUUID();
+            if (ACTIVE.remove(uuid) != null) {
+                PlayerDisguiseSyncPayload clear = new PlayerDisguiseSyncPayload(uuid, false, "", "", false, false);
+                for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+                    if (!online.getUUID().equals(uuid)) {
+                        ServerPlayNetworking.send(online, clear);
+                    }
+                }
+            }
+        });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer joining = handler.player;
             for (PlayerDisguiseState state : ACTIVE.values()) {

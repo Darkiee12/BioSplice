@@ -1,14 +1,15 @@
 package dev.biosplice.network;
 
+import dev.biosplice.BioSpliceMod;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.StageProgresses;
 import dev.biosplice.morph.TransformStage;
-import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.type.Purity;
 import dev.biosplice.type.UnitInterval;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
 public record MorphSyncPayload(
         int entityId,
@@ -41,23 +42,30 @@ public record MorphSyncPayload(
         targetSkinUuid = targetSkinUuid == null ? "" : targetSkinUuid;
         targetVariant = targetVariant == null ? "" : targetVariant;
         purity = purity == null ? Purity.ZERO : purity;
+        elapsedTicks = Math.max(0, elapsedTicks);
+        totalTicks = Math.max(1, totalTicks);
         stability = stability == null ? UnitInterval.ZERO : stability;
+        chamberX = Double.isFinite(chamberX) ? chamberX : 0.0;
+        chamberY = Double.isFinite(chamberY) ? chamberY : 0.0;
+        chamberZ = Double.isFinite(chamberZ) ? chamberZ : 0.0;
+        helmetY = Double.isFinite(helmetY) ? helmetY : 0.0;
         stage = stage == null ? TransformStage.IDLE : stage;
         progresses = progresses == null ? StageProgresses.ZERO : progresses;
     }
 
-    public static final Type<MorphSyncPayload> TYPE = new Type<>(BioSpliceRegistries.id("morph_sync"));
+    public static final Type<MorphSyncPayload> TYPE =
+            new Type<>(Identifier.fromNamespaceAndPath(BioSpliceMod.MOD_ID, "morph_sync"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MorphSyncPayload> STREAM_CODEC = StreamCodec.of(
             (buf, val) -> {
                 buf.writeVarInt(val.entityId);
                 MorphPhase.STREAM_CODEC.encode(buf, val.phase);
-                buf.writeUtf(val.sourceMobId);
-                buf.writeUtf(val.sourceName);
-                buf.writeUtf(val.mobId);
-                buf.writeUtf(val.targetName);
-                buf.writeUtf(val.targetSkinUuid);
-                buf.writeUtf(val.targetVariant);
+                buf.writeUtf(val.sourceMobId, 128);
+                buf.writeUtf(val.sourceName, 128);
+                buf.writeUtf(val.mobId, 128);
+                buf.writeUtf(val.targetName, 128);
+                buf.writeUtf(val.targetSkinUuid, 1024);
+                buf.writeUtf(val.targetVariant, 256);
                 buf.writeBoolean(val.targetBaby);
                 Purity.STREAM_CODEC.encode(buf, val.purity);
                 buf.writeVarInt(val.elapsedTicks);
@@ -74,12 +82,12 @@ public record MorphSyncPayload(
             buf -> new MorphSyncPayload(
                     buf.readVarInt(),
                     MorphPhase.STREAM_CODEC.decode(buf),
-                    buf.readUtf(),
-                    buf.readUtf(),
-                    buf.readUtf(),
-                    buf.readUtf(),
-                    buf.readUtf(),
-                    buf.readUtf(),
+                    buf.readUtf(128),
+                    buf.readUtf(128),
+                    buf.readUtf(128),
+                    buf.readUtf(128),
+                    buf.readUtf(1024),
+                    buf.readUtf(256),
                     buf.readBoolean(),
                     Purity.STREAM_CODEC.decode(buf),
                     buf.readVarInt(),

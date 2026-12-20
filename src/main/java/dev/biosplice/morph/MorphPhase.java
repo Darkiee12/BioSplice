@@ -90,6 +90,25 @@ public enum MorphPhase {
         return forElapsedTick(tick, TOTAL_DURATION_TICKS);
     }
 
+    public boolean isTransforming() {
+        return switch (this) {
+            case LOCKING, INJECTING, PARTIAL_MORPH, NEURAL_LOCK, STABILIZING -> true;
+            case IDLE, MORPHED, REVERTING, FAILED -> false;
+        };
+    }
+
+    public boolean isMorphed() {
+        return this == MORPHED;
+    }
+
+    public boolean canAbort() {
+        return this == LOCKING;
+    }
+
+    public boolean isTerminal() {
+        return this == IDLE || this == FAILED;
+    }
+
     public boolean canAbortSafely(int elapsedTick) {
         return elapsedTick < injectingEnd(TOTAL_DURATION_TICKS);
     }
