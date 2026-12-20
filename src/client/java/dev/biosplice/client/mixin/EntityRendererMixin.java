@@ -1,8 +1,10 @@
 package dev.biosplice.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.compat.CobblemonDissolveRenderer;
 import dev.biosplice.identity.MorphDisplayNameResolver;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -11,14 +13,32 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(EntityRenderer.class)
 public abstract class EntityRendererMixin {
+    @ModifyVariable(
+            method = "createRenderState(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;",
+            at = @At("HEAD"),
+            argsOnly = true,
+            index = 2
+    )
+    private float biosplice$restoreShapePartialTicks(float partialTicks, Entity entity) {
+        if (partialTicks == 1.0f && entity instanceof LivingEntity living) {
+            Minecraft mc = Minecraft.getInstance();
+            if (ClientMorphState.isAnyPlayerShape(living, mc)) {
+                return mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+            }
+        }
+        return partialTicks;
+    }
+
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void biosplice$overrideMorphNameTag(Entity entity, EntityRenderState state, float partialTicks, CallbackInfo ci) {
         if (state.nameTag != null && entity instanceof Player player) {

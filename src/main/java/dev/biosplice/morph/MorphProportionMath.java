@@ -247,13 +247,13 @@ public final class MorphProportionMath {
         String[] segments = p.split("/");
         for (int i = segments.length - 1; i >= 0; i--) {
             String seg = segments[i].trim();
-            if (seg.isEmpty() || "root".equals(seg) || "bone".equals(seg) || "main".equals(seg)) {
+            if (seg.isEmpty() || "root".equals(seg) || "bone".equals(seg) || "main".equals(seg) || seg.startsWith("locator")) {
                 continue;
             }
-            if (containsAny(seg, "wing", "flipper", "fin")) {
+            if (containsAny(seg, "wing", "flipper") || containsWordToken(seg, "fin", "fins")) {
                 return PartRegion.WINGS;
             }
-            if (containsAny(seg, "arm", "front_leg", "foreleg")) {
+            if (containsAny(seg, "arm", "front_leg", "foreleg", "forearm", "hand", "finger", "elbow")) {
                 return PartRegion.ARMS_WINGS;
             }
             if (containsAny(seg, "leg", "foot", "feet", "hoof", "paw", "hind", "thigh", "calf")) {
@@ -296,10 +296,16 @@ public final class MorphProportionMath {
     }
 
     private static boolean containsEarToken(String seg) {
+        return containsWordToken(seg, "ear", "ears");
+    }
+
+    private static boolean containsWordToken(String seg, String... expectedTokens) {
         String[] parts = seg.split("[^a-z]+");
         for (String token : parts) {
-            if ("ear".equals(token) || "ears".equals(token)) {
-                return true;
+            for (String expected : expectedTokens) {
+                if (expected.equals(token)) {
+                    return true;
+                }
             }
         }
         return false;

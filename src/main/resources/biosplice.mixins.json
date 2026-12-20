@@ -9,7 +9,8 @@
     "PlayerNameMixin",
     "ServerPlayerNameMixin",
     "TemptGoalAccessor",
-    "VillagerHostilesSensorAccessor"
+    "VillagerHostilesSensorAccessor",
+    "WalkAnimationStateAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

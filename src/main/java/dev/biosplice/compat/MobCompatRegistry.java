@@ -104,8 +104,20 @@ public final class MobCompatRegistry {
         shape.setSwimming(sourcePlayer.isSwimming());
         shape.tickCount = sourcePlayer.tickCount;
 
-        if (newTick) {
-            shape.walkAnimation.update(sourcePlayer.walkAnimation.speed(), 1.0f, 1.0f);
+        double dx = sourcePlayer.getX() - sourcePlayer.xo;
+        double dz = sourcePlayer.getZ() - sourcePlayer.zo;
+        float interpPos = sourcePlayer.walkAnimation.position(pt);
+        float interpSpeed = dev.biosplice.compat.cobblemon.CobblemonMotionPose.resolveEffectiveWalkSpeed(
+                sourcePlayer.walkAnimation.speed(pt),
+                dx * dx + dz * dz
+        );
+        if (shape.walkAnimation instanceof dev.biosplice.mixin.WalkAnimationStateAccessor accessor) {
+            accessor.biosplice$setSpeedOld(interpSpeed);
+            accessor.biosplice$setSpeed(interpSpeed);
+            accessor.biosplice$setPosition(interpPos);
+            accessor.biosplice$setPositionScale(1.0f);
+        } else if (newTick) {
+            shape.walkAnimation.update(interpSpeed, 1.0f, 1.0f);
         }
     }
 

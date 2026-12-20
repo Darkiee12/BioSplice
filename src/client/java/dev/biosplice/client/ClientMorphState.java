@@ -355,6 +355,21 @@ public final class ClientMorphState {
         return -1;
     }
 
+    public static boolean isAnyPlayerShape(LivingEntity entity, Minecraft mc) {
+        if (entity == null || mc == null || mc.level == null) {
+            return false;
+        }
+        if (mc.player != null && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) == entity) {
+            return true;
+        }
+        for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
+            if (p != mc.player && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) == entity) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static java.util.List<Integer> chamberPlayerIds(Minecraft mc) {
         java.util.List<Integer> ids = new java.util.ArrayList<>();
         if (mc == null || mc.level == null) {

@@ -580,25 +580,46 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             BioSpliceMod.LOGGER.debug("Cobblemon species sync failed for '{}': {}", propsString, t.getMessage());
         }
 
+        syncDisplayFlags(entity);
+
+        if (sourcePlayer != null) {
+            syncMotionPose(level, entity, sourcePlayer, partialTicks);
+            syncClientDelegate(entity, sourcePlayer, partialTicks);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void syncDisplayFlags(LivingEntity entity) {
         try {
             if (entitySetEnablePoseRecalc != null) {
                 entitySetEnablePoseRecalc.invoke(entity, false);
             }
-
+        } catch (Throwable ignored) {
+        }
+        try {
             EntityDataAccessor<Boolean> hideLabelAccessor = (EntityDataAccessor<Boolean>) entityGetHideLabelAccessor.invoke(null);
             if (!Boolean.TRUE.equals(entity.getEntityData().get(hideLabelAccessor))) {
                 entity.getEntityData().set(hideLabelAccessor, true);
             }
+        } catch (Throwable ignored) {
+        }
+        try {
             EntityDataAccessor<Boolean> renderNameAccessor = (EntityDataAccessor<Boolean>) entityGetShouldRenderNameAccessor.invoke(null);
             if (Boolean.TRUE.equals(entity.getEntityData().get(renderNameAccessor))) {
                 entity.getEntityData().set(renderNameAccessor, false);
             }
+        } catch (Throwable ignored) {
+        }
+        try {
             if (entityGetNicknameVisibleAccessor != null) {
                 EntityDataAccessor<Boolean> nickVisAccessor = (EntityDataAccessor<Boolean>) entityGetNicknameVisibleAccessor.invoke(null);
                 if (Boolean.TRUE.equals(entity.getEntityData().get(nickVisAccessor))) {
                     entity.getEntityData().set(nickVisAccessor, false);
                 }
             }
+        } catch (Throwable ignored) {
+        }
+        try {
             if (entityGetBeamModeAccessor != null) {
                 EntityDataAccessor<Byte> beamAccessor = (EntityDataAccessor<Byte>) entityGetBeamModeAccessor.invoke(null);
                 Byte beamMode = entity.getEntityData().get(beamAccessor);
@@ -606,78 +627,124 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     entity.getEntityData().set(beamAccessor, (byte) 0);
                 }
             }
+        } catch (Throwable ignored) {
+        }
+    }
 
-            if (sourcePlayer != null) {
-                if (entityGetDyingAccessor != null) {
-                    EntityDataAccessor<Boolean> dyingAccessor = (EntityDataAccessor<Boolean>) entityGetDyingAccessor.invoke(null);
-                    boolean dead = sourcePlayer.isDeadOrDying();
-                    if (!Boolean.valueOf(dead).equals(entity.getEntityData().get(dyingAccessor))) {
-                        entity.getEntityData().set(dyingAccessor, dead);
-                    }
+    @SuppressWarnings("unchecked")
+    private void syncMotionPose(Level level, LivingEntity entity, LivingEntity sourcePlayer, float partialTicks) {
+        try {
+            if (entityGetDyingAccessor != null) {
+                EntityDataAccessor<Boolean> dyingAccessor = (EntityDataAccessor<Boolean>) entityGetDyingAccessor.invoke(null);
+                boolean dead = sourcePlayer.isDeadOrDying();
+                if (!Boolean.valueOf(dead).equals(entity.getEntityData().get(dyingAccessor))) {
+                    entity.getEntityData().set(dyingAccessor, dead);
                 }
+            }
+        } catch (Throwable ignored) {
+        }
 
-                double dx = sourcePlayer.getX() - sourcePlayer.xo;
-                double dz = sourcePlayer.getZ() - sourcePlayer.zo;
-                boolean moving = (dx * dx + dz * dz) > 0.0002 || sourcePlayer.walkAnimation.speed() > 0.04f;
-                boolean flyingState = false;
-                Object targetPose;
-                if (sourcePlayer.isSleeping()) {
-                    targetPose = poseSleep;
-                } else if (sourcePlayer.isInWater()) {
-                    targetPose = moving ? poseSwim : poseFloat;
-                } else if (sourcePlayer.isFallFlying()) {
-                    targetPose = poseGlide != null ? poseGlide : poseFly;
-                    flyingState = true;
-                } else if (!sourcePlayer.onGround()
-                        && (sourcePlayer instanceof Player p && p.getAbilities().flying)) {
-                    targetPose = moving ? poseFly : poseHover;
-                    flyingState = true;
-                } else {
-                    targetPose = moving ? poseWalk : poseStand;
-                }
+        float pt = Math.max(0.0f, Math.min(1.0f, partialTicks));
+        double dx = sourcePlayer.getX() - sourcePlayer.xo;
+        double dz = sourcePlayer.getZ() - sourcePlayer.zo;
+        boolean creativeAirborne = !sourcePlayer.onGround()
+                && (sourcePlayer instanceof Player p && p.getAbilities().flying);
+        CobblemonMotionPose.Resolution resolution = CobblemonMotionPose.resolve(
+                new CobblemonMotionPose.MotionSnapshot(
+                        sourcePlayer.isSleeping(),
+                        sourcePlayer.isInWater(),
+                        sourcePlayer.isFallFlying(),
+                        creativeAirborne,
+                        dx * dx + dz * dz,
+                        sourcePlayer.getDeltaMovement().horizontalDistanceSqr(),
+                        Math.max(sourcePlayer.walkAnimation.speed(), sourcePlayer.walkAnimation.speed(pt))
+                )
+        );
+        Object targetPose = toCobblemonPose(resolution.pose());
 
-                EntityDataAccessor<Boolean> movingAccessor = (EntityDataAccessor<Boolean>) entityGetMovingAccessor.invoke(null);
-                if (!Boolean.valueOf(moving).equals(entity.getEntityData().get(movingAccessor))) {
-                    entity.getEntityData().set(movingAccessor, moving);
-                    if (level != null && level.isClientSide()) {
-                        entity.onSyncedDataUpdated(movingAccessor);
-                    }
+        try {
+            EntityDataAccessor<Boolean> movingAccessor = (EntityDataAccessor<Boolean>) entityGetMovingAccessor.invoke(null);
+            if (!Boolean.valueOf(resolution.moving()).equals(entity.getEntityData().get(movingAccessor))) {
+                entity.getEntityData().set(movingAccessor, resolution.moving());
+                if (level != null && level.isClientSide()) {
+                    entity.onSyncedDataUpdated(movingAccessor);
                 }
-                EntityDataAccessor<Object> poseAccessor = (EntityDataAccessor<Object>) entityGetPoseTypeAccessor.invoke(null);
-                if (targetPose != null && targetPose != entity.getEntityData().get(poseAccessor)) {
-                    entity.getEntityData().set(poseAccessor, targetPose);
-                    if (level != null && level.isClientSide()) {
-                        entity.onSyncedDataUpdated(poseAccessor);
-                    }
-                }
-                if (entitySetBehaviourFlag != null) {
-                    if (flagFlying != null) {
-                        entitySetBehaviourFlag.invoke(entity, flagFlying, flyingState);
-                    }
-                    if (flagLooking != null) {
-                        float headDelta = Math.abs(net.minecraft.util.Mth.wrapDegrees(sourcePlayer.yHeadRot - sourcePlayer.yBodyRot));
-                        entitySetBehaviourFlag.invoke(entity, flagLooking, headDelta > 8.0f);
-                    }
-                }
+            }
+        } catch (Throwable t) {
+            BioSpliceMod.LOGGER.debug("Cobblemon moving flag sync failed: {}", t.getMessage());
+        }
 
-                Object delegate = entityGetDelegate.invoke(entity);
-                if (delegate != null) {
-                    if (delegateUpdatePartialTicks != null && delegateUpdatePartialTicks.getDeclaringClass().isInstance(delegate)) {
-                        delegateUpdatePartialTicks.invoke(delegate, Math.max(0.0f, Math.min(1.0f, partialTicks)));
+        try {
+            EntityDataAccessor<Object> poseAccessor = (EntityDataAccessor<Object>) entityGetPoseTypeAccessor.invoke(null);
+            if (targetPose != null && targetPose != entity.getEntityData().get(poseAccessor)) {
+                entity.getEntityData().set(poseAccessor, targetPose);
+                if (level != null && level.isClientSide()) {
+                    entity.onSyncedDataUpdated(poseAccessor);
+                }
+            }
+        } catch (Throwable t) {
+            BioSpliceMod.LOGGER.debug("Cobblemon pose type sync failed: {}", t.getMessage());
+        }
+
+        try {
+            if (entitySetBehaviourFlag != null) {
+                if (flagFlying != null) {
+                    entitySetBehaviourFlag.invoke(entity, flagFlying, resolution.flying());
+                }
+                if (flagLooking != null) {
+                    float headDelta = Math.abs(net.minecraft.util.Mth.wrapDegrees(sourcePlayer.yHeadRot - sourcePlayer.yBodyRot));
+                    entitySetBehaviourFlag.invoke(entity, flagLooking, headDelta > 8.0f);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private Object toCobblemonPose(CobblemonMotionPose pose) {
+        return switch (pose) {
+            case STAND -> poseStand;
+            case WALK -> poseWalk;
+            case SWIM -> poseSwim;
+            case FLOAT -> poseFloat;
+            case FLY -> poseFly;
+            case HOVER -> poseHover;
+            case GLIDE -> poseGlide != null ? poseGlide : poseFly;
+            case SLEEP -> poseSleep;
+        };
+    }
+
+    private void syncClientDelegate(LivingEntity entity, LivingEntity sourcePlayer, float partialTicks) {
+        try {
+            Object delegate = entityGetDelegate.invoke(entity);
+            if (delegate == null) {
+                return;
+            }
+            if (delegateUpdatePartialTicks != null && delegateUpdatePartialTicks.getDeclaringClass().isInstance(delegate)) {
+                try {
+                    delegateUpdatePartialTicks.invoke(delegate, Math.max(0.0f, Math.min(1.0f, partialTicks)));
+                } catch (Throwable ignored) {
+                }
+            }
+            Integer prevTick = lastTickedMap.get(entity);
+            if (prevTick == null || prevTick != sourcePlayer.tickCount) {
+                lastTickedMap.put(entity, sourcePlayer.tickCount);
+                boolean ticked = false;
+                if (delegateTick != null && delegateTick.getDeclaringClass().isInstance(delegate)) {
+                    try {
+                        delegateTick.invoke(delegate, entity);
+                        ticked = true;
+                    } catch (Throwable ignored) {
                     }
-                    Integer prevTick = lastTickedMap.get(entity);
-                    if (prevTick == null || prevTick != sourcePlayer.tickCount) {
-                        lastTickedMap.put(entity, sourcePlayer.tickCount);
-                        if (delegateTick != null && delegateTick.getDeclaringClass().isInstance(delegate)) {
-                            delegateTick.invoke(delegate, entity);
-                        } else if (delegateUpdateAge != null && delegateUpdateAge.getDeclaringClass().isInstance(delegate)) {
-                            delegateUpdateAge.invoke(delegate, sourcePlayer.tickCount);
-                        }
+                }
+                if (!ticked && delegateUpdateAge != null && delegateUpdateAge.getDeclaringClass().isInstance(delegate)) {
+                    try {
+                        delegateUpdateAge.invoke(delegate, sourcePlayer.tickCount);
+                    } catch (Throwable ignored) {
                     }
                 }
             }
         } catch (Throwable t) {
-            BioSpliceMod.LOGGER.debug("Cobblemon client shape sync failed for '{}': {}", propsString, t.getMessage());
+            BioSpliceMod.LOGGER.debug("Cobblemon delegate sync failed: {}", t.getMessage());
         }
     }
 

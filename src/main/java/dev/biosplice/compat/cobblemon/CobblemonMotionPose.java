@@ -1,0 +1,56 @@
+package dev.biosplice.compat.cobblemon;
+
+public enum CobblemonMotionPose {
+    STAND,
+    WALK,
+    SWIM,
+    FLOAT,
+    FLY,
+    HOVER,
+    GLIDE,
+    SLEEP;
+
+    public record MotionSnapshot(
+            boolean sleeping,
+            boolean inWater,
+            boolean fallFlying,
+            boolean creativeAirborne,
+            double displacementHorizontalSq,
+            double velocityHorizontalSq,
+            float walkAnimationSpeed
+    ) {
+        public boolean isMoving() {
+            return displacementHorizontalSq > 0.0001
+                    || velocityHorizontalSq > 0.0002
+                    || walkAnimationSpeed > 0.03f;
+        }
+    }
+
+    public record Resolution(CobblemonMotionPose pose, boolean moving, boolean flying) {}
+
+    public static Resolution resolve(MotionSnapshot snapshot) {
+        boolean moving = snapshot.isMoving();
+        if (snapshot.sleeping()) {
+            return new Resolution(SLEEP, false, false);
+        }
+        if (snapshot.inWater()) {
+            return new Resolution(moving ? SWIM : FLOAT, moving, false);
+        }
+        if (snapshot.fallFlying()) {
+            return new Resolution(GLIDE, moving, true);
+        }
+        if (snapshot.creativeAirborne()) {
+            return new Resolution(moving ? FLY : HOVER, moving, true);
+        }
+        return new Resolution(moving ? WALK : STAND, moving, false);
+    }
+
+    public static float resolveEffectiveWalkSpeed(float walkAnimSpeed, double displacementHorizontalSq) {
+        float clamped = Math.max(0.0f, Math.min(1.0f, walkAnimSpeed));
+        if (clamped >= 0.02f || displacementHorizontalSq <= 0.0001) {
+            return clamped;
+        }
+        float fromDisplacement = (float) Math.sqrt(displacementHorizontalSq) * 4.0f;
+        return Math.max(clamped, Math.min(1.0f, fromDisplacement));
+    }
+}

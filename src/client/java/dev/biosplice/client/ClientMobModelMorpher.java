@@ -3,6 +3,7 @@ package dev.biosplice.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import dev.biosplice.client.compat.CobblemonModelExtractor;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphProportionMath;
@@ -94,28 +95,57 @@ public final class ClientMobModelMorpher {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
+    private sealed interface ResolvedMobModel permits ResolvedMobModel.Vanilla, ResolvedMobModel.Cobblemon {
+        record Vanilla(EntityModel model, LivingEntityRenderState state) implements ResolvedMobModel {}
+        record Cobblemon(CobblemonModelExtractor.PosedCobblemonModel model) implements ResolvedMobModel {}
+
+        default ModelPart resetAndPose() {
+            return switch (this) {
+                case Vanilla(EntityModel m, LivingEntityRenderState s) -> {
+                    m.resetPose();
+                    m.setupAnim(s);
+                    yield m.root();
+                }
+                case Cobblemon(CobblemonModelExtractor.PosedCobblemonModel cm) -> cm.resetAndPose();
+            };
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ResolvedMobModel resolveMobModel(LivingEntity living) {
+        try {
+            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+            EntityRenderer renderer = dispatcher.getRenderer(living);
+            if (renderer instanceof LivingEntityRenderer livingRenderer) {
+                EntityRenderState state = dispatcher.extractEntity(living, 0.0f);
+                if (!(state instanceof LivingEntityRenderState livingState)) {
+                    return null;
+                }
+                EntityModel model = livingRenderer.getModel();
+                if (model == null || model.root() == null) {
+                    return null;
+                }
+                return new ResolvedMobModel.Vanilla(model, livingState);
+            }
+            return CobblemonModelExtractor.extract(renderer, living)
+                    .map(ResolvedMobModel.Cobblemon::new)
+                    .orElse(null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static MorphProportionMath.TargetProportions inspectMobModel(String cacheKey, Identifier mobId, boolean isBaby, String variant) {
         LivingEntity living = ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant);
         if (living == null) {
             return MorphProportionMath.TargetProportions.IDENTITY;
         }
         try {
-            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-            EntityRenderer renderer = dispatcher.getRenderer(living);
-            if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
+            ResolvedMobModel resolved = resolveMobModel(living);
+            if (resolved == null) {
                 return MorphProportionMath.TargetProportions.IDENTITY;
             }
-            EntityRenderState state = dispatcher.extractEntity(living, 0.0f);
-            if (!(state instanceof LivingEntityRenderState livingState)) {
-                return MorphProportionMath.TargetProportions.IDENTITY;
-            }
-            EntityModel model = livingRenderer.getModel();
-            if (model == null) {
-                return MorphProportionMath.TargetProportions.IDENTITY;
-            }
-            model.resetPose();
-            model.setupAnim(livingState);
-            ModelPart root = model.root();
+            ModelPart root = resolved.resetAndPose();
             if (root == null) {
                 return MorphProportionMath.TargetProportions.IDENTITY;
             }
@@ -271,24 +301,8 @@ public final class ClientMobModelMorpher {
         if (living == null) {
             return;
         }
-        EntityModel model;
-        LivingEntityRenderState livingState;
-        try {
-            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-            EntityRenderer renderer = dispatcher.getRenderer(living);
-            if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
-                return;
-            }
-            EntityRenderState state = dispatcher.extractEntity(living, 0.0f);
-            if (!(state instanceof LivingEntityRenderState extracted)) {
-                return;
-            }
-            model = livingRenderer.getModel();
-            if (model == null || model.root() == null) {
-                return;
-            }
-            livingState = extracted;
-        } catch (Throwable ignored) {
+        ResolvedMobModel resolvedModel = resolveMobModel(living);
+        if (resolvedModel == null) {
             return;
         }
 
@@ -334,22 +348,20 @@ public final class ClientMobModelMorpher {
 
         if (hasCutout) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, torsoScale, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
+                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsAlpha, torsoAlpha, torsoScale, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
         }
         if (hasTranslucent) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, torsoScale, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
+                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsAlpha, torsoAlpha, torsoScale, headAlpha, wingGrowth, wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
         }
 
         poseStack.popPose();
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private static void emitSwappedMobPass(
             PoseStack.Pose basePose,
             VertexConsumer vc,
-            EntityModel model,
-            LivingEntityRenderState livingState,
+            ResolvedMobModel resolvedModel,
             int packedLight,
             float limbsAlpha,
             float torsoAlpha,
@@ -364,18 +376,20 @@ public final class ClientMobModelMorpher {
             RenderOpacity.DrawBucket pass
     ) {
         try {
-            model.resetPose();
-            model.setupAnim(livingState);
+            ModelPart root = resolvedModel.resetAndPose();
+            if (root == null) {
+                return;
+            }
             PoseStack visitStack = new PoseStack();
             visitStack.last().pose().set(basePose.pose());
             visitStack.last().normal().set(basePose.normal());
-            Map<String, float[]> skullByPath = collectHeadSkullBounds(model.root());
+            Map<String, float[]> skullByPath = collectHeadSkullBounds(root);
             Map<String, float[]> wingSegmentWindows = (wingGrowth > RenderOpacity.HIDDEN_THRESHOLD
                     && wingGrowth < 0.995f
                     && RenderOpacity.DrawBucket.classify(wingAlpha) == pass)
-                    ? collectWingSegmentWindows(model.root())
+                    ? collectWingSegmentWindows(root)
                     : Map.of();
-            model.root().visit(visitStack, (partPose, partPath, idx, cube) -> {
+            root.visit(visitStack, (partPose, partPath, idx, cube) -> {
                 MorphProportionMath.PartRegion region = cachedRegion(partPath);
                 if (region == MorphProportionMath.PartRegion.WINGS) {
                     if (wingGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(wingAlpha) != pass) {
@@ -655,24 +669,8 @@ public final class ClientMobModelMorpher {
         if (living == null) {
             return;
         }
-        EntityModel model;
-        LivingEntityRenderState livingState;
-        try {
-            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-            EntityRenderer renderer = dispatcher.getRenderer(living);
-            if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
-                return;
-            }
-            EntityRenderState state = dispatcher.extractEntity(living, 0.0f);
-            if (!(state instanceof LivingEntityRenderState extracted)) {
-                return;
-            }
-            model = livingRenderer.getModel();
-            if (model == null || model.root() == null) {
-                return;
-            }
-            livingState = extracted;
-        } catch (Throwable ignored) {
+        ResolvedMobModel resolvedModel = resolveMobModel(living);
+        if (resolvedModel == null) {
             return;
         }
 
@@ -686,14 +684,16 @@ public final class ClientMobModelMorpher {
 
         collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) -> {
             try {
-                model.resetPose();
-                model.setupAnim(livingState);
+                ModelPart root = resolvedModel.resetAndPose();
+                if (root == null) {
+                    return;
+                }
                 PoseStack visitStack = new PoseStack();
                 visitStack.last().pose().set(basePose.pose());
                 visitStack.last().normal().set(basePose.normal());
-                Map<String, float[]> skullByPath = target == BudTarget.HEAD_APPENDAGES ? collectHeadSkullBounds(model.root()) : Map.of();
+                Map<String, float[]> skullByPath = target == BudTarget.HEAD_APPENDAGES ? collectHeadSkullBounds(root) : Map.of();
                 int color = 0xFFFFFFFF;
-                model.root().visit(visitStack, (partPose, partPath, idx, cube) -> {
+                root.visit(visitStack, (partPose, partPath, idx, cube) -> {
                     MorphProportionMath.PartRegion region = cachedRegion(partPath);
                     if (target == BudTarget.TAIL) {
                         if (region != MorphProportionMath.PartRegion.TAIL) {
