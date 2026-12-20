@@ -53,9 +53,12 @@ import virtuoel.pehkui.api.ScaleData;
 import virtuoel.pehkui.api.ScaleTypes;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public class BioConveyorControllerBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider {
@@ -80,6 +83,9 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
     private static final int[] TOP_SLOTS = {0, 1, 2, 3};
     private static final int[] BOTTOM_SLOTS = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+    private static final Set<BioConveyorControllerBlockEntity> ACTIVE_CONTROLLERS =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     private static final class ActiveSubject {
         final UUID uuid;
@@ -153,6 +159,47 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
     public BioConveyorControllerBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BE, pos, state);
+    }
+
+    public static boolean isSubjectActive(UUID entityId) {
+        if (entityId == null) {
+            return false;
+        }
+        for (BioConveyorControllerBlockEntity be : ACTIVE_CONTROLLERS) {
+            if (!be.isRemoved() && be.isAlreadyTracked(entityId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void onPlayerDisconnect(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        UUID playerId = player.getUUID();
+        for (BioConveyorControllerBlockEntity be : List.copyOf(ACTIVE_CONTROLLERS)) {
+            boolean removed = be.activeSubjects.removeIf(entry -> playerId.equals(entry.uuid));
+            if (!removed) {
+                if (be.activeSubjects.isEmpty()) {
+                    ACTIVE_CONTROLLERS.remove(be);
+                }
+                continue;
+            }
+            resetPehkui(player);
+            player.setNoGravity(false);
+            if (be.activeSubjects.isEmpty()) {
+                be.clearActiveState();
+            } else {
+                be.refreshLeadSubjectSnapshot();
+                be.setChanged();
+                be.syncUpdate();
+            }
+        }
+    }
+
+    public static void clearActiveRegistry() {
+        ACTIVE_CONTROLLERS.clear();
     }
 
     public static boolean isAcceptedInput(ItemStack stack) {
@@ -312,11 +359,13 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         }
 
         if (this.activeSubjects.isEmpty()) {
+            ACTIVE_CONTROLLERS.remove(this);
             if (this.stage.isActive()) {
                 clearActiveState();
             }
             return;
         }
+        ACTIVE_CONTROLLERS.add(this);
 
         Vec3 startPos = new Vec3(intakePos.getX() + 0.5, intakePos.getY() + 0.26, intakePos.getZ() + 0.5);
         Vec3 endPos = new Vec3(boothPos.getX() + 0.5, boothPos.getY() + 0.26, boothPos.getZ() + 0.5);
@@ -471,13 +520,14 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         if (!entity.isAlive() || entity.isRemoved()) {
             return false;
         }
-        if (isAlreadyTracked(entity.getUUID())) {
+        UUID id = entity.getUUID();
+        if (isAlreadyTracked(id) || isSubjectActive(id) || BioFusionControllerBlockEntity.isSubjectActive(id)) {
             return false;
         }
         if (entity instanceof ServerPlayer sp) {
-            return !sp.isCreative() && !sp.isSpectator() && !MorphManager.isSubjectActive(sp.getUUID());
+            return !sp.isCreative() && !sp.isSpectator() && !MorphManager.isSubjectActive(id);
         }
-        return !MorphManager.isSubjectActive(entity.getUUID());
+        return !MorphManager.isMobSubjectActive(id);
     }
 
     private double nextLaneOffset() {
@@ -514,6 +564,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                 anchor.getZ() + 0.5
         );
         this.activeSubjects.add(entry);
+        ACTIVE_CONTROLLERS.add(this);
         refreshLeadSubjectSnapshot();
         sl.playSound(null, anchor, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.75f, 1.35f);
         setChanged();
@@ -599,6 +650,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     private void clearActiveState() {
+        ACTIVE_CONTROLLERS.remove(this);
         this.activeSubjects.clear();
         this.intakeCooldownTicks = 0;
         this.laneCursor = 0;
@@ -807,6 +859,12 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     @Override
+    public void setRemoved() {
+        ACTIVE_CONTROLLERS.remove(this);
+        super.setRemoved();
+    }
+
+    @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
         if (this.level instanceof ServerLevel sl) {
             abortActive(sl);
@@ -879,12 +937,12 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         this.boothCorePos = input.getBooleanOr("has_booth_core", false) ? BlockPos.of(input.getLongOr("booth_core", 0L)) : null;
         this.gatePos = input.getBooleanOr("has_gate_pos", false) ? BlockPos.of(input.getLongOr("gate_pos", 0L)) : null;
         this.stage = ConveyorStage.fromId(input.getIntOr("stage", ConveyorStage.IDLE.id()));
-        this.progressTicks = input.getIntOr("progress", 0);
-        this.estimatedYield = input.getIntOr("est_yield", 0);
+        this.progressTicks = Math.max(0, Math.min(TOTAL_TICKS, input.getIntOr("progress", 0)));
+        this.estimatedYield = Math.max(0, Math.min(OUTPUT_SLOTS, input.getIntOr("est_yield", 0)));
         this.accentColor = input.getIntOr("accent_color", 0xFF22D3EE);
-        this.subjectX = input.getDoubleOr("subj_x", worldPosition.getX() + 0.5);
-        this.subjectY = input.getDoubleOr("subj_y", worldPosition.getY() + 0.75);
-        this.subjectZ = input.getDoubleOr("subj_z", worldPosition.getZ() + 0.5);
+        this.subjectX = sanitizeFinite(input.getDoubleOr("subj_x", worldPosition.getX() + 0.5), worldPosition.getX() + 0.5);
+        this.subjectY = sanitizeFinite(input.getDoubleOr("subj_y", worldPosition.getY() + 0.75), worldPosition.getY() + 0.75);
+        this.subjectZ = sanitizeFinite(input.getDoubleOr("subj_z", worldPosition.getZ() + 0.5), worldPosition.getZ() + 0.5);
         this.activeSubjects.clear();
         int count = Math.max(0, Math.min(LARGE_MAX_SUBJECTS, input.getIntOr("active_count", 0)));
         if (count > 0) {
@@ -895,14 +953,18 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                 }
                 try {
                     UUID uuid = UUID.fromString(rawUuid);
+                    int subjProg = Math.max(0, Math.min(TOTAL_TICKS, input.getIntOr("subj_prog_" + i, 0)));
+                    int subjYield = Math.max(1, Math.min(OUTPUT_SLOTS, input.getIntOr("subj_yield_" + i, 2)));
+                    double rawLane = input.getDoubleOr("subj_lane_" + i, 0.0);
+                    double subjLane = Double.isFinite(rawLane) ? Math.max(-2.0, Math.min(2.0, rawLane)) : 0.0;
                     this.activeSubjects.add(new ActiveSubject(
                             uuid,
                             ConveyorStage.fromId(input.getIntOr("subj_stage_" + i, ConveyorStage.CONVEYING.id())),
-                            input.getIntOr("subj_prog_" + i, 0),
-                            input.getIntOr("subj_yield_" + i, 2),
+                            subjProg,
+                            subjYield,
                             input.getIntOr("subj_color_" + i, 0xFF22D3EE),
                             input.getBooleanOr("subj_shrink_" + i, false),
-                            input.getDoubleOr("subj_lane_" + i, 0.0),
+                            subjLane,
                             this.subjectX,
                             this.subjectY,
                             this.subjectZ
@@ -918,7 +980,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                             UUID.fromString(rawUuid),
                             this.stage,
                             this.progressTicks,
-                            this.estimatedYield,
+                            Math.max(1, this.estimatedYield),
                             this.accentColor,
                             input.getBooleanOr("shrink_applied", false),
                             0.0,
@@ -932,6 +994,10 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         }
         this.leftArmPos = input.getBooleanOr("has_left_arm", false) ? BlockPos.of(input.getLongOr("left_arm", 0L)) : null;
         this.rightArmPos = input.getBooleanOr("has_right_arm", false) ? BlockPos.of(input.getLongOr("right_arm", 0L)) : null;
+    }
+
+    private static double sanitizeFinite(double value, double fallback) {
+        return Double.isFinite(value) ? value : fallback;
     }
 
     @Override

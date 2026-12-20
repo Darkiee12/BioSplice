@@ -224,6 +224,9 @@ public final class ClientMorphState {
             if (!REMOTE_PLAYER_STATES.isEmpty()) {
                 REMOTE_PLAYER_STATES.keySet().removeIf(id -> mc.level.getEntity(id) == null);
             }
+            if (!ACTIVE_MOB_MORPHS.isEmpty()) {
+                ACTIVE_MOB_MORPHS.values().removeIf(v -> mc.level.getEntity(v.entityId()) == null);
+            }
         }
         if (isInsideChamberFor(LOCAL_STATE)) {
             if (!cameraAutoSwitched && mc.options != null) {
@@ -447,10 +450,7 @@ public final class ClientMorphState {
             double helmetY
     ) {
         public boolean isRestrained() {
-            return phase == MorphPhase.LOCKING
-                    || phase == MorphPhase.INJECTING
-                    || phase == MorphPhase.PARTIAL_MORPH
-                    || phase == MorphPhase.NEURAL_LOCK;
+            return phase.isRestrained();
         }
 
         public float stabilizeProgress() {
@@ -687,11 +687,7 @@ public final class ClientMorphState {
     }
 
     private static boolean isInsideChamberFor(PlayerMorphState st) {
-        return st.phase == MorphPhase.LOCKING
-                || st.phase == MorphPhase.INJECTING
-                || st.phase == MorphPhase.PARTIAL_MORPH
-                || st.phase == MorphPhase.NEURAL_LOCK
-                || st.phase == MorphPhase.STABILIZING;
+        return st.phase.isTransforming();
     }
 
     public static boolean isInsideChamber() {
@@ -699,16 +695,11 @@ public final class ClientMorphState {
     }
 
     public static boolean isRestrained() {
-        MorphPhase p = current().phase;
-        return p == MorphPhase.LOCKING
-                || p == MorphPhase.INJECTING
-                || p == MorphPhase.PARTIAL_MORPH
-                || p == MorphPhase.NEURAL_LOCK;
+        return current().phase.isRestrained();
     }
 
     public static boolean isTransforming() {
-        MorphPhase p = current().phase;
-        return p == MorphPhase.INJECTING || p == MorphPhase.PARTIAL_MORPH || p == MorphPhase.NEURAL_LOCK;
+        return current().phase.isActivelyMorphing();
     }
 
     public static float stabilizeProgress() {

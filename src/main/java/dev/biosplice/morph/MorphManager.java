@@ -3,6 +3,7 @@ package dev.biosplice.morph;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.block.AirlockDoorBlock;
+import dev.biosplice.block.BioConveyorControllerBlockEntity;
 import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.chimera.ChimeraAttachments;
@@ -111,6 +112,8 @@ public final class MorphManager {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             SESSIONS.clear();
             MOB_SESSIONS.clear();
+            BioFusionControllerBlockEntity.clearActiveRegistry();
+            BioConveyorControllerBlockEntity.clearActiveRegistry();
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
@@ -132,6 +135,8 @@ public final class MorphManager {
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer disconnecting = handler.player;
+            BioFusionControllerBlockEntity.onPlayerDisconnect(disconnecting);
+            BioConveyorControllerBlockEntity.onPlayerDisconnect(disconnecting);
             MorphSession removed = SESSIONS.remove(disconnecting.getUUID());
             if (removed != null) {
                 disconnecting.setNoGravity(false);
@@ -300,7 +305,10 @@ public final class MorphManager {
             DnaVialComponent targetDna,
             int purity
     ) {
-        if (isSubjectActive(player.getUUID())) {
+        UUID playerId = player.getUUID();
+        if (isSubjectActive(playerId)
+                || BioFusionControllerBlockEntity.isSubjectActive(playerId)
+                || BioConveyorControllerBlockEntity.isSubjectActive(playerId)) {
             return false;
         }
         MorphInteractionManager.onPlayerUnmorphed(player);
@@ -343,7 +351,11 @@ public final class MorphManager {
             int purity
     ) {
         BlockPos key = podPos.immutable();
-        if (MOB_SESSIONS.containsKey(key) || isMobSubjectActive(subject.getUUID())) {
+        UUID subjectId = subject.getUUID();
+        if (MOB_SESSIONS.containsKey(key)
+                || isMobSubjectActive(subjectId)
+                || BioFusionControllerBlockEntity.isSubjectActive(subjectId)
+                || BioConveyorControllerBlockEntity.isSubjectActive(subjectId)) {
             return false;
         }
         boolean wasNoAi = subject instanceof Mob mob && mob.isNoAi();

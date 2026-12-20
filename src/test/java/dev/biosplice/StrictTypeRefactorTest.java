@@ -27,6 +27,7 @@ import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
 import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.LocalSkinSyncPayload;
+import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.MountSteerInputPayload;
@@ -623,6 +624,53 @@ class StrictTypeRefactorTest {
             tooManyCams.add(new LabCameraMath.CameraEntry(BlockPos.ZERO, Direction.NORTH, i + 1));
         }
         assertThrows(IllegalArgumentException.class, () -> new LabMonitorOpenPayload(BlockPos.ZERO, tooManyCams));
+    }
+
+    @Test
+    void mobMorphSyncPayloadAndRestraintPredicatesEnforceBoundsAndInvariants() {
+        assertThrows(NullPointerException.class, () -> new MobMorphSyncPayload(
+                1, null, MorphPhase.LOCKING, "minecraft:pig", "", false, 0, 200, 64.0
+        ));
+
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos(10, 70, -5);
+        String longId = "a".repeat(MobMorphSyncPayload.MAX_ID_LENGTH + 40);
+        String longVariant = "v".repeat(MobMorphSyncPayload.MAX_VARIANT_LENGTH + 40);
+        MobMorphSyncPayload payload = new MobMorphSyncPayload(
+                42, mutable, null, longId, longVariant, true, -10, 0, Double.NaN
+        );
+        mutable.set(999, 999, 999);
+        assertEquals(new BlockPos(10, 70, -5), payload.podPos());
+        assertEquals(MorphPhase.IDLE, payload.phase());
+        assertEquals(MobMorphSyncPayload.MAX_ID_LENGTH, payload.targetMobId().length());
+        assertEquals(MobMorphSyncPayload.MAX_VARIANT_LENGTH, payload.targetVariant().length());
+        assertEquals(0, payload.elapsedTicks());
+        assertEquals(1, payload.totalTicks());
+        assertEquals(0.0, payload.helmetY());
+
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        MobMorphSyncPayload.STREAM_CODEC.encode(buf, payload);
+        MobMorphSyncPayload decoded = MobMorphSyncPayload.STREAM_CODEC.decode(buf);
+        assertEquals(payload, decoded);
+
+        assertTrue(MorphPhase.LOCKING.isRestrained());
+        assertTrue(MorphPhase.INJECTING.isRestrained());
+        assertTrue(MorphPhase.PARTIAL_MORPH.isRestrained());
+        assertTrue(MorphPhase.NEURAL_LOCK.isRestrained());
+        assertFalse(MorphPhase.STABILIZING.isRestrained());
+        assertFalse(MorphPhase.IDLE.isRestrained());
+        assertFalse(MorphPhase.MORPHED.isRestrained());
+        assertFalse(MorphPhase.REVERTING.isRestrained());
+        assertFalse(MorphPhase.FAILED.isRestrained());
+
+        assertFalse(MorphPhase.LOCKING.isActivelyMorphing());
+        assertTrue(MorphPhase.INJECTING.isActivelyMorphing());
+        assertTrue(MorphPhase.PARTIAL_MORPH.isActivelyMorphing());
+        assertTrue(MorphPhase.NEURAL_LOCK.isActivelyMorphing());
+        assertFalse(MorphPhase.STABILIZING.isActivelyMorphing());
+        assertFalse(MorphPhase.IDLE.isActivelyMorphing());
+        assertFalse(MorphPhase.MORPHED.isActivelyMorphing());
+        assertFalse(MorphPhase.REVERTING.isActivelyMorphing());
+        assertFalse(MorphPhase.FAILED.isActivelyMorphing());
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

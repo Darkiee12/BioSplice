@@ -97,6 +97,20 @@ public enum MorphPhase {
         };
     }
 
+    public boolean isRestrained() {
+        return switch (this) {
+            case LOCKING, INJECTING, PARTIAL_MORPH, NEURAL_LOCK -> true;
+            case IDLE, STABILIZING, MORPHED, REVERTING, FAILED -> false;
+        };
+    }
+
+    public boolean isActivelyMorphing() {
+        return switch (this) {
+            case INJECTING, PARTIAL_MORPH, NEURAL_LOCK -> true;
+            case IDLE, LOCKING, STABILIZING, MORPHED, REVERTING, FAILED -> false;
+        };
+    }
+
     public boolean isMorphed() {
         return this == MORPHED;
     }

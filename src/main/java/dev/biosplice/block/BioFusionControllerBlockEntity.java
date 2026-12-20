@@ -7,6 +7,7 @@ import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.chimera.ChimeraData;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.morph.MorphManager;
 import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -42,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -53,6 +55,9 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     public static final int BASE_DISSOLUTION_TICKS = 130;
     public static final int BASE_TRANSFER_TICKS = 120;
     public static final int BASE_GRAFTING_TICKS = 120;
+
+    private static final Set<BioFusionControllerBlockEntity> ACTIVE_CONTROLLERS =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     private FusionStage stage = FusionStage.IDLE;
     private int stageTicks = 0;
@@ -86,6 +91,58 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
 
     public BioFusionControllerBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BE, pos, state);
+    }
+
+    public static boolean isSubjectActive(UUID entityId) {
+        if (entityId == null) {
+            return false;
+        }
+        for (BioFusionControllerBlockEntity be : ACTIVE_CONTROLLERS) {
+            if (be.stage.isActive() && !be.isRemoved()
+                    && (entityId.equals(be.recipientId) || entityId.equals(be.donorId))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void onPlayerDisconnect(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        UUID playerId = player.getUUID();
+        for (BioFusionControllerBlockEntity be : List.copyOf(ACTIVE_CONTROLLERS)) {
+            if (!be.stage.isActive()) {
+                ACTIVE_CONTROLLERS.remove(be);
+                continue;
+            }
+            boolean isRecipient = playerId.equals(be.recipientId);
+            boolean isDonor = playerId.equals(be.donorId);
+            if (!isRecipient && !isDonor) {
+                continue;
+            }
+            if (isRecipient) {
+                be.restoreSubject(player, be.recipientWasNoAi, be.recipientWasNoGravity);
+                if (be.graftStarted && be.stageTicks < be.totalTicks) {
+                    ChimeraData cur = ChimeraAttachments.get(player);
+                    if (cur != null && !cur.graftProgress().isComplete()) {
+                        ChimeraAttachments.clear(player);
+                    }
+                }
+            }
+            if (isDonor) {
+                be.restoreSubject(player, be.donorWasNoAi, be.donorWasNoGravity);
+            }
+            if (be.level instanceof ServerLevel sl) {
+                be.abortActive(sl);
+            } else {
+                be.clearSession();
+            }
+        }
+    }
+
+    public static void clearActiveRegistry() {
+        ACTIVE_CONTROLLERS.clear();
     }
 
     public boolean isStructureValid() {
@@ -333,6 +390,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         this.donorResolved = false;
         this.graftStarted = false;
         this.lastError = "";
+        ACTIVE_CONTROLLERS.add(this);
 
         Vec3 recipientAnchor = Vec3.atBottomCenterOf(swapDonorLeft ? layout.rightBayPos() : layout.leftBayPos());
         Vec3 donorAnchor = Vec3.atBottomCenterOf(swapDonorLeft ? layout.leftBayPos() : layout.rightBayPos());
@@ -427,7 +485,19 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 max.getY() + 1.0,
                 max.getZ() + 1.0
         );
-        return sl.getEntitiesOfClass(LivingEntity.class, box, e -> e.isAlive() && !e.isSpectator());
+        return sl.getEntitiesOfClass(LivingEntity.class, box, e -> e.isAlive()
+                && !e.isSpectator()
+                && !isBusyInOtherMachine(e));
+    }
+
+    private static boolean isBusyInOtherMachine(LivingEntity entity) {
+        UUID id = entity.getUUID();
+        boolean activeInMorph = entity instanceof ServerPlayer
+                ? MorphManager.isSubjectActive(id)
+                : MorphManager.isMobSubjectActive(id);
+        return activeInMorph
+                || isSubjectActive(id)
+                || BioConveyorControllerBlockEntity.isSubjectActive(id);
     }
 
     private void lockSubject(LivingEntity entity, Vec3 pos) {
@@ -458,8 +528,10 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             this.validationCooldown--;
         }
         if (!this.stage.isActive()) {
+            ACTIVE_CONTROLLERS.remove(this);
             return;
         }
+        ACTIVE_CONTROLLERS.add(this);
         if (!isStructureValid() || this.layout == null) {
             abortActive(sl);
             return;
@@ -627,6 +699,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     private void clearSession() {
+        ACTIVE_CONTROLLERS.remove(this);
         this.stage = FusionStage.IDLE;
         this.stageTicks = 0;
         this.recipientId = null;
@@ -876,6 +949,12 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             }
         }
         return List.copyOf(out);
+    }
+
+    @Override
+    public void setRemoved() {
+        ACTIVE_CONTROLLERS.remove(this);
+        super.setRemoved();
     }
 
     @Override
