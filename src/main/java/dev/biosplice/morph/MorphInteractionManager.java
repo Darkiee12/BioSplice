@@ -1,5 +1,7 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.tocraft.walkers.api.PlayerShape;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
@@ -191,7 +193,7 @@ public final class MorphInteractionManager {
                 actor.spawnAtLocation(level, scute);
             }
             level.playSound(null, target.blockPosition(), SoundEvents.ARMADILLO_BRUSH, SoundSource.PLAYERS, 1.0f, 1.0f);
-            level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + 0.4, target.getZ(), 8, 0.25, 0.2, 0.25, 0.04);
+            BioSpliceParticles.send(level, ParticleTypes.CRIT, target.getX(), target.getY() + 0.4, target.getZ(), 8, 0.25, 0.2, 0.25, 0.04);
             return InteractionResult.SUCCESS;
         }
 
@@ -311,7 +313,7 @@ public final class MorphInteractionManager {
         } else {
             target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, false, true));
         }
-        level.sendParticles(ParticleTypes.HEART, target.getX(), target.getY() + target.getBbHeight() + 0.2, target.getZ(), 5, 0.35, 0.25, 0.35, 0.02);
+        BioSpliceParticles.send(level, ParticleTypes.HEART, target.getX(), target.getY() + target.getBbHeight() + 0.2, target.getZ(), 5, 0.35, 0.25, 0.35, 0.02);
         level.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EAT.value(), SoundSource.PLAYERS, 0.8f, 1.1f);
         return true;
     }

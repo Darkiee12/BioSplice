@@ -3,6 +3,7 @@ package dev.biosplice;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.block.AirlockDoorBlock;
 import dev.biosplice.chimera.ChimeraAttachments;
+import dev.biosplice.command.BioSpliceCommands;
 import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.identity.LocalSkinRegistry;
@@ -25,6 +26,7 @@ public final class BioSpliceMod implements ModInitializer {
         BioSpliceConfig.load();
         BioSpliceRegistries.init();
         ChimeraAttachments.init();
+        BioSpliceCommands.init();
         CobblemonCompatAdapter.registerIfLoaded();
         MorphManager.init();
         MorphInteractionManager.init();

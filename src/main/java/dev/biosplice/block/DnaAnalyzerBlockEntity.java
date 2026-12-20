@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
@@ -119,10 +121,10 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             setChanged();
         }
         if (this.level instanceof ServerLevel sl && !completed && this.processTicks % 6 == 0) {
-            sl.sendParticles(ParticleTypes.FALLING_WATER,
+            BioSpliceParticles.send(sl, ParticleTypes.FALLING_WATER,
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 1.80, this.worldPosition.getZ() + 0.5,
                     2, 0.02, 0.02, 0.02, 0.0);
-            sl.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+            BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK,
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 1.18, this.worldPosition.getZ() + 0.5,
                     2, 0.10, 0.05, 0.10, 0.01);
             syncUpdate();

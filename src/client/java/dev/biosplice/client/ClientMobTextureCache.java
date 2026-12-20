@@ -18,23 +18,14 @@ import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.animal.axolotl.Axolotl;
-import net.minecraft.world.entity.animal.equine.Llama;
-import net.minecraft.world.entity.animal.frog.Frog;
-import net.minecraft.world.entity.animal.golem.CopperGolem;
-import net.minecraft.world.entity.animal.parrot.Parrot;
-import net.minecraft.world.entity.animal.rabbit.Rabbit;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -81,10 +72,14 @@ public final class ClientMobTextureCache {
             String skinRef = dna.hasCustomSkinUrl() ? dna.customSkinUrl() : dna.variant();
             return getHumanPreviewEntity(mc, skinRef, dna.isCustomSkinSlim());
         }
-        return getPreviewEntity(dna.mobId(), dna.isBaby(), dna.variant());
+        return getPreviewEntity(dna.mobId(), dna.isBaby(), dna.variant(), dna.extraData());
     }
 
     public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby, String variant) {
+        return getPreviewEntity(mobId, isBaby, variant, new CompoundTag());
+    }
+
+    public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby, String variant, CompoundTag extraData) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             return null;
@@ -99,7 +94,9 @@ public final class ClientMobTextureCache {
             return getHumanPreviewEntity(mc, variant);
         }
         String normVar = variant == null ? "" : variant;
-        String key = mobId.toString() + (isBaby ? "#baby" : "#adult") + "#" + normVar;
+        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
+        String extraKey = safeExtra.isEmpty() ? "" : "#" + safeExtra;
+        String key = mobId.toString() + (isBaby ? "#baby" : "#adult") + "#" + normVar + extraKey;
         if (PREVIEW_CACHE.containsKey(key)) {
             return PREVIEW_CACHE.get(key);
         }
@@ -113,7 +110,7 @@ public final class ClientMobTextureCache {
             if (isBaby && living instanceof AgeableMob ageable) {
                 ageable.setBaby(true);
             }
-            applyVariant(mc.level, living, normVar);
+            applyVariant(mc.level, living, normVar, safeExtra);
             PREVIEW_CACHE.put(key, living);
             return living;
         }
@@ -166,8 +163,8 @@ public final class ClientMobTextureCache {
         return dummy;
     }
 
-    private static void applyVariant(net.minecraft.world.level.Level level, LivingEntity living, String variant) {
-        MobCompatRegistry.applyToEntity(level, living, variant, new CompoundTag());
+    private static void applyVariant(net.minecraft.world.level.Level level, LivingEntity living, String variant, CompoundTag extraData) {
+        MobCompatRegistry.applyToEntity(level, living, variant, extraData);
     }
 
     public static Identifier resolveMobTexture(String mobIdStr, boolean isBaby) {

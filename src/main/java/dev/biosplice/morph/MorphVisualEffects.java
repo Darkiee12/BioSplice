@@ -1,5 +1,7 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
@@ -47,9 +49,9 @@ final class MorphVisualEffects {
         double curHeadX = headTopX + (c.x - headTopX) * phase;
         double curHeadY = headTopY + ((baseY + 1.80) - headTopY) * phase;
         double curHeadZ = headTopZ + (c.z - headTopZ) * phase;
-        level.sendParticles(ParticleTypes.END_ROD, curHeadX, curHeadY, curHeadZ, 1, 0.02, 0.02, 0.02, 0.0);
+        BioSpliceParticles.send(level, ParticleTypes.END_ROD, curHeadX, curHeadY, curHeadZ, 1, 0.02, 0.02, 0.02, 0.0);
         if (intense) {
-            level.sendParticles(ParticleTypes.DRIPPING_WATER, curHeadX, curHeadY - 0.1, curHeadZ, 1, 0.04, 0.04, 0.04, 0.0);
+            BioSpliceParticles.send(level, ParticleTypes.DRIPPING_WATER, curHeadX, curHeadY - 0.1, curHeadZ, 1, 0.04, 0.04, 0.04, 0.0);
         }
 
         var arms = chamber.restraintArms();
@@ -62,7 +64,7 @@ final class MorphVisualEffects {
             double px = ox + (c.x - ox) * phase;
             double py = oy + (ty - oy) * phase;
             double pz = oz + (c.z - oz) * phase;
-            level.sendParticles(intense ? ParticleTypes.BUBBLE_POP : ParticleTypes.GLOW, px, py, pz, 1, 0.02, 0.02, 0.02, 0.0);
+            BioSpliceParticles.send(level, intense ? ParticleTypes.BUBBLE_POP : ParticleTypes.GLOW, px, py, pz, 1, 0.02, 0.02, 0.02, 0.0);
         }
     }
 
@@ -100,7 +102,7 @@ final class MorphVisualEffects {
     static void emitChamberMist(ServerLevel level, DnaVialComponent targetDna, Vec3 c, double lift) {
         int rgb = speciesParticleColor(targetDna);
         DustParticleOptions dust = new DustParticleOptions(rgb, 1.15f);
-        level.sendParticles(dust, c.x, c.y + lift + 0.65, c.z, 3, 0.62, 0.72, 0.62, 0.01);
+        BioSpliceParticles.send(level, dust, c.x, c.y + lift + 0.65, c.z, 3, 0.62, 0.72, 0.62, 0.01);
     }
 
     static void emitSpeciesSwirlParticles(ServerLevel level, DnaVialComponent targetDna, Vec3 c, double lift, int t, int injEnd) {
@@ -110,19 +112,19 @@ final class MorphVisualEffects {
         double ry = ((t - injEnd) % 44) / 22.0;
         int rgb = speciesParticleColor(targetDna);
         DustParticleOptions dust = new DustParticleOptions(rgb, 1.35f);
-        level.sendParticles(dust, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.06, 0.06, 0.06, 0.01);
-        level.sendParticles(dust, c.x - rx, c.y + lift + (2.0 - ry), c.z - rz, 2, 0.06, 0.06, 0.06, 0.01);
+        BioSpliceParticles.send(level, dust, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.06, 0.06, 0.06, 0.01);
+        BioSpliceParticles.send(level, dust, c.x - rx, c.y + lift + (2.0 - ry), c.z - rz, 2, 0.06, 0.06, 0.06, 0.01);
 
         String mob = targetDna.mobId().getPath();
         switch (mob) {
-            case "enderman", "endermite" -> level.sendParticles(ParticleTypes.PORTAL, c.x + rx, c.y + lift + ry, c.z + rz, 3, 0.12, 0.18, 0.12, 0.04);
-            case "slime" -> level.sendParticles(ParticleTypes.ITEM_SLIME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
-            case "dolphin", "frog", "squid", "salmon", "pufferfish", "guardian", "elder_guardian", "axolotl" -> level.sendParticles(ParticleTypes.SPLASH, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.1, 0.1, 0.1, 0.02);
-            case "blaze" -> level.sendParticles(ParticleTypes.FLAME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
-            case "snow_golem", "polar_bear" -> level.sendParticles(ParticleTypes.SNOWFLAKE, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
-            case "copper_golem" -> level.sendParticles(ParticleTypes.ELECTRIC_SPARK, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
-            case "chicken", "parrot", "allay", "vex" -> level.sendParticles(ParticleTypes.END_ROD, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.06, 0.06, 0.06, 0.01);
-            default -> level.sendParticles(ParticleTypes.WHITE_ASH, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
+            case "enderman", "endermite" -> BioSpliceParticles.send(level, ParticleTypes.PORTAL, c.x + rx, c.y + lift + ry, c.z + rz, 3, 0.12, 0.18, 0.12, 0.04);
+            case "slime" -> BioSpliceParticles.send(level, ParticleTypes.ITEM_SLIME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "dolphin", "frog", "squid", "salmon", "pufferfish", "guardian", "elder_guardian", "axolotl" -> BioSpliceParticles.send(level, ParticleTypes.SPLASH, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.1, 0.1, 0.1, 0.02);
+            case "blaze" -> BioSpliceParticles.send(level, ParticleTypes.FLAME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "snow_golem", "polar_bear" -> BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
+            case "copper_golem" -> BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "chicken", "parrot", "allay", "vex" -> BioSpliceParticles.send(level, ParticleTypes.END_ROD, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.06, 0.06, 0.06, 0.01);
+            default -> BioSpliceParticles.send(level, ParticleTypes.WHITE_ASH, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
         }
     }
 

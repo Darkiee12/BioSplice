@@ -1,5 +1,7 @@
 package dev.biosplice.item;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.BioFusionStructureValidator;
@@ -100,7 +102,7 @@ public final class BioHammerItem extends Item {
             AssemblyLockManager.unlock(level, pos);
             player.sendOverlayMessage(Component.literal("Transformation Pod assembly unlocked").withStyle(ChatFormatting.AQUA));
             level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.9f, 1.15f);
-            level.sendParticles(ParticleTypes.CLOUD, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 10, 0.35, 0.35, 0.35, 0.02);
+            BioSpliceParticles.send(level, ParticleTypes.CLOUD, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 10, 0.35, 0.35, 0.35, 0.02);
             return InteractionResult.SUCCESS;
         }
 
@@ -134,7 +136,7 @@ public final class BioHammerItem extends Item {
             AssemblyLockManager.unlock(level, pos);
             player.sendOverlayMessage(Component.literal("Bio-Fusion Chamber assembly unlocked").withStyle(ChatFormatting.AQUA));
             level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.9f, 1.15f);
-            level.sendParticles(ParticleTypes.CLOUD, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 10, 0.35, 0.35, 0.35, 0.02);
+            BioSpliceParticles.send(level, ParticleTypes.CLOUD, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 10, 0.35, 0.35, 0.35, 0.02);
             return InteractionResult.SUCCESS;
         }
 
@@ -216,7 +218,7 @@ public final class BioHammerItem extends Item {
         }
         player.sendOverlayMessage(Component.literal(result.message()).withStyle(ChatFormatting.GREEN));
         level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.7f, 1.35f);
-        level.sendParticles(ParticleTypes.ELECTRIC_SPARK, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 18, 0.45, 0.45, 0.45, 0.04);
+        BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 18, 0.45, 0.45, 0.45, 0.04);
         return InteractionResult.SUCCESS;
     }
 
@@ -225,7 +227,7 @@ public final class BioHammerItem extends Item {
         int limit = Math.min(24, conflicts.size());
         for (int i = 0; i < limit; i++) {
             BlockPos c = conflicts.get(i);
-            level.sendParticles(red, c.getX() + 0.5, c.getY() + 0.5, c.getZ() + 0.5, 10, 0.3, 0.3, 0.3, 0.01);
+            BioSpliceParticles.send(level, red, c.getX() + 0.5, c.getY() + 0.5, c.getZ() + 0.5, 10, 0.3, 0.3, 0.3, 0.01);
         }
     }
 }

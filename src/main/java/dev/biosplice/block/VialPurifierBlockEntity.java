@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -165,7 +167,7 @@ public class VialPurifierBlockEntity extends BlockEntity implements WorldlyConta
         }
         progress++;
         if (this.level instanceof ServerLevel sl && progress % 6 == 0) {
-            sl.sendParticles(ParticleTypes.SPLASH,
+            BioSpliceParticles.send(sl, ParticleTypes.SPLASH,
                     worldPosition.getX() + 0.5, worldPosition.getY() + 1.05, worldPosition.getZ() + 0.5,
                     4, 0.2, 0.08, 0.2, 0.02);
         }

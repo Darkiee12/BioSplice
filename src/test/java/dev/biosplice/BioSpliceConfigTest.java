@@ -22,11 +22,13 @@ class BioSpliceConfigTest {
         assertEquals(0.6, cfg.overallSpeedMultiplier, 1e-4);
         assertEquals(5, cfg.safetyTimeoutMinutes);
         assertEquals(50, cfg.cameraShakeIntensity);
+        assertEquals(125, cfg.particleDensity);
         assertEquals(BioSpliceConfig.Preset.CINEMATIC, cfg.detectPreset());
 
         cfg.applyPreset(BioSpliceConfig.Preset.COMFORT);
         assertEquals(30, cfg.bodyShakeIntensity);
         assertEquals(0, cfg.cameraShakeIntensity);
+        assertEquals(50, cfg.particleDensity);
         assertEquals(BioSpliceConfig.Preset.COMFORT, cfg.detectPreset());
 
         cfg.headStageSpeed = 2.25;
@@ -45,6 +47,7 @@ class BioSpliceConfigTest {
         cfg.safetyTimeoutMinutes = 999;
         cfg.bodyShakeIntensity = -10;
         cfg.cameraShakeIntensity = 250;
+        cfg.particleDensity = 999;
 
         cfg.clampAll();
 
@@ -56,6 +59,7 @@ class BioSpliceConfigTest {
         assertEquals(BioSpliceConfig.MAX_TIMEOUT_MINUTES, cfg.safetyTimeoutMinutes);
         assertEquals(BioSpliceConfig.MIN_BODY_SHAKE, cfg.bodyShakeIntensity);
         assertEquals(BioSpliceConfig.MAX_CAMERA_SHAKE, cfg.cameraShakeIntensity);
+        assertEquals(BioSpliceConfig.MAX_PARTICLE_DENSITY, cfg.particleDensity);
         assertEquals(BioSpliceConfig.Preset.CUSTOM, cfg.preset);
     }
 
@@ -118,5 +122,26 @@ class BioSpliceConfigTest {
 
         assertEquals(0.10, cfg.overallSpeedMultiplier, 1e-4);
         assertEquals(0.25, cfg.scaleStageSpeed, 1e-4);
+    }
+
+    @Test
+    void particleDensityScalesCountsAcrossZeroLowDefaultAndHigh() {
+        BioSpliceConfig cfg = new BioSpliceConfig();
+        cfg.particleDensity = 0;
+        assertEquals(0, cfg.scaleParticleCount(10, 0.0));
+
+        cfg.particleDensity = 100;
+        assertEquals(7, cfg.scaleParticleCount(7, 0.99));
+
+        cfg.particleDensity = 200;
+        assertEquals(14, cfg.scaleParticleCount(7, 0.5));
+
+        cfg.particleDensity = 25;
+        assertEquals(1, cfg.scaleParticleCount(1, 0.10));
+        assertEquals(0, cfg.scaleParticleCount(1, 0.50));
+
+        cfg.particleDensity = 50;
+        assertEquals(2, cfg.scaleParticleCount(3, 0.25));
+        assertEquals(1, cfg.scaleParticleCount(3, 0.75));
     }
 }

@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.dna.PurityMath;
@@ -190,7 +192,7 @@ public class DnaSplicerBlockEntity extends BlockEntity implements WorldlyContain
             syncUpdate();
         }
         if (this.level instanceof ServerLevel sl && this.progress % 8 == 0) {
-            sl.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+            BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK,
                     worldPosition.getX() + 0.5, worldPosition.getY() + 0.78, worldPosition.getZ() + 0.5,
                     3, 0.16, 0.08, 0.16, 0.01);
         }

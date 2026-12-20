@@ -75,16 +75,18 @@ public class BioConveyorControllerScreen extends AbstractContainerScreen<BioConv
             ledColor = 0xFFEF4444;
         } else {
             int stage = menu.stageCode();
+            int activeCount = menu.activeSubjectCount();
+            String countTag = activeCount > 1 ? " (" + activeCount + ")" : "";
             if (stage == BioConveyorControllerBlockEntity.STAGE_CONVEYING) {
-                status = "CONVEYING " + pct + "%";
+                status = "CONVEYING " + pct + "%" + countTag;
                 statusColor = 0xFF38BDF8;
                 ledColor = 0xFF38BDF8;
             } else if (stage == BioConveyorControllerBlockEntity.STAGE_BEAM) {
-                status = "SQUEEZING " + pct + "%";
+                status = "SQUEEZING " + pct + "%" + countTag;
                 statusColor = 0xFF22D3EE;
                 ledColor = 0xFF22D3EE;
             } else if (stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING) {
-                status = "DISSOLVING " + pct + "%";
+                status = "DISSOLVING " + pct + "%" + countTag;
                 statusColor = 0xFF4ADE80;
                 ledColor = 0xFF4ADE80;
             } else if (menu.inputVialCount() <= 0) {

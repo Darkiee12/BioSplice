@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.chimera.ChimeraArchetype;
 import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.chimera.ChimeraData;
@@ -228,7 +230,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         }
         DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.45f);
         for (BlockPos gap : this.airGaps) {
-            sl.sendParticles(red, gap.getX() + 0.5, gap.getY() + 0.5, gap.getZ() + 0.5, 10, 0.28, 0.28, 0.28, 0.01);
+            BioSpliceParticles.send(sl, red, gap.getX() + 0.5, gap.getY() + 0.5, gap.getZ() + 0.5, 10, 0.28, 0.28, 0.28, 0.01);
         }
     }
 
@@ -549,7 +551,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 this.stage = STAGE_LIVE_GRAFTING;
                 this.graftStarted = true;
                 sl.playSound(null, recipientBay, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 1.0f, 1.32f);
-                sl.sendParticles(ParticleTypes.END_ROD, recCenter.x, recCenter.y + lift + 1.0, recCenter.z, 26, 0.45, 0.8, 0.45, 0.10);
+                BioSpliceParticles.send(sl, ParticleTypes.END_ROD, recCenter.x, recCenter.y + lift + 1.0, recCenter.z, 26, 0.45, 0.8, 0.45, 0.10);
                 emitShockwave(sl, recCenter.x, recCenter.y + 0.5, recCenter.z, this.recipientColor, this.donorColor);
             }
             float graftP = Math.min(1.0f, Math.max(0.02f, (t - transferEnd) / (float) Math.max(1, totalTicks - transferEnd)));
@@ -570,8 +572,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             setAirlockDoors(sl, true);
             sl.playSound(null, this.worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.85f, 1.15f);
             sl.playSound(null, this.worldPosition, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 1.0f, 0.9f);
-            sl.sendParticles(ParticleTypes.CLOUD, recCenter.x, recCenter.y + 0.7, recCenter.z, 20, 0.6, 0.5, 0.6, 0.04);
-            sl.sendParticles(ParticleTypes.CLOUD, donCenter.x, donCenter.y + 0.7, donCenter.z, 16, 0.6, 0.5, 0.6, 0.04);
+            BioSpliceParticles.send(sl, ParticleTypes.CLOUD, recCenter.x, recCenter.y + 0.7, recCenter.z, 20, 0.6, 0.5, 0.6, 0.04);
+            BioSpliceParticles.send(sl, ParticleTypes.CLOUD, donCenter.x, donCenter.y + 0.7, donCenter.z, 16, 0.6, 0.5, 0.6, 0.04);
             clearSession();
             syncBlock();
             return;
@@ -587,8 +589,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             return;
         }
         this.donorResolved = true;
-        sl.sendParticles(new DustParticleOptions(this.donorColor, 1.5f), donCenter.x, donCenter.y + 1.0, donCenter.z, 32, 0.4, 0.8, 0.4, 0.06);
-        sl.sendParticles(ParticleTypes.END_ROD, donCenter.x, donCenter.y + 1.5, donCenter.z, 14, 0.3, 0.6, 0.3, 0.05);
+        BioSpliceParticles.send(sl, new DustParticleOptions(this.donorColor, 1.5f), donCenter.x, donCenter.y + 1.0, donCenter.z, 32, 0.4, 0.8, 0.4, 0.06);
+        BioSpliceParticles.send(sl, ParticleTypes.END_ROD, donCenter.x, donCenter.y + 1.5, donCenter.z, 14, 0.3, 0.6, 0.3, 0.05);
         if (donor == null) {
             this.donorId = null;
             return;
@@ -712,7 +714,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         DustParticleOptions dust = new DustParticleOptions(rgb, 0.9f);
         for (int i = 0; i < 8; i++) {
             double a = (i / 8.0) * Math.PI * 2.0;
-            sl.sendParticles(dust, cx + Math.cos(a) * 0.65, y, cz + Math.sin(a) * 0.65, 1, 0.0, 0.0, 0.0, 0.0);
+            BioSpliceParticles.send(sl, dust, cx + Math.cos(a) * 0.65, y, cz + Math.sin(a) * 0.65, 1, 0.0, 0.0, 0.0, 0.0);
         }
     }
 
@@ -723,9 +725,9 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         double rx = Math.cos(angle) * r;
         double rz = Math.sin(angle) * r;
         DustParticleOptions dust = new DustParticleOptions(col, 1.3f);
-        sl.sendParticles(dust, center.x + rx, center.y + sweepY, center.z + rz, 2, 0.05, 0.12, 0.05, 0.02);
-        sl.sendParticles(dust, center.x - rx, center.y + sweepY, center.z - rz, 2, 0.05, 0.12, 0.05, 0.02);
-        sl.sendParticles(ParticleTypes.ENCHANT, center.x, center.y + sweepY, center.z, 2, 0.28, 0.25, 0.28, 0.06);
+        BioSpliceParticles.send(sl, dust, center.x + rx, center.y + sweepY, center.z + rz, 2, 0.05, 0.12, 0.05, 0.02);
+        BioSpliceParticles.send(sl, dust, center.x - rx, center.y + sweepY, center.z - rz, 2, 0.05, 0.12, 0.05, 0.02);
+        BioSpliceParticles.send(sl, ParticleTypes.ENCHANT, center.x, center.y + sweepY, center.z, 2, 0.28, 0.25, 0.28, 0.06);
     }
 
     public static List<BlockPos> orderConduitBridge(List<BlockPos> bridge, BlockPos donorHelmet, BlockPos recipientHelmet) {
@@ -801,16 +803,16 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 double bx = a.getX() + 0.5 + (b.getX() - a.getX()) * frac;
                 double by = a.getY() + 0.5 + (b.getY() - a.getY()) * frac;
                 double bz = a.getZ() + 0.5 + (b.getZ() - a.getZ()) * frac;
-                sl.sendParticles(dust, bx, by, bz, 3, 0.06, 0.06, 0.06, 0.01);
-                sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 2, 0.25, 0.45, 0.25, 0.03);
+                BioSpliceParticles.send(sl, dust, bx, by, bz, 3, 0.06, 0.06, 0.06, 0.01);
+                BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 2, 0.25, 0.45, 0.25, 0.03);
                 return;
             }
         }
         double bridgeY = resolveBridgeWorldY(donCenter.y);
         double bx = donCenter.x + (recCenter.x - donCenter.x) * p;
         double bz = donCenter.z + (recCenter.z - donCenter.z) * p;
-        sl.sendParticles(dust, bx, bridgeY, bz, 3, 0.06, 0.06, 0.06, 0.01);
-        sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 2, 0.25, 0.45, 0.25, 0.03);
+        BioSpliceParticles.send(sl, dust, bx, bridgeY, bz, 3, 0.06, 0.06, 0.06, 0.01);
+        BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, recCenter.x, recCenter.y + 1.4, recCenter.z, 2, 0.25, 0.45, 0.25, 0.03);
     }
 
     private double resolveBridgeWorldY(double fallbackBaseY) {
@@ -829,7 +831,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         double y = center.y + 0.2 + graftP * 1.7;
         for (int i = 0; i < 6; i++) {
             double a = (i / 6.0) * Math.PI * 2.0 + graftP * 6.0;
-            sl.sendParticles(dust, center.x + Math.cos(a) * 0.58, y, center.z + Math.sin(a) * 0.58, 1, 0.03, 0.03, 0.03, 0.01);
+            BioSpliceParticles.send(sl, dust, center.x + Math.cos(a) * 0.58, y, center.z + Math.sin(a) * 0.58, 1, 0.03, 0.03, 0.03, 0.01);
         }
     }
 
@@ -839,7 +841,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         for (int i = 0; i < 20; i++) {
             double a = (i / 20.0) * Math.PI * 2.0;
             double r = 1.2;
-            sl.sendParticles(i % 2 == 0 ? dA : dB, cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, 2, 0.06, 0.06, 0.06, 0.02);
+            BioSpliceParticles.send(sl, i % 2 == 0 ? dA : dB, cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, 2, 0.06, 0.06, 0.06, 0.02);
         }
     }
 

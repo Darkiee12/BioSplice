@@ -107,20 +107,18 @@ public abstract class AvatarRendererMixin {
             return;
         }
         try {
-            float growth = ClientMorphState.anatomyGrowthProgress();
-            if (growth <= 0.02f) {
-                return;
-            }
-            if (ClientMorphState.targetBaby()) {
-                float babyScale = 1.0f - 0.50f * growth;
+            float babyP = ClientMorphState.babyScaleProgress();
+            float spineP = ClientMorphState.spineTiltProgress();
+            if (ClientMorphState.targetBaby() && babyP > 0.02f) {
+                float babyScale = 1.0f - 0.50f * babyP;
                 poseStack.scale(babyScale, babyScale, babyScale);
             }
-            if (!ClientMorphState.isQuadrupedTarget()) {
+            if (!ClientMorphState.isQuadrupedTarget() || spineP <= 0.02f) {
                 return;
             }
-            poseStack.translate(0.0, 0.72 * growth, 0.0);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-76.0f * growth)));
-            poseStack.translate(0.0, -0.58 * growth, 0.0);
+            poseStack.translate(0.0, 0.72 * spineP, 0.0);
+            poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-76.0f * spineP)));
+            poseStack.translate(0.0, -0.58 * spineP, 0.0);
         } finally {
             ClientMorphState.popRenderSubject();
         }

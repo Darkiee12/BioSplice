@@ -5,6 +5,7 @@ import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
@@ -511,6 +512,49 @@ public final class ClientMorphState {
             return Math.max(0.0f, Math.min(1.0f, (elapsedTicks - start) / (float) Math.max(1, end - start)));
         }
 
+        public float limbsProgress() {
+            if (phase == MorphPhase.NEURAL_LOCK || phase == MorphPhase.STABILIZING || phase == MorphPhase.MORPHED) {
+                return 1.0f;
+            }
+            if (phase != MorphPhase.PARTIAL_MORPH) {
+                return 0.0f;
+            }
+            float g = anatomyGrowthProgress();
+            return Math.max(0.0f, Math.min(1.0f, g / 0.38f));
+        }
+
+        public float torsoProgress() {
+            if (phase == MorphPhase.NEURAL_LOCK || phase == MorphPhase.STABILIZING || phase == MorphPhase.MORPHED) {
+                return 1.0f;
+            }
+            if (phase != MorphPhase.PARTIAL_MORPH) {
+                return 0.0f;
+            }
+            float g = anatomyGrowthProgress();
+            return Math.max(0.0f, Math.min(1.0f, (g - 0.36f) / 0.36f));
+        }
+
+        public float headProgress() {
+            if (phase == MorphPhase.NEURAL_LOCK || phase == MorphPhase.STABILIZING || phase == MorphPhase.MORPHED) {
+                return 1.0f;
+            }
+            if (phase != MorphPhase.PARTIAL_MORPH) {
+                return 0.0f;
+            }
+            float g = anatomyGrowthProgress();
+            return Math.max(0.0f, Math.min(1.0f, (g - 0.70f) / 0.30f));
+        }
+
+        public float spineTiltProgress() {
+            if (phase == MorphPhase.NEURAL_LOCK || phase == MorphPhase.STABILIZING || phase == MorphPhase.MORPHED) {
+                return 1.0f;
+            }
+            if (phase != MorphPhase.PARTIAL_MORPH) {
+                return 0.0f;
+            }
+            return MorphProportionMath.spineTiltProgress(limbsProgress(), torsoProgress());
+        }
+
         public Identifier dissolveTexture() {
             Identifier filled = ClientMobTextureCache.resolveFilledMobSkin(targetMobId, targetBaby, targetVariant);
             if (filled != null) {
@@ -535,6 +579,7 @@ public final class ClientMorphState {
         activeLeashes = Collections.emptyList();
         ACTIVE_MOB_MORPHS.clear();
         DirectionalMorphSkinCache.reset();
+        ClientMobModelMorpher.reset();
         dev.biosplice.block.TransformationPodBlockEntity.clearActiveFluidPods();
     }
 
@@ -617,7 +662,10 @@ public final class ClientMorphState {
             return false;
         }
         MobArchetype arch = MobCompatRegistry.inferArchetype(ClientMobTextureCache.getPreviewEntity(parsed, baby, variant));
-        return arch == MobArchetype.QUADRUPED || arch == MobArchetype.AQUATIC;
+        if (arch == MobArchetype.QUADRUPED || arch == MobArchetype.AQUATIC) {
+            return true;
+        }
+        return ClientMobModelMorpher.getProportions(idStr, baby, variant).quadrupedModel();
     }
 
     public static boolean isQuadrupedTarget() {
@@ -734,6 +782,63 @@ public final class ClientMorphState {
             return 1.0f;
         }
         return Math.max(0.0f, Math.min(1.0f, (st.limbsProgress + st.torsoProgress + st.headProgress) / 3.0f));
+    }
+
+    public static float spineTiltProgress() {
+        PlayerMorphState st = current();
+        if (st.phase == MorphPhase.NEURAL_LOCK || st.stage == TransformStage.FINALIZE) {
+            return 1.0f;
+        }
+        if (st.phase != MorphPhase.PARTIAL_MORPH) {
+            return 0.0f;
+        }
+        return MorphProportionMath.spineTiltProgress(st.limbsProgress, st.torsoProgress);
+    }
+
+    public static float babyScaleProgress() {
+        PlayerMorphState st = current();
+        if (!isTransforming()) {
+            return 0.0f;
+        }
+        if (st.stage == TransformStage.SCALE) {
+            return MorphProportionMath.babyScaleProgress(st.scaleProgress, false);
+        }
+        if (st.stage == TransformStage.LIMBS
+                || st.stage == TransformStage.TORSO
+                || st.stage == TransformStage.HEAD
+                || st.stage == TransformStage.FINALIZE
+                || st.phase == MorphPhase.NEURAL_LOCK) {
+            return 1.0f;
+        }
+        return 0.0f;
+    }
+
+    public static boolean isLimblessTarget() {
+        return isArmlessTarget() && isLeglessTarget();
+    }
+
+    public static boolean isArmlessTarget() {
+        if (!isTransforming()) {
+            return false;
+        }
+        String path = mobPath();
+        if ("slime".equals(path) || "magma_cube".equals(path)) {
+            return true;
+        }
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
+        return props.isArmless(isQuadrupedTarget());
+    }
+
+    public static boolean isLeglessTarget() {
+        if (!isTransforming()) {
+            return false;
+        }
+        String path = mobPath();
+        if ("slime".equals(path) || "magma_cube".equals(path)) {
+            return true;
+        }
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
+        return props.isLegless();
     }
 
     public static Identifier dissolveTexture() {

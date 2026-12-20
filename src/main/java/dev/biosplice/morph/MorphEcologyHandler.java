@@ -1,5 +1,7 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -122,7 +124,7 @@ public final class MorphEcologyHandler {
             player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 15, 2, false, false, false));
             player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 15, 2, false, false, false));
             if (gameTime % 10 == 0) {
-                level.sendParticles(ParticleTypes.CRIT, player.getX(), player.getY() + 0.35, player.getZ(), 2, 0.2, 0.1, 0.2, 0.01);
+                BioSpliceParticles.send(level, ParticleTypes.CRIT, player.getX(), player.getY() + 0.35, player.getZ(), 2, 0.2, 0.1, 0.2, 0.01);
             }
         }
         if (profile.hasTalent(MorphSpeciesTraits.Talent.AGILITY)) {
@@ -168,14 +170,14 @@ public final class MorphEcologyHandler {
                 && player.isInWaterOrRain()
                 && gameTime % 20 == 0) {
             player.hurtServer(level, level.damageSources().drown(), 1.5f);
-            level.sendParticles(ParticleTypes.SMOKE, player.getX(), player.getY() + 0.8, player.getZ(), 6, 0.25, 0.4, 0.25, 0.02);
+            BioSpliceParticles.send(level, ParticleTypes.SMOKE, player.getX(), player.getY() + 0.8, player.getZ(), 6, 0.25, 0.4, 0.25, 0.02);
         }
 
         if (profile.hasWeakness(MorphSpeciesTraits.Weakness.HEAT_MELT)) {
             float temp = level.getBiome(player.blockPosition()).value().getBaseTemperature();
             if ((temp >= 1.0f || player.isInWaterOrRain()) && gameTime % 20 == 0) {
                 player.hurtServer(level, level.damageSources().onFire(), 1.0f);
-                level.sendParticles(ParticleTypes.FALLING_WATER, player.getX(), player.getY() + 0.9, player.getZ(), 5, 0.25, 0.3, 0.25, 0.02);
+                BioSpliceParticles.send(level, ParticleTypes.FALLING_WATER, player.getX(), player.getY() + 0.9, player.getZ(), 5, 0.25, 0.3, 0.25, 0.02);
             }
         }
 
@@ -209,7 +211,7 @@ public final class MorphEcologyHandler {
                 int grace = shortDry ? SHORT_DEHYDRATION_GRACE_TICKS : LONG_DEHYDRATION_GRACE_TICKS;
                 if (dry > grace && gameTime % 20 == 0) {
                     player.hurtServer(level, level.damageSources().dryOut(), 1.0f);
-                    level.sendParticles(ParticleTypes.BUBBLE_POP, player.getX(), player.getY() + 0.5, player.getZ(), 4, 0.25, 0.25, 0.25, 0.02);
+                    BioSpliceParticles.send(level, ParticleTypes.BUBBLE_POP, player.getX(), player.getY() + 0.5, player.getZ(), 4, 0.25, 0.25, 0.25, 0.02);
                 }
             }
         } else {

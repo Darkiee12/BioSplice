@@ -1,12 +1,18 @@
 package dev.biosplice.client.mixin;
 
+import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.TransformStage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,19 +23,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PlayerModelMixin {
     @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
     private void biosplice$applyRestraintPoses(AvatarRenderState state, CallbackInfo ci) {
+        PlayerModel self = (PlayerModel) (Object) this;
+        biosplice$resetModelPartTransforms(self, state);
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
         try {
-            biosplice$applyRestraintPosesScoped((PlayerModel) (Object) this);
+            biosplice$applyRestraintPosesScoped(self);
         } finally {
             ClientMorphState.popRenderSubject();
         }
     }
 
     @Unique
-    private void biosplice$applyRestraintPosesScoped(PlayerModel self) {
+    private static void biosplice$resetModelPartTransforms(PlayerModel self, AvatarRenderState state) {
         self.rightArm.xScale = 1.0f;
         self.rightArm.yScale = 1.0f;
         self.rightArm.zScale = 1.0f;
@@ -72,13 +80,16 @@ public abstract class PlayerModelMixin {
         self.leftArm.visible = true;
         self.rightLeg.visible = true;
         self.leftLeg.visible = true;
-        self.hat.visible = true;
-        self.jacket.visible = true;
-        self.leftSleeve.visible = true;
-        self.rightSleeve.visible = true;
-        self.leftPants.visible = true;
-        self.rightPants.visible = true;
+        self.hat.visible = state.showHat;
+        self.jacket.visible = state.showJacket;
+        self.leftSleeve.visible = state.showLeftSleeve;
+        self.rightSleeve.visible = state.showRightSleeve;
+        self.leftPants.visible = state.showLeftPants;
+        self.rightPants.visible = state.showRightPants;
+    }
 
+    @Unique
+    private void biosplice$applyRestraintPosesScoped(PlayerModel self) {
         if (ClientMorphState.isBloodExtractorLocked()) {
             self.rightArm.xRot = -1.26f;
             self.rightArm.yRot = -0.04f;
@@ -95,7 +106,8 @@ public abstract class PlayerModelMixin {
 
         float r = ClientMorphState.restraintProgress();
         float g = ClientMorphState.anatomyGrowthProgress();
-        float quad = ClientMorphState.isQuadrupedTarget() ? g : 0.0f;
+        float spineP = ClientMorphState.spineTiltProgress();
+        float quad = ClientMorphState.isQuadrupedTarget() ? spineP : 0.0f;
         int ticks = ClientMorphState.elapsedTicks();
         float shakeScale = BioSpliceConfig.get().bodyShakeIntensity / 100.0f;
         float stageShakeMul = switch (ClientMorphState.stage()) {
@@ -122,7 +134,90 @@ public abstract class PlayerModelMixin {
                 : 0.0f;
 
         String mob = ClientMorphState.mobPath();
-        if ("enderman".equals(mob) && g > 0.02f) {
+        MorphProportionMath.TargetProportions targetProps = ClientMorphState.isTransforming()
+                ? ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant())
+                : MorphProportionMath.TargetProportions.IDENTITY;
+        if (targetProps.valid()) {
+            float limbsP = ClientMorphState.limbsProgress();
+            float torsoP = ClientMorphState.torsoProgress();
+            float headP = ClientMorphState.headProgress();
+            boolean isQuadTarget = ClientMorphState.isQuadrupedTarget();
+            if (limbsP > 0.01f) {
+                if (targetProps.hasArmOrWingParts()) {
+                    float ax = MorphProportionMath.lerpScale(targetProps.armX(), limbsP);
+                    float ay = MorphProportionMath.lerpScale(targetProps.armY(), limbsP);
+                    float az = MorphProportionMath.lerpScale(targetProps.armZ(), limbsP);
+                    self.rightArm.xScale = ax;
+                    self.rightArm.yScale = ay;
+                    self.rightArm.zScale = az;
+                    self.leftArm.xScale = ax;
+                    self.leftArm.yScale = ay;
+                    self.leftArm.zScale = az;
+                } else if (targetProps.hasLegParts() && isQuadTarget) {
+                    float ax = MorphProportionMath.lerpScale(targetProps.legX(), limbsP);
+                    float ay = MorphProportionMath.lerpScale(targetProps.legY(), limbsP);
+                    float az = MorphProportionMath.lerpScale(targetProps.legZ(), limbsP);
+                    self.rightArm.xScale = ax;
+                    self.rightArm.yScale = ay;
+                    self.rightArm.zScale = az;
+                    self.leftArm.xScale = ax;
+                    self.leftArm.yScale = ay;
+                    self.leftArm.zScale = az;
+                } else if (targetProps.hasLegParts()) {
+                    float shrink = Math.max(0.18f, 1.0f - 0.82f * limbsP);
+                    self.rightArm.xScale = shrink;
+                    self.rightArm.yScale = shrink;
+                    self.rightArm.zScale = shrink;
+                    self.leftArm.xScale = shrink;
+                    self.leftArm.yScale = shrink;
+                    self.leftArm.zScale = shrink;
+                }
+                if (targetProps.hasLegParts()) {
+                    float lx = MorphProportionMath.lerpScale(targetProps.legX(), limbsP);
+                    float ly = MorphProportionMath.lerpScale(targetProps.legY(), limbsP);
+                    float lz = MorphProportionMath.lerpScale(targetProps.legZ(), limbsP);
+                    self.rightLeg.xScale = lx;
+                    self.rightLeg.yScale = ly;
+                    self.rightLeg.zScale = lz;
+                    self.leftLeg.xScale = lx;
+                    self.leftLeg.yScale = ly;
+                    self.leftLeg.zScale = lz;
+                }
+            }
+            if (torsoP > 0.01f && targetProps.hasTorsoParts()) {
+                self.body.xScale = MorphProportionMath.lerpScale(targetProps.torsoX(), torsoP);
+                self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoP);
+                self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoP);
+            }
+            float headScaleP = MorphProportionMath.headScaleProgress(torsoP, headP, targetProps.hasSwappableTorso());
+            if (headScaleP > 0.01f && targetProps.hasHeadParts()) {
+                self.head.xScale = MorphProportionMath.lerpScale(targetProps.headX(), headScaleP);
+                self.head.yScale = MorphProportionMath.lerpScale(targetProps.headY(), headScaleP);
+                self.head.zScale = MorphProportionMath.lerpScale(targetProps.headZ(), headScaleP);
+            }
+            float limbSwapP = MorphProportionMath.effectiveLimbSwapProgress(limbsP, torsoP, isQuadTarget);
+            boolean hideSwappedLimbs = MorphProportionMath.shouldHidePlayerRegion(limbSwapP, targetProps.hasSwappableLimbs());
+            if (hideSwappedLimbs || (targetProps.isArmless(isQuadTarget) && limbsP > 0.08f)) {
+                self.rightArm.visible = false;
+                self.leftArm.visible = false;
+                self.rightSleeve.visible = false;
+                self.leftSleeve.visible = false;
+            }
+            if (hideSwappedLimbs || (targetProps.isLegless() && limbsP > 0.08f)) {
+                self.rightLeg.visible = false;
+                self.leftLeg.visible = false;
+                self.rightPants.visible = false;
+                self.leftPants.visible = false;
+            }
+            if (MorphProportionMath.shouldHidePlayerRegion(torsoP, targetProps.hasSwappableTorso())) {
+                self.body.visible = false;
+                self.jacket.visible = false;
+            }
+            if (MorphProportionMath.shouldHidePlayerRegion(headP, targetProps.hasSwappableHead())) {
+                self.head.visible = false;
+                self.hat.visible = false;
+            }
+        } else if ("enderman".equals(mob) && g > 0.02f) {
             float thin = 1.0f - 0.38f * g;
             float tall = 1.0f + 0.72f * g;
             self.rightArm.xScale = thin;
@@ -247,31 +342,22 @@ public abstract class PlayerModelMixin {
             self.head.yScale = headShrink;
             self.head.zScale = headShrink;
             self.head.y += 14.0f * g;
-            float absorb = Math.max(0.03f, 1.0f - 0.97f * g);
-            self.rightArm.xScale = absorb;
-            self.rightArm.yScale = absorb;
-            self.rightArm.zScale = absorb;
-            self.leftArm.xScale = absorb;
-            self.leftArm.yScale = absorb;
-            self.leftArm.zScale = absorb;
-            self.rightLeg.xScale = absorb;
-            self.rightLeg.yScale = absorb;
-            self.rightLeg.zScale = absorb;
-            self.leftLeg.xScale = absorb;
-            self.leftLeg.yScale = absorb;
-            self.leftLeg.zScale = absorb;
-            if (g >= 0.62f) {
+            if (ClientMorphState.limbsProgress() > 0.08f) {
                 self.rightArm.visible = false;
                 self.leftArm.visible = false;
                 self.rightLeg.visible = false;
                 self.leftLeg.visible = false;
+                self.rightSleeve.visible = false;
+                self.leftSleeve.visible = false;
+                self.rightPants.visible = false;
+                self.leftPants.visible = false;
             }
             if (g >= 0.74f) {
                 self.body.visible = false;
             }
         }
 
-        if (ClientMorphState.isWingedTarget() && g > 0.02f) {
+        if (!targetProps.valid() && ClientMorphState.isWingedTarget() && g > 0.02f) {
             float armRemain = Math.max(0.05f, 1.0f - g * 0.95f);
             self.rightArm.xScale = armRemain;
             self.rightArm.yScale = armRemain;
@@ -306,46 +392,46 @@ public abstract class PlayerModelMixin {
         self.hat.yScale = self.head.yScale;
         self.hat.zScale = self.head.zScale;
 
-        if ("dolphin".equals(mob) && g > 0.02f) {
-            float swimWave = (float) Math.sin(ticks * 0.32f) * 0.28f * g;
-            self.body.xRot = 1.25f * g;
+        if ("dolphin".equals(mob) && spineP > 0.02f) {
+            float swimWave = (float) Math.sin(ticks * 0.32f) * 0.28f * spineP;
+            self.body.xRot = 1.25f * spineP;
             self.jacket.xRot = self.body.xRot;
-            self.head.xRot = -0.85f * g;
+            self.head.xRot = -0.85f * spineP;
             self.head.yRot = 0.0f;
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = 0.0f;
-            self.rightArm.zRot = 0.65f * g + 1.48f * r * (1.0f - g);
-            self.leftArm.zRot = -0.65f * g - 1.48f * r * (1.0f - g);
-            self.rightArm.xRot = 0.45f * g;
-            self.leftArm.xRot = 0.45f * g;
-            self.rightLeg.zRot = -0.06f * g;
-            self.leftLeg.zRot = 0.06f * g;
-            self.rightLeg.xRot = 1.15f * g + swimWave;
-            self.leftLeg.xRot = 1.15f * g + swimWave;
-        } else if ("salmon".equals(mob) && g > 0.02f) {
-            float sideWave = (float) Math.sin(ticks * 0.42f) * 0.32f * g;
-            self.body.xRot = 1.28f * g;
+            self.rightArm.zRot = 0.65f * spineP + 1.48f * r * (1.0f - spineP);
+            self.leftArm.zRot = -0.65f * spineP - 1.48f * r * (1.0f - spineP);
+            self.rightArm.xRot = 0.45f * spineP;
+            self.leftArm.xRot = 0.45f * spineP;
+            self.rightLeg.zRot = -0.06f * spineP;
+            self.leftLeg.zRot = 0.06f * spineP;
+            self.rightLeg.xRot = 1.15f * spineP + swimWave;
+            self.leftLeg.xRot = 1.15f * spineP + swimWave;
+        } else if ("salmon".equals(mob) && spineP > 0.02f) {
+            float sideWave = (float) Math.sin(ticks * 0.42f) * 0.32f * spineP;
+            self.body.xRot = 1.28f * spineP;
             self.body.zRot = sideWave * 0.22f;
             self.jacket.xRot = self.body.xRot;
             self.jacket.zRot = self.body.zRot;
-            self.head.xRot = -0.92f * g;
+            self.head.xRot = -0.92f * spineP;
             self.head.yRot = -sideWave * 0.35f;
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = self.head.yRot;
-            self.rightArm.zRot = 0.55f * g + 1.48f * r * (1.0f - g);
-            self.leftArm.zRot = -0.55f * g - 1.48f * r * (1.0f - g);
-            self.rightArm.xRot = 0.55f * g;
-            self.leftArm.xRot = 0.55f * g;
-            self.rightLeg.zRot = -0.10f * g + sideWave;
-            self.leftLeg.zRot = 0.10f * g + sideWave;
-            self.rightLeg.xRot = 1.25f * g;
-            self.leftLeg.xRot = 1.25f * g;
+            self.rightArm.zRot = 0.55f * spineP + 1.48f * r * (1.0f - spineP);
+            self.leftArm.zRot = -0.55f * spineP - 1.48f * r * (1.0f - spineP);
+            self.rightArm.xRot = 0.55f * spineP;
+            self.leftArm.xRot = 0.55f * spineP;
+            self.rightLeg.zRot = -0.10f * spineP + sideWave;
+            self.leftLeg.zRot = 0.10f * spineP + sideWave;
+            self.rightLeg.xRot = 1.25f * spineP;
+            self.leftLeg.xRot = 1.25f * spineP;
         } else if (quad > 0.02f) {
             float gait = (float) Math.sin(ticks * 0.35f) * 0.38f * quad;
             float spinePitch = ("spider".equals(mob) || "cave_spider".equals(mob)) ? 0.35f * quad : 0.22f * quad;
             self.body.xRot = spinePitch;
             self.jacket.xRot = spinePitch;
-            self.head.xRot = 0.55f * quad;
+            self.head.xRot = -(float) Math.toRadians(76.0) * quad;
             self.head.yRot = 0.0f;
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = 0.0f;
@@ -406,6 +492,32 @@ public abstract class PlayerModelMixin {
         self.leftPants.zRot = self.leftLeg.zRot;
         self.rightPants.xRot = self.rightLeg.xRot;
         self.leftPants.xRot = self.leftLeg.xRot;
+
+        if (targetProps.hasSwappableHead()) {
+            boolean hasSpineTilt = quad > 0.02f;
+            float align = hasSpineTilt
+                    ? MorphProportionMath.smoothRange(spineP, 0.0f, 0.85f)
+                    : MorphProportionMath.smoothRange(ClientMorphState.headProgress(), 0.0f, 0.85f);
+            if (align > 0.005f) {
+                boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
+                float babyP = ClientMorphState.babyScaleProgress();
+                Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
+                float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP);
+                Vector4f desiredModel = new Vector4f(targetHead[0], targetHead[1], targetHead[2], 1.0f);
+                modelToUpright.invert(new Matrix4f()).transform(desiredModel);
+                Vector3f localOffset = new Vector3f(0.0f, -0.25f * self.head.yScale, 0.0f);
+                localOffset.rotate(new Quaternionf().rotationZYX(self.head.zRot, self.head.yRot, self.head.xRot));
+                float targetPx = (desiredModel.x - localOffset.x) * 16.0f;
+                float targetPy = (desiredModel.y - localOffset.y) * 16.0f;
+                float targetPz = (desiredModel.z - localOffset.z) * 16.0f;
+                self.head.x += (targetPx - self.head.x) * align;
+                self.head.y += (targetPy - self.head.y) * align;
+                self.head.z += (targetPz - self.head.z) * align;
+                self.hat.x = self.head.x;
+                self.hat.y = self.head.y;
+                self.hat.z = self.head.z;
+            }
+        }
 
         float strip = ClientMorphState.isTransforming()
                 ? 1.0f

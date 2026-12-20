@@ -48,13 +48,13 @@ public class BioSpliceConfigScreen extends Screen {
         int leftX = this.width / 2 - colW - gap / 2;
         int rightX = this.width / 2 + gap / 2;
         int fullW = colW * 2 + gap;
-        boolean compact = this.height < 230;
-        int topY = compact ? 22 : 32;
+        boolean compact = this.height < 250;
+        int topY = compact ? 20 : 28;
         int footerH = compact ? 18 : 20;
-        int availH = Math.max(108, this.height - topY - footerH - 12);
-        int rowH = Math.max(18, Math.min(24, availH / 6));
-        int widgetH = Math.min(20, Math.max(16, rowH - 2));
-        int sectionGap = compact ? 2 : 6;
+        int availH = Math.max(126, this.height - topY - footerH - 12);
+        int rowH = Math.max(17, Math.min(22, availH / 7));
+        int widgetH = Math.min(20, Math.max(15, rowH - 2));
+        int sectionGap = compact ? 2 : 5;
         int boxW = 40;
         int boxGap = 3;
         int sliderW = colW - boxW - boxGap;
@@ -156,6 +156,16 @@ public class BioSpliceConfigScreen extends Screen {
                 () -> working.cameraShakeIntensity,
                 val -> working.cameraShakeIntensity = val,
                 "Intensity of first-person camera tremor. Set to 0% for motion comfort."
+        );
+
+        y += rowH;
+        addIntControl(
+                leftX, y, fullW - boxW - boxGap, boxW, boxGap, widgetH,
+                "Particle Effects", "%",
+                BioSpliceConfig.MIN_PARTICLE_DENSITY, BioSpliceConfig.MAX_PARTICLE_DENSITY,
+                () -> working.particleDensity,
+                val -> working.particleDensity = val,
+                "Density of BioSplice particle effects (0% off, 100% default, 200% extra)."
         );
 
         y += rowH;

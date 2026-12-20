@@ -24,16 +24,18 @@ public final class BioSpliceConfig {
     public static final int MAX_BODY_SHAKE = 150;
     public static final int MIN_CAMERA_SHAKE = 0;
     public static final int MAX_CAMERA_SHAKE = 100;
+    public static final int MIN_PARTICLE_DENSITY = 0;
+    public static final int MAX_PARTICLE_DENSITY = 200;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile BioSpliceConfig instance = new BioSpliceConfig();
 
     public enum Preset {
-        CINEMATIC("Cinematic", 0.6, 1.0, 0.8, 0.8, 0.7, 5, 100, 50),
-        BALANCED("Balanced", 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35),
-        SNAPPY("Snappy", 2.0, 1.5, 1.5, 1.5, 1.5, 2, 75, 20),
-        COMFORT("Comfort", 1.2, 1.0, 1.0, 1.0, 1.0, 3, 30, 0),
-        CUSTOM("Custom", 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35);
+        CINEMATIC("Cinematic", 0.6, 1.0, 0.8, 0.8, 0.7, 5, 100, 50, 125),
+        BALANCED("Balanced", 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35, 100),
+        SNAPPY("Snappy", 2.0, 1.5, 1.5, 1.5, 1.5, 2, 75, 20, 75),
+        COMFORT("Comfort", 1.2, 1.0, 1.0, 1.0, 1.0, 3, 30, 0, 50),
+        CUSTOM("Custom", 1.0, 1.0, 1.0, 1.0, 1.0, 3, 100, 35, 100);
 
         private final String displayName;
         private final double overallSpeed;
@@ -44,6 +46,7 @@ public final class BioSpliceConfig {
         private final int timeoutMinutes;
         private final int bodyShake;
         private final int cameraShake;
+        private final int particleDensity;
 
         Preset(
                 String displayName,
@@ -54,7 +57,8 @@ public final class BioSpliceConfig {
                 double headSpeed,
                 int timeoutMinutes,
                 int bodyShake,
-                int cameraShake
+                int cameraShake,
+                int particleDensity
         ) {
             this.displayName = displayName;
             this.overallSpeed = overallSpeed;
@@ -65,6 +69,7 @@ public final class BioSpliceConfig {
             this.timeoutMinutes = timeoutMinutes;
             this.bodyShake = bodyShake;
             this.cameraShake = cameraShake;
+            this.particleDensity = particleDensity;
         }
 
         public String displayName() {
@@ -103,6 +108,10 @@ public final class BioSpliceConfig {
             return cameraShake;
         }
 
+        public int particleDensity() {
+            return particleDensity;
+        }
+
         private static final Preset[] SELECTABLE = {CINEMATIC, BALANCED, SNAPPY, COMFORT};
 
         public Preset nextSelectable() {
@@ -133,6 +142,7 @@ public final class BioSpliceConfig {
     public int safetyTimeoutMinutes = 3;
     public int bodyShakeIntensity = 100;
     public int cameraShakeIntensity = 35;
+    public int particleDensity = 100;
     public boolean showStageLabelInHud = true;
     public boolean enableLiquidPulses = true;
 
@@ -230,6 +240,7 @@ public final class BioSpliceConfig {
         copy.safetyTimeoutMinutes = this.safetyTimeoutMinutes;
         copy.bodyShakeIntensity = this.bodyShakeIntensity;
         copy.cameraShakeIntensity = this.cameraShakeIntensity;
+        copy.particleDensity = this.particleDensity;
         copy.showStageLabelInHud = this.showStageLabelInHud;
         copy.enableLiquidPulses = this.enableLiquidPulses;
         copy.clampAll();
@@ -251,6 +262,7 @@ public final class BioSpliceConfig {
         this.safetyTimeoutMinutes = resolved.timeoutMinutes();
         this.bodyShakeIntensity = resolved.bodyShake();
         this.cameraShakeIntensity = resolved.cameraShake();
+        this.particleDensity = resolved.particleDensity();
         clampAll();
     }
 
@@ -266,7 +278,8 @@ public final class BioSpliceConfig {
                     && approx(headStageSpeed, candidate.headSpeed())
                     && safetyTimeoutMinutes == candidate.timeoutMinutes()
                     && bodyShakeIntensity == candidate.bodyShake()
-                    && cameraShakeIntensity == candidate.cameraShake()) {
+                    && cameraShakeIntensity == candidate.cameraShake()
+                    && particleDensity == candidate.particleDensity()) {
                 return candidate;
             }
         }
@@ -285,7 +298,26 @@ public final class BioSpliceConfig {
         safetyTimeoutMinutes = clampInt(safetyTimeoutMinutes, MIN_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES);
         bodyShakeIntensity = clampInt(bodyShakeIntensity, MIN_BODY_SHAKE, MAX_BODY_SHAKE);
         cameraShakeIntensity = clampInt(cameraShakeIntensity, MIN_CAMERA_SHAKE, MAX_CAMERA_SHAKE);
+        particleDensity = clampInt(particleDensity, MIN_PARTICLE_DENSITY, MAX_PARTICLE_DENSITY);
         preset = detectPreset();
+    }
+
+    public int scaleParticleCount(int baseCount, double roll01) {
+        if (baseCount <= 0) {
+            return 0;
+        }
+        int density = clampInt(particleDensity, MIN_PARTICLE_DENSITY, MAX_PARTICLE_DENSITY);
+        if (density == 0) {
+            return 0;
+        }
+        if (density == 100) {
+            return baseCount;
+        }
+        double exact = baseCount * (density / 100.0);
+        int whole = (int) Math.floor(exact);
+        double frac = exact - whole;
+        double safeRoll = Double.isFinite(roll01) ? Math.max(0.0, Math.min(0.999999, roll01)) : 0.5;
+        return whole + (safeRoll < frac ? 1 : 0);
     }
 
     public int safetyTimeoutTicks() {

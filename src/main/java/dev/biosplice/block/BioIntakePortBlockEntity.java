@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.identity.RawProteinRegistry;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -205,15 +207,15 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 if (this.level instanceof ServerLevel sl) {
                     sl.playSound(null, this.worldPosition, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.35f, 1.55f);
                     sl.playSound(null, this.worldPosition, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.45f, 1.45f);
-                    sl.sendParticles(ParticleTypes.CRIT,
+                    BioSpliceParticles.send(sl, ParticleTypes.CRIT,
                             this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.35, this.worldPosition.getZ() + 0.5,
                             5, 0.14, 0.06, 0.14, 0.02);
                     for (BlockPos p : pipePath) {
-                        sl.sendParticles(ParticleTypes.GLOW,
+                        BioSpliceParticles.send(sl, ParticleTypes.GLOW,
                                 p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5,
                                 2, 0.1, 0.1, 0.1, 0.0);
                     }
-                    sl.sendParticles(ParticleTypes.FALLING_WATER,
+                    BioSpliceParticles.send(sl, ParticleTypes.FALLING_WATER,
                             targetPos.getX() + 0.5, targetPos.getY() + 1.80, targetPos.getZ() + 0.5,
                             5, 0.03, 0.03, 0.03, 0.0);
                 }

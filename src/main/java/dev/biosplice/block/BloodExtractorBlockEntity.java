@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -215,7 +217,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             this.jabTimer = 28;
             player.hurtServer(sl, sl.damageSources().generic(), 1.0f);
             sl.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.7f, 1.55f);
-            sl.sendParticles(ParticleTypes.DAMAGE_INDICATOR,
+            BioSpliceParticles.send(sl, ParticleTypes.DAMAGE_INDICATOR,
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.85, this.worldPosition.getZ() + 0.5,
                     3, 0.12, 0.12, 0.12, 0.02);
 

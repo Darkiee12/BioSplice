@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.identity.LocalSkinRegistry;
 import dev.biosplice.identity.MojangProfileResolver;
@@ -127,7 +129,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         syncUpdate();
         if (this.level instanceof ServerLevel sl) {
             sl.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.35f, 1.3f);
-            sl.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+            BioSpliceParticles.send(sl, ParticleTypes.HAPPY_VILLAGER,
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 1.05, this.worldPosition.getZ() + 0.5,
                     4, 0.2, 0.1, 0.2, 0.0);
         }
@@ -170,7 +172,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         }
         this.triturationTicks++;
         if (this.level instanceof ServerLevel sl && this.triturationTicks % 8 == 0) {
-            sl.sendParticles(ParticleTypes.END_ROD,
+            BioSpliceParticles.send(sl, ParticleTypes.END_ROD,
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 1.15, this.worldPosition.getZ() + 0.5,
                     3, 0.22, 0.12, 0.22, 0.01);
         }
@@ -395,7 +397,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
 
         if (this.level instanceof ServerLevel sl) {
             sl.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.75f, 1.25f);
-            sl.sendParticles(ParticleTypes.GLOW,
+            BioSpliceParticles.send(sl, ParticleTypes.GLOW,
                     this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 1.0, this.worldPosition.getZ() + 0.5,
                     12, 0.25, 0.25, 0.25, 0.02);
             if (notifyId != null && sl.getServer() != null) {

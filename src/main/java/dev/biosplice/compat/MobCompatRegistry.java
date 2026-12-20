@@ -2,12 +2,9 @@ package dev.biosplice.compat;
 
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
@@ -17,15 +14,10 @@ import net.minecraft.world.entity.ai.control.FlyingMoveControl;
 import net.minecraft.world.entity.ambient.Bat;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.allay.Allay;
-import net.minecraft.world.entity.animal.axolotl.Axolotl;
 import net.minecraft.world.entity.animal.bee.Bee;
-import net.minecraft.world.entity.animal.equine.Llama;
 import net.minecraft.world.entity.animal.fish.AbstractFish;
 import net.minecraft.world.entity.animal.fish.WaterAnimal;
-import net.minecraft.world.entity.animal.frog.Frog;
-import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.entity.animal.parrot.Parrot;
-import net.minecraft.world.entity.animal.rabbit.Rabbit;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.cubemob.Slime;
 import net.minecraft.world.level.Level;
@@ -56,25 +48,7 @@ public final class MobCompatRegistry {
                 }
             }
         }
-        if (entity instanceof Parrot parrot) {
-            return parrot.getVariant().getSerializedName();
-        }
-        if (entity instanceof Frog frog) {
-            return frog.getVariant().unwrapKey().map(k -> k.identifier().getPath()).orElse("");
-        }
-        if (entity instanceof CopperGolem golem) {
-            return MobDnaProfile.formatCopperVariant(golem.getWeatherState(), false);
-        }
-        if (entity instanceof Axolotl axolotl) {
-            return axolotl.getVariant().getSerializedName();
-        }
-        if (entity instanceof Rabbit rabbit) {
-            return rabbit.getVariant().getSerializedName();
-        }
-        if (entity instanceof Llama llama) {
-            return llama.getVariant().getSerializedName();
-        }
-        return "";
+        return VanillaEntityVariantCodec.extractVariant(entity);
     }
 
     public static CompoundTag extractExtraData(LivingEntity entity) {
@@ -87,7 +61,7 @@ public final class MobCompatRegistry {
                 }
             }
         }
-        return new CompoundTag();
+        return VanillaEntityVariantCodec.extractExtraData(entity);
     }
 
     public static void syncUniversalEntityState(LivingEntity shape, LivingEntity sourcePlayer, float partialTicks) {
@@ -191,46 +165,7 @@ public final class MobCompatRegistry {
                 adapter.applyToEntity(level, living, safeVariant, safeExtra);
             }
         }
-        if (!safeVariant.isEmpty()) {
-            if (living instanceof Frog frog) {
-                Identifier varId = safeVariant.contains(":") ? Identifier.tryParse(safeVariant) : Identifier.withDefaultNamespace(safeVariant);
-                if (varId != null) {
-                    level.registryAccess().lookup(Registries.FROG_VARIANT)
-                            .flatMap(reg -> reg.get(ResourceKey.create(Registries.FROG_VARIANT, varId)))
-                            .ifPresent(holder -> frog.setComponent(DataComponents.FROG_VARIANT, holder));
-                }
-            } else if (living instanceof Parrot parrot) {
-                for (Parrot.Variant v : Parrot.Variant.values()) {
-                    if (v.getSerializedName().equals(safeVariant)) {
-                        parrot.setComponent(DataComponents.PARROT_VARIANT, v);
-                        break;
-                    }
-                }
-            } else if (living instanceof CopperGolem golem) {
-                golem.setWeatherState(MobDnaProfile.parseCopperWeatherState(safeVariant));
-            } else if (living instanceof Axolotl axolotl) {
-                for (Axolotl.Variant v : Axolotl.Variant.values()) {
-                    if (v.getSerializedName().equals(safeVariant)) {
-                        axolotl.setComponent(DataComponents.AXOLOTL_VARIANT, v);
-                        break;
-                    }
-                }
-            } else if (living instanceof Rabbit rabbit) {
-                for (Rabbit.Variant v : Rabbit.Variant.values()) {
-                    if (v.getSerializedName().equals(safeVariant)) {
-                        rabbit.setComponent(DataComponents.RABBIT_VARIANT, v);
-                        break;
-                    }
-                }
-            } else if (living instanceof Llama llama) {
-                for (Llama.Variant v : Llama.Variant.values()) {
-                    if (v.getSerializedName().equals(safeVariant)) {
-                        llama.setComponent(DataComponents.LLAMA_VARIANT, v);
-                        break;
-                    }
-                }
-            }
-        }
+        VanillaEntityVariantCodec.applyToEntity(level, living, safeVariant, safeExtra);
     }
 
     public static MobArchetype inferArchetype(LivingEntity entity) {
@@ -260,8 +195,12 @@ public final class MobCompatRegistry {
         float w = entity.getBbWidth();
         float h = entity.getBbHeight();
         String path = mobId.getPath();
-        boolean nonQuadAnimal = "chicken".equals(path) || "parrot".equals(path);
-        if (w > h * 1.05f || (entity instanceof Animal && !nonQuadAnimal && w >= h * 0.50f)) {
+        boolean nonQuadAnimal = "chicken".equals(path) || "parrot".equals(path)
+                || path.contains("bird") || path.contains("duck") || path.contains("goose")
+                || path.contains("owl") || path.contains("penguin") || path.contains("ostrich")
+                || path.contains("flamingo") || path.contains("peacock") || path.contains("toucan")
+                || path.contains("pelican") || path.contains("vulture") || path.contains("kiwi");
+        if (w > h * 1.05f || (entity instanceof Animal && !nonQuadAnimal && w >= h * 0.22f)) {
             return MobArchetype.QUADRUPED;
         }
         return MobArchetype.BIPED;

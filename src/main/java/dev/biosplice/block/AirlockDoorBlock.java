@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.morph.MorphManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -293,7 +295,7 @@ public class AirlockDoorBlock extends Block {
                 double cx = p.getX() + 0.5;
                 double cy = p.getY() + 0.5;
                 double cz = p.getZ() + 0.5;
-                sl.sendParticles(ParticleTypes.CLOUD, cx, cy, cz, 8, 0.35, 0.35, 0.35, 0.05);
+                BioSpliceParticles.send(sl, ParticleTypes.CLOUD, cx, cy, cz, 8, 0.35, 0.35, 0.35, 0.05);
             }
         }
         level.playSound(null, anyPos, open ? SoundEvents.IRON_DOOR_OPEN : SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, open ? 1.15f : 0.75f);

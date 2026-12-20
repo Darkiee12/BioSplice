@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
@@ -49,6 +51,8 @@ import net.minecraft.world.phys.Vec3;
 import virtuoel.pehkui.api.ScaleData;
 import virtuoel.pehkui.api.ScaleTypes;
 
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -74,9 +78,38 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     private static final int CONVEY_END = 42;
     private static final int BEAM_START = 42;
     private static final int DISSOLVE_START = 124;
+    private static final int INTAKE_SPACING_TICKS = 10;
+    public static final int STANDARD_MAX_SUBJECTS = 6;
+    public static final int LARGE_MAX_SUBJECTS = 8;
 
     private static final int[] TOP_SLOTS = {0, 1, 2, 3};
     private static final int[] BOTTOM_SLOTS = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+    private static final class ActiveSubject {
+        final UUID uuid;
+        int stage;
+        int progressTicks;
+        int estimatedYield;
+        int accentColor;
+        boolean shrinkApplied;
+        double laneOffset;
+        double curX;
+        double curY;
+        double curZ;
+
+        ActiveSubject(UUID uuid, int stage, int progressTicks, int estimatedYield, int accentColor, boolean shrinkApplied, double laneOffset, double curX, double curY, double curZ) {
+            this.uuid = uuid;
+            this.stage = stage;
+            this.progressTicks = progressTicks;
+            this.estimatedYield = estimatedYield;
+            this.accentColor = accentColor;
+            this.shrinkApplied = shrinkApplied;
+            this.laneOffset = laneOffset;
+            this.curX = curX;
+            this.curY = curY;
+            this.curZ = curZ;
+        }
+    }
 
     private final NonNullList<ItemStack> items = NonNullList.withSize(TOTAL_SLOTS, ItemStack.EMPTY);
 
@@ -88,7 +121,9 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     private BlockPos leftArmPos;
     private BlockPos rightArmPos;
 
-    private UUID activeSubjectUuid;
+    private final List<ActiveSubject> activeSubjects = new ArrayList<>();
+    private int intakeCooldownTicks;
+    private int laneCursor;
     private int stage = STAGE_IDLE;
     private int progressTicks;
     private int estimatedYield;
@@ -96,7 +131,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     private double subjectX;
     private double subjectY;
     private double subjectZ;
-    private boolean shrinkApplied;
 
     private final ContainerData data = new ContainerData() {
         @Override
@@ -107,6 +141,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                 case 2 -> structureCode;
                 case 3 -> countInputVials();
                 case 4 -> estimatedYield;
+                case 5 -> activeSubjects.size();
                 default -> 0;
             };
         }
@@ -116,7 +151,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
         @Override
         public int getCount() {
-            return 5;
+            return 6;
         }
     };
 
@@ -245,6 +280,14 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         };
     }
 
+    public int maxConcurrentSubjects() {
+        return largeBooth ? LARGE_MAX_SUBJECTS : STANDARD_MAX_SUBJECTS;
+    }
+
+    public int getActiveSubjectCount() {
+        return activeSubjects.size();
+    }
+
     public void serverTick() {
         if (!(this.level instanceof ServerLevel sl)) {
             return;
@@ -253,7 +296,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
             revalidateStructure();
         }
         if (this.structureCode != STRUCT_VALID || this.boothCorePos == null || this.gatePos == null) {
-            if (this.stage != STAGE_IDLE) {
+            if (!this.activeSubjects.isEmpty() || this.stage != STAGE_IDLE) {
                 abortActive(sl);
             }
             return;
@@ -262,111 +305,177 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         BlockPos boothPos = this.boothCorePos;
         BlockPos intakePos = this.gatePos;
 
-        if (this.stage == STAGE_IDLE) {
-            if (sl.getGameTime() % 4L != 0L) {
-                return;
+        if (this.intakeCooldownTicks > 0) {
+            this.intakeCooldownTicks--;
+        }
+
+        if (sl.getGameTime() % 4L == 0L
+                && this.activeSubjects.size() < maxConcurrentSubjects()
+                && hasCapacityForAnotherSubject()) {
+            tryIntakeSubjects(sl, intakePos, boothPos);
+        }
+
+        if (this.activeSubjects.isEmpty()) {
+            if (this.stage != STAGE_IDLE) {
+                clearActiveState();
             }
-            if (countInputVials() <= 0 || countFreeOutputSlots() <= 0) {
-                return;
+            return;
+        }
+
+        Vec3 startPos = new Vec3(intakePos.getX() + 0.5, intakePos.getY() + 0.26, intakePos.getZ() + 0.5);
+        Vec3 endPos = new Vec3(boothPos.getX() + 0.5, boothPos.getY() + 0.26, boothPos.getZ() + 0.5);
+        Direction lateralDir = this.trackDirection.getClockWise();
+        double latX = lateralDir.getStepX();
+        double latZ = lateralDir.getStepZ();
+
+        List<ActiveSubject> completed = new ArrayList<>();
+        Iterator<ActiveSubject> it = this.activeSubjects.iterator();
+        while (it.hasNext()) {
+            ActiveSubject entry = it.next();
+            Entity found = sl.getEntity(entry.uuid);
+            if (!(found instanceof LivingEntity subject) || !subject.isAlive() || subject.isRemoved()) {
+                it.remove();
+                continue;
             }
+            if (subject instanceof ServerPlayer sp && (sp.isCreative() || sp.isSpectator())) {
+                resetPehkui(subject);
+                subject.setNoGravity(false);
+                it.remove();
+                continue;
+            }
+
+            entry.progressTicks++;
+            double tMove = Math.min(1.0, (double) entry.progressTicks / CONVEY_END);
+            double curX = startPos.x + (endPos.x - startPos.x) * tMove + latX * entry.laneOffset * tMove;
+            double curY = startPos.y + (endPos.y - startPos.y) * tMove;
+            double curZ = startPos.z + (endPos.z - startPos.z) * tMove + latZ * entry.laneOffset * tMove;
+
+            subject.setDeltaMovement(Vec3.ZERO);
+            subject.setNoGravity(true);
+            subject.fallDistance = 0.0f;
+            subject.teleportTo(curX, curY, curZ);
+
+            entry.curX = curX;
+            entry.curY = curY + Math.max(0.45, subject.getBbHeight() * 0.5);
+            entry.curZ = curZ;
+
+            if (entry.progressTicks < BEAM_START) {
+                entry.stage = STAGE_CONVEYING;
+                if (entry.progressTicks % 8 == 0) {
+                    BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, curX, curY + 0.1, curZ, 3, 0.2, 0.05, 0.2, 0.02);
+                    sl.playSound(null, BlockPos.containing(curX, curY, curZ), SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.25f, 1.8f);
+                }
+            } else if (entry.progressTicks < DISSOLVE_START) {
+                entry.stage = STAGE_BEAM;
+                float squeezeT = Math.min(1.0f, (entry.progressTicks - BEAM_START) / (float) Math.max(1, DISSOLVE_START - BEAM_START));
+                double jitterX = Math.sin(entry.progressTicks * 2.4) * 0.028 * squeezeT;
+                double jitterZ = Math.cos(entry.progressTicks * 2.1) * 0.028 * squeezeT;
+                subject.teleportTo(curX + jitterX, curY, curZ + jitterZ);
+                if (entry.progressTicks % 4 == 0) {
+                    float widthScale = Math.max(0.18f, 1.0f - 0.82f * squeezeT);
+                    float heightScale = squeezeT < 0.55f
+                            ? (1.0f + 0.10f * (squeezeT / 0.55f))
+                            : (1.10f - 0.45f * ((squeezeT - 0.55f) / 0.45f));
+                    applyPehkuiSqueeze(subject, widthScale, heightScale, 5);
+                    DustParticleOptions dust = new DustParticleOptions(entry.accentColor & 0x00FFFFFF, 1.05f);
+                    BioSpliceParticles.send(sl, dust, entry.curX, entry.curY, entry.curZ, 7, 0.26, 0.35, 0.26, 0.02);
+                    BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, entry.curX, entry.curY, entry.curZ, 4, 0.22, 0.32, 0.22, 0.04);
+                }
+                if (entry.progressTicks == BEAM_START) {
+                    sl.playSound(null, boothPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.75f, 1.35f);
+                } else if ((entry.progressTicks - BEAM_START) % 14 == 0) {
+                    float pitch = 0.65f + squeezeT * 0.65f;
+                    sl.playSound(null, boothPos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, pitch);
+                }
+            } else {
+                entry.stage = STAGE_DISSOLVING;
+                if (!entry.shrinkApplied) {
+                    entry.shrinkApplied = true;
+                    applyPehkuiScale(subject, 0.06f, TOTAL_TICKS - DISSOLVE_START - 3);
+                    sl.playSound(null, boothPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 0.9f, 1.6f);
+                }
+                if (entry.progressTicks % 3 == 0) {
+                    DustParticleOptions dust = new DustParticleOptions(entry.accentColor & 0x00FFFFFF, 1.25f);
+                    BioSpliceParticles.send(sl, dust, entry.curX, boothPos.getY() + 0.9, entry.curZ, 14, 0.32, 0.55, 0.32, 0.03);
+                    BioSpliceParticles.send(sl, ParticleTypes.END_ROD, entry.curX, boothPos.getY() + 0.5, entry.curZ, 4, 0.25, 0.45, 0.25, 0.04);
+                    BioSpliceParticles.send(sl, ParticleTypes.CLOUD, entry.curX, boothPos.getY() + 1.2, entry.curZ, 2, 0.22, 0.25, 0.22, 0.01);
+                }
+            }
+
+            if (entry.progressTicks >= TOTAL_TICKS) {
+                completed.add(entry);
+                it.remove();
+            }
+        }
+
+        for (ActiveSubject done : completed) {
+            Entity found = sl.getEntity(done.uuid);
+            if (found instanceof LivingEntity subject) {
+                completeDissolution(sl, done, subject, boothPos);
+            }
+        }
+
+        refreshLeadSubjectSnapshot();
+        if (sl.getGameTime() % 2L == 0L || !completed.isEmpty()) {
+            setChanged();
+            syncUpdate();
+        }
+    }
+
+    private void tryIntakeSubjects(ServerLevel sl, BlockPos intakePos, BlockPos boothPos) {
+        if (this.intakeCooldownTicks <= 0) {
             AABB gateBox = new AABB(intakePos).inflate(0.35, 0.9, 0.35);
             List<LivingEntity> candidates = sl.getEntitiesOfClass(LivingEntity.class, gateBox, this::canAcceptSubject);
             if (!candidates.isEmpty()) {
                 startSequence(sl, candidates.get(0), intakePos, false);
+                this.intakeCooldownTicks = INTAKE_SPACING_TICKS;
                 return;
             }
-            AABB trackBox = AABB.encapsulatingFullBlocks(intakePos, boothPos).inflate(0.35, 1.25, 0.35);
-            List<LivingEntity> trackCandidates = sl.getEntitiesOfClass(LivingEntity.class, trackBox, this::canAcceptSubject);
-            if (!trackCandidates.isEmpty()) {
-                LivingEntity chosen = trackCandidates.get(0);
-                boolean inBooth = chosen.position().distanceToSqr(boothPos.getX() + 0.5, boothPos.getY() + 0.5, boothPos.getZ() + 0.5) <= 2.25;
-                startSequence(sl, chosen, intakePos, inBooth);
-            }
-            return;
         }
-
-        Entity found = activeSubjectUuid == null ? null : sl.getEntity(activeSubjectUuid);
-        if (!(found instanceof LivingEntity subject) || !subject.isAlive() || subject.isRemoved()) {
-            abortActive(sl);
-            return;
-        }
-        if (subject instanceof ServerPlayer sp && (sp.isCreative() || sp.isSpectator())) {
-            abortActive(sl);
-            return;
-        }
-
-        this.progressTicks++;
-        Vec3 startPos = new Vec3(intakePos.getX() + 0.5, intakePos.getY() + 0.26, intakePos.getZ() + 0.5);
-        Vec3 endPos = new Vec3(boothPos.getX() + 0.5, boothPos.getY() + 0.26, boothPos.getZ() + 0.5);
-
-        double tMove = Math.min(1.0, (double) this.progressTicks / CONVEY_END);
-        double curX = startPos.x + (endPos.x - startPos.x) * tMove;
-        double curY = startPos.y + (endPos.y - startPos.y) * tMove;
-        double curZ = startPos.z + (endPos.z - startPos.z) * tMove;
-
-        subject.setDeltaMovement(Vec3.ZERO);
-        subject.setNoGravity(true);
-        subject.fallDistance = 0.0f;
-        subject.teleportTo(curX, curY, curZ);
-
-        this.subjectX = curX;
-        this.subjectY = curY + Math.max(0.45, subject.getBbHeight() * 0.5);
-        this.subjectZ = curZ;
-
-        if (this.progressTicks < BEAM_START) {
-            this.stage = STAGE_CONVEYING;
-            if (this.progressTicks % 8 == 0) {
-                sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, curX, curY + 0.1, curZ, 3, 0.2, 0.05, 0.2, 0.02);
-                sl.playSound(null, BlockPos.containing(curX, curY, curZ), SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.25f, 1.8f);
+        AABB trackBox = AABB.encapsulatingFullBlocks(intakePos, boothPos).inflate(0.35, 1.25, 0.35);
+        List<LivingEntity> trackCandidates = sl.getEntitiesOfClass(LivingEntity.class, trackBox, this::canAcceptSubject);
+        for (LivingEntity chosen : trackCandidates) {
+            if (this.activeSubjects.size() >= maxConcurrentSubjects() || !hasCapacityForAnotherSubject()) {
+                break;
             }
-        } else if (this.progressTicks < DISSOLVE_START) {
-            this.stage = STAGE_BEAM;
-            float squeezeT = Math.min(1.0f, (this.progressTicks - BEAM_START) / (float) Math.max(1, DISSOLVE_START - BEAM_START));
-            double jitterX = Math.sin(this.progressTicks * 2.4) * 0.028 * squeezeT;
-            double jitterZ = Math.cos(this.progressTicks * 2.1) * 0.028 * squeezeT;
-            subject.teleportTo(curX + jitterX, curY, curZ + jitterZ);
-            if (this.progressTicks % 4 == 0) {
-                float widthScale = Math.max(0.18f, 1.0f - 0.82f * squeezeT);
-                float heightScale = squeezeT < 0.55f
-                        ? (1.0f + 0.10f * (squeezeT / 0.55f))
-                        : (1.10f - 0.45f * ((squeezeT - 0.55f) / 0.45f));
-                applyPehkuiSqueeze(subject, widthScale, heightScale, 5);
-                DustParticleOptions dust = new DustParticleOptions(this.accentColor & 0x00FFFFFF, 1.05f);
-                sl.sendParticles(dust, this.subjectX, this.subjectY, this.subjectZ, 7, 0.26, 0.35, 0.26, 0.02);
-                sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, this.subjectX, this.subjectY, this.subjectZ, 4, 0.22, 0.32, 0.22, 0.04);
+            boolean inBooth = chosen.position().distanceToSqr(boothPos.getX() + 0.5, boothPos.getY() + 0.5, boothPos.getZ() + 0.5) <= 2.25;
+            if (!inBooth && this.intakeCooldownTicks > 0) {
+                continue;
             }
-            if (this.progressTicks == BEAM_START) {
-                sl.playSound(null, boothPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.75f, 1.35f);
-            } else if ((this.progressTicks - BEAM_START) % 14 == 0) {
-                float pitch = 0.65f + squeezeT * 0.65f;
-                sl.playSound(null, boothPos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, pitch);
-            }
-        } else {
-            this.stage = STAGE_DISSOLVING;
-            if (!this.shrinkApplied) {
-                this.shrinkApplied = true;
-                applyPehkuiScale(subject, 0.06f, TOTAL_TICKS - DISSOLVE_START - 3);
-                sl.playSound(null, boothPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 0.9f, 1.6f);
-            }
-            if (this.progressTicks % 3 == 0) {
-                DustParticleOptions dust = new DustParticleOptions(this.accentColor & 0x00FFFFFF, 1.25f);
-                sl.sendParticles(dust, boothPos.getX() + 0.5, boothPos.getY() + 0.9, boothPos.getZ() + 0.5, 14, 0.32, 0.55, 0.32, 0.03);
-                sl.sendParticles(ParticleTypes.END_ROD, boothPos.getX() + 0.5, boothPos.getY() + 0.5, boothPos.getZ() + 0.5, 4, 0.25, 0.45, 0.25, 0.04);
-                sl.sendParticles(ParticleTypes.CLOUD, boothPos.getX() + 0.5, boothPos.getY() + 1.2, boothPos.getZ() + 0.5, 2, 0.22, 0.25, 0.22, 0.01);
+            startSequence(sl, chosen, intakePos, inBooth);
+            if (!inBooth) {
+                this.intakeCooldownTicks = INTAKE_SPACING_TICKS;
+                break;
             }
         }
+    }
 
-        if (this.progressTicks % 2 == 0) {
-            syncUpdate();
+    private boolean hasCapacityForAnotherSubject() {
+        int available = Math.min(countInputVials(), countFreeOutputSlots());
+        if (available <= 0) {
+            return false;
         }
+        int committedYield = 0;
+        for (ActiveSubject entry : this.activeSubjects) {
+            committedYield += entry.estimatedYield;
+        }
+        return committedYield < available;
+    }
 
-        if (this.progressTicks >= TOTAL_TICKS) {
-            completeDissolution(sl, subject, boothPos);
+    private boolean isAlreadyTracked(UUID uuid) {
+        for (ActiveSubject entry : this.activeSubjects) {
+            if (entry.uuid.equals(uuid)) {
+                return true;
+            }
         }
+        return false;
     }
 
     private boolean canAcceptSubject(LivingEntity entity) {
         if (!entity.isAlive() || entity.isRemoved()) {
+            return false;
+        }
+        if (isAlreadyTracked(entity.getUUID())) {
             return false;
         }
         if (entity instanceof ServerPlayer sp) {
@@ -375,30 +484,71 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         return !MorphManager.isSubjectActive(entity.getUUID());
     }
 
+    private double nextLaneOffset() {
+        double[] pattern = largeBooth
+                ? new double[]{0.0, -0.45, 0.45, -0.22, 0.22, -0.62, 0.62, 0.0}
+                : new double[]{0.0, -0.28, 0.28, -0.14, 0.14, 0.0};
+        return pattern[Math.floorMod(this.laneCursor++, pattern.length)];
+    }
+
     private void startSequence(ServerLevel sl, LivingEntity subject, BlockPos gatePos, boolean alreadyInBooth) {
-        this.activeSubjectUuid = subject.getUUID();
-        this.stage = alreadyInBooth ? STAGE_BEAM : STAGE_CONVEYING;
-        this.progressTicks = alreadyInBooth ? BEAM_START : 0;
-        this.shrinkApplied = false;
-        this.estimatedYield = computeYield(subject);
+        int entryStage = alreadyInBooth ? STAGE_BEAM : STAGE_CONVEYING;
+        int entryProgress = alreadyInBooth ? BEAM_START : 0;
+        int entryYield = computeYield(subject);
+        int entryColor;
         if (subject instanceof ServerPlayer) {
-            this.accentColor = 0xFFEF4444;
+            entryColor = 0xFFEF4444;
         } else {
             Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType());
             String variant = MobCompatRegistry.extractVariant(subject);
             CompoundTag extra = MobCompatRegistry.extractExtraData(subject);
-            this.accentColor = MobCompatRegistry.resolveAccentColor(mobId, variant, extra);
+            entryColor = MobCompatRegistry.resolveAccentColor(mobId, variant, extra);
         }
         BlockPos anchor = alreadyInBooth && this.boothCorePos != null ? this.boothCorePos : gatePos;
-        this.subjectX = anchor.getX() + 0.5;
-        this.subjectY = anchor.getY() + 0.75;
-        this.subjectZ = anchor.getZ() + 0.5;
+        ActiveSubject entry = new ActiveSubject(
+                subject.getUUID(),
+                entryStage,
+                entryProgress,
+                entryYield,
+                entryColor,
+                false,
+                nextLaneOffset(),
+                anchor.getX() + 0.5,
+                anchor.getY() + 0.75,
+                anchor.getZ() + 0.5
+        );
+        this.activeSubjects.add(entry);
+        refreshLeadSubjectSnapshot();
         sl.playSound(null, anchor, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.75f, 1.35f);
         setChanged();
         syncUpdate();
     }
 
-    private void completeDissolution(ServerLevel sl, LivingEntity subject, BlockPos boothPos) {
+    private void refreshLeadSubjectSnapshot() {
+        if (this.activeSubjects.isEmpty()) {
+            this.stage = STAGE_IDLE;
+            this.progressTicks = 0;
+            this.estimatedYield = 0;
+            return;
+        }
+        ActiveSubject lead = this.activeSubjects.get(0);
+        int totalYield = 0;
+        for (ActiveSubject entry : this.activeSubjects) {
+            totalYield += entry.estimatedYield;
+            if (entry.progressTicks > lead.progressTicks) {
+                lead = entry;
+            }
+        }
+        this.stage = lead.stage;
+        this.progressTicks = lead.progressTicks;
+        this.estimatedYield = Math.min(OUTPUT_SLOTS, totalYield);
+        this.accentColor = lead.accentColor;
+        this.subjectX = lead.curX;
+        this.subjectY = lead.curY;
+        this.subjectZ = lead.curZ;
+    }
+
+    private void completeDissolution(ServerLevel sl, ActiveSubject entry, LivingEntity subject, BlockPos boothPos) {
         resetPehkui(subject);
         subject.setNoGravity(false);
 
@@ -423,14 +573,12 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
             }
         }
 
-        DustParticleOptions dust = new DustParticleOptions(this.accentColor & 0x00FFFFFF, 1.45f);
-        sl.sendParticles(dust, boothPos.getX() + 0.5, boothPos.getY() + 0.9, boothPos.getZ() + 0.5, 36, 0.38, 0.55, 0.38, 0.05);
-        sl.sendParticles(ParticleTypes.CLOUD, boothPos.getX() + 0.5, boothPos.getY() + 1.0, boothPos.getZ() + 0.5, 22, 0.35, 0.45, 0.35, 0.03);
-        sl.sendParticles(ParticleTypes.END_ROD, boothPos.getX() + 0.5, boothPos.getY() + 0.9, boothPos.getZ() + 0.5, 18, 0.3, 0.5, 0.3, 0.06);
+        DustParticleOptions dust = new DustParticleOptions(entry.accentColor & 0x00FFFFFF, 1.45f);
+        BioSpliceParticles.send(sl, dust, entry.curX, boothPos.getY() + 0.9, entry.curZ, 36, 0.38, 0.55, 0.38, 0.05);
+        BioSpliceParticles.send(sl, ParticleTypes.CLOUD, entry.curX, boothPos.getY() + 1.0, entry.curZ, 22, 0.35, 0.45, 0.35, 0.03);
+        BioSpliceParticles.send(sl, ParticleTypes.END_ROD, entry.curX, boothPos.getY() + 0.9, entry.curZ, 18, 0.3, 0.5, 0.3, 0.06);
         sl.playSound(null, boothPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.85f, 1.35f);
         sl.playSound(null, worldPosition, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.85f, 1.15f);
-
-        clearActiveState();
 
         if (subject instanceof ServerPlayer sp) {
             Optional<Holder.Reference<DamageType>> holder = sl.registryAccess()
@@ -444,8 +592,8 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     private void abortActive(ServerLevel sl) {
-        if (this.activeSubjectUuid != null) {
-            Entity e = sl.getEntity(this.activeSubjectUuid);
+        for (ActiveSubject entry : this.activeSubjects) {
+            Entity e = sl.getEntity(entry.uuid);
             if (e != null) {
                 resetPehkui(e);
                 e.setNoGravity(false);
@@ -455,11 +603,12 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     private void clearActiveState() {
-        this.activeSubjectUuid = null;
+        this.activeSubjects.clear();
+        this.intakeCooldownTicks = 0;
+        this.laneCursor = 0;
         this.stage = STAGE_IDLE;
         this.progressTicks = 0;
         this.estimatedYield = 0;
-        this.shrinkApplied = false;
         setChanged();
         syncUpdate();
     }
@@ -691,13 +840,17 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         } else {
             output.putBoolean("has_gate_pos", false);
         }
-        if (activeSubjectUuid != null) {
-            output.putBoolean("has_subject_uuid", true);
-            output.putString("subject_uuid", activeSubjectUuid.toString());
-        } else {
-            output.putBoolean("has_subject_uuid", false);
+        output.putInt("active_count", activeSubjects.size());
+        for (int i = 0; i < activeSubjects.size(); i++) {
+            ActiveSubject entry = activeSubjects.get(i);
+            output.putString("subj_uuid_" + i, entry.uuid.toString());
+            output.putInt("subj_stage_" + i, entry.stage);
+            output.putInt("subj_prog_" + i, entry.progressTicks);
+            output.putInt("subj_yield_" + i, entry.estimatedYield);
+            output.putInt("subj_color_" + i, entry.accentColor);
+            output.putBoolean("subj_shrink_" + i, entry.shrinkApplied);
+            output.putDouble("subj_lane_" + i, entry.laneOffset);
         }
-        output.putBoolean("shrink_applied", shrinkApplied);
         output.putInt("stage", stage);
         output.putInt("progress", progressTicks);
         output.putInt("est_yield", estimatedYield);
@@ -729,17 +882,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         this.trackDirection = Direction.from2DDataValue(input.getIntOr("track_dir", Direction.SOUTH.get2DDataValue()));
         this.boothCorePos = input.getBooleanOr("has_booth_core", false) ? BlockPos.of(input.getLongOr("booth_core", 0L)) : null;
         this.gatePos = input.getBooleanOr("has_gate_pos", false) ? BlockPos.of(input.getLongOr("gate_pos", 0L)) : null;
-        if (input.getBooleanOr("has_subject_uuid", false)) {
-            String rawUuid = input.getStringOr("subject_uuid", "");
-            try {
-                this.activeSubjectUuid = rawUuid.isEmpty() ? null : UUID.fromString(rawUuid);
-            } catch (IllegalArgumentException ex) {
-                this.activeSubjectUuid = null;
-            }
-        } else {
-            this.activeSubjectUuid = null;
-        }
-        this.shrinkApplied = input.getBooleanOr("shrink_applied", false);
         this.stage = input.getIntOr("stage", STAGE_IDLE);
         this.progressTicks = input.getIntOr("progress", 0);
         this.estimatedYield = input.getIntOr("est_yield", 0);
@@ -747,6 +889,51 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         this.subjectX = input.getDoubleOr("subj_x", worldPosition.getX() + 0.5);
         this.subjectY = input.getDoubleOr("subj_y", worldPosition.getY() + 0.75);
         this.subjectZ = input.getDoubleOr("subj_z", worldPosition.getZ() + 0.5);
+        this.activeSubjects.clear();
+        int count = Math.max(0, Math.min(LARGE_MAX_SUBJECTS, input.getIntOr("active_count", 0)));
+        if (count > 0) {
+            for (int i = 0; i < count; i++) {
+                String rawUuid = input.getStringOr("subj_uuid_" + i, "");
+                if (rawUuid.isEmpty()) {
+                    continue;
+                }
+                try {
+                    UUID uuid = UUID.fromString(rawUuid);
+                    this.activeSubjects.add(new ActiveSubject(
+                            uuid,
+                            input.getIntOr("subj_stage_" + i, STAGE_CONVEYING),
+                            input.getIntOr("subj_prog_" + i, 0),
+                            input.getIntOr("subj_yield_" + i, 2),
+                            input.getIntOr("subj_color_" + i, 0xFF22D3EE),
+                            input.getBooleanOr("subj_shrink_" + i, false),
+                            input.getDoubleOr("subj_lane_" + i, 0.0),
+                            this.subjectX,
+                            this.subjectY,
+                            this.subjectZ
+                    ));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        } else if (input.getBooleanOr("has_subject_uuid", false)) {
+            String rawUuid = input.getStringOr("subject_uuid", "");
+            try {
+                if (!rawUuid.isEmpty()) {
+                    this.activeSubjects.add(new ActiveSubject(
+                            UUID.fromString(rawUuid),
+                            this.stage,
+                            this.progressTicks,
+                            this.estimatedYield,
+                            this.accentColor,
+                            input.getBooleanOr("shrink_applied", false),
+                            0.0,
+                            this.subjectX,
+                            this.subjectY,
+                            this.subjectZ
+                    ));
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
         this.leftArmPos = input.getBooleanOr("has_left_arm", false) ? BlockPos.of(input.getLongOr("left_arm", 0L)) : null;
         this.rightArmPos = input.getBooleanOr("has_right_arm", false) ? BlockPos.of(input.getLongOr("right_arm", 0L)) : null;
     }

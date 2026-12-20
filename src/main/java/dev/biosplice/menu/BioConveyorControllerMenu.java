@@ -17,13 +17,13 @@ public class BioConveyorControllerMenu extends AbstractContainerMenu {
     private final ContainerData data;
 
     public BioConveyorControllerMenu(int containerId, Inventory playerInventory) {
-        this(containerId, playerInventory, new SimpleContainer(BioConveyorControllerBlockEntity.TOTAL_SLOTS), new SimpleContainerData(5));
+        this(containerId, playerInventory, new SimpleContainer(BioConveyorControllerBlockEntity.TOTAL_SLOTS), new SimpleContainerData(6));
     }
 
     public BioConveyorControllerMenu(int containerId, Inventory playerInventory, Container container, ContainerData data) {
         super(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, containerId);
         checkContainerSize(container, BioConveyorControllerBlockEntity.TOTAL_SLOTS);
-        checkContainerDataCount(data, 5);
+        checkContainerDataCount(data, 6);
         this.container = container;
         this.data = data;
 
@@ -71,6 +71,10 @@ public class BioConveyorControllerMenu extends AbstractContainerMenu {
 
     public int estimatedYield() {
         return data.get(4);
+    }
+
+    public int activeSubjectCount() {
+        return data.get(5);
     }
 
     @Override

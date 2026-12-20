@@ -63,7 +63,7 @@ public abstract class LivingEntityRendererMixin {
                 if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
                     poseStack.scale(relW, relH, relW);
                 }
-                growth = ClientMorphState.anatomyGrowthProgress();
+                growth = ClientMorphState.spineTiltProgress();
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
                 sourceQuad = srcArch == MobArchetype.QUADRUPED
                         || srcArch == MobArchetype.AQUATIC
@@ -78,7 +78,7 @@ public abstract class LivingEntityRendererMixin {
             ClientMorphState.MobMorphMatch match = ClientMorphState.findMobMorphForRenderState(state, mc);
             if (match != null) {
                 matched = true;
-                growth = match.visual().anatomyGrowthProgress();
+                growth = match.visual().spineTiltProgress();
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(match.entity());
                 String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(match.entity().getType()).toString();
                 sourceQuad = srcArch == MobArchetype.QUADRUPED

@@ -1,8 +1,11 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.block.AirlockDoorBlock;
 import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
@@ -439,7 +442,7 @@ public final class MorphManager {
 
         Vec3 c = session.chamber.center();
         level.explode(null, c.x, c.y + 1.0, c.z, 3.0f, Level.ExplosionInteraction.NONE);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 1.0, c.z, 2, 0.4, 0.4, 0.4, 0.05);
+        BioSpliceParticles.send(level, ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 1.0, c.z, 2, 0.4, 0.4, 0.4, 0.05);
 
         if (raw instanceof LivingEntity victim) {
             restoreMobControls(victim, session);
@@ -463,7 +466,7 @@ public final class MorphManager {
 
         Vec3 c = session.chamber.center();
         level.explode(null, c.x, c.y + 1.0, c.z, 3.0f, Level.ExplosionInteraction.NONE);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 1.0, c.z, 2, 0.4, 0.4, 0.4, 0.05);
+        BioSpliceParticles.send(level, ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 1.0, c.z, 2, 0.4, 0.4, 0.4, 0.05);
 
         Optional<Holder.Reference<DamageType>> holder = level.registryAccess()
                 .lookupOrThrow(Registries.DAMAGE_TYPE)
@@ -560,7 +563,7 @@ public final class MorphManager {
 
         if (stage == TransformStage.LOCKING) {
             if (t % 5 == 0) {
-                level.sendParticles(ParticleTypes.BUBBLE_POP, c.x, c.y + 0.5, c.z, 6, 0.45, 0.6, 0.45, 0.02);
+                BioSpliceParticles.send(level, ParticleTypes.BUBBLE_POP, c.x, c.y + 0.5, c.z, 6, 0.45, 0.6, 0.45, 0.02);
             }
             if (t >= 26 && t % 4 == 0) {
                 MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, false);
@@ -582,7 +585,7 @@ public final class MorphManager {
                 MorphVisualEffects.emitChamberMist(level, session.targetDna, c, lift);
             }
             if (t % 4 == 0) {
-                level.sendParticles(ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 1.0, c.z, 8, 0.5, 0.8, 0.5, 0.03);
+                BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 1.0, c.z, 8, 0.5, 0.8, 0.5, 0.03);
             }
         } else if (stage == TransformStage.LIMBS || stage == TransformStage.TORSO || stage == TransformStage.HEAD) {
             if (prevStage == TransformStage.SCALE || prevStage == TransformStage.LOCKING) {
@@ -634,7 +637,7 @@ public final class MorphManager {
                 if (voice != null) {
                     level.playSound(null, session.podPos, voice, SoundSource.NEUTRAL, 0.9f, 1.0f);
                 }
-                level.sendParticles(ParticleTypes.END_ROD, c.x, c.y + lift + 1.0, c.z, 24, 0.45, 0.55, 0.45, 0.08);
+                BioSpliceParticles.send(level, ParticleTypes.END_ROD, c.x, c.y + lift + 1.0, c.z, 24, 0.45, 0.55, 0.45, 0.08);
             }
             if (session.phase == MorphPhase.NEURAL_LOCK && t % 4 == 0) {
                 MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, false);
@@ -643,11 +646,11 @@ public final class MorphManager {
                     session.stabilizeEntered = true;
                     subject.setNoGravity(false);
                     level.playSound(null, session.podPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.8f, 1.15f);
-                    level.sendParticles(ParticleTypes.CLOUD, c.x, c.y + 0.8, c.z, 32, 0.7, 0.7, 0.7, 0.07);
-                    level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, c.x, c.y + 0.3, c.z, 14, 0.6, 0.25, 0.6, 0.03);
+                    BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x, c.y + 0.8, c.z, 32, 0.7, 0.7, 0.7, 0.07);
+                    BioSpliceParticles.send(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, c.x, c.y + 0.3, c.z, 14, 0.6, 0.25, 0.6, 0.03);
                 } else if (t % 16 == 0) {
                     level.playSound(null, session.podPos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.65f, 1.45f);
-                    level.sendParticles(ParticleTypes.CLOUD, c.x, c.y + 0.9, c.z, 8, 0.45, 0.45, 0.45, 0.03);
+                    BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x, c.y + 0.9, c.z, 8, 0.45, 0.45, 0.45, 0.03);
                 }
             }
             if (session.progress.isCompleted()) {
@@ -695,7 +698,7 @@ public final class MorphManager {
         updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
         MorphNetworkSync.syncMobIdle(level, session);
 
-        level.sendParticles(ParticleTypes.EXPLOSION, subject.getX(), subject.getY() + 1.0, subject.getZ(), 4, 0.3, 0.4, 0.3, 0.05);
+        BioSpliceParticles.send(level, ParticleTypes.EXPLOSION, subject.getX(), subject.getY() + 1.0, subject.getZ(), 4, 0.3, 0.4, 0.3, 0.05);
         level.playSound(null, session.podPos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 1.0f, 0.8f);
 
         Optional<Holder.Reference<DamageType>> holder = level.registryAccess()
@@ -751,7 +754,7 @@ public final class MorphManager {
                 player.addEffect(new MobEffectInstance(MobEffects.MINING_FATIGUE, 25, 4, false, false, false));
             }
             if (t % 5 == 0) {
-                level.sendParticles(ParticleTypes.BUBBLE_POP, c.x, c.y + 0.5, c.z, 6, 0.45, 0.6, 0.45, 0.02);
+                BioSpliceParticles.send(level, ParticleTypes.BUBBLE_POP, c.x, c.y + 0.5, c.z, 6, 0.45, 0.6, 0.45, 0.02);
             }
             if (t >= 26 && t % 4 == 0) {
                 MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, false);
@@ -773,7 +776,7 @@ public final class MorphManager {
                 MorphVisualEffects.emitChamberMist(level, session.targetDna, c, lift);
             }
             if (t % 4 == 0) {
-                level.sendParticles(ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 1.0, c.z, 8, 0.5, 0.8, 0.5, 0.03);
+                BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 1.0, c.z, 8, 0.5, 0.8, 0.5, 0.03);
             }
         } else if (stage == TransformStage.LIMBS || stage == TransformStage.TORSO || stage == TransformStage.HEAD) {
             if (prevStage == TransformStage.SCALE || prevStage == TransformStage.LOCKING) {
@@ -815,6 +818,9 @@ public final class MorphManager {
                 }
                 MorphShapeApplier.resetPehkui(player);
                 MorphShapeApplier.applyWoodwalkersShape(level, player, session, session.targetDna.isBaby());
+                if (session.targetDna.isHuman()) {
+                    ChimeraAttachments.clear(player);
+                }
                 if (session.targetDna.isHuman() && session.targetDna.hasCustomSkinUrl()) {
                     PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
                 } else {
@@ -826,7 +832,7 @@ public final class MorphManager {
                 if (voice != null) {
                     level.playSound(null, session.podPos, voice, SoundSource.PLAYERS, 0.9f, 1.0f);
                 }
-                level.sendParticles(ParticleTypes.END_ROD, c.x, c.y + lift + 1.0, c.z, 24, 0.45, 0.55, 0.45, 0.08);
+                BioSpliceParticles.send(level, ParticleTypes.END_ROD, c.x, c.y + lift + 1.0, c.z, 24, 0.45, 0.55, 0.45, 0.08);
             }
             if (session.phase == MorphPhase.NEURAL_LOCK && t % 4 == 0) {
                 MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, false);
@@ -835,11 +841,11 @@ public final class MorphManager {
                     session.stabilizeEntered = true;
                     player.setNoGravity(false);
                     level.playSound(null, session.podPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.8f, 1.15f);
-                    level.sendParticles(ParticleTypes.CLOUD, c.x, c.y + 0.8, c.z, 32, 0.7, 0.7, 0.7, 0.07);
-                    level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, c.x, c.y + 0.3, c.z, 14, 0.6, 0.25, 0.6, 0.03);
+                    BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x, c.y + 0.8, c.z, 32, 0.7, 0.7, 0.7, 0.07);
+                    BioSpliceParticles.send(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, c.x, c.y + 0.3, c.z, 14, 0.6, 0.25, 0.6, 0.03);
                 } else if (t % 16 == 0) {
                     level.playSound(null, session.podPos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.65f, 1.45f);
-                    level.sendParticles(ParticleTypes.CLOUD, c.x, c.y + 0.9, c.z, 8, 0.45, 0.45, 0.45, 0.03);
+                    BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x, c.y + 0.9, c.z, 8, 0.45, 0.45, 0.45, 0.03);
                 }
             }
             if (session.progress.isCompleted()) {
@@ -932,7 +938,7 @@ public final class MorphManager {
             session.isCurrentlyBaby = false;
             MorphShapeApplier.applyWoodwalkersShape(level, player, session, false);
             level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.3f);
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, player.getX(), player.getY() + 0.8, player.getZ(), 16, 0.4, 0.4, 0.4, 0.05);
+            BioSpliceParticles.send(level, ParticleTypes.HAPPY_VILLAGER, player.getX(), player.getY() + 0.8, player.getZ(), 16, 0.4, 0.4, 0.4, 0.05);
             if (session.targetDna.isHuman()) {
                 String targetUuid = session.targetDna.variant();
                 if (targetUuid.isEmpty() || targetUuid.equals(player.getStringUUID())) {
@@ -947,7 +953,7 @@ public final class MorphManager {
         if (session.imperfect && session.morphedTicks % 240 == 0) {
             if (level.getRandom().nextFloat() < 0.25f) {
                 player.addEffect(new MobEffectInstance(MobEffects.NAUSEA, 60, 0, false, false, false));
-                level.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 0.8, player.getZ(), 12, 0.3, 0.4, 0.3, 0.05);
+                BioSpliceParticles.send(level, ParticleTypes.PORTAL, player.getX(), player.getY() + 0.8, player.getZ(), 12, 0.3, 0.4, 0.3, 0.05);
             }
         }
         if ("copper_golem".equals(session.targetDna.mobId().getPath())) {
@@ -969,7 +975,7 @@ public final class MorphManager {
         updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
         MorphNetworkSync.sync(player, session);
 
-        level.sendParticles(ParticleTypes.EXPLOSION, player.getX(), player.getY() + 1.0, player.getZ(), 4, 0.3, 0.4, 0.3, 0.05);
+        BioSpliceParticles.send(level, ParticleTypes.EXPLOSION, player.getX(), player.getY() + 1.0, player.getZ(), 4, 0.3, 0.4, 0.3, 0.05);
         level.playSound(null, session.podPos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 1.0f, 0.8f);
 
         Optional<Holder.Reference<DamageType>> holder = level.registryAccess()

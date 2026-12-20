@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import dev.biosplice.config.BioSpliceParticles;
+
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.menu.CryoFreezerMenu;
@@ -97,7 +99,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
                 }
             }
             if (any && this.level instanceof ServerLevel sl && this.level.getGameTime() % 60 == 0) {
-                sl.sendParticles(ParticleTypes.SNOWFLAKE,
+                BioSpliceParticles.send(sl, ParticleTypes.SNOWFLAKE,
                         this.worldPosition.getX() + 0.5,
                         this.worldPosition.getY() + 1.05,
                         this.worldPosition.getZ() + 0.5,
