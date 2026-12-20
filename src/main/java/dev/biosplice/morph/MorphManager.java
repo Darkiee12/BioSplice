@@ -13,6 +13,7 @@ import dev.biosplice.dna.PurityMath;
 import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.type.Purity;
+import dev.biosplice.type.SubjectName;
 import dev.biosplice.type.UnitInterval;
 import dev.tocraft.walkers.api.PlayerShape;
 import dev.tocraft.walkers.api.events.ShapeEvents;
@@ -305,6 +306,18 @@ public final class MorphManager {
             DnaVialComponent targetDna,
             int purity
     ) {
+        return startPodSequence(player, podPos, chamber, sourceDna, targetDna, purity, SubjectName.DEFAULT);
+    }
+
+    public static boolean startPodSequence(
+            ServerPlayer player,
+            BlockPos podPos,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            DnaVialComponent sourceDna,
+            DnaVialComponent targetDna,
+            int purity,
+            SubjectName subjectName
+    ) {
         UUID playerId = player.getUUID();
         if (isSubjectActive(playerId)
                 || BioFusionControllerBlockEntity.isSubjectActive(playerId)
@@ -312,7 +325,7 @@ public final class MorphManager {
             return false;
         }
         MorphInteractionManager.onPlayerUnmorphed(player);
-        MorphSession session = new MorphSession(podPos, chamber, sourceDna, targetDna, Purity.clamped(purity));
+        MorphSession session = new MorphSession(podPos, chamber, sourceDna, targetDna, Purity.clamped(purity), subjectName);
         SESSIONS.put(player.getUUID(), session);
 
         ServerLevel level = (ServerLevel) player.level();
@@ -350,6 +363,19 @@ public final class MorphManager {
             DnaVialComponent targetDna,
             int purity
     ) {
+        return startMobPodSequence(level, subject, podPos, chamber, sourceDna, targetDna, purity, SubjectName.DEFAULT);
+    }
+
+    public static boolean startMobPodSequence(
+            ServerLevel level,
+            LivingEntity subject,
+            BlockPos podPos,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            DnaVialComponent sourceDna,
+            DnaVialComponent targetDna,
+            int purity,
+            SubjectName subjectName
+    ) {
         BlockPos key = podPos.immutable();
         UUID subjectId = subject.getUUID();
         if (MOB_SESSIONS.containsKey(key)
@@ -369,7 +395,8 @@ public final class MorphManager {
                 targetDna,
                 Purity.clamped(purity),
                 wasNoAi,
-                wasNoGravity
+                wasNoGravity,
+                subjectName
         );
         MOB_SESSIONS.put(key, session);
         openChamberDoors(level, chamber, false);
@@ -697,6 +724,9 @@ public final class MorphManager {
                 }
                 LivingEntity transformed = MorphShapeApplier.createTransformedMob(level, subject, session, c, lift);
                 if (transformed != null) {
+                    if (session.subjectName instanceof SubjectName.Custom(String customName)) {
+                        transformed.setCustomName(Component.literal(customName));
+                    }
                     subject.discard();
                     level.addFreshEntity(transformed);
                     session.entityId = transformed.getUUID();
@@ -1094,7 +1124,8 @@ public final class MorphManager {
                 session.morphedTicks,
                 session.copperOxidation.weatherState().getSerializedName(),
                 session.copperOxidation.isWaxed(),
-                session.copperOxidation.toLegacyNextTick()
+                session.copperOxidation.toLegacyNextTick(),
+                session.subjectName
         ));
     }
 

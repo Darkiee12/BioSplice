@@ -13,18 +13,24 @@ public final class TransformProgressEngine {
     public static final float HEAD_FEATURES_BASE_TICKS = 65.0f;
     public static final float FINALIZE_BASE_TICKS = 100.0f;
 
-    private final boolean hasBodyFeatures;
-    private final boolean hasHeadFeatures;
+    private final SpeciesFeatureProfile featureProfile;
     private TransformProgress state = new TransformProgress.Locking(UnitInterval.ZERO);
     private int elapsedTicks = 0;
 
     public TransformProgressEngine() {
-        this(true, true);
+        this(SpeciesFeatureProfile.ALL);
+    }
+
+    public TransformProgressEngine(SpeciesFeatureProfile featureProfile) {
+        this.featureProfile = featureProfile != null ? featureProfile : SpeciesFeatureProfile.ALL;
     }
 
     public TransformProgressEngine(boolean hasBodyFeatures, boolean hasHeadFeatures) {
-        this.hasBodyFeatures = hasBodyFeatures;
-        this.hasHeadFeatures = hasHeadFeatures;
+        this(new SpeciesFeatureProfile(hasBodyFeatures, hasHeadFeatures));
+    }
+
+    public SpeciesFeatureProfile featureProfile() {
+        return featureProfile;
     }
 
     public void tick(BioSpliceConfig config) {
@@ -71,7 +77,7 @@ public final class TransformProgressEngine {
                 float step = (1.0f / TORSO_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.torsoStageSpeed);
                 float next = Math.min(1.0f, t.progress().value() + step);
                 yield next >= 1.0f
-                        ? (hasBodyFeatures
+                        ? (featureProfile.hasBodyFeatures()
                                 ? new TransformProgress.DevelopingBodyFeatures(UnitInterval.ZERO)
                                 : new TransformProgress.RemappingHead(UnitInterval.ZERO))
                         : new TransformProgress.InfusingTorso(UnitInterval.ofClamped(next));
@@ -87,7 +93,7 @@ public final class TransformProgressEngine {
                 float step = (1.0f / HEAD_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.headStageSpeed);
                 float next = Math.min(1.0f, h.progress().value() + step);
                 yield next >= 1.0f
-                        ? (hasHeadFeatures
+                        ? (featureProfile.hasHeadFeatures()
                                 ? new TransformProgress.DevelopingHeadFeatures(UnitInterval.ZERO)
                                 : new TransformProgress.Finalizing(UnitInterval.ZERO, false))
                         : new TransformProgress.RemappingHead(UnitInterval.ofClamped(next));

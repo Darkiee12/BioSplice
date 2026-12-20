@@ -28,7 +28,26 @@ public final class RestraintRigKinematics {
         public static final InjectorStrikePose IDLE = new InjectorStrikePose(InjectorMotion.IDLE, 0.0f, 0.0f, 0.0f, 0.0f);
     }
 
+    public sealed interface RigPhase permits
+            RigPhase.Stowed,
+            RigPhase.ApertureOpening,
+            RigPhase.HookLaunching,
+            RigPhase.Clamped,
+            RigPhase.Injecting,
+            RigPhase.YankingPin,
+            RigPhase.Retracting {
+        Stowed STOWED = new Stowed();
+        record Stowed() implements RigPhase {}
+        record ApertureOpening(float apertureOpen) implements RigPhase {}
+        record HookLaunching(float extend, float hookSpread) implements RigPhase {}
+        record Clamped(float boxLatch) implements RigPhase {}
+        record Injecting(float tubeSlide, float pinDepth) implements RigPhase {}
+        record YankingPin(float pinDepth) implements RigPhase {}
+        record Retracting(float boxExtend, float apertureOpen) implements RigPhase {}
+    }
+
     public record ArmRigState(
+            RigPhase phase,
             float preScanProgress,
             float scanYNormalized,
             boolean stripClothes,
@@ -40,7 +59,9 @@ public final class RestraintRigKinematics {
             float apertureOpen,
             float hookSpread
     ) {
-        public static final ArmRigState IDLE = new ArmRigState(0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.0f);
+        public static final ArmRigState IDLE = new ArmRigState(
+                RigPhase.STOWED, 0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.0f
+        );
 
         public ArmRigState(
                 float preScanProgress,
@@ -51,7 +72,11 @@ public final class RestraintRigKinematics {
                 float tubeSlide,
                 float pinDepth
         ) {
-            this(preScanProgress, scanYNormalized, stripClothes, boxExtend, boxLatch, tubeSlide, pinDepth, false, boxExtend > 0.01f ? 1.0f : 0.0f, 0.0f);
+            this(
+                    derivePhase(boxExtend, boxLatch, tubeSlide, pinDepth, false, boxExtend > 0.01f ? 1.0f : 0.0f, 0.0f),
+                    preScanProgress, scanYNormalized, stripClothes, boxExtend, boxLatch, tubeSlide, pinDepth,
+                    false, boxExtend > 0.01f ? 1.0f : 0.0f, 0.0f
+            );
         }
 
         public ArmRigState(
@@ -64,7 +89,63 @@ public final class RestraintRigKinematics {
                 float pinDepth,
                 boolean retracting
         ) {
-            this(preScanProgress, scanYNormalized, stripClothes, boxExtend, boxLatch, tubeSlide, pinDepth, retracting, boxExtend > 0.01f ? 1.0f : 0.0f, 0.0f);
+            this(
+                    derivePhase(boxExtend, boxLatch, tubeSlide, pinDepth, retracting, boxExtend > 0.01f ? 1.0f : 0.0f, 0.0f),
+                    preScanProgress, scanYNormalized, stripClothes, boxExtend, boxLatch, tubeSlide, pinDepth,
+                    retracting, boxExtend > 0.01f ? 1.0f : 0.0f, 0.0f
+            );
+        }
+
+        public ArmRigState(
+                float preScanProgress,
+                float scanYNormalized,
+                boolean stripClothes,
+                float boxExtend,
+                float boxLatch,
+                float tubeSlide,
+                float pinDepth,
+                boolean retracting,
+                float apertureOpen,
+                float hookSpread
+        ) {
+            this(
+                    derivePhase(boxExtend, boxLatch, tubeSlide, pinDepth, retracting, apertureOpen, hookSpread),
+                    preScanProgress, scanYNormalized, stripClothes, boxExtend, boxLatch, tubeSlide, pinDepth,
+                    retracting, apertureOpen, hookSpread
+            );
+        }
+
+        private static RigPhase derivePhase(
+                float boxExtend,
+                float boxLatch,
+                float tubeSlide,
+                float pinDepth,
+                boolean retracting,
+                float apertureOpen,
+                float hookSpread
+        ) {
+            if (retracting) {
+                if (pinDepth > 0.02f) {
+                    return new RigPhase.YankingPin(pinDepth);
+                }
+                if (apertureOpen > 0.01f || boxExtend > 0.01f) {
+                    return new RigPhase.Retracting(boxExtend, apertureOpen);
+                }
+                return RigPhase.STOWED;
+            }
+            if (tubeSlide > 0.02f || pinDepth > 0.02f) {
+                return new RigPhase.Injecting(tubeSlide, pinDepth);
+            }
+            if (boxLatch > 0.05f) {
+                return new RigPhase.Clamped(boxLatch);
+            }
+            if (boxExtend > 0.01f) {
+                return new RigPhase.HookLaunching(boxExtend, hookSpread);
+            }
+            if (apertureOpen > 0.01f) {
+                return new RigPhase.ApertureOpening(apertureOpen);
+            }
+            return RigPhase.STOWED;
         }
     }
 
@@ -164,6 +245,49 @@ public final class RestraintRigKinematics {
         float scale = Math.max(0.65f, Math.min(1.85f, safeW / 0.6f));
         float hScale = Math.max(0.70f, Math.min(1.65f, safeH / 1.8f));
         return new BoxDimensions(0.128f * scale, 0.068f * hScale, 0.128f * scale);
+    }
+
+    public static BoxDimensions computeLimblessCoreDimensions(float targetBbWidth, float targetBbHeight) {
+        float safeW = Math.max(0.20f, Math.min(3.5f, Float.isFinite(targetBbWidth) ? targetBbWidth : 0.6f));
+        float safeH = Math.max(0.20f, Math.min(3.5f, Float.isFinite(targetBbHeight) ? targetBbHeight : 0.6f));
+        float scale = Math.max(0.38f, Math.min(1.50f, safeW / 0.6f));
+        float hScale = Math.max(0.38f, Math.min(1.35f, safeH / 0.6f));
+        return new BoxDimensions(0.135f * scale, 0.095f * hScale, 0.115f * scale);
+    }
+
+    public static ArmRigState evaluateLimblessCoreRig(
+            boolean limblessTarget,
+            float limbsProgress,
+            MorphPhase phase,
+            float stabilizeProgress
+    ) {
+        if (!limblessTarget || phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
+            return ArmRigState.IDLE;
+        }
+        if (phase == MorphPhase.STABILIZING) {
+            float s = clamp01(stabilizeProgress);
+            float pin = 1.0f - inertialDecelerate(range01(s, 0.00f, 0.28f));
+            float tube = 1.0f - inertialAccelerate(range01(s, 0.28f, 0.54f));
+            float latch = 1.0f - inertialDecelerate(range01(s, 0.52f, 0.64f));
+            float box = 1.0f - inertialAccelerate(range01(s, 0.58f, 0.86f));
+            float aperture = 1.0f - clamp01(dampedHarmonic(range01(s, 0.82f, 0.98f), 0.62f, 7.5f));
+            float hookSpread = (float) Math.sin(range01(s, 0.52f, 0.82f) * Math.PI) * 0.85f;
+            return new ArmRigState(0.0f, 0.0f, s < 0.90f, box, latch, tube, pin, true, aperture, hookSpread);
+        }
+        float deployFrac = range01(limbsProgress, 0.56f, 0.96f);
+        if (deployFrac <= 0.001f) {
+            return ArmRigState.IDLE;
+        }
+        float apertureOpen = clampRange(dampedHarmonic(range01(deployFrac, 0.00f, 0.28f), 0.55f, 8.0f), 0.0f, 1.12f);
+        float extendU = range01(deployFrac, 0.18f, 0.58f);
+        float boxExtend = launchWithSpringCatch(extendU);
+        float latchU = range01(deployFrac, 0.52f, 0.74f);
+        float boxLatch = clampRange(dampedHarmonic(latchU, 0.42f, 9.0f), 0.0f, 1.18f);
+        float flightFlare = (float) Math.sin(extendU * Math.PI);
+        float hookSpread = clamp01(flightFlare * (1.0f - clamp01(boxLatch)));
+        float tubeSlide = inertialAccelerate(range01(deployFrac, 0.68f, 0.86f));
+        float pinDepth = inertialAccelerate(range01(deployFrac, 0.82f, 1.00f));
+        return new ArmRigState(0.0f, 0.0f, true, boxExtend, boxLatch, tubeSlide, pinDepth, false, apertureOpen, hookSpread);
     }
 
     private static ArmRigState evaluateLockFraction(float lockFrac) {

@@ -324,7 +324,7 @@ public final class BioSpliceRegistries {
                     if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
                             && level.isLoaded(pos)
                             && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
-                        pod.startSequence(player);
+                        pod.startSequence(player, payload.subjectName());
                     }
                 })
         );

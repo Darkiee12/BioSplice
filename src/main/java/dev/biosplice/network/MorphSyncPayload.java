@@ -5,6 +5,7 @@ import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.StageProgresses;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.type.Purity;
+import dev.biosplice.type.SubjectName;
 import dev.biosplice.type.UnitInterval;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -31,7 +32,8 @@ public record MorphSyncPayload(
         double chamberZ,
         double helmetY,
         TransformStage stage,
-        StageProgresses progresses
+        StageProgresses progresses,
+        SubjectName subjectName
 ) implements CustomPacketPayload {
     public MorphSyncPayload {
         phase = phase == null ? MorphPhase.IDLE : phase;
@@ -51,6 +53,36 @@ public record MorphSyncPayload(
         helmetY = Double.isFinite(helmetY) ? helmetY : 0.0;
         stage = stage == null ? TransformStage.IDLE : stage;
         progresses = progresses == null ? StageProgresses.ZERO : progresses;
+        subjectName = subjectName == null ? SubjectName.DEFAULT : subjectName;
+    }
+
+    public MorphSyncPayload(
+            int entityId,
+            MorphPhase phase,
+            String sourceMobId,
+            String sourceName,
+            String mobId,
+            String targetName,
+            String targetSkinUuid,
+            String targetVariant,
+            boolean targetBaby,
+            Purity purity,
+            int elapsedTicks,
+            int totalTicks,
+            UnitInterval stability,
+            boolean imperfect,
+            double chamberX,
+            double chamberY,
+            double chamberZ,
+            double helmetY,
+            TransformStage stage,
+            StageProgresses progresses
+    ) {
+        this(
+                entityId, phase, sourceMobId, sourceName, mobId, targetName, targetSkinUuid, targetVariant,
+                targetBaby, purity, elapsedTicks, totalTicks, stability, imperfect,
+                chamberX, chamberY, chamberZ, helmetY, stage, progresses, SubjectName.DEFAULT
+        );
     }
 
     public static final Type<MorphSyncPayload> TYPE =
@@ -78,6 +110,7 @@ public record MorphSyncPayload(
                 buf.writeDouble(val.helmetY);
                 TransformStage.STREAM_CODEC.encode(buf, val.stage);
                 StageProgresses.STREAM_CODEC.encode(buf, val.progresses);
+                SubjectName.STREAM_CODEC.encode(buf, val.subjectName);
             },
             buf -> new MorphSyncPayload(
                     buf.readVarInt(),
@@ -99,7 +132,8 @@ public record MorphSyncPayload(
                     buf.readDouble(),
                     buf.readDouble(),
                     TransformStage.STREAM_CODEC.decode(buf),
-                    StageProgresses.STREAM_CODEC.decode(buf)
+                    StageProgresses.STREAM_CODEC.decode(buf),
+                    SubjectName.STREAM_CODEC.decode(buf)
             )
     );
 

@@ -301,6 +301,18 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     float armP = Math.max(wristP, ankleP);
                     renderConnectedArms(mc, subjectPlayer, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && pulsesEnabled, pulsePos, 0.9375f, liquidPalette, ticks / 20, rig, pose, vc);
                 }
+
+                if (swapPlan.anatomy().isLimbless()) {
+                    RestraintRigKinematics.ArmRigState coreRig = RestraintRigKinematics.evaluateLimblessCoreRig(
+                            true, limbsPNow, curPhase, ClientMorphState.stabilizeProgress()
+                    );
+                    if (!(coreRig.phase() instanceof RestraintRigKinematics.RigPhase.Stowed)) {
+                        RestraintBoxRenderer.renderLimblessCoreArm(
+                                subjectPlayer, ClientMorphState.mobId(), coreRig,
+                                injecting && pulsesEnabled, pulsePos, liquidPalette, ticks / 20, pose, vc
+                        );
+                    }
+                }
             });
             poseStack.popPose();
         } finally {

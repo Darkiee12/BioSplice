@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.type.SubjectName;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
@@ -20,8 +21,25 @@ public final class MorphPersistenceData extends SavedData {
             int morphedTicks,
             String copperWeatherState,
             boolean copperWaxed,
-            long nextWeatheringTick
+            long nextWeatheringTick,
+            SubjectName subjectName
     ) {
+        public SavedMorph {
+            subjectName = subjectName == null ? SubjectName.DEFAULT : subjectName;
+        }
+
+        public SavedMorph(
+                DnaVialComponent targetDna,
+                int purity,
+                boolean isCurrentlyBaby,
+                int morphedTicks,
+                String copperWeatherState,
+                boolean copperWaxed,
+                long nextWeatheringTick
+        ) {
+            this(targetDna, purity, isCurrentlyBaby, morphedTicks, copperWeatherState, copperWaxed, nextWeatheringTick, SubjectName.DEFAULT);
+        }
+
         public static final Codec<SavedMorph> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 DnaVialComponent.CODEC.fieldOf("target_dna").forGetter(SavedMorph::targetDna),
                 Codec.INT.optionalFieldOf("purity", 100).forGetter(SavedMorph::purity),
@@ -29,7 +47,8 @@ public final class MorphPersistenceData extends SavedData {
                 Codec.INT.optionalFieldOf("morphed_ticks", 0).forGetter(SavedMorph::morphedTicks),
                 Codec.STRING.optionalFieldOf("copper_weather_state", "unaffected").forGetter(SavedMorph::copperWeatherState),
                 Codec.BOOL.optionalFieldOf("copper_waxed", false).forGetter(SavedMorph::copperWaxed),
-                Codec.LONG.optionalFieldOf("next_weathering_tick", -1L).forGetter(SavedMorph::nextWeatheringTick)
+                Codec.LONG.optionalFieldOf("next_weathering_tick", -1L).forGetter(SavedMorph::nextWeatheringTick),
+                SubjectName.CODEC.optionalFieldOf("subject_name", SubjectName.DEFAULT).forGetter(SavedMorph::subjectName)
         ).apply(instance, SavedMorph::new));
     }
 

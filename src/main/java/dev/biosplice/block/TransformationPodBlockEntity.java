@@ -9,6 +9,7 @@ import dev.biosplice.morph.MorphManager;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.type.SubjectName;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -196,6 +197,11 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     }
 
     public boolean startSequence(ServerPlayer operator) {
+        return startSequence(operator, SubjectName.DEFAULT);
+    }
+
+    public boolean startSequence(ServerPlayer operator, SubjectName subjectName) {
+        SubjectName safeName = subjectName != null ? subjectName : SubjectName.DEFAULT;
         if (!(this.level instanceof ServerLevel sl)) return false;
         if (this.activePhase != MorphPhase.IDLE) {
             if (operator != null && MorphManager.tryAbort(operator)) {
@@ -225,7 +231,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 failStart("NO SUBJECT INSIDE", PodStatus.NO_SUBJECT_INSIDE, 0.55f);
                 return false;
             }
-            return startMobSequence(sl, mobSubject, chamber);
+            return startMobSequence(sl, mobSubject, chamber, safeName);
         }
         if (!matchesSubjectDna(subject, this.splicedVial.source())) {
             failStart("DNA MISMATCH", PodStatus.DNA_MISMATCH, 0.45f);
@@ -273,7 +279,8 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 chamber,
                 this.splicedVial.source(),
                 this.splicedVial.target(),
-                effectivePurity
+                effectivePurity,
+                safeName
         );
         if (started) {
             this.activePhase = MorphPhase.LOCKING;
@@ -288,7 +295,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         return started;
     }
 
-    private boolean startMobSequence(ServerLevel sl, LivingEntity mobSubject, ChamberLayout chamber) {
+    private boolean startMobSequence(ServerLevel sl, LivingEntity mobSubject, ChamberLayout chamber, SubjectName subjectName) {
         if (!matchesMobSubjectDna(mobSubject, this.splicedVial.source())) {
             failStart("DNA MISMATCH", PodStatus.DNA_MISMATCH, 0.45f);
             return false;
@@ -320,7 +327,8 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 chamber,
                 this.splicedVial.source(),
                 this.splicedVial.target(),
-                effectivePurity
+                effectivePurity,
+                subjectName
         );
         if (started) {
             this.activePhase = MorphPhase.LOCKING;

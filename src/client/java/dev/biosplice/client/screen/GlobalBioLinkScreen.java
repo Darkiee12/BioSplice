@@ -9,6 +9,7 @@ import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
 import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
 import dev.biosplice.network.SynthesizeMode;
+import dev.biosplice.type.SubjectName;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -16,16 +17,22 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.model.Model;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
@@ -33,6 +40,46 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     private static final int TAB_MOJANG = 0;
     private static final int TAB_URL = 1;
     private static final int TAB_LOCAL = 2;
+
+    private static final float DEFAULT_ROT_X = -5.0f;
+    private static final float DEFAULT_ROT_Y = 30.0f;
+    private static final float MIN_ROT_X = -50.0f;
+    private static final float MAX_ROT_X = 50.0f;
+    private static final float SKIN_PIVOT_Y_OFFSET = -1.0625f;
+    private static final int MAX_SAVED_POSITIONS = 64;
+
+    private record SequencerCacheKey(String dimension, BlockPos pos) {
+    }
+
+    private record SequencerUiState(
+            int activeTab,
+            String inputValue,
+            String subjectValue,
+            boolean slimModel,
+            String previewSkinKey,
+            boolean previewSlim,
+            byte[] loadedLocalPng,
+            float rotationX,
+            float rotationY
+    ) {
+    }
+
+    private static final Map<SequencerCacheKey, SequencerUiState> LAST_STATE_BY_POS = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<SequencerCacheKey, SequencerUiState> eldest) {
+            return size() > MAX_SAVED_POSITIONS;
+        }
+    };
+
+    public static void clearCachedState() {
+        LAST_STATE_BY_POS.clear();
+    }
+
+    private SequencerCacheKey cacheKey() {
+        Minecraft mc = Minecraft.getInstance();
+        String dim = mc != null && mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        return new SequencerCacheKey(dim, menu.reconfiguratorPos().immutable());
+    }
 
     private int activeTab = TAB_MOJANG;
     private boolean slimModel = false;
@@ -43,6 +90,16 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     private String previewSkinKey = "";
     private boolean previewSlim = false;
     private byte[] loadedLocalPng = new byte[0];
+
+    private float skinRotX = DEFAULT_ROT_X;
+    private float skinRotY = DEFAULT_ROT_Y;
+    private boolean draggingSkin = false;
+    private boolean stateRestored = false;
+    private boolean screenClosed = false;
+    private SequencerCacheKey openCacheKey;
+
+    private Model.Simple wideSkinModel;
+    private Model.Simple slimSkinModel;
 
     private String statusMessage = "";
     private boolean statusIsError = false;
@@ -66,18 +123,92 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         String prevInput = inputBox != null ? inputBox.getValue() : "";
         String prevSubject = subjectBox != null ? subjectBox.getValue() : "";
 
+        if (openCacheKey == null) {
+            openCacheKey = cacheKey();
+        }
+        if (!stateRestored) {
+            SequencerUiState saved = LAST_STATE_BY_POS.get(openCacheKey);
+            if (saved != null) {
+                activeTab = saved.activeTab();
+                slimModel = saved.slimModel();
+                previewSkinKey = saved.previewSkinKey();
+                previewSlim = saved.previewSlim();
+                loadedLocalPng = saved.loadedLocalPng();
+                skinRotX = Mth.clamp(saved.rotationX(), MIN_ROT_X, MAX_ROT_X);
+                skinRotY = saved.rotationY();
+                prevInput = saved.inputValue();
+                prevSubject = saved.subjectValue();
+                if (loadedLocalPng.length > 0 && !previewSkinKey.isEmpty()) {
+                    ClientDisguiseCache.registerLocalSkinBytes(previewSkinKey, loadedLocalPng);
+                }
+            }
+            stateRestored = true;
+        }
+
+        ensureSkinModels();
+
         inputBox = new EditBox(this.font, leftPos + 118, topPos + 50, 152, 16, Component.literal("Skin Source"));
         inputBox.setMaxLength(1024);
         inputBox.setValue(prevInput);
+        inputBox.setResponder(v -> saveUiState());
         addRenderableWidget(inputBox);
 
         subjectBox = new EditBox(this.font, leftPos + 166, topPos + 96, 160, 16, Component.literal("Subject Name"));
-        subjectBox.setMaxLength(32);
-        subjectBox.setValue(prevSubject);
+        subjectBox.setMaxLength(SubjectName.MAX_LENGTH);
+        subjectBox.setValue(SubjectName.sanitize(prevSubject).wireValue());
         subjectBox.setHint(Component.literal("Rename Subject"));
+        subjectBox.setResponder(v -> {
+            if (!SubjectName.isAllowedInput(v)) {
+                int cursor = Math.max(0, Math.min(subjectBox.getCursorPosition(), v.length()));
+                String clean = SubjectName.filterPreservingSpaces(v);
+                int nextCursor = Math.min(SubjectName.filterPreservingSpaces(v.substring(0, cursor)).length(), clean.length());
+                subjectBox.setValue(clean);
+                subjectBox.setCursorPosition(nextCursor);
+                return;
+            }
+            saveUiState();
+        });
         addRenderableWidget(subjectBox);
 
         updateInputHint();
+    }
+
+    private void ensureSkinModels() {
+        if (wideSkinModel != null && slimSkinModel != null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.getEntityModels() != null) {
+            wideSkinModel = new Model.Simple(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER), RenderTypes::entityTranslucent);
+            slimSkinModel = new Model.Simple(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM), RenderTypes::entityTranslucent);
+        }
+    }
+
+    private void saveUiState() {
+        SequencerCacheKey key = openCacheKey != null ? openCacheKey : cacheKey();
+        String currentInput = inputBox != null ? inputBox.getValue() : "";
+        String currentSubject = subjectBox != null ? subjectBox.getValue() : "";
+        LAST_STATE_BY_POS.put(
+                key,
+                new SequencerUiState(
+                        activeTab,
+                        currentInput,
+                        currentSubject,
+                        slimModel,
+                        previewSkinKey,
+                        previewSlim,
+                        loadedLocalPng,
+                        skinRotX,
+                        skinRotY
+                )
+        );
+    }
+
+    @Override
+    public void removed() {
+        screenClosed = true;
+        saveUiState();
+        super.removed();
     }
 
     private void updateInputHint() {
@@ -196,7 +327,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
     private void drawSkinPreviewPanel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         g.fill(x, y, x + w, y + h, 0xFF09101D);
-        g.outline(x, y, w, h, statusIsError ? 0xFFF87171 : 0xFF1E3A5F);
+        g.outline(x, y, w, h, statusIsError ? 0xFFF87171 : (draggingSkin ? 0xFF38BDF8 : 0xFF1E3A5F));
 
         Identifier skinTex = previewSkinKey.isEmpty() ? null : ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey);
         String dlErr = previewSkinKey.isEmpty() ? null : ClientDisguiseCache.getDownloadError(previewSkinKey);
@@ -206,31 +337,16 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         }
 
         int cx = x + w / 2;
-        if (skinTex != null) {
-            int s = 2;
-            int headX = cx - 8 * s / 2;
-            int headY = y + 8;
-            drawSkinPart(g, skinTex, headX, headY, 8 * s, 8 * s, 8, 8, 8, 8);
-            drawSkinPart(g, skinTex, headX, headY, 8 * s, 8 * s, 40, 8, 8, 8);
-
-            int bodyX = cx - 8 * s / 2;
-            int bodyY = headY + 8 * s + 1;
-            drawSkinPart(g, skinTex, bodyX, bodyY, 8 * s, 12 * s, 20, 20, 8, 12);
-            drawSkinPart(g, skinTex, bodyX, bodyY, 8 * s, 12 * s, 20, 36, 8, 12);
-
-            int armW = previewSlim ? 3 : 4;
-            int rightArmX = bodyX - armW * s - 1;
-            int leftArmX = bodyX + 8 * s + 1;
-            drawSkinPart(g, skinTex, rightArmX, bodyY, armW * s, 12 * s, 44, 20, armW, 12);
-            drawSkinPart(g, skinTex, rightArmX, bodyY, armW * s, 12 * s, 44, 36, armW, 12);
-            drawSkinPart(g, skinTex, leftArmX, bodyY, armW * s, 12 * s, 36, 52, armW, 12);
-            drawSkinPart(g, skinTex, leftArmX, bodyY, armW * s, 12 * s, 52, 52, armW, 12);
-
-            int legY = bodyY + 12 * s + 1;
-            drawSkinPart(g, skinTex, bodyX, legY, 4 * s, 12 * s, 4, 20, 4, 12);
-            drawSkinPart(g, skinTex, bodyX, legY, 4 * s, 12 * s, 4, 36, 4, 12);
-            drawSkinPart(g, skinTex, bodyX + 4 * s, legY, 4 * s, 12 * s, 20, 52, 4, 12);
-            drawSkinPart(g, skinTex, bodyX + 4 * s, legY, 4 * s, 12 * s, 4, 52, 4, 12);
+        ensureSkinModels();
+        Model.Simple model = previewSlim ? slimSkinModel : wideSkinModel;
+        if (skinTex != null && model != null) {
+            int previewX0 = x + 2;
+            int previewY0 = y + 3;
+            int previewX1 = x + w - 2;
+            int previewY1 = y + 83;
+            float scale = 0.97f * (previewY1 - previewY0) / 2.125f;
+            g.skin(model, skinTex, scale, skinRotX, skinRotY, SKIN_PIVOT_Y_OFFSET, previewX0, previewY0, previewX1, previewY1);
+            g.centeredText(this.font, "Drag 3D", cx, y + 76, 0x9964748B);
         } else {
             g.fill(cx - 10, y + 12, cx + 10, y + 32, 0xFF1E293B);
             g.fill(cx - 12, y + 34, cx + 12, y + 60, 0xFF1E293B);
@@ -260,10 +376,6 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         }
         g.centeredText(this.font, "DNA " + recon + "%", cx, barY + 2, 0xFFFFFFFF);
         g.centeredText(this.font, recon >= 100 ? "Biomass Ready" : "Grind Raw Meat", cx, y + 116, recon >= 100 ? 0xFF4ADE80 : 0xFF94A3B8);
-    }
-
-    private void drawSkinPart(GuiGraphicsExtractor g, Identifier tex, int dx, int dy, int dw, int dh, int u, int v, int rw, int rh) {
-        g.blit(RenderPipelines.GUI_TEXTURED, tex, dx, dy, (float) u, (float) v, dw, dh, rw, rh, 64, 64);
     }
 
     private void drawStatusBanner(GuiGraphicsExtractor g, int x, int y, int w, int h) {
@@ -337,8 +449,9 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 previewSkinKey = payload.resolvedSkinSource();
                 previewSlim = payload.resolvedSlim();
                 if (subjectBox != null && subjectBox.getValue().trim().isEmpty() && !payload.resolvedName().isEmpty()) {
-                    subjectBox.setValue(payload.resolvedName());
+                    subjectBox.setValue(SubjectName.sanitize(payload.resolvedName()).wireValue());
                 }
+                saveUiState();
             }
             ClientDisguiseCache.clearBioLinkStatus();
         }
@@ -361,12 +474,16 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             MojangProfileResolver.resolveByUsernameAsync(raw).whenComplete((resolved, throwable) ->
                     Minecraft.getInstance().execute(() -> {
                         previewLoading = false;
+                        if (screenClosed) {
+                            return;
+                        }
                         if (throwable != null) {
                             Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
                                     ? throwable.getCause()
                                     : throwable;
                             previewSkinKey = "";
                             setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (" + cause.getMessage() + ")");
+                            saveUiState();
                             return;
                         }
                         previewSkinKey = resolved.skinUrl();
@@ -374,9 +491,10 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                         statusIsError = false;
                         statusMessage = "Loaded Mojang DNA: " + resolved.canonicalName();
                         if (subjectBox != null && subjectBox.getValue().trim().isEmpty()) {
-                            subjectBox.setValue(resolved.canonicalName());
+                            subjectBox.setValue(SubjectName.sanitize(resolved.canonicalName()).wireValue());
                         }
                         ClientDisguiseCache.getOrDownloadSkinTexture(resolved.skinUrl());
+                        saveUiState();
                     }));
         } else if (activeTab == TAB_URL) {
             try {
@@ -386,9 +504,11 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 statusIsError = false;
                 statusMessage = "Validating remote skin PNG...";
                 ClientDisguiseCache.getOrDownloadSkinTexture(validated);
+                saveUiState();
             } catch (IllegalArgumentException ex) {
                 previewSkinKey = "";
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (" + ex.getMessage() + ")");
+                saveUiState();
             }
         } else {
             loadLocalSkinFile(raw);
@@ -405,6 +525,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                     previewSkinKey = "";
                     loadedLocalPng = new byte[0];
                     setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Invalid relative path)");
+                    saveUiState();
                     return false;
                 }
             }
@@ -412,6 +533,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 previewSkinKey = "";
                 loadedLocalPng = new byte[0];
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (File not found)");
+                saveUiState();
                 return false;
             }
             long size = Files.size(p);
@@ -419,6 +541,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 previewSkinKey = "";
                 loadedLocalPng = new byte[0];
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Exceeds 256 KB)");
+                saveUiState();
                 return false;
             }
             byte[] rawBytes = Files.readAllBytes(p);
@@ -432,25 +555,24 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 if (fileName.toLowerCase().endsWith(".png")) {
                     fileName = fileName.substring(0, fileName.length() - 4);
                 }
-                if (fileName.length() > 32) {
-                    fileName = fileName.substring(0, 32);
-                }
-                subjectBox.setValue(fileName);
+                subjectBox.setValue(SubjectName.sanitize(fileName).wireValue());
             }
             statusIsError = false;
             statusMessage = "Sanitized local PNG (" + sanitized.width() + "x" + sanitized.height() + "). Ready.";
+            saveUiState();
             return true;
         } catch (Exception ex) {
             previewSkinKey = "";
             loadedLocalPng = new byte[0];
             setError(ex.getMessage() != null ? ex.getMessage() : SkinPngSanitizer.INVALID_DNA_MESSAGE);
+            saveUiState();
             return false;
         }
     }
 
     private void triggerSynthesize() {
         String rawInput = inputBox != null ? inputBox.getValue().trim() : "";
-        String subject = subjectBox != null ? subjectBox.getValue().trim() : "";
+        String subject = subjectBox != null ? SubjectName.sanitize(subjectBox.getValue()).wireValue() : "";
 
         if (activeTab == TAB_LOCAL) {
             if (loadedLocalPng.length == 0 && !rawInput.isEmpty()) {
@@ -462,6 +584,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Load a valid PNG first)");
                 return;
             }
+            saveUiState();
             ClientPlayNetworking.send(new GlobalBioLinkSynthesizePayload(
                     menu.reconfiguratorPos(), SynthesizeMode.LOCAL, rawInput, subject, slimModel, loadedLocalPng));
         } else if (activeTab == TAB_URL) {
@@ -469,6 +592,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Paste a PNG URL)");
                 return;
             }
+            saveUiState();
             ClientPlayNetworking.send(new GlobalBioLinkSynthesizePayload(
                     menu.reconfiguratorPos(), SynthesizeMode.URL, rawInput, subject, slimModel, new byte[0]));
         } else {
@@ -476,6 +600,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Enter a username)");
                 return;
             }
+            saveUiState();
             ClientPlayNetworking.send(new GlobalBioLinkSynthesizePayload(
                     menu.reconfiguratorPos(), SynthesizeMode.MOJANG, rawInput, subject, false, new byte[0]));
         }
@@ -531,6 +656,16 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         int x = leftPos;
         int y = topPos;
 
+        if (event.button() == 0 && inRect(mx, my, x + 10, y + 28, 98, 86)) {
+            if (doubleClick) {
+                skinRotX = DEFAULT_ROT_X;
+                skinRotY = DEFAULT_ROT_Y;
+                saveUiState();
+            }
+            draggingSkin = true;
+            return true;
+        }
+
         int tabY = y + 28;
         if (inRect(mx, my, x + 116, tabY, 68, 17)) {
             switchTab(TAB_MOJANG);
@@ -554,22 +689,26 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             if (inRect(mx, my, x + 158, y + 70, 80, 16)) {
                 slimModel = false;
                 previewSlim = false;
+                saveUiState();
                 return true;
             }
             if (inRect(mx, my, x + 244, y + 70, 82, 16)) {
                 slimModel = true;
                 previewSlim = true;
+                saveUiState();
                 return true;
             }
         } else if (activeTab == TAB_LOCAL) {
             if (inRect(mx, my, x + 118, y + 70, 44, 16)) {
                 slimModel = false;
                 previewSlim = false;
+                saveUiState();
                 return true;
             }
             if (inRect(mx, my, x + 165, y + 70, 34, 16)) {
                 slimModel = true;
                 previewSlim = true;
+                saveUiState();
                 return true;
             }
             if (inRect(mx, my, x + 202, y + 70, 58, 16)) {
@@ -601,6 +740,26 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         return super.mouseClicked(event, doubleClick);
     }
 
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (draggingSkin && event.button() == 0) {
+            skinRotY = (skinRotY - (float) dragX * 2.5f) % 360.0f;
+            skinRotX = Mth.clamp(skinRotX + (float) dragY * 2.0f, MIN_ROT_X, MAX_ROT_X);
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (draggingSkin && event.button() == 0) {
+            draggingSkin = false;
+            saveUiState();
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
     private void switchTab(int nextTab) {
         if (this.activeTab == nextTab) {
             return;
@@ -617,6 +776,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             scanLocalSkinsFolder();
         }
         updateInputHint();
+        saveUiState();
     }
 
     @Override

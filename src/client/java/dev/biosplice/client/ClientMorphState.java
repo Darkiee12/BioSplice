@@ -16,6 +16,7 @@ import dev.biosplice.network.BloodExtractorStatePayload;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.type.SubjectName;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
@@ -69,6 +70,7 @@ public final class ClientMorphState {
         float headProgress = 0.0f;
         float headFeaturesProgress = 0.0f;
         float overallProgress = 0.0f;
+        SubjectName subjectName = SubjectName.DEFAULT;
 
         void reset() {
             phase = MorphPhase.IDLE;
@@ -97,6 +99,7 @@ public final class ClientMorphState {
             headProgress = 0.0f;
             headFeaturesProgress = 0.0f;
             overallProgress = 0.0f;
+            subjectName = SubjectName.DEFAULT;
         }
     }
 
@@ -177,6 +180,7 @@ public final class ClientMorphState {
         target.headProgress = payload.progresses().head().value();
         target.headFeaturesProgress = payload.progresses().headFeatures().value();
         target.overallProgress = payload.progresses().overall().value();
+        target.subjectName = payload.subjectName();
 
         String path = mobPathFor(target.mobId);
         if (target.phase == MorphPhase.MORPHED || target.phase == MorphPhase.NEURAL_LOCK || target.phase == MorphPhase.STABILIZING) {
@@ -596,6 +600,8 @@ public final class ClientMorphState {
         ACTIVE_MOB_MORPHS.clear();
         DirectionalMorphSkinCache.reset();
         ClientMobModelMorpher.reset();
+        dev.biosplice.client.screen.PodControllerScreen.clearCachedNames();
+        dev.biosplice.client.screen.GlobalBioLinkScreen.clearCachedState();
         dev.biosplice.block.TransformationPodBlockEntity.clearActiveFluidPods();
     }
 
@@ -617,6 +623,26 @@ public final class ClientMorphState {
     public static String sourceName() { return current().sourceName; }
     public static String mobId() { return current().mobId; }
     public static String targetName() { return current().targetName; }
+    public static SubjectName subjectName() { return current().subjectName; }
+
+    public static java.util.Optional<String> activeOverheadName() {
+        PlayerMorphState st = current();
+        if (st.phase == MorphPhase.IDLE || st.phase == MorphPhase.FAILED) {
+            return java.util.Optional.empty();
+        }
+        boolean ready = st.phase == MorphPhase.MORPHED
+                || st.phase == MorphPhase.STABILIZING
+                || st.phase == MorphPhase.NEURAL_LOCK
+                || st.headProgress >= 0.5f;
+        if (!ready) {
+            return java.util.Optional.empty();
+        }
+        String resolved = st.subjectName.resolveDisplayName(st.targetName);
+        if (resolved == null || resolved.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(resolved);
+    }
 
     public static Identifier resolveTargetSkinTexture() {
         PlayerMorphState st = current();

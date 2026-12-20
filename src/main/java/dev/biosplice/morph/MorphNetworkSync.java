@@ -4,6 +4,7 @@ import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
 import dev.biosplice.type.Purity;
+import dev.biosplice.type.SubjectName;
 import dev.biosplice.type.UnitInterval;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
@@ -62,7 +63,8 @@ final class MorphNetworkSync {
                         session.progress.headProgress(),
                         session.progress.headFeaturesProgress(),
                         session.progress.overallProgress()
-                )
+                ),
+                session.subjectName
         );
     }
 
@@ -89,7 +91,7 @@ final class MorphNetworkSync {
                 MorphPhase.IDLE, "", "", "", "", "", "", false,
                 Purity.ZERO, 0, MorphPhase.TOTAL_DURATION_TICKS, UnitInterval.ZERO,
                 false, 0.0, 0.0, 0.0, 0.0,
-                TransformStage.IDLE, StageProgresses.ZERO
+                TransformStage.IDLE, StageProgresses.ZERO, SubjectName.DEFAULT
         );
     }
 

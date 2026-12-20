@@ -10,6 +10,7 @@ import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
 import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
+import dev.biosplice.type.SubjectName;
 import dev.biosplice.network.SynthesizeMode;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -217,7 +218,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         }
 
         this.lastLookupTick = nowTick;
-        String cleanSubject = sanitizeSubjectName(payload.subjectName());
+        String cleanSubject = SubjectName.sanitize(payload.subjectName()).wireValue();
 
         switch (payload.mode()) {
             case MOJANG -> startMojangLookup(player, payload.input(), cleanSubject);
@@ -446,17 +447,6 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return msg.substring(prefix.length(), msg.length() - 1);
         }
         return msg;
-    }
-
-    private static String sanitizeSubjectName(String raw) {
-        if (raw == null) {
-            return "";
-        }
-        String trimmed = raw.trim().replaceAll("[\\p{Cntrl}§]", "");
-        if (trimmed.length() > 32) {
-            trimmed = trimmed.substring(0, 32).trim();
-        }
-        return trimmed;
     }
 
     private void sendStatus(ServerPlayer player, boolean success, String message, String resolvedName, String resolvedSkinSource, boolean resolvedSlim) {

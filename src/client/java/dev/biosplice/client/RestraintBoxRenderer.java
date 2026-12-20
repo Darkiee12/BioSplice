@@ -590,4 +590,91 @@ public final class RestraintBoxRenderer {
         float u = (t - 0.70f) / 0.30f;
         return new float[]{x2 + (x3 - x2) * u, y2 + (y3 - y2) * u, z2 + (z3 - z2) * u};
     }
+
+    public static void renderLimblessCoreArm(
+            net.minecraft.world.entity.LivingEntity subject,
+            String targetMobId,
+            RestraintRigKinematics.ArmRigState coreRig,
+            boolean injecting,
+            float pulsePos,
+            int[] liquidPalette,
+            int pulseCycle,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
+        float extend = Math.max(0.0f, coreRig.boxExtend());
+        float targetW = 0.6f;
+        float targetH = 0.6f;
+        net.minecraft.resources.Identifier parsedId = targetMobId != null && !targetMobId.isBlank()
+                ? net.minecraft.resources.Identifier.tryParse(targetMobId)
+                : null;
+        var entityTypeOpt = parsedId != null
+                ? net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(parsedId)
+                : java.util.Optional.<net.minecraft.world.entity.EntityType<?>>empty();
+        if (entityTypeOpt.isPresent()) {
+            net.minecraft.world.entity.EntityDimensions dims = entityTypeOpt.get().getDimensions();
+            targetW = dims.width();
+            targetH = dims.height();
+        } else if (subject != null) {
+            float pehkuiW = Math.max(0.15f, virtuoel.pehkui.api.ScaleTypes.WIDTH.getScaleData(subject).getScale());
+            float pehkuiH = Math.max(0.15f, virtuoel.pehkui.api.ScaleTypes.HEIGHT.getScaleData(subject).getScale());
+            targetW = subject.getBbWidth() / pehkuiW;
+            targetH = subject.getBbHeight() / pehkuiH;
+        }
+        RestraintRigKinematics.BoxDimensions coreDims = RestraintRigKinematics.computeLimblessCoreDimensions(targetW, targetH);
+
+        float ax = 0.0f;
+        float ay = 0.35f;
+        float az = 1.42f;
+        float goalX = 0.0f;
+        float goalY = 0.38f;
+        float goalZ = Math.max(0.10f, coreDims.halfZ() * 1.15f);
+
+        float tx = ax + (goalX - ax) * extend;
+        float ty = ay + (goalY - ay) * extend;
+        float tz = az + (goalZ - az) * extend;
+        float bendY = -0.14f * (0.35f + 0.65f * extend);
+        float j1x = ax + (tx - ax) * 0.35f;
+        float j1y = ay + (ty - ay) * 0.35f + bendY;
+        float j1z = az + (tz - az) * 0.35f;
+        float j2x = ax + (tx - ax) * 0.70f;
+        float j2y = ay + (ty - ay) * 0.70f + bendY * 0.55f;
+        float j2z = az + (tz - az) * 0.70f;
+
+        int primaryFluid = dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + 3);
+        renderWallAperture(
+                pose, vc, ax, ay, az, goalX, goalY, goalZ,
+                coreRig.apertureOpen(), primaryFluid, injecting && extend > 0.45f
+        );
+        if (extend > 0.02f) {
+            float radiusScale = Math.max(0.55f, Math.min(1.15f, coreDims.halfX() / 0.135f));
+            BioSpliceMorphLayer.drawBeam(pose, vc, ax, ay, az, j1x, j1y, j1z, 0.056f * radiusScale, 0xFF334155);
+            BioSpliceMorphLayer.drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.044f * radiusScale, 0xFF283548);
+            BioSpliceMorphLayer.drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.032f * radiusScale, 0xFF1E293B);
+            float j1Half = 0.064f * radiusScale;
+            float j2Half = 0.054f * radiusScale;
+            BioSpliceMorphLayer.drawBox(pose, vc, j1x - j1Half, j1y - j1Half, j1z - j1Half, j1x + j1Half, j1y + j1Half, j1z + j1Half, 0xFF475569);
+            BioSpliceMorphLayer.drawBox(pose, vc, j2x - j2Half, j2y - j2Half, j2z - j2Half, j2x + j2Half, j2y + j2Half, j2z + j2Half, 0xFF475569);
+        }
+
+        renderGrapplingHookAndCuff(
+                pose, vc, ax, ay, az, tx, ty, tz, coreDims, extend, coreRig.boxLatch(),
+                coreRig.hookSpread(), -1.0f, primaryFluid, injecting && extend > 0.65f
+        );
+
+        float tubeSlide = coreRig.tubeSlide();
+        float pinDepth = coreRig.pinDepth();
+        if (extend > 0.85f && (tubeSlide > 0.01f || pinDepth > 0.01f)) {
+            renderParallelInjectorTubeAndPin(
+                    pose, vc,
+                    ax, ay, az,
+                    j1x, j1y, j1z,
+                    j2x, j2y, j2z,
+                    tx, ty, tz,
+                    tubeSlide, pinDepth, coreDims.halfX(), coreDims.halfY(), -1.0f, primaryFluid,
+                    injecting && extend > 0.65f, pulsePos, liquidPalette, pulseCycle + 3,
+                    0.0f, coreRig.retracting()
+            );
+        }
+    }
 }

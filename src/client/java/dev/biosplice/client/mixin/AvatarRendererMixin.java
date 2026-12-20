@@ -47,12 +47,13 @@ public abstract class AvatarRendererMixin {
             ClientDisguiseCache.setDisguiseSuppressed(false);
         }
         UUID entityUuid = entity.getUUID();
+        String overrideName = null;
         if (!isOriginalPlayerPreview) {
             PlayerSkin customDisguiseSkin = ClientDisguiseCache.getCustomSkin(entityUuid, state.skin);
             if (customDisguiseSkin != null) {
                 state.skin = customDisguiseSkin;
             }
-            String overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
+            overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
             if (overrideName != null && state.nameTag != null) {
                 state.nameTag = Component.literal(overrideName);
             }
@@ -63,6 +64,10 @@ public abstract class AvatarRendererMixin {
             return;
         }
         try {
+            if (!isOriginalPlayerPreview && state.nameTag != null
+                    && (overrideName == null || ClientMorphState.subjectName().isCustom())) {
+                ClientMorphState.activeOverheadName().ifPresent(name -> state.nameTag = Component.literal(name));
+            }
             if (ClientMorphState.shouldStripClothes()) {
                 state.showCape = false;
                 state.showExtraEars = false;

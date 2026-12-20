@@ -3,6 +3,7 @@ package dev.biosplice.morph;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.type.Purity;
+import dev.biosplice.type.SubjectName;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -18,6 +19,7 @@ final class MobMorphSession {
     final DnaVialComponent sourceDna;
     final DnaVialComponent targetDna;
     final Purity purity;
+    final SubjectName subjectName;
     final int totalTicks;
     final boolean wasNoAi;
     final boolean wasNoGravity;
@@ -35,7 +37,8 @@ final class MobMorphSession {
             DnaVialComponent targetDna,
             Purity purity,
             boolean wasNoAi,
-            boolean wasNoGravity
+            boolean wasNoGravity,
+            SubjectName subjectName
     ) {
         this.dimension = dimension;
         this.entityId = entityId;
@@ -44,13 +47,10 @@ final class MobMorphSession {
         this.sourceDna = sourceDna;
         this.targetDna = targetDna;
         this.purity = Objects.requireNonNull(purity, "purity");
+        this.subjectName = subjectName != null ? subjectName : SubjectName.DEFAULT;
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.wasNoAi = wasNoAi;
         this.wasNoGravity = wasNoGravity;
-        String targetPath = targetDna.mobId().getPath();
-        this.progress = new TransformProgressEngine(
-                MorphProportionMath.hasBodyFeaturesForSpecies(targetPath),
-                MorphProportionMath.hasHeadFeaturesForSpecies(targetPath)
-        );
+        this.progress = new TransformProgressEngine(SpeciesFeatureProfile.forSpecies(targetDna.mobId().getPath()));
     }
 }

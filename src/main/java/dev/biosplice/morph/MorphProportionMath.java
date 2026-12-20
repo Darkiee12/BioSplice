@@ -14,9 +14,9 @@ public final class MorphProportionMath {
     public static final float PLAYER_LIMB_H = 0.75f;
     public static final float PLAYER_LIMB_D = 0.25f;
 
-    public static final float SWAP_START = 0.72f;
-    public static final float SWAP_END = 0.96f;
-    public static final float HIDE_PLAYER_PART_THRESHOLD = 0.55f;
+    public static final float SWAP_START = 0.84f;
+    public static final float SWAP_END = 0.98f;
+    public static final float HIDE_PLAYER_PART_THRESHOLD = 0.35f;
 
     public enum PartRegion {
         HEAD,

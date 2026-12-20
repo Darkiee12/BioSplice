@@ -11,10 +11,12 @@ public record BodySwapPlan(
         RegionState head,
         UnitInterval effectiveLimbSwap,
         UnitInterval headScaleProgress,
-        UnitInterval wingGrowth,
-        UnitInterval tailGrowth,
-        UnitInterval headAppendageGrowth
+        FeatureGrowth features
 ) {
+    public BodySwapPlan {
+        features = features == null ? FeatureGrowth.NONE : features;
+    }
+
     public BodySwapPlan(
             RigAnatomy anatomy,
             LimbState arms,
@@ -26,8 +28,13 @@ public record BodySwapPlan(
             UnitInterval tailGrowth,
             UnitInterval headAppendageGrowth
     ) {
-        this(anatomy, arms, legs, torso, head, effectiveLimbSwap, headScaleProgress, tailGrowth, tailGrowth, headAppendageGrowth);
+        this(anatomy, arms, legs, torso, head, effectiveLimbSwap, headScaleProgress,
+                new FeatureGrowth(tailGrowth, tailGrowth, headAppendageGrowth));
     }
+
+    public UnitInterval wingGrowth() { return features.wings(); }
+    public UnitInterval tailGrowth() { return features.tail(); }
+    public UnitInterval headAppendageGrowth() { return features.headAppendages(); }
 
     public static final float ABSORB_START_THRESHOLD = 0.08f;
 
@@ -39,9 +46,7 @@ public record BodySwapPlan(
             RegionState.PLAYER_INTACT,
             UnitInterval.ZERO,
             UnitInterval.ZERO,
-            UnitInterval.ZERO,
-            UnitInterval.ZERO,
-            UnitInterval.ZERO
+            FeatureGrowth.NONE
     );
 
     public sealed interface LimbState permits
@@ -147,9 +152,9 @@ public record BodySwapPlan(
         return targetLimbsSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
                 || torso.targetSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
                 || head.targetSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
-                || wingGrowth.value() > RenderOpacity.HIDDEN_THRESHOLD
-                || tailGrowth.value() > RenderOpacity.HIDDEN_THRESHOLD
-                || headAppendageGrowth.value() > RenderOpacity.HIDDEN_THRESHOLD;
+                || features.wings().value() > RenderOpacity.HIDDEN_THRESHOLD
+                || features.tail().value() > RenderOpacity.HIDDEN_THRESHOLD
+                || features.headAppendages().value() > RenderOpacity.HIDDEN_THRESHOLD;
     }
 
     public static BodySwapPlan evaluate(
@@ -178,9 +183,9 @@ public record BodySwapPlan(
         float headScaleP = MorphProportionMath.headScaleProgress(torsoP, headP, safeProps.hasSwappableTorso());
         float bodyFeatP = progresses.bodyFeatures().value();
         float headFeatP = progresses.headFeatures().value();
-        float wingG = MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP);
-        float tailG = MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP);
-        float headAppG = MorphProportionMath.featureStageGrowthVisibleFrac(headFeatP);
+        UnitInterval wingG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));
+        UnitInterval tailG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));
+        UnitInterval headAppG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(headFeatP));
 
         return new BodySwapPlan(
                 anatomy,
@@ -190,9 +195,7 @@ public record BodySwapPlan(
                 headState,
                 UnitInterval.ofClamped(effLimbP),
                 UnitInterval.ofClamped(headScaleP),
-                UnitInterval.ofClamped(wingG),
-                UnitInterval.ofClamped(tailG),
-                UnitInterval.ofClamped(headAppG)
+                new FeatureGrowth(wingG, tailG, headAppG)
         );
     }
 

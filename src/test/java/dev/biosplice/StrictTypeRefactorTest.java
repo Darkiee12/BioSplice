@@ -341,10 +341,17 @@ class StrictTypeRefactorTest {
         assertFalse(giraffeLimbsOnly.hidePlayerArms());
         assertFalse(giraffeLimbsOnly.hidePlayerLegs());
 
+        BodySwapPlan giraffeHeadEarly = BodySwapPlan.evaluate(
+                giraffeProps,
+                giraffeAnatomy,
+                StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 0.75f, 0.85f)
+        );
+        assertFalse(giraffeHeadEarly.hidePlayerHead());
+
         BodySwapPlan giraffeHeadStage = BodySwapPlan.evaluate(
                 giraffeProps,
                 giraffeAnatomy,
-                StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 0.85f, 0.9f)
+                StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 0.92f, 0.92f)
         );
         assertInstanceOf(BodySwapPlan.RegionState.Replaced.class, giraffeHeadStage.torso());
         assertTrue(giraffeHeadStage.hidePlayerTorso());
@@ -1045,6 +1052,88 @@ class StrictTypeRefactorTest {
         );
         assertTrue(midFlight.boxExtend() > 0.25f);
         assertTrue(midFlight.hookSpread() > 0.20f);
+        assertInstanceOf(dev.biosplice.morph.RestraintRigKinematics.RigPhase.HookLaunching.class, midFlight.phase());
+    }
+
+    @Test
+    void subjectNameEnforcesAnvilValidationAndWireRoundTrip() {
+        assertEquals(50, dev.biosplice.type.SubjectName.MAX_LENGTH);
+        var empty = dev.biosplice.type.SubjectName.parse("   ");
+        assertInstanceOf(dev.biosplice.type.SubjectName.ParseResult.Valid.class, empty);
+        assertEquals(dev.biosplice.type.SubjectName.DEFAULT, ((dev.biosplice.type.SubjectName.ParseResult.Valid) empty).name());
+
+        var valid = dev.biosplice.type.SubjectName.parse("  Subject-01  ");
+        var validResult = assertInstanceOf(dev.biosplice.type.SubjectName.ParseResult.Valid.class, valid);
+        assertEquals("Subject-01", validResult.name().wireValue());
+        assertEquals("Subject-01", validResult.name().resolveDisplayName("Wolf"));
+        assertEquals("Wolf", dev.biosplice.type.SubjectName.DEFAULT.resolveDisplayName("Wolf"));
+
+        var tooLong = dev.biosplice.type.SubjectName.parse("A".repeat(dev.biosplice.type.SubjectName.MAX_LENGTH + 1));
+        var tooLongResult = assertInstanceOf(dev.biosplice.type.SubjectName.ParseResult.TooLong.class, tooLong);
+        assertEquals(51, tooLongResult.actualLength());
+        assertEquals(50, tooLongResult.maxLength());
+        assertInstanceOf(
+                dev.biosplice.type.SubjectName.ParseResult.TooLong.class,
+                dev.biosplice.type.SubjectName.parse("   " + "A".repeat(dev.biosplice.type.SubjectName.MAX_LENGTH))
+        );
+
+        var invalidChars = dev.biosplice.type.SubjectName.parse("Test\u00a7cName\n");
+        var invalidResult = assertInstanceOf(dev.biosplice.type.SubjectName.ParseResult.InvalidCharacters.class, invalidChars);
+        assertEquals("TestcName", invalidResult.sanitized().wireValue());
+
+        assertTrue(dev.biosplice.type.SubjectName.isAllowedInput("Normal Name 123"));
+        assertFalse(dev.biosplice.type.SubjectName.isAllowedInput("Bad\u00a7Name"));
+        assertFalse(dev.biosplice.type.SubjectName.isAllowedInput("X".repeat(51)));
+
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.type.SubjectName.Custom("   "));
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.type.SubjectName.Custom("Bad\u00a7Char"));
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.type.SubjectName.Custom("A".repeat(51)));
+
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        dev.biosplice.type.SubjectName.STREAM_CODEC.encode(buf, validResult.name());
+        dev.biosplice.type.SubjectName decoded = dev.biosplice.type.SubjectName.STREAM_CODEC.decode(buf);
+        assertEquals(validResult.name(), decoded);
+    }
+
+    @Test
+    void speciesFeatureProfileFeatureGrowthAndLimblessCoreRigMaintainTypeInvariants() {
+        var bee = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:bee");
+        assertTrue(bee.hasBodyFeatures());
+        assertTrue(bee.hasHeadFeatures());
+        var slime = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:slime");
+        assertFalse(slime.hasBodyFeatures());
+        assertFalse(slime.hasHeadFeatures());
+        var endermite = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:endermite");
+        assertTrue(endermite.hasBodyFeatures());
+        assertFalse(endermite.hasHeadFeatures());
+
+        var growth = new dev.biosplice.morph.FeatureGrowth(
+                new UnitInterval(0.5f), new UnitInterval(0.25f), new UnitInterval(0.75f)
+        );
+        assertEquals(0.5f, growth.wings().value(), 1e-5f);
+        assertEquals(0.25f, growth.tail().value(), 1e-5f);
+        assertEquals(0.75f, growth.headAppendages().value(), 1e-5f);
+
+        var tinyDims = dev.biosplice.morph.RestraintRigKinematics.computeLimblessCoreDimensions(0.20f, 0.20f);
+        assertEquals(0.135f * 0.38f, tinyDims.halfX(), 1e-4f);
+        var hugeDims = dev.biosplice.morph.RestraintRigKinematics.computeLimblessCoreDimensions(3.0f, 3.0f);
+        assertEquals(0.135f * 1.50f, hugeDims.halfX(), 1e-4f);
+
+        var coreStowed = dev.biosplice.morph.RestraintRigKinematics.evaluateLimblessCoreRig(
+                true, 0.20f, MorphPhase.PARTIAL_MORPH, 0.0f
+        );
+        assertInstanceOf(dev.biosplice.morph.RestraintRigKinematics.RigPhase.Stowed.class, coreStowed.phase());
+
+        var coreInjecting = dev.biosplice.morph.RestraintRigKinematics.evaluateLimblessCoreRig(
+                true, 1.0f, MorphPhase.PARTIAL_MORPH, 0.0f
+        );
+        assertInstanceOf(dev.biosplice.morph.RestraintRigKinematics.RigPhase.Injecting.class, coreInjecting.phase());
+        assertEquals(1.0f, coreInjecting.pinDepth(), 1e-4f);
+
+        var coreRetracting = dev.biosplice.morph.RestraintRigKinematics.evaluateLimblessCoreRig(
+                true, 1.0f, MorphPhase.STABILIZING, 0.80f
+        );
+        assertInstanceOf(dev.biosplice.morph.RestraintRigKinematics.RigPhase.Retracting.class, coreRetracting.phase());
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {
