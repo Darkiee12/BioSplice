@@ -1,17 +1,19 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.config.BioSpliceParticles;
-
-import dev.tocraft.walkers.api.PlayerShape;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.MountSteerInputPayload;
+import dev.biosplice.type.SignedUnit;
+import dev.biosplice.type.YawDegrees;
+import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -36,6 +38,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.cow.CowSoundVariants;
+import net.minecraft.world.entity.animal.equine.AbstractChestedHorse;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
@@ -52,20 +55,12 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class MorphInteractionManager {
-    private record LeashTarget(UUID holderPlayerId, ResourceKey<Level> fenceDim, BlockPos fencePos) {
-        boolean isFence() {
-            return fencePos != null && fenceDim != null;
-        }
-    }
-
     private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> BRUSH_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, SimpleContainer> SADDLEBAGS = new HashMap<>();
     private static final Map<UUID, LeashTarget> LEASHES = new HashMap<>();
     private static final Map<UUID, ItemStack> EQUIPPED_SADDLES = new HashMap<>();
     private static final Map<UUID, ItemStack> EQUIPPED_BODY_ARMOR = new HashMap<>();
-    private static final Map<UUID, Long> LAST_SNEAK_TAP = new HashMap<>();
-    private static final Map<UUID, Boolean> PREV_SNEAK = new HashMap<>();
     private static final Map<UUID, Long> ACTIVE_STEER_TICKS = new HashMap<>();
 
     private MorphInteractionManager() {}
@@ -119,11 +114,32 @@ public final class MorphInteractionManager {
             return handleFenceLeashInteraction((ServerLevel) world, actor, pos);
         });
 
+        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
+            if (world instanceof ServerLevel sl
+                    && player instanceof ServerPlayer sp
+                    && state.is(BlockTags.FENCES)
+                    && isLeashedToFence(sp.getUUID(), sl.dimension(), pos)) {
+                sp.sendOverlayMessage(Component.literal("Cannot break the fence you are leashed to").withStyle(ChatFormatting.RED));
+                return false;
+            }
+            return true;
+        });
+
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
             if (world instanceof ServerLevel sl && state.is(BlockTags.FENCES)) {
                 releaseFenceLeashes(sl, pos);
             }
         });
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer joined = handler.player;
+            if (joined.level() instanceof ServerLevel sl) {
+                sendLeashesToPlayer(sl, joined);
+            }
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                onPlayerDisconnect(server, handler.player));
 
         ServerTickEvents.END_SERVER_TICK.register(MorphInteractionManager::tickLeashes);
         ServerLifecycleEvents.SERVER_STOPPING.register(MorphInteractionManager::onServerStopping);
@@ -136,15 +152,24 @@ public final class MorphInteractionManager {
             String mob,
             ItemStack held
     ) {
+        MobInteractionProfile profile = MobInteractionProfile.forMobPath(mob);
         LeashTarget existingLeash = LEASHES.get(target.getUUID());
         if (existingLeash != null && (held.isEmpty() || held.is(Items.LEAD))) {
-            boolean actorIsHolder = !existingLeash.isFence() && actor.getUUID().equals(existingLeash.holderPlayerId());
-            if (actorIsHolder || existingLeash.isFence()) {
+            boolean canUntie = switch (existingLeash) {
+                case LeashTarget.HeldByPlayer heldTarget -> actor.getUUID().equals(heldTarget.holderPlayerId());
+                case LeashTarget.TiedToFence ignored -> true;
+            };
+            if (canUntie) {
                 releaseLeash(level, target, actor, true);
+                target.sendOverlayMessage(Component.literal("Leash released").withStyle(ChatFormatting.AQUA));
                 return InteractionResult.SUCCESS;
             }
         }
         if (held.is(Items.LEAD)) {
+            if (!profile.leashable()) {
+                actor.sendOverlayMessage(Component.literal("Cannot leash this form").withStyle(ChatFormatting.YELLOW));
+                return InteractionResult.SUCCESS;
+            }
             if (existingLeash != null) {
                 actor.sendOverlayMessage(Component.literal("Already leashed").withStyle(ChatFormatting.YELLOW));
                 return InteractionResult.SUCCESS;
@@ -153,12 +178,12 @@ public final class MorphInteractionManager {
                 actor.sendOverlayMessage(Component.literal("Cannot leash while ridden").withStyle(ChatFormatting.YELLOW));
                 return InteractionResult.SUCCESS;
             }
-            LEASHES.put(target.getUUID(), new LeashTarget(actor.getUUID(), null, null));
+            LEASHES.put(target.getUUID(), new LeashTarget.HeldByPlayer(actor.getUUID()));
             if (!actor.isCreative()) {
                 held.shrink(1);
             }
             level.playSound(null, target.blockPosition(), SoundEvents.LEAD_TIED, SoundSource.PLAYERS, 0.8f, 1.0f);
-            target.sendOverlayMessage(Component.literal("Leashed by " + actor.getName().getString() + " — double-tap Shift to break free").withStyle(ChatFormatting.YELLOW));
+            target.sendOverlayMessage(Component.literal("Leashed by " + actor.getName().getString()).withStyle(ChatFormatting.YELLOW));
             broadcastLeashes(level);
             return InteractionResult.SUCCESS;
         }
@@ -218,7 +243,7 @@ public final class MorphInteractionManager {
             return InteractionResult.SUCCESS;
         }
 
-        if (("donkey".equals(mob) || "camel".equals(mob)) && actor.isShiftKeyDown()) {
+        if (profile.hasSaddlebag() && actor.isShiftKeyDown()) {
             UUID targetId = target.getUUID();
             SimpleContainer bag = SADDLEBAGS.computeIfAbsent(targetId, k -> new SimpleContainer(27) {
                 @Override
@@ -234,7 +259,11 @@ public final class MorphInteractionManager {
                             && p.distanceToSqr(owner) <= 64.0;
                 }
             });
-            String title = "donkey".equals(mob) ? "Donkey Saddlebag" : "Camel Saddlebag";
+            String title = switch (mob) {
+                case "donkey" -> "Donkey Saddlebag";
+                case "mule" -> "Mule Saddlebag";
+                default -> "Camel Saddlebag";
+            };
             actor.openMenu(new SimpleMenuProvider(
                     (id, inv, p) -> ChestMenu.threeRows(id, inv, bag),
                     Component.literal(title)
@@ -247,26 +276,24 @@ public final class MorphInteractionManager {
             return InteractionResult.SUCCESS;
         }
 
-        if (("horse".equals(mob) || "donkey".equals(mob) || "camel".equals(mob)) && !actor.isShiftKeyDown()) {
-            if (!target.getPassengers().contains(actor) && target.getPassengers().size() < ("camel".equals(mob) ? 2 : 1)) {
+        if (profile.isRideable() && !actor.isShiftKeyDown()) {
+            boolean saddled = hasEquippedSaddle(target.getUUID());
+            if (!saddled && !profile.canMountWithoutSaddle()) {
+                actor.sendOverlayMessage(Component.literal("Equip a saddle first").withStyle(ChatFormatting.YELLOW));
+                return InteractionResult.SUCCESS;
+            }
+            if (!target.getPassengers().contains(actor) && target.getPassengers().size() < profile.maxRiders()) {
                 LeashTarget existingTarget = LEASHES.get(target.getUUID());
                 if (existingTarget != null) {
-                    if (existingTarget.isFence()) {
-                        LEASHES.remove(target.getUUID());
-                        ServerLevel fenceLevel = level.getServer().getLevel(existingTarget.fenceDim());
-                        if (fenceLevel != null) {
-                            Block.popResource(fenceLevel, existingTarget.fencePos(), new ItemStack(Items.LEAD));
-                        }
-                        level.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
-                        broadcastLeashes(level);
-                    } else {
-                        ServerPlayer existingHolder = level.getServer().getPlayerList().getPlayer(existingTarget.holderPlayerId());
-                        releaseLeash(level, target, existingHolder, true);
-                    }
+                    releaseLeashTarget(level.getServer(), level, target, existingTarget);
                 }
                 actor.startRiding(target, true, true);
                 level.playSound(null, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.7f, 1.0f);
-                if (hasEquippedSaddle(target.getUUID())) {
+                if (saddled && target.getFirstPassenger() == actor) {
+                    ACTIVE_STEER_TICKS.put(target.getUUID(), level.getGameTime());
+                    ServerPlayNetworking.send(target, new MountSteerApplyPayload(
+                            SignedUnit.ZERO, SignedUnit.ZERO, YawDegrees.ofWrapped(actor.getYRot()), false, true
+                    ));
                     actor.sendOverlayMessage(Component.literal("Riding " + target.getName().getString() + " — use WASD + Space to steer").withStyle(ChatFormatting.AQUA));
                     target.sendOverlayMessage(Component.literal(actor.getName().getString() + " is steering you — press Shift to buck off").withStyle(ChatFormatting.YELLOW));
                 }
@@ -285,6 +312,34 @@ public final class MorphInteractionManager {
         return InteractionResult.PASS;
     }
 
+    private static void releaseLeashTarget(
+            MinecraftServer server,
+            ServerLevel fallbackLevel,
+            ServerPlayer target,
+            LeashTarget existingTarget
+    ) {
+        LEASHES.remove(target.getUUID());
+        switch (existingTarget) {
+            case LeashTarget.TiedToFence fence -> {
+                ServerLevel fenceLevel = server.getLevel(fence.dimension());
+                if (fenceLevel != null) {
+                    Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
+                }
+                fallbackLevel.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+            }
+            case LeashTarget.HeldByPlayer held -> {
+                ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
+                if (holder != null && holder.level() instanceof ServerLevel holderLevel) {
+                    returnLead(holderLevel, holder);
+                } else {
+                    Block.popResource(fallbackLevel, target.blockPosition(), new ItemStack(Items.LEAD));
+                }
+                fallbackLevel.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+            }
+        }
+        broadcastLeashes(fallbackLevel);
+    }
+
     private static boolean tryFeedTreat(ServerLevel level, ServerPlayer actor, ServerPlayer target, String mob, ItemStack held) {
         if (held.isEmpty()) {
             return false;
@@ -293,7 +348,9 @@ public final class MorphInteractionManager {
             case "wolf" -> held.is(Items.BONE) || held.is(Items.COOKED_BEEF) || held.is(Items.BEEF);
             case "cat" -> held.is(Items.COD) || held.is(Items.SALMON);
             case "frog" -> held.is(Items.SLIME_BALL);
-            case "horse", "donkey", "camel", "cow", "llama" -> held.is(Items.WHEAT) || held.is(Items.APPLE) || held.is(Items.GOLDEN_CARROT);
+            case "horse", "donkey", "mule", "camel", "cow", "llama" -> held.is(Items.WHEAT) || held.is(Items.APPLE) || held.is(Items.GOLDEN_CARROT);
+            case "pig" -> held.is(Items.CARROT) || held.is(Items.POTATO) || held.is(Items.BEETROOT);
+            case "strider" -> held.is(Items.WARPED_FUNGUS);
             case "parrot", "chicken" -> held.is(Items.WHEAT_SEEDS) || held.is(Items.MELON_SEEDS);
             case "panda" -> held.is(Items.BAMBOO);
             case "rabbit" -> held.is(Items.CARROT) || held.is(Items.GOLDEN_CARROT) || held.is(Items.DANDELION);
@@ -333,13 +390,85 @@ public final class MorphInteractionManager {
                 payload.forward(), payload.strafe(), payload.yaw(), payload.jumping(), true));
     }
 
+    private static void onPlayerDisconnect(MinecraftServer server, ServerPlayer disconnecting) {
+        if (disconnecting == null) {
+            return;
+        }
+        UUID id = disconnecting.getUUID();
+        boolean leashChanged = false;
+
+        LeashTarget ownLeash = LEASHES.remove(id);
+        if (ownLeash != null) {
+            switch (ownLeash) {
+                case LeashTarget.TiedToFence fence -> {
+                    ServerLevel fenceLevel = server.getLevel(fence.dimension());
+                    if (fenceLevel != null) {
+                        Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
+                    }
+                }
+                case LeashTarget.HeldByPlayer held -> {
+                    ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
+                    if (holder != null && holder.level() instanceof ServerLevel holderLevel) {
+                        returnLead(holderLevel, holder);
+                        holder.sendOverlayMessage(Component.literal("Leash released — subject disconnected").withStyle(ChatFormatting.YELLOW));
+                    }
+                }
+            }
+            leashChanged = true;
+        }
+
+        Iterator<Map.Entry<UUID, LeashTarget>> it = LEASHES.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, LeashTarget> entry = it.next();
+            if (entry.getValue() instanceof LeashTarget.HeldByPlayer held && id.equals(held.holderPlayerId())) {
+                it.remove();
+                if (disconnecting.level() instanceof ServerLevel holderLevel) {
+                    returnLead(holderLevel, disconnecting);
+                }
+                ServerPlayer leashed = server.getPlayerList().getPlayer(entry.getKey());
+                if (leashed != null && leashed.level() instanceof ServerLevel leashedLevel) {
+                    leashedLevel.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                    leashed.sendOverlayMessage(Component.literal("Leash released — holder disconnected").withStyle(ChatFormatting.AQUA));
+                }
+                leashChanged = true;
+            }
+        }
+
+        if (disconnecting.getVehicle() instanceof ServerPlayer mount) {
+            boolean wasPrimaryRider = mount.getFirstPassenger() == disconnecting;
+            disconnecting.stopRiding();
+            if (wasPrimaryRider) {
+                ACTIVE_STEER_TICKS.remove(mount.getUUID());
+                ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
+            }
+        }
+
+        if (!disconnecting.getPassengers().isEmpty()) {
+            ACTIVE_STEER_TICKS.remove(id);
+            for (Entity passenger : List.copyOf(disconnecting.getPassengers())) {
+                passenger.stopRiding();
+            }
+        } else {
+            ACTIVE_STEER_TICKS.remove(id);
+        }
+
+        if (leashChanged) {
+            for (ServerLevel sl : server.getAllLevels()) {
+                broadcastLeashes(sl);
+            }
+        }
+    }
+
     private static void tickLeashes(MinecraftServer server) {
         if (!ACTIVE_STEER_TICKS.isEmpty()) {
             Iterator<Map.Entry<UUID, Long>> steerIt = ACTIVE_STEER_TICKS.entrySet().iterator();
             while (steerIt.hasNext()) {
                 Map.Entry<UUID, Long> entry = steerIt.next();
                 ServerPlayer mount = server.getPlayerList().getPlayer(entry.getKey());
-                if (mount == null || !mount.isAlive() || mount.getPassengers().isEmpty() || !hasEquippedSaddle(mount.getUUID())) {
+                if (mount == null || !mount.isAlive() || mount.isSpectator()
+                        || !(mount.getFirstPassenger() instanceof ServerPlayer rider)
+                        || !rider.isAlive() || rider.isSpectator()
+                        || !hasEquippedSaddle(mount.getUUID())) {
                     if (mount != null) {
                         ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
                     }
@@ -371,17 +500,21 @@ public final class MorphInteractionManager {
             Map.Entry<UUID, LeashTarget> entry = it.next();
             ServerPlayer leashed = server.getPlayerList().getPlayer(entry.getKey());
             LeashTarget target = entry.getValue();
-            if (leashed == null || MorphManager.activeMorphId(leashed.getUUID()) == null
+            if (leashed == null || !leashed.isAlive() || leashed.isSpectator()
+                    || MorphManager.activeMorphId(leashed.getUUID()) == null
                     || leashed.isVehicle() || leashed.isPassenger()) {
-                if (target.isFence()) {
-                    ServerLevel fenceLevel = server.getLevel(target.fenceDim());
-                    if (fenceLevel != null) {
-                        Block.popResource(fenceLevel, target.fencePos(), new ItemStack(Items.LEAD));
+                switch (target) {
+                    case LeashTarget.TiedToFence fence -> {
+                        ServerLevel fenceLevel = server.getLevel(fence.dimension());
+                        if (fenceLevel != null) {
+                            Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
+                        }
                     }
-                } else {
-                    ServerPlayer holder = server.getPlayerList().getPlayer(target.holderPlayerId());
-                    if (holder != null && holder.level() instanceof ServerLevel sl) {
-                        returnLead(sl, holder);
+                    case LeashTarget.HeldByPlayer held -> {
+                        ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
+                        if (holder != null && holder.level() instanceof ServerLevel sl) {
+                            returnLead(sl, holder);
+                        }
                     }
                 }
                 it.remove();
@@ -389,79 +522,67 @@ public final class MorphInteractionManager {
                 continue;
             }
             ServerLevel level = (ServerLevel) leashed.level();
-            Vec3 anchorPos;
-            ServerPlayer holder = null;
-            if (target.isFence()) {
-                if (!level.dimension().equals(target.fenceDim()) || !level.getBlockState(target.fencePos()).is(BlockTags.FENCES)) {
-                    ServerLevel fenceLevel = server.getLevel(target.fenceDim());
-                    if (fenceLevel != null) {
-                        Block.popResource(fenceLevel, target.fencePos(), new ItemStack(Items.LEAD));
+            switch (target) {
+                case LeashTarget.TiedToFence fence -> {
+                    if (!level.dimension().equals(fence.dimension())
+                            || !level.getBlockState(fence.fencePos()).is(BlockTags.FENCES)) {
+                        ServerLevel fenceLevel = server.getLevel(fence.dimension());
+                        if (fenceLevel != null) {
+                            Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
+                        }
+                        level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                        leashed.sendOverlayMessage(Component.literal("Leash released").withStyle(ChatFormatting.AQUA));
+                        it.remove();
+                        changed = true;
+                        continue;
                     }
-                    level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
-                    it.remove();
-                    changed = true;
-                    continue;
-                }
-                anchorPos = Vec3.atCenterOf(target.fencePos());
-            } else {
-                holder = server.getPlayerList().getPlayer(target.holderPlayerId());
-                if (holder == null || holder.level() != level) {
-                    if (holder != null && holder.level() instanceof ServerLevel sl) {
-                        returnLead(sl, holder);
+                    Vec3 anchorPos = Vec3.atCenterOf(fence.fencePos());
+                    double dist = anchorPos.distanceTo(leashed.position());
+                    if (dist > LeashTarget.FENCE_CLAMP_THRESHOLD) {
+                        Vec3 clamped = LeashTarget.clampToRadius(leashed.position(), anchorPos, LeashTarget.MAX_FENCE_RADIUS);
+                        leashed.teleportTo(clamped.x, clamped.y, clamped.z);
+                        leashed.setDeltaMovement(Vec3.ZERO);
+                        leashed.needsSync = true;
+                    } else if (dist > LeashTarget.ELASTIC_PULL_START) {
+                        Vec3 nextVel = LeashTarget.computeTetherVelocity(
+                                leashed.position(), anchorPos, leashed.getDeltaMovement(),
+                                leashed.onGround(), leashed.horizontalCollision
+                        );
+                        leashed.setDeltaMovement(nextVel);
+                        leashed.needsSync = true;
                     }
-                    it.remove();
-                    changed = true;
-                    continue;
                 }
-                anchorPos = holder.position();
-            }
-
-            boolean sneaking = leashed.isShiftKeyDown();
-            boolean prev = PREV_SNEAK.getOrDefault(leashed.getUUID(), false);
-            PREV_SNEAK.put(leashed.getUUID(), sneaking);
-            if (sneaking && !prev) {
-                long now = level.getGameTime();
-                long last = LAST_SNEAK_TAP.getOrDefault(leashed.getUUID(), -100L);
-                LAST_SNEAK_TAP.put(leashed.getUUID(), now);
-                if (now - last <= 12L) {
-                    it.remove();
-                    if (target.isFence()) {
-                        Block.popResource(level, target.fencePos(), new ItemStack(Items.LEAD));
-                    } else if (holder != null) {
+                case LeashTarget.HeldByPlayer held -> {
+                    ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
+                    if (holder == null || !holder.isAlive() || holder.isSpectator() || holder.level() != level) {
+                        if (holder != null && holder.level() instanceof ServerLevel sl) {
+                            returnLead(sl, holder);
+                        } else {
+                            Block.popResource(level, leashed.blockPosition(), new ItemStack(Items.LEAD));
+                        }
+                        level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                        leashed.sendOverlayMessage(Component.literal("Leash released — you have control again").withStyle(ChatFormatting.AQUA));
+                        it.remove();
+                        changed = true;
+                        continue;
+                    }
+                    Vec3 anchorPos = holder.position();
+                    double dist = anchorPos.distanceTo(leashed.position());
+                    if (dist > LeashTarget.MAX_HOLDER_SNAP_DISTANCE) {
+                        it.remove();
                         returnLead(level, holder);
+                        level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                        leashed.sendOverlayMessage(Component.literal("Leash snapped — you have control again").withStyle(ChatFormatting.AQUA));
+                        changed = true;
+                    } else if (dist > LeashTarget.ELASTIC_PULL_START) {
+                        Vec3 nextVel = LeashTarget.computeTetherVelocity(
+                                leashed.position(), anchorPos, leashed.getDeltaMovement(),
+                                leashed.onGround(), leashed.horizontalCollision
+                        );
+                        leashed.setDeltaMovement(nextVel);
+                        leashed.needsSync = true;
                     }
-                    level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
-                    leashed.sendOverlayMessage(Component.literal("Broke free from leash").withStyle(ChatFormatting.AQUA));
-                    changed = true;
-                    continue;
                 }
-            }
-
-            Vec3 delta = anchorPos.subtract(leashed.position());
-            double dist = delta.length();
-            if (dist > 13.0) {
-                it.remove();
-                if (target.isFence()) {
-                    Block.popResource(level, target.fencePos(), new ItemStack(Items.LEAD));
-                } else if (holder != null) {
-                    returnLead(level, holder);
-                }
-                level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
-                changed = true;
-            } else if (dist > 4.5) {
-                double strength = Math.min(0.42, (dist - 4.5) * 0.11);
-                Vec3 dir = delta.scale(1.0 / dist);
-                Vec3 cur = leashed.getDeltaMovement();
-                double vx = cur.x * 0.72 + dir.x * strength;
-                double vz = cur.z * 0.72 + dir.z * strength;
-                double vy = cur.y;
-                if (leashed.onGround() && (leashed.horizontalCollision || anchorPos.y - leashed.getY() > 0.65)) {
-                    vy = Math.max(vy, 0.42);
-                } else if (dir.y > 0.25) {
-                    vy = cur.y * 0.75 + dir.y * strength * 0.65;
-                }
-                leashed.setDeltaMovement(vx, vy, vz);
-                leashed.needsSync = true;
             }
         }
         if (changed) {
@@ -475,8 +596,8 @@ public final class MorphInteractionManager {
         BlockPos immutable = pos.immutable();
         List<UUID> heldByActor = new ArrayList<>();
         for (Map.Entry<UUID, LeashTarget> entry : LEASHES.entrySet()) {
-            LeashTarget lt = entry.getValue();
-            if (!lt.isFence() && actor.getUUID().equals(lt.holderPlayerId())) {
+            if (entry.getValue() instanceof LeashTarget.HeldByPlayer held
+                    && actor.getUUID().equals(held.holderPlayerId())) {
                 ServerPlayer leashed = level.getServer().getPlayerList().getPlayer(entry.getKey());
                 if (leashed != null && leashed.level() == level && leashed.distanceToSqr(Vec3.atCenterOf(immutable)) <= 169.0) {
                     heldByActor.add(entry.getKey());
@@ -485,10 +606,10 @@ public final class MorphInteractionManager {
         }
         if (!heldByActor.isEmpty()) {
             for (UUID leashedId : heldByActor) {
-                LEASHES.put(leashedId, new LeashTarget(null, level.dimension(), immutable));
+                LEASHES.put(leashedId, new LeashTarget.TiedToFence(level.dimension(), immutable));
                 ServerPlayer leashed = level.getServer().getPlayerList().getPlayer(leashedId);
                 if (leashed != null) {
-                    leashed.sendOverlayMessage(Component.literal("Tied to a fence — double-tap Shift to break free").withStyle(ChatFormatting.YELLOW));
+                    leashed.sendOverlayMessage(Component.literal("Tied to a fence").withStyle(ChatFormatting.YELLOW));
                 }
             }
             level.playSound(null, immutable, SoundEvents.LEAD_TIED, SoundSource.BLOCKS, 0.85f, 1.0f);
@@ -499,19 +620,32 @@ public final class MorphInteractionManager {
 
         List<UUID> tiedToFence = new ArrayList<>();
         for (Map.Entry<UUID, LeashTarget> entry : LEASHES.entrySet()) {
-            LeashTarget lt = entry.getValue();
-            if (lt.isFence() && level.dimension().equals(lt.fenceDim()) && immutable.equals(lt.fencePos())) {
+            if (entry.getValue() instanceof LeashTarget.TiedToFence fence
+                    && level.dimension().equals(fence.dimension())
+                    && immutable.equals(fence.fencePos())) {
                 tiedToFence.add(entry.getKey());
             }
         }
         if (!tiedToFence.isEmpty()) {
+            if (tiedToFence.contains(actor.getUUID())) {
+                actor.sendOverlayMessage(Component.literal("You cannot untie your own leash").withStyle(ChatFormatting.RED));
+                return InteractionResult.FAIL;
+            }
             boolean releaseCompletely = actor.isShiftKeyDown();
             for (UUID leashedId : tiedToFence) {
                 if (releaseCompletely) {
                     LEASHES.remove(leashedId);
                     returnLead(level, actor);
+                    ServerPlayer leashed = level.getServer().getPlayerList().getPlayer(leashedId);
+                    if (leashed != null) {
+                        leashed.sendOverlayMessage(Component.literal("Untied from fence").withStyle(ChatFormatting.AQUA));
+                    }
                 } else {
-                    LEASHES.put(leashedId, new LeashTarget(actor.getUUID(), null, null));
+                    LEASHES.put(leashedId, new LeashTarget.HeldByPlayer(actor.getUUID()));
+                    ServerPlayer leashed = level.getServer().getPlayerList().getPlayer(leashedId);
+                    if (leashed != null) {
+                        leashed.sendOverlayMessage(Component.literal("Leashed by " + actor.getName().getString()).withStyle(ChatFormatting.YELLOW));
+                    }
                 }
             }
             level.playSound(null, immutable, releaseCompletely ? SoundEvents.LEAD_BREAK : SoundEvents.LEAD_TIED, SoundSource.BLOCKS, 0.85f, 1.0f);
@@ -526,10 +660,16 @@ public final class MorphInteractionManager {
         boolean changed = false;
         Iterator<Map.Entry<UUID, LeashTarget>> it = LEASHES.entrySet().iterator();
         while (it.hasNext()) {
-            LeashTarget lt = it.next().getValue();
-            if (lt.isFence() && level.dimension().equals(lt.fenceDim()) && pos.equals(lt.fencePos())) {
+            Map.Entry<UUID, LeashTarget> entry = it.next();
+            if (entry.getValue() instanceof LeashTarget.TiedToFence fence
+                    && level.dimension().equals(fence.dimension())
+                    && pos.equals(fence.fencePos())) {
                 it.remove();
                 Block.popResource(level, pos, new ItemStack(Items.LEAD));
+                ServerPlayer leashed = level.getServer().getPlayerList().getPlayer(entry.getKey());
+                if (leashed != null) {
+                    leashed.sendOverlayMessage(Component.literal("Fence broken — leash released").withStyle(ChatFormatting.AQUA));
+                }
                 changed = true;
             }
         }
@@ -563,19 +703,23 @@ public final class MorphInteractionManager {
         }
         UUID id = player.getUUID();
         MILK_COOLDOWNS.remove(id);
-        LAST_SNEAK_TAP.remove(id);
-        PREV_SNEAK.remove(id);
+        BRUSH_COOLDOWNS.remove(id);
+        ACTIVE_STEER_TICKS.remove(id);
+        ServerPlayNetworking.send(player, MountSteerApplyPayload.INACTIVE);
         LeashTarget leashTarget = LEASHES.remove(id);
         if (leashTarget != null && player.level() instanceof ServerLevel sl) {
-            if (leashTarget.isFence()) {
-                ServerLevel fenceLevel = sl.getServer().getLevel(leashTarget.fenceDim());
-                if (fenceLevel != null) {
-                    Block.popResource(fenceLevel, leashTarget.fencePos(), new ItemStack(Items.LEAD));
+            switch (leashTarget) {
+                case LeashTarget.TiedToFence fence -> {
+                    ServerLevel fenceLevel = sl.getServer().getLevel(fence.dimension());
+                    if (fenceLevel != null) {
+                        Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
+                    }
                 }
-            } else {
-                ServerPlayer holder = sl.getServer().getPlayerList().getPlayer(leashTarget.holderPlayerId());
-                if (holder != null && holder.level() instanceof ServerLevel holderLevel) {
-                    returnLead(holderLevel, holder);
+                case LeashTarget.HeldByPlayer held -> {
+                    ServerPlayer holder = sl.getServer().getPlayerList().getPlayer(held.holderPlayerId());
+                    if (holder != null && holder.level() instanceof ServerLevel holderLevel) {
+                        returnLead(holderLevel, holder);
+                    }
                 }
             }
             broadcastLeashes(sl);
@@ -624,8 +768,7 @@ public final class MorphInteractionManager {
         EQUIPPED_BODY_ARMOR.clear();
         LEASHES.clear();
         MILK_COOLDOWNS.clear();
-        LAST_SNEAK_TAP.clear();
-        PREV_SNEAK.clear();
+        BRUSH_COOLDOWNS.clear();
         ACTIVE_STEER_TICKS.clear();
     }
 
@@ -661,6 +804,15 @@ public final class MorphInteractionManager {
         return LEASHES.containsKey(playerId);
     }
 
+    public static boolean isLeashedToFence(UUID playerId, ResourceKey<Level> dimension, BlockPos pos) {
+        if (playerId == null || dimension == null || pos == null) {
+            return false;
+        }
+        return LEASHES.get(playerId) instanceof LeashTarget.TiedToFence fence
+                && dimension.equals(fence.dimension())
+                && pos.equals(fence.fencePos());
+    }
+
     private static boolean tryToggleMobGear(
             ServerLevel level,
             ServerPlayer actor,
@@ -668,15 +820,13 @@ public final class MorphInteractionManager {
             String mob,
             ItemStack held
     ) {
-        UUID id = target.getUUID();
-        boolean equine = "horse".equals(mob) || "donkey".equals(mob) || "camel".equals(mob);
-        boolean horse = "horse".equals(mob);
-        boolean wolf = "wolf".equals(mob);
-        if (!equine && !wolf) {
+        MobInteractionProfile profile = MobInteractionProfile.forMobPath(mob);
+        if (!profile.canEquipSaddle() && profile.bodyArmorKind() == MobInteractionProfile.BodyArmorKind.NONE) {
             return false;
         }
+        UUID id = target.getUUID();
 
-        if (equine && held.is(Items.SADDLE) && !hasEquippedSaddle(id)) {
+        if (profile.canEquipSaddle() && held.is(Items.SADDLE) && !hasEquippedSaddle(id)) {
             ItemStack equipped = held.copyWithCount(1);
             if (!actor.isCreative()) {
                 held.shrink(1);
@@ -688,7 +838,8 @@ public final class MorphInteractionManager {
             return true;
         }
 
-        if (horse && isHorseArmor(held) && !hasEquippedBodyArmor(id)) {
+        if (profile.bodyArmorKind() == MobInteractionProfile.BodyArmorKind.HORSE_ARMOR
+                && isHorseArmor(held) && !hasEquippedBodyArmor(id)) {
             ItemStack equipped = held.copyWithCount(1);
             if (!actor.isCreative()) {
                 held.shrink(1);
@@ -700,7 +851,8 @@ public final class MorphInteractionManager {
             return true;
         }
 
-        if (wolf && held.is(Items.WOLF_ARMOR) && !hasEquippedBodyArmor(id)) {
+        if (profile.bodyArmorKind() == MobInteractionProfile.BodyArmorKind.WOLF_ARMOR
+                && held.is(Items.WOLF_ARMOR) && !hasEquippedBodyArmor(id)) {
             ItemStack equipped = held.copyWithCount(1);
             if (!actor.isCreative()) {
                 held.shrink(1);
@@ -713,7 +865,8 @@ public final class MorphInteractionManager {
         }
 
         boolean unequipAction = actor.isShiftKeyDown()
-                && (held.is(Items.SHEARS) || (held.isEmpty() && (horse || wolf) && actor != target));
+                && (held.is(Items.SHEARS) || (held.isEmpty() && actor != target
+                && (profile.bodyArmorKind() != MobInteractionProfile.BodyArmorKind.NONE || profile.saddleKind() == MobInteractionProfile.SaddleKind.STEERABLE)));
         if (unequipAction) {
             ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
             if (armor != null && !armor.isEmpty()) {
@@ -725,6 +878,13 @@ public final class MorphInteractionManager {
             }
             ItemStack saddle = EQUIPPED_SADDLES.remove(id);
             if (saddle != null && !saddle.isEmpty()) {
+                ACTIVE_STEER_TICKS.remove(id);
+                ServerPlayNetworking.send(target, MountSteerApplyPayload.INACTIVE);
+                if (!profile.canMountWithoutSaddle()) {
+                    for (Entity passenger : List.copyOf(target.getPassengers())) {
+                        passenger.stopRiding();
+                    }
+                }
                 syncShapeEquipment(target);
                 returnItem(level, actor, saddle);
                 level.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
@@ -744,7 +904,7 @@ public final class MorphInteractionManager {
                 || stack.is(Items.NETHERITE_HORSE_ARMOR);
     }
 
-    private static void syncShapeEquipment(ServerPlayer player) {
+    static void syncShapeEquipment(ServerPlayer player) {
         LivingEntity shape = PlayerShape.getCurrentShape(player);
         if (shape == null) {
             return;
@@ -753,6 +913,10 @@ public final class MorphInteractionManager {
         ItemStack armor = EQUIPPED_BODY_ARMOR.getOrDefault(player.getUUID(), ItemStack.EMPTY);
         shape.setItemSlot(EquipmentSlot.SADDLE, saddle.isEmpty() ? ItemStack.EMPTY : saddle.copy());
         shape.setItemSlot(EquipmentSlot.BODY, armor.isEmpty() ? ItemStack.EMPTY : armor.copy());
+        if (shape instanceof AbstractChestedHorse chested) {
+            SimpleContainer bag = SADDLEBAGS.get(player.getUUID());
+            chested.setChest(bag != null && !bag.isEmpty());
+        }
         MorphManager.updateShapeInternal(player, shape);
     }
 
@@ -774,27 +938,37 @@ public final class MorphInteractionManager {
         bag.clearContent();
     }
 
-    private static void broadcastLeashes(ServerLevel level) {
+    private static LeashSyncPayload buildLeashesPayload(ServerLevel level) {
         List<LeashSyncPayload.LeashLink> links = new ArrayList<>();
         for (Map.Entry<UUID, LeashTarget> entry : LEASHES.entrySet()) {
             ServerPlayer leashed = level.getServer().getPlayerList().getPlayer(entry.getKey());
             if (leashed == null || leashed.level() != level) {
                 continue;
             }
-            LeashTarget target = entry.getValue();
-            if (target.isFence()) {
-                if (level.dimension().equals(target.fenceDim())) {
-                    Vec3 c = Vec3.atCenterOf(target.fencePos());
-                    links.add(new LeashSyncPayload.LeashLink(leashed.getId(), -1, true, c.x, c.y, c.z));
+            switch (entry.getValue()) {
+                case LeashTarget.TiedToFence fence -> {
+                    if (level.dimension().equals(fence.dimension())) {
+                        Vec3 c = Vec3.atCenterOf(fence.fencePos());
+                        links.add(new LeashSyncPayload.LeashLink(leashed.getId(), -1, true, c.x, c.y, c.z));
+                    }
                 }
-            } else {
-                ServerPlayer holder = level.getServer().getPlayerList().getPlayer(target.holderPlayerId());
-                if (holder != null && holder.level() == level) {
-                    links.add(new LeashSyncPayload.LeashLink(leashed.getId(), holder.getId(), false, 0.0, 0.0, 0.0));
+                case LeashTarget.HeldByPlayer held -> {
+                    ServerPlayer holder = level.getServer().getPlayerList().getPlayer(held.holderPlayerId());
+                    if (holder != null && holder.level() == level) {
+                        links.add(new LeashSyncPayload.LeashLink(leashed.getId(), holder.getId(), false, 0.0, 0.0, 0.0));
+                    }
                 }
             }
         }
-        LeashSyncPayload payload = new LeashSyncPayload(links);
+        return new LeashSyncPayload(links);
+    }
+
+    private static void sendLeashesToPlayer(ServerLevel level, ServerPlayer viewer) {
+        ServerPlayNetworking.send(viewer, buildLeashesPayload(level));
+    }
+
+    private static void broadcastLeashes(ServerLevel level) {
+        LeashSyncPayload payload = buildLeashesPayload(level);
         for (ServerPlayer viewer : level.players()) {
             ServerPlayNetworking.send(viewer, payload);
         }

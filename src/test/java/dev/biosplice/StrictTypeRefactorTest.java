@@ -15,6 +15,8 @@ import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.CopperOxidation;
+import dev.biosplice.morph.LeashTarget;
+import dev.biosplice.morph.MobInteractionProfile;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.RigAnatomy;
@@ -43,10 +45,15 @@ import dev.biosplice.type.YawDegrees;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.WeatheringCopper;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -671,6 +678,121 @@ class StrictTypeRefactorTest {
         assertFalse(MorphPhase.MORPHED.isActivelyMorphing());
         assertFalse(MorphPhase.REVERTING.isActivelyMorphing());
         assertFalse(MorphPhase.FAILED.isActivelyMorphing());
+    }
+
+    @Test
+    void mobInteractionProfileAndLeashTargetEnforceVanillaInteractionInvariants() {
+        MobInteractionProfile horse = MobInteractionProfile.forMobPath("horse");
+        assertTrue(horse.leashable());
+        assertTrue(horse.canEquipSaddle());
+        assertTrue(horse.isRideable());
+        assertTrue(horse.canMountWithoutSaddle());
+        assertEquals(1, horse.maxRiders());
+        assertFalse(horse.hasSaddlebag());
+        assertEquals(MobInteractionProfile.BodyArmorKind.HORSE_ARMOR, horse.bodyArmorKind());
+
+        MobInteractionProfile camel = MobInteractionProfile.forMobPath("camel");
+        assertEquals(2, camel.maxRiders());
+        assertTrue(camel.hasSaddlebag());
+        assertTrue(camel.canMountWithoutSaddle());
+
+        MobInteractionProfile mule = MobInteractionProfile.forMobPath("mule");
+        assertTrue(mule.hasSaddlebag());
+        assertTrue(mule.canEquipSaddle());
+
+        MobInteractionProfile pig = MobInteractionProfile.forMobPath("pig");
+        assertTrue(pig.leashable());
+        assertTrue(pig.canEquipSaddle());
+        assertTrue(pig.isRideable());
+        assertFalse(pig.canMountWithoutSaddle());
+
+        MobInteractionProfile wolf = MobInteractionProfile.forMobPath("wolf");
+        assertTrue(wolf.leashable());
+        assertFalse(wolf.isRideable());
+        assertEquals(MobInteractionProfile.BodyArmorKind.WOLF_ARMOR, wolf.bodyArmorKind());
+
+        assertFalse(MobInteractionProfile.forMobPath("human").leashable());
+        assertFalse(MobInteractionProfile.forMobPath("ender_dragon").leashable());
+        assertFalse(MobInteractionProfile.forMobPath("warden").leashable());
+        assertFalse(MobInteractionProfile.forMobPath("villager").leashable());
+        assertFalse(MobInteractionProfile.forMobPath(null).leashable());
+        assertTrue(MobInteractionProfile.forMobPath("cow").leashable());
+
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
+        assertThrows(NullPointerException.class, () -> new LeashTarget.HeldByPlayer(null));
+        assertThrows(NullPointerException.class, () -> new LeashTarget.TiedToFence(null, BlockPos.ZERO));
+        assertThrows(NullPointerException.class, () -> new LeashTarget.TiedToFence(overworld, null));
+
+        BlockPos.MutableBlockPos fenceMutable = new BlockPos.MutableBlockPos(4, 65, -8);
+        LeashTarget.TiedToFence fenceTarget = new LeashTarget.TiedToFence(overworld, fenceMutable);
+        fenceMutable.set(100, 100, 100);
+        assertEquals(new BlockPos(4, 65, -8), fenceTarget.fencePos());
+
+        Vec3 anchor = new Vec3(0.0, 64.0, 0.0);
+        Vec3 closePos = new Vec3(2.0, 64.0, 0.0);
+        Vec3 movingOut = new Vec3(0.5, 0.0, 0.0);
+        assertEquals(movingOut, LeashTarget.computeTetherVelocity(closePos, anchor, movingOut, true, false));
+
+        Vec3 farPos = new Vec3(4.8, 64.0, 0.0);
+        Vec3 pulled = LeashTarget.computeTetherVelocity(farPos, anchor, movingOut, true, false);
+        assertTrue(pulled.x < 0.0);
+
+        Vec3 beyondFence = new Vec3(10.0, 64.0, 0.0);
+        Vec3 clamped = LeashTarget.clampToRadius(beyondFence, anchor, LeashTarget.MAX_FENCE_RADIUS);
+        assertEquals(LeashTarget.MAX_FENCE_RADIUS, clamped.distanceTo(anchor), 1e-6);
+        assertEquals(closePos, LeashTarget.clampToRadius(closePos, anchor, LeashTarget.MAX_FENCE_RADIUS));
+    }
+
+    @Test
+    void phobiaRuleAndSpeciesTraitsEnforceVanillaMagneticRepulsion() {
+        dev.biosplice.morph.PhobiaRule creeperPhobia = dev.biosplice.morph.MorphSpeciesTraits.forSpecies("creeper").phobia();
+        assertTrue(creeperPhobia.isActive());
+        assertTrue(creeperPhobia.fears("cat"));
+        assertTrue(creeperPhobia.fears("ocelot"));
+        assertFalse(creeperPhobia.fears("wolf"));
+
+        dev.biosplice.morph.PhobiaRule spiderPhobia = dev.biosplice.morph.MorphSpeciesTraits.forSpecies("spider").phobia();
+        assertTrue(spiderPhobia.fears("armadillo"));
+        assertTrue(dev.biosplice.morph.MorphSpeciesTraits.forSpecies("cave_spider").phobia().fears("armadillo"));
+
+        for (String skeletal : List.of("skeleton", "stray", "bogged", "wither_skeleton")) {
+            dev.biosplice.morph.PhobiaRule rule = dev.biosplice.morph.MorphSpeciesTraits.forSpecies(skeletal).phobia();
+            assertTrue(rule.isActive());
+            assertTrue(rule.fears("wolf"));
+        }
+
+        assertFalse(dev.biosplice.morph.MorphSpeciesTraits.forSpecies("cow").phobia().isActive());
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.morph.PhobiaRule(Set.of("cat"), -1.0, 0.4));
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.morph.PhobiaRule(Set.of("cat"), 6.0, Double.NaN));
+
+        Vec3 subjectPos = new Vec3(2.0, 64.0, 0.0);
+        Vec3 threatOrigin = new Vec3(0.0, 64.0, 0.0);
+        Vec3 walkingToward = new Vec3(-0.25, -0.08, 0.0);
+        Vec3 repelled = dev.biosplice.morph.PhobiaRule.computeMagneticRepulsion(
+                walkingToward, subjectPos, List.of(threatOrigin), creeperPhobia
+        );
+        assertTrue(repelled.x > 0.0);
+        assertEquals(walkingToward.y, repelled.y, 1e-9);
+
+        Vec3 closerPos = new Vec3(0.8, 64.0, 0.0);
+        Vec3 repelledCloser = dev.biosplice.morph.PhobiaRule.computeMagneticRepulsion(
+                Vec3.ZERO, closerPos, List.of(threatOrigin), creeperPhobia
+        );
+        Vec3 repelledFurther = dev.biosplice.morph.PhobiaRule.computeMagneticRepulsion(
+                Vec3.ZERO, new Vec3(5.0, 64.0, 0.0), List.of(threatOrigin), creeperPhobia
+        );
+        assertTrue(repelledCloser.x > repelledFurther.x);
+        assertTrue(Math.hypot(repelledCloser.x, repelledCloser.z) <= creeperPhobia.maxPushSpeed() + 1e-9);
+
+        Vec3 outOfRange = new Vec3(8.0, 64.0, 0.0);
+        assertEquals(walkingToward, dev.biosplice.morph.PhobiaRule.computeMagneticRepulsion(
+                walkingToward, outOfRange, List.of(threatOrigin), creeperPhobia
+        ));
+
+        Vec3 undergroundThreat = new Vec3(0.0, 50.0, 0.0);
+        assertEquals(walkingToward, dev.biosplice.morph.PhobiaRule.computeMagneticRepulsion(
+                walkingToward, subjectPos, List.of(undergroundThreat), creeperPhobia
+        ));
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

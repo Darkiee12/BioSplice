@@ -126,6 +126,7 @@ final class MorphShapeApplier {
                     : session.targetDna.variant();
             MobCompatRegistry.applyToEntity(level, living, variant, session.targetDna.extraData());
             MorphManager.updateShapeInternal(player, living);
+            MorphInteractionManager.syncShapeEquipment(player);
             BioSpliceMod.LOGGER.info("BioSplice transformed {} into {} (baby={}, {}% purity)",
                     player.getName().getString(), session.targetDna.mobId(), asBaby, session.purity.value());
         }

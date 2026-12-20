@@ -25,7 +25,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -111,6 +113,39 @@ public final class MorphEcologyHandler {
                     && Blocks.SNOW.defaultBlockState().canSurvive(level, feet)) {
                 level.setBlockAndUpdate(feet, Blocks.SNOW.defaultBlockState());
             }
+        }
+        tickPhobiaRepulsion(level, player, profile.phobia());
+    }
+
+    private static void tickPhobiaRepulsion(ServerLevel level, ServerPlayer player, PhobiaRule rule) {
+        if (!rule.isActive() || player.isCreative() || player.isSpectator() || player.isPassenger()) {
+            return;
+        }
+        if (MorphManager.isSubjectActive(player.getUUID())) {
+            return;
+        }
+        AABB scan = player.getBoundingBox().inflate(rule.keepDistance());
+        List<Vec3> threats = new ArrayList<>();
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
+            String mobPath = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
+            if (rule.fears(mobPath)) {
+                threats.add(mob.position());
+            }
+        }
+        for (ServerPlayer other : level.getEntitiesOfClass(ServerPlayer.class, scan, p -> p != player && p.isAlive() && !p.isSpectator())) {
+            Identifier otherMorph = MorphManager.activeMorphId(other.getUUID());
+            if (otherMorph != null && rule.fears(otherMorph.getPath())) {
+                threats.add(other.position());
+            }
+        }
+        if (threats.isEmpty()) {
+            return;
+        }
+        Vec3 cur = player.getDeltaMovement();
+        Vec3 next = PhobiaRule.computeMagneticRepulsion(cur, player.position(), threats, rule);
+        if (next != cur) {
+            player.setDeltaMovement(next);
+            player.needsSync = true;
         }
     }
 

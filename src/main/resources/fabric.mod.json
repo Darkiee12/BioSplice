@@ -25,6 +25,7 @@
     ]
   },
   "mixins": [
+    "biosplice.mixins.json",
     {
       "config": "biosplice.client.mixins.json",
       "environment": "client"

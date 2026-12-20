@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "dev.biosplice.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "EntityPassengerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

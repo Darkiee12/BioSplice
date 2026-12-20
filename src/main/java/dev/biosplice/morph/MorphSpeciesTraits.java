@@ -51,15 +51,28 @@ public final class MorphSpeciesTraits {
             Set<String> ignoredBy,
             Set<String> huntedBy,
             Set<Talent> talents,
-            Set<Weakness> weaknesses
+            Set<Weakness> weaknesses,
+            PhobiaRule phobia
     ) {
+        public SpeciesProfile(
+                Habitat habitat,
+                Set<String> repels,
+                Set<String> ignoredBy,
+                Set<String> huntedBy,
+                Set<Talent> talents,
+                Set<Weakness> weaknesses
+        ) {
+            this(habitat, repels, ignoredBy, huntedBy, talents, weaknesses, PhobiaRule.NONE);
+        }
+
         public static final SpeciesProfile EMPTY = new SpeciesProfile(
                 Habitat.TERRESTRIAL,
                 Set.of(),
                 Set.of(),
                 Set.of(),
                 Set.of(),
-                Set.of()
+                Set.of(),
+                PhobiaRule.NONE
         );
 
         public boolean hasTalent(Talent talent) {
@@ -134,13 +147,29 @@ public final class MorphSpeciesTraits {
                 Set.of()
         ));
 
+        PhobiaRule felinePhobia = new PhobiaRule(Set.of("cat", "ocelot"), 6.0, 0.42);
+        PhobiaRule phantomFelinePhobia = new PhobiaRule(Set.of("cat", "ocelot"), 8.0, 0.42);
+        PhobiaRule armadilloPhobia = new PhobiaRule(Set.of("armadillo"), 6.0, 0.42);
+        PhobiaRule wolfPhobia = new PhobiaRule(Set.of("wolf"), 6.0, 0.42);
+
+        map.put("creeper", new SpeciesProfile(
+                Habitat.TERRESTRIAL,
+                Set.of(),
+                Set.of("creeper"),
+                Set.of(),
+                Set.of(),
+                Set.of(),
+                felinePhobia
+        ));
+
         SpeciesProfile arachnid = new SpeciesProfile(
                 Habitat.CAVE,
                 Set.of(),
                 Set.of("spider", "cave_spider"),
                 Set.of(),
                 Set.of(Talent.WALL_CLIMB, Talent.COBWEB_IMMUNE),
-                Set.of(Weakness.ARMADILLO_FEAR)
+                Set.of(Weakness.ARMADILLO_FEAR),
+                armadilloPhobia
         );
         map.put("spider", arachnid);
         map.put("cave_spider", arachnid);
@@ -236,10 +265,27 @@ public final class MorphSpeciesTraits {
                 Set.of(),
                 Set.of(Weakness.SUNBURN)
         );
+        SpeciesProfile skeletalUndead = new SpeciesProfile(
+                Habitat.CAVE,
+                Set.of(),
+                UNDEAD_FACTION,
+                Set.of(),
+                Set.of(),
+                Set.of(Weakness.SUNBURN),
+                wolfPhobia
+        );
         map.put("zombie", sunburnUndead);
-        map.put("skeleton", sunburnUndead);
-        map.put("bogged", sunburnUndead);
-        map.put("phantom", sunburnUndead);
+        map.put("skeleton", skeletalUndead);
+        map.put("bogged", skeletalUndead);
+        map.put("phantom", new SpeciesProfile(
+                Habitat.AERIAL,
+                Set.of(),
+                UNDEAD_FACTION,
+                Set.of(),
+                Set.of(),
+                Set.of(Weakness.SUNBURN),
+                phantomFelinePhobia
+        ));
 
         map.put("drowned", new SpeciesProfile(
                 Habitat.AQUATIC,
@@ -256,7 +302,8 @@ public final class MorphSpeciesTraits {
                 UNDEAD_FACTION,
                 Set.of(),
                 Set.of(Talent.FREEZE_IMMUNE),
-                Set.of(Weakness.SUNBURN)
+                Set.of(Weakness.SUNBURN),
+                wolfPhobia
         ));
 
         map.put("husk", new SpeciesProfile(
@@ -274,7 +321,8 @@ public final class MorphSpeciesTraits {
                 UNDEAD_FACTION,
                 Set.of(),
                 Set.of(Talent.FIRE_IMMUNE),
-                Set.of()
+                Set.of(),
+                wolfPhobia
         ));
 
         map.put("chicken", new SpeciesProfile(
@@ -362,6 +410,7 @@ public final class MorphSpeciesTraits {
         );
         map.put("horse", mount);
         map.put("donkey", mount);
+        map.put("mule", mount);
         map.put("camel", mount);
 
         return map;
