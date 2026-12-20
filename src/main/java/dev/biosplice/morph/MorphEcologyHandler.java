@@ -206,6 +206,12 @@ public final class MorphEcologyHandler {
         if (profile.hasTalent(MorphSpeciesTraits.Talent.HEAVY_ARMOR)) {
             player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 25, 0, false, false, false));
         }
+        if (profile.hasTalent(MorphSpeciesTraits.Talent.PASSIVE_REGEN)
+                && gameTime % 10 == 0
+                && player.getHealth() < player.getMaxHealth()) {
+            player.heal(1.0f);
+            BioSpliceParticles.send(level, ParticleTypes.GLOW, player.getX(), player.getY() + player.getBbHeight() * 0.6, player.getZ(), 2, 0.25, 0.25, 0.25, 0.01);
+        }
         if (profile.hasTalent(MorphSpeciesTraits.Talent.CAVE_NIGHT_VISION)) {
             int light = level.getMaxLocalRawBrightness(player.blockPosition());
             if (light <= 7) {

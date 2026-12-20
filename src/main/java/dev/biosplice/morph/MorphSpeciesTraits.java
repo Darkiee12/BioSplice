@@ -30,7 +30,8 @@ public final class MorphSpeciesTraits {
         WATER_BREATHING,
         SWIM_GRACE,
         CAVE_NIGHT_VISION,
-        HEAVY_ARMOR
+        HEAVY_ARMOR,
+        PASSIVE_REGEN
     }
 
     public enum Weakness {
@@ -343,7 +344,14 @@ public final class MorphSpeciesTraits {
                 Set.of()
         );
         map.put("parrot", aerial);
-        map.put("allay", aerial);
+        map.put("allay", new SpeciesProfile(
+                Habitat.AERIAL,
+                Set.of(),
+                Set.of(),
+                Set.of(),
+                Set.of(Talent.SLOW_FALL, Talent.PASSIVE_REGEN),
+                Set.of()
+        ));
         map.put("vex", aerial);
 
         map.put("bat", new SpeciesProfile(

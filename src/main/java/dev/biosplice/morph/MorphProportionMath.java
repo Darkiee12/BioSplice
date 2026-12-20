@@ -414,7 +414,11 @@ public final class MorphProportionMath {
     }
 
     public static float effectiveLimbSwapProgress(float limbsProgress, float torsoProgress, boolean quadrupedTarget) {
-        return quadrupedTarget ? Math.min(limbsProgress, torsoProgress) : limbsProgress;
+        return Math.min(limbsProgress, torsoProgress);
+    }
+
+    public static float limbGeometryProgress(float limbsProgress, float torsoProgress, boolean hasSwappableTorso) {
+        return hasSwappableTorso ? Math.min(limbsProgress, torsoProgress) : limbsProgress;
     }
 
     public static float spineTiltProgress(float limbsProgress, float torsoProgress) {
@@ -435,7 +439,7 @@ public final class MorphProportionMath {
     }
 
     public static float limbAbsorbCuffRetract(float limbsProgress) {
-        return 1.0f - smoothRange(limbsProgress, 0.86f, 0.99f);
+        return 1.0f - smoothRange(limbsProgress, 0.68f, 0.92f);
     }
 
     public static float limbBudVisibleFrac(float limbsProgress) {

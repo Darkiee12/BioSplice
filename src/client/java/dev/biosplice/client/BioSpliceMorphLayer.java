@@ -177,6 +177,14 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
             float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
+            float armNormScale = Math.max(0.35f, Math.min(1.65f, (Math.abs(pm.rightArm.xScale) + Math.abs(pm.rightArm.zScale)) * 0.5f));
+            float legNormScale = Math.max(0.35f, Math.min(1.65f, (Math.abs(pm.rightLeg.xScale) + Math.abs(pm.rightLeg.zScale)) * 0.5f));
+            float torsoNormP = ClientMorphState.torsoProgress();
+            float armInwardBlend = 1.0f - Math.max(0.0f, 1.0f - Math.min(1.0f, armNormScale)) * 0.45f * torsoNormP;
+            leftWristPos[0] *= armInwardBlend;
+            rightWristPos[0] *= armInwardBlend;
+            float wristCuffHalf = Math.max(0.065f, Math.min(0.28f, 0.165f * armNormScale));
+            float ankleCuffHalf = Math.max(0.060f, Math.min(0.24f, 0.128f * legNormScale));
             float headPartScale = Math.max(0.45f, Math.min(1.35f, (Math.abs(pm.head.xScale) + Math.abs(pm.head.yScale) + Math.abs(pm.head.zScale)) / 3.0f));
 
             poseStack.pushPose();
@@ -283,12 +291,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     List<float[]> activeTargets = new ArrayList<>();
                     float wristVertical = (!curQuadruped || spineP < 0.45f) ? 1.0f : 0.0f;
                     if (wristP > 0.05f) {
-                        activeTargets.add(new float[]{rightWristPos[0], rightWristPos[1], rightWristPos[2], wristP, wristVertical});
-                        activeTargets.add(new float[]{leftWristPos[0], leftWristPos[1], leftWristPos[2], wristP, wristVertical});
+                        activeTargets.add(new float[]{rightWristPos[0], rightWristPos[1], rightWristPos[2], wristP, wristVertical, wristCuffHalf});
+                        activeTargets.add(new float[]{leftWristPos[0], leftWristPos[1], leftWristPos[2], wristP, wristVertical, wristCuffHalf});
                     }
                     if (ankleP > 0.05f) {
-                        activeTargets.add(new float[]{rightAnklePos[0], rightAnklePos[1], rightAnklePos[2], ankleP, 0.0f});
-                        activeTargets.add(new float[]{leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleP, 0.0f});
+                        activeTargets.add(new float[]{rightAnklePos[0], rightAnklePos[1], rightAnklePos[2], ankleP, 0.0f, ankleCuffHalf});
+                        activeTargets.add(new float[]{leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleP, 0.0f, ankleCuffHalf});
                     }
                     float armP = Math.max(wristP, ankleP);
                     renderConnectedArms(mc, subjectPlayer, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && pulsesEnabled, pulsePos, 0.9375f, liquidPalette, ticks / 20, rig, pose, vc);
@@ -844,7 +852,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         tx, ty, tz,
                         tubeSlide, pinDepth, boxDims.halfX(), boxDims.halfY(), -1.0f, primaryFluid,
                         injecting && limbP > 0.65f, pulsePos, liquidPalette, pulseCycle + bestIdx,
-                        inwardX, isHorizontalLimb);
+                        inwardX, isHorizontalLimb, resolvedRig.retracting());
             }
         }
     }

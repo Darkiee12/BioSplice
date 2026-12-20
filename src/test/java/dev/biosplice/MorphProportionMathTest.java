@@ -64,7 +64,10 @@ class MorphProportionMathTest {
         assertFalse(MorphProportionMath.shouldHidePlayerRegion(0.99f, false));
         assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, true), 1e-4f);
         assertEquals(0.80f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.80f, true), 1e-4f);
-        assertEquals(1.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, false), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, false), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(1.0f, 0.0f, true), 1e-4f);
+        assertEquals(0.65f, MorphProportionMath.limbGeometryProgress(1.0f, 0.65f, true), 1e-4f);
+        assertEquals(0.50f, MorphProportionMath.limbGeometryProgress(0.50f, 0.80f, false), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.swapFactor(1.0f), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.lerpScale(0.5f, 0.0f), 1e-4f);
         assertEquals(0.5f, MorphProportionMath.lerpScale(0.5f, 1.0f), 1e-4f);
@@ -99,9 +102,9 @@ class MorphProportionMathTest {
         assertTrue(MorphProportionMath.limbAbsorbVisibleFrac(0.48f) > 0.45f && MorphProportionMath.limbAbsorbVisibleFrac(0.48f) < 0.55f);
         assertEquals(0.0f, MorphProportionMath.limbAbsorbVisibleFrac(0.88f), 1e-4f);
 
-        assertEquals(1.0f, MorphProportionMath.limbAbsorbCuffRetract(0.85f), 1e-4f);
-        assertTrue(MorphProportionMath.limbAbsorbCuffRetract(0.92f) > 0.1f && MorphProportionMath.limbAbsorbCuffRetract(0.92f) < 0.9f);
-        assertEquals(0.0f, MorphProportionMath.limbAbsorbCuffRetract(1.0f), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.limbAbsorbCuffRetract(0.60f), 1e-4f);
+        assertTrue(MorphProportionMath.limbAbsorbCuffRetract(0.80f) > 0.1f && MorphProportionMath.limbAbsorbCuffRetract(0.80f) < 0.9f);
+        assertEquals(0.0f, MorphProportionMath.limbAbsorbCuffRetract(0.95f), 1e-4f);
 
         assertEquals(0.0f, MorphProportionMath.limbBudVisibleFrac(0.05f), 1e-4f);
         assertTrue(MorphProportionMath.limbBudVisibleFrac(0.49f) > 0.45f && MorphProportionMath.limbBudVisibleFrac(0.49f) < 0.55f);

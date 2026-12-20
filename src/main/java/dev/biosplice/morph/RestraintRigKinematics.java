@@ -9,6 +9,25 @@ public final class RestraintRigKinematics {
         TORSO_CLAMP
     }
 
+    public enum InjectorMotion {
+        IDLE,
+        EXTENDING,
+        STRIKING,
+        INJECTING,
+        YANKING_OUT,
+        RETRACTING
+    }
+
+    public record InjectorStrikePose(
+            InjectorMotion motion,
+            float rearBack,
+            float lunge,
+            float pinExpose,
+            float recoil
+    ) {
+        public static final InjectorStrikePose IDLE = new InjectorStrikePose(InjectorMotion.IDLE, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
     public record ArmRigState(
             float preScanProgress,
             float scanYNormalized,
@@ -16,9 +35,22 @@ public final class RestraintRigKinematics {
             float boxExtend,
             float boxLatch,
             float tubeSlide,
-            float pinDepth
+            float pinDepth,
+            boolean retracting
     ) {
-        public static final ArmRigState IDLE = new ArmRigState(0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, 0.0f);
+        public static final ArmRigState IDLE = new ArmRigState(0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, 0.0f, false);
+
+        public ArmRigState(
+                float preScanProgress,
+                float scanYNormalized,
+                boolean stripClothes,
+                float boxExtend,
+                float boxLatch,
+                float tubeSlide,
+                float pinDepth
+        ) {
+            this(preScanProgress, scanYNormalized, stripClothes, boxExtend, boxLatch, tubeSlide, pinDepth, false);
+        }
     }
 
     public record BoxDimensions(float halfX, float halfY, float halfZ) {}
@@ -35,12 +67,12 @@ public final class RestraintRigKinematics {
         }
         if (phase == MorphPhase.STABILIZING) {
             float s = clamp01(stabilizeProgress);
-            float pin = 1.0f - range01(s, 0.00f, 0.24f);
-            float tube = 1.0f - easeInOut(range01(s, 0.24f, 0.50f));
-            float latch = 1.0f - range01(s, 0.50f, 0.62f);
-            float box = 1.0f - easeInOut(range01(s, 0.56f, 0.86f));
-            boolean strip = s < 0.88f;
-            return new ArmRigState(0.0f, 0.0f, strip, box, latch, tube, pin);
+            float pin = 1.0f - range01(s, 0.00f, 0.28f);
+            float tube = 1.0f - easeInOut(range01(s, 0.28f, 0.54f));
+            float latch = 1.0f - range01(s, 0.54f, 0.66f);
+            float box = 1.0f - easeInOut(range01(s, 0.60f, 0.88f));
+            boolean strip = s < 0.90f;
+            return new ArmRigState(0.0f, 0.0f, strip, box, latch, tube, pin, true);
         }
         return new ArmRigState(0.0f, 0.0f, true, 1.0f, 1.0f, 1.0f, 1.0f);
     }
@@ -58,11 +90,11 @@ public final class RestraintRigKinematics {
             float retractStart = Math.max(0.0f, totalTicks - retractWindow);
             if (stageTicks >= retractStart) {
                 float s = clamp01((stageTicks - retractStart) / retractWindow);
-                float pin = 1.0f - range01(s, 0.00f, 0.28f);
-                float tube = 1.0f - easeInOut(range01(s, 0.28f, 0.56f));
-                float latch = 1.0f - range01(s, 0.56f, 0.68f);
-                float box = 1.0f - easeInOut(range01(s, 0.60f, 0.96f));
-                return new ArmRigState(0.0f, 0.0f, s < 0.92f, box, latch, tube, pin);
+                float pin = 1.0f - range01(s, 0.00f, 0.30f);
+                float tube = 1.0f - easeInOut(range01(s, 0.30f, 0.58f));
+                float latch = 1.0f - range01(s, 0.58f, 0.70f);
+                float box = 1.0f - easeInOut(range01(s, 0.62f, 0.96f));
+                return new ArmRigState(0.0f, 0.0f, s < 0.92f, box, latch, tube, pin, true);
             }
         }
         return new ArmRigState(0.0f, 0.0f, true, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -114,13 +146,63 @@ public final class RestraintRigKinematics {
     }
 
     private static ArmRigState evaluateLockFraction(float lockFrac) {
-        float preScan = range01(lockFrac, 0.00f, 0.42f);
+        float preScan = range01(lockFrac, 0.00f, 0.40f);
         boolean strip = lockFrac >= 0.14f;
-        float boxExtend = easeOutCubic(range01(lockFrac, 0.34f, 0.72f));
-        float boxLatch = range01(lockFrac, 0.66f, 0.78f);
-        float tubeSlide = easeInOut(range01(lockFrac, 0.74f, 0.90f));
-        float pinDepth = range01(lockFrac, 0.88f, 1.00f);
-        return new ArmRigState(preScan, preScan, strip, boxExtend, boxLatch, tubeSlide, pinDepth);
+        float boxExtend = easeOutCubic(range01(lockFrac, 0.32f, 0.68f));
+        float boxLatch = range01(lockFrac, 0.62f, 0.74f);
+        float tubeSlide = easeInOut(range01(lockFrac, 0.68f, 0.84f));
+        float pinDepth = range01(lockFrac, 0.82f, 1.00f);
+        return new ArmRigState(preScan, preScan, strip, boxExtend, boxLatch, tubeSlide, pinDepth, false);
+    }
+
+    public static InjectorStrikePose computeStrikePose(float tubeSlide, float pinDepth, boolean retracting) {
+        float slide = clamp01(tubeSlide);
+        float pin = clamp01(pinDepth);
+        if (retracting) {
+            if (pin > 0.001f) {
+                float pull = 1.0f - pin;
+                if (pull < 0.30f) {
+                    float tension = range01(pull, 0.0f, 0.30f);
+                    return new InjectorStrikePose(InjectorMotion.YANKING_OUT, 0.0f, 1.0f, 1.0f, tension * 0.35f);
+                }
+                float yank = easeOutCubic(range01(pull, 0.30f, 1.0f));
+                float kick = (float) Math.sin(yank * Math.PI);
+                return new InjectorStrikePose(
+                        InjectorMotion.YANKING_OUT,
+                        kick * 0.35f,
+                        1.0f - yank,
+                        Math.max(0.0f, 1.0f - yank * 1.15f),
+                        kick * 0.95f
+                );
+            }
+            if (slide > 0.01f) {
+                float tailRecoil = range01(slide, 0.80f, 1.0f) * 0.20f;
+                return new InjectorStrikePose(InjectorMotion.RETRACTING, 0.0f, 0.0f, 0.0f, tailRecoil);
+            }
+            return InjectorStrikePose.IDLE;
+        }
+        if (slide < 0.01f && pin < 0.01f) {
+            return InjectorStrikePose.IDLE;
+        }
+        if (pin <= 0.001f) {
+            float coilPrep = range01(slide, 0.85f, 1.0f) * 0.18f;
+            return new InjectorStrikePose(InjectorMotion.EXTENDING, coilPrep, 0.0f, 0.0f, 0.0f);
+        }
+        if (pin < 0.98f) {
+            if (pin < 0.42f) {
+                float rear = easeInOut(range01(pin, 0.0f, 0.42f));
+                return new InjectorStrikePose(InjectorMotion.STRIKING, 0.18f + 0.82f * rear, 0.0f, rear * 0.55f, 0.0f);
+            }
+            if (pin < 0.78f) {
+                float u = range01(pin, 0.42f, 0.78f);
+                float snap = easeOutCubic(u);
+                return new InjectorStrikePose(InjectorMotion.STRIKING, 1.0f - u, snap, 0.55f + 0.45f * u, 0.0f);
+            }
+            float settle = range01(pin, 0.78f, 0.98f);
+            float bounce = (float) Math.sin(settle * Math.PI) * 0.25f;
+            return new InjectorStrikePose(InjectorMotion.STRIKING, 0.0f, 1.0f, 1.0f, bounce);
+        }
+        return new InjectorStrikePose(InjectorMotion.INJECTING, 0.0f, 1.0f, 1.0f, 0.0f);
     }
 
     private static float clamp01(float v) {

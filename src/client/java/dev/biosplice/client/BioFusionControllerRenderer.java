@@ -278,9 +278,14 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
         RestraintBoxRenderer.renderOpenRectangularBox(
                 pose, vc, tipX, targetY, tipZ, dims, rig.boxLatch(), 1.0f, fluidArgb, injecting && extend > 0.75f);
         if (extend > 0.85f && (rig.tubeSlide() > 0.01f || rig.pinDepth() > 0.01f)) {
+            float dx = tipX - ax;
+            float inferredInwardX = Math.abs(dx) > 1e-3f ? Math.signum(dx) : 0.0f;
             RestraintBoxRenderer.renderParallelInjectorTubeAndPin(
                     pose, vc, ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z,
-                    tipX, targetY, tipZ, rig.tubeSlide(), rig.pinDepth(), dims.halfY(), 1.0f, fluidArgb, injecting);
+                    tipX, targetY, tipZ, rig.tubeSlide(), rig.pinDepth(),
+                    dims.halfX(), dims.halfY(), 1.0f, fluidArgb, injecting,
+                    0.0f, null, 0, inferredInwardX, true, rig.retracting()
+            );
         }
     }
 

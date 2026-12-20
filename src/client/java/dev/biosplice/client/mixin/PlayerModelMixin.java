@@ -142,12 +142,13 @@ public abstract class PlayerModelMixin {
         if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
             float torsoP = ClientMorphState.torsoProgress();
+            float limbGeomP = MorphProportionMath.limbGeometryProgress(limbsP, torsoP, targetProps.hasSwappableTorso());
             boolean isQuadTarget = swapPlan.anatomy().isQuadruped();
-            if (limbsP > 0.01f) {
+            if (limbGeomP > 0.01f) {
                 if (targetProps.hasArmOrWingParts()) {
-                    float ax = MorphProportionMath.lerpScale(targetProps.armX(), limbsP);
-                    float ay = MorphProportionMath.lerpScale(targetProps.armY(), limbsP);
-                    float az = MorphProportionMath.lerpScale(targetProps.armZ(), limbsP);
+                    float ax = MorphProportionMath.lerpScale(targetProps.armX(), limbGeomP);
+                    float ay = MorphProportionMath.lerpScale(targetProps.armY(), limbGeomP);
+                    float az = MorphProportionMath.lerpScale(targetProps.armZ(), limbGeomP);
                     self.rightArm.xScale = ax;
                     self.rightArm.yScale = ay;
                     self.rightArm.zScale = az;
@@ -155,9 +156,9 @@ public abstract class PlayerModelMixin {
                     self.leftArm.yScale = ay;
                     self.leftArm.zScale = az;
                 } else if (targetProps.hasLegParts() && isQuadTarget) {
-                    float ax = MorphProportionMath.lerpScale(targetProps.legX(), limbsP);
-                    float ay = MorphProportionMath.lerpScale(targetProps.legY(), limbsP);
-                    float az = MorphProportionMath.lerpScale(targetProps.legZ(), limbsP);
+                    float ax = MorphProportionMath.lerpScale(targetProps.legX(), limbGeomP);
+                    float ay = MorphProportionMath.lerpScale(targetProps.legY(), limbGeomP);
+                    float az = MorphProportionMath.lerpScale(targetProps.legZ(), limbGeomP);
                     self.rightArm.xScale = ax;
                     self.rightArm.yScale = ay;
                     self.rightArm.zScale = az;
@@ -165,7 +166,7 @@ public abstract class PlayerModelMixin {
                     self.leftArm.yScale = ay;
                     self.leftArm.zScale = az;
                 } else if (targetProps.hasLegParts()) {
-                    float shrink = Math.max(0.18f, 1.0f - 0.82f * limbsP);
+                    float shrink = Math.max(0.18f, 1.0f - 0.82f * limbGeomP);
                     self.rightArm.xScale = shrink;
                     self.rightArm.yScale = shrink;
                     self.rightArm.zScale = shrink;
@@ -174,9 +175,9 @@ public abstract class PlayerModelMixin {
                     self.leftArm.zScale = shrink;
                 }
                 if (targetProps.hasLegParts()) {
-                    float lx = MorphProportionMath.lerpScale(targetProps.legX(), limbsP);
-                    float ly = MorphProportionMath.lerpScale(targetProps.legY(), limbsP);
-                    float lz = MorphProportionMath.lerpScale(targetProps.legZ(), limbsP);
+                    float lx = MorphProportionMath.lerpScale(targetProps.legX(), limbGeomP);
+                    float ly = MorphProportionMath.lerpScale(targetProps.legY(), limbGeomP);
+                    float lz = MorphProportionMath.lerpScale(targetProps.legZ(), limbGeomP);
                     self.rightLeg.xScale = lx;
                     self.rightLeg.yScale = ly;
                     self.rightLeg.zScale = lz;

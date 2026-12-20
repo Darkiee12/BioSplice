@@ -929,6 +929,49 @@ class StrictTypeRefactorTest {
         );
     }
 
+    @Test
+    void injectorStrikePoseFollowsHelixStrikeAndForcefulYankPhases() {
+        var idle = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(0.0f, 0.0f, false);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.IDLE, idle.motion());
+
+        var extending = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(0.95f, 0.0f, false);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.EXTENDING, extending.motion());
+        assertTrue(extending.rearBack() > 0.0f);
+        assertEquals(0.0f, extending.lunge(), 1e-4f);
+
+        var rearing = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(1.0f, 0.35f, false);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.STRIKING, rearing.motion());
+        assertTrue(rearing.rearBack() > 0.7f);
+        assertEquals(0.0f, rearing.lunge(), 1e-4f);
+
+        var lunging = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(1.0f, 0.70f, false);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.STRIKING, lunging.motion());
+        assertTrue(lunging.lunge() > 0.8f);
+        assertTrue(lunging.pinExpose() > 0.8f);
+
+        var injecting = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(1.0f, 1.0f, false);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.INJECTING, injecting.motion());
+        assertEquals(1.0f, injecting.lunge(), 1e-4f);
+
+        var yanking = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(1.0f, 0.45f, true);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.YANKING_OUT, yanking.motion());
+        assertTrue(yanking.recoil() > 0.5f);
+        assertTrue(yanking.lunge() < 0.8f);
+
+        var retracting = dev.biosplice.morph.RestraintRigKinematics.computeStrikePose(0.50f, 0.0f, true);
+        assertEquals(dev.biosplice.morph.RestraintRigKinematics.InjectorMotion.RETRACTING, retracting.motion());
+        assertEquals(0.0f, retracting.lunge(), 1e-4f);
+    }
+
+    @Test
+    void allayProfileGrantsPassiveRegenerationAndSlowFall() {
+        var allay = dev.biosplice.morph.MorphSpeciesTraits.forSpecies("allay");
+        assertTrue(allay.hasTalent(dev.biosplice.morph.MorphSpeciesTraits.Talent.PASSIVE_REGEN));
+        assertTrue(allay.hasTalent(dev.biosplice.morph.MorphSpeciesTraits.Talent.SLOW_FALL));
+        var chicken = dev.biosplice.morph.MorphSpeciesTraits.forSpecies("chicken");
+        assertFalse(chicken.hasTalent(dev.biosplice.morph.MorphSpeciesTraits.Talent.PASSIVE_REGEN));
+    }
+
     private static void assertUniqueIndexedStates(IndexedState[] states) {
         Set<Integer> ids = new HashSet<>();
         for (IndexedState s : states) {

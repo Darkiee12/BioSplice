@@ -190,100 +190,217 @@ public final class RestraintBoxRenderer {
             float inwardX,
             boolean horizontalLimb
     ) {
+        renderParallelInjectorTubeAndPin(
+                pose, vc, ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz,
+                tubeSlide, pinDepth, boxHalfX, boxHalfY, upSign, fluidArgb, injecting,
+                pulsePos, liquidPalette, pulseCycle, inwardX, horizontalLimb, false
+        );
+    }
+
+    public static void renderParallelInjectorTubeAndPin(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax,
+            float ay,
+            float az,
+            float j1x,
+            float j1y,
+            float j1z,
+            float j2x,
+            float j2y,
+            float j2z,
+            float tx,
+            float ty,
+            float tz,
+            float tubeSlide,
+            float pinDepth,
+            float boxHalfX,
+            float boxHalfY,
+            float upSign,
+            int fluidArgb,
+            boolean injecting,
+            float pulsePos,
+            int[] liquidPalette,
+            int pulseCycle,
+            float inwardX,
+            boolean horizontalLimb,
+            boolean retracting
+    ) {
         if (tubeSlide <= 0.01f && pinDepth <= 0.01f) {
             return;
         }
         float slide = Math.max(0.0f, Math.min(1.0f, tubeSlide));
-        float railOffY = upSign * (boxHalfY + (horizontalLimb ? 0.068f : 0.056f));
-        float railOffX = (!horizontalLimb && Math.abs(inwardX) > 0.1f) ? (-inwardX * (boxHalfX + 0.065f)) : 0.0f;
-
-        float headFrac = 0.20f + 0.80f * slide;
+        float headFrac = 0.14f + 0.86f * slide;
         int housing = 0xCC1E293B;
         int idleCore = 0xAA0E7490;
         int fluidCore = injecting ? ((fluidArgb & 0x00FFFFFF) | 0xCC000000) : idleCore;
+        float turns = 2.75f;
+        float helixRadius = 0.092f;
+        float handedness = inwardX < 0.0f ? -1.0f : 1.0f;
 
-        int segs = 6;
-        float[] prev = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, 0.0f);
-        float prevF = 0.0f;
+        int segs = 24;
+        float[] prev = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, 0.0f, turns, helixRadius, handedness, upSign, boxHalfY);
         for (int i = 1; i <= segs; i++) {
             float f = headFrac * (i / (float) segs);
-            float[] cur = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, f);
-            float px0 = prev[0] + railOffX * prevF;
-            float px1 = cur[0] + railOffX * f;
-            BioSpliceMorphLayer.drawBeam(pose, vc, px0, prev[1] + railOffY, prev[2], px1, cur[1] + railOffY, cur[2], 0.026f, housing);
-            BioSpliceMorphLayer.drawBeam(pose, vc, px0, prev[1] + railOffY, prev[2], px1, cur[1] + railOffY, cur[2], 0.015f, fluidCore);
+            float[] cur = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, f, turns, helixRadius, handedness, upSign, boxHalfY);
+            BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.025f, housing);
+            BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.014f, fluidCore);
             prev = cur;
-            prevF = f;
         }
 
-        float t1x = prev[0] + railOffX * headFrac;
-        float t1y = prev[1] + railOffY;
-        float t1z = prev[2];
-        BioSpliceMorphLayer.drawBox(pose, vc, t1x - 0.034f, t1y - 0.034f, t1z - 0.034f, t1x + 0.034f, t1y + 0.034f, t1z + 0.034f, 0xFF64748B);
-
-        if (injecting && headFrac > 0.45f) {
+        if (injecting && headFrac > 0.40f) {
             for (int k = 0; k < 3; k++) {
                 float p = ((pulsePos + k / 3.0f) % 1.0f) * headFrac;
-                float pNext = Math.min(headFrac, p + 0.12f * headFrac);
-                float[] s0 = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, p);
-                float[] s1 = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, pNext);
+                float pNext = Math.min(headFrac, p + 0.08f * headFrac);
+                float[] s0 = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, p, turns, helixRadius, handedness, upSign, boxHalfY);
+                float[] s1 = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, pNext, turns, helixRadius, handedness, upSign, boxHalfY);
                 int pulseArgb = (liquidPalette != null && liquidPalette.length > 0)
                         ? dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + k)
                         : ((fluidArgb & 0x00FFFFFF) | 0xFF000000);
-                BioSpliceMorphLayer.drawBeam(
-                        pose, vc,
-                        s0[0] + railOffX * p, s0[1] + railOffY, s0[2],
-                        s1[0] + railOffX * pNext, s1[1] + railOffY, s1[2],
-                        0.036f, pulseArgb
-                );
+                BioSpliceMorphLayer.drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.035f, pulseArgb);
             }
         }
 
-        if (pinDepth > 0.01f) {
-            float depth = Math.max(0.0f, Math.min(1.0f, pinDepth));
-            float nx;
-            float ny;
-            float nz = t1z;
-            float vx;
-            float vy;
-            float vz = tz;
-            if (horizontalLimb) {
-                nx = t1x + inwardX * 0.024f;
-                ny = t1y - upSign * 0.026f;
-                vx = tx + inwardX * (boxHalfX + 0.115f);
-                vy = ty;
-            } else {
-                nx = t1x + inwardX * 0.028f;
-                ny = t1y - upSign * 0.014f;
-                vx = tx + inwardX * 0.045f;
-                vy = ty + upSign * (boxHalfY + 0.024f);
-            }
-            float tipX = nx + (vx - nx) * depth;
-            float tipY = ny + (vy - ny) * depth;
-            float tipZ = nz + (vz - nz) * depth;
-            float collarFrac = Math.min(0.24f, depth * 0.35f);
-            float colX = nx + (vx - nx) * collarFrac;
-            float colY = ny + (vy - ny) * collarFrac;
-            float colZ = nz + (vz - nz) * collarFrac;
-            BioSpliceMorphLayer.drawBeam(pose, vc, nx, ny, nz, colX, colY, colZ, 0.020f, 0xFF334155);
-            BioSpliceMorphLayer.drawBeam(pose, vc, nx, ny, nz, tipX, tipY, tipZ, 0.010f, 0xFFE2E8F0);
-            if (injecting) {
+        RestraintRigKinematics.InjectorStrikePose strike = RestraintRigKinematics.computeStrikePose(tubeSlide, pinDepth, retracting);
+        float baseHeadX = prev[0];
+        float baseHeadY = prev[1];
+        float baseHeadZ = prev[2];
+
+        float vx;
+        float vy;
+        float vz = tz;
+        if (horizontalLimb) {
+            vx = tx + inwardX * (boxHalfX + 0.115f);
+            vy = ty;
+        } else {
+            vx = tx + inwardX * 0.045f;
+            vy = ty + upSign * (boxHalfY + 0.024f);
+        }
+
+        float outX = -inwardX;
+        float liftY = upSign * (0.20f * strike.rearBack() + 0.06f * strike.recoil());
+        float pullBackX = outX * (0.14f * strike.rearBack() + 0.09f * strike.recoil());
+        float lungeFrac = strike.lunge() * 0.34f;
+        float headX = baseHeadX + pullBackX + (vx - baseHeadX) * lungeFrac;
+        float headY = baseHeadY + liftY + (vy - baseHeadY) * lungeFrac;
+        float headZ = baseHeadZ + (vz - baseHeadZ) * lungeFrac;
+
+        if (strike.rearBack() > 0.01f || strike.lunge() > 0.01f || strike.recoil() > 0.01f) {
+            float midX = (baseHeadX + headX) * 0.5f + outX * 0.04f * strike.rearBack();
+            float midY = (baseHeadY + headY) * 0.5f + upSign * 0.08f * strike.rearBack();
+            float midZ = (baseHeadZ + headZ) * 0.5f;
+            BioSpliceMorphLayer.drawBeam(pose, vc, baseHeadX, baseHeadY, baseHeadZ, midX, midY, midZ, 0.027f, 0xFF334155);
+            BioSpliceMorphLayer.drawBeam(pose, vc, midX, midY, midZ, headX, headY, headZ, 0.029f, 0xFF475569);
+        }
+
+        int headCol = strike.motion() == RestraintRigKinematics.InjectorMotion.STRIKING ? 0xFF94A3B8 : 0xFF64748B;
+        BioSpliceMorphLayer.drawBox(pose, vc, headX - 0.038f, headY - 0.038f, headZ - 0.038f, headX + 0.038f, headY + 0.038f, headZ + 0.038f, headCol);
+
+        float jawOpen = 0.024f + 0.042f * Math.max(strike.rearBack(), strike.pinExpose() * 0.5f);
+        float aimDx = vx - headX;
+        float aimDy = vy - headY;
+        float aimDz = vz - headZ;
+        float aimLen = (float) Math.sqrt(aimDx * aimDx + aimDy * aimDy + aimDz * aimDz);
+        float ux = aimLen > 1e-4f ? aimDx / aimLen : inwardX;
+        float uy = aimLen > 1e-4f ? aimDy / aimLen : -upSign;
+        float uz = aimLen > 1e-4f ? aimDz / aimLen : 0.0f;
+        float jawFwd = 0.068f;
+        for (float sign : new float[]{-1.0f, 1.0f}) {
+            float jx = headX + ux * jawFwd;
+            float jy = headY + uy * jawFwd;
+            float jz = headZ + uz * jawFwd + sign * jawOpen;
+            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ + sign * 0.022f, jx, jy, jz, 0.014f, 0xFF1E293B);
+        }
+
+        if (strike.pinExpose() > 0.01f || strike.lunge() > 0.01f) {
+            float pinReach = Math.max(strike.pinExpose() * 0.32f, strike.lunge());
+            float tipX = headX + (vx - headX) * pinReach;
+            float tipY = headY + (vy - headY) * pinReach;
+            float tipZ = headZ + (vz - headZ) * pinReach;
+            float collarFrac = Math.min(0.28f, pinReach * 0.35f);
+            float colX = headX + (vx - headX) * collarFrac;
+            float colY = headY + (vy - headY) * collarFrac;
+            float colZ = headZ + (vz - headZ) * collarFrac;
+            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ, colX, colY, colZ, 0.021f, 0xFF334155);
+            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ, tipX, tipY, tipZ, 0.011f, 0xFFE2E8F0);
+            if (injecting && strike.lunge() > 0.5f) {
                 float pf0 = pulsePos;
                 float pf1 = Math.min(1.0f, pulsePos + 0.35f);
-                float p0x = nx + (tipX - nx) * pf0;
-                float p0y = ny + (tipY - ny) * pf0;
-                float p0z = nz + (tipZ - nz) * pf0;
-                float p1x = nx + (tipX - nx) * pf1;
-                float p1y = ny + (tipY - ny) * pf1;
-                float p1z = nz + (tipZ - nz) * pf1;
+                float p0x = headX + (tipX - headX) * pf0;
+                float p0y = headY + (tipY - headY) * pf0;
+                float p0z = headZ + (tipZ - headZ) * pf0;
+                float p1x = headX + (tipX - headX) * pf1;
+                float p1y = headY + (tipY - headY) * pf1;
+                float p1z = headZ + (tipZ - headZ) * pf1;
                 int pinPulse = (liquidPalette != null && liquidPalette.length > 0)
                         ? dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle)
                         : ((fluidArgb & 0x00FFFFFF) | 0xFF000000);
-                BioSpliceMorphLayer.drawBeam(pose, vc, p0x, p0y, p0z, p1x, p1y, p1z, 0.018f, pinPulse);
+                BioSpliceMorphLayer.drawBeam(pose, vc, p0x, p0y, p0z, p1x, p1y, p1z, 0.019f, pinPulse);
             }
             int tipGlow = injecting ? ((fluidArgb & 0x00FFFFFF) | 0xFF000000) : 0xFF67E8F9;
-            BioSpliceMorphLayer.drawBox(pose, vc, tipX - 0.014f, tipY - 0.014f, tipZ - 0.014f, tipX + 0.014f, tipY + 0.014f, tipZ + 0.014f, tipGlow);
+            BioSpliceMorphLayer.drawBox(pose, vc, tipX - 0.015f, tipY - 0.015f, tipZ - 0.015f, tipX + 0.015f, tipY + 0.015f, tipZ + 0.015f, tipGlow);
         }
+    }
+
+    private static float[] evalHelixPoint(
+            float ax, float ay, float az,
+            float j1x, float j1y, float j1z,
+            float j2x, float j2y, float j2z,
+            float tx, float ty, float tz,
+            float f,
+            float turns,
+            float radius,
+            float handedness,
+            float upSign,
+            float boxHalfY
+    ) {
+        float[] p = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, f);
+        float fNext = Math.min(1.0f, f + 0.02f);
+        float fPrev = Math.max(0.0f, f - 0.02f);
+        float[] p0 = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, fPrev);
+        float[] p1 = evalArmSegment(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, fNext);
+        float dx = p1[0] - p0[0];
+        float dy = p1[1] - p0[1];
+        float dz = p1[2] - p0[2];
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        float ux = len > 1e-4f ? dx / len : 1.0f;
+        float uy = len > 1e-4f ? dy / len : 0.0f;
+        float uz = len > 1e-4f ? dz / len : 0.0f;
+
+        float refX = Math.abs(uy) < 0.85f ? 0.0f : 1.0f;
+        float refY = Math.abs(uy) < 0.85f ? 1.0f : 0.0f;
+        float refZ = 0.0f;
+
+        float nx = uy * refZ - uz * refY;
+        float ny = uz * refX - ux * refZ;
+        float nz = ux * refY - uy * refX;
+        float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nLen > 1e-4f) {
+            nx /= nLen;
+            ny /= nLen;
+            nz /= nLen;
+        } else {
+            nx = 0.0f;
+            ny = 1.0f;
+            nz = 0.0f;
+        }
+        float bx = uy * nz - uz * ny;
+        float by = uz * nx - ux * nz;
+        float bz = ux * ny - uy * nx;
+
+        float startEnv = Math.min(1.0f, f / 0.12f);
+        float endRadius = Math.max(radius, boxHalfY + 0.055f);
+        float r = (radius + (endRadius - radius) * (f * f)) * startEnv;
+        float theta = (float) (f * turns * Math.PI * 2.0 * handedness);
+        float cos = (float) Math.cos(theta);
+        float sin = (float) Math.sin(theta);
+        float tipLift = f > 0.85f ? ((f - 0.85f) / 0.15f) * upSign * (boxHalfY + 0.055f) : 0.0f;
+        float helixBlend = f > 0.85f ? 1.0f - ((f - 0.85f) / 0.15f) * 0.65f : 1.0f;
+        return new float[]{
+                p[0] + (nx * cos + bx * sin) * r * helixBlend,
+                p[1] + (ny * cos + by * sin) * r * helixBlend + tipLift,
+                p[2] + (nz * cos + bz * sin) * r * helixBlend
+        };
     }
 
     public static float[] evalArmSegment(

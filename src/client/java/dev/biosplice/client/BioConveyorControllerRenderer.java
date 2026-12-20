@@ -105,26 +105,36 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         float boothY = state.boothRelY;
         float boothZ = state.boothRelZ;
 
+        double tSec = (now % 100_000L) * 0.001;
         poseStack.pushPose();
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            float speed = active ? 0.0045f : 0.0014f;
-            float offset = (now * speed) % 1.0f;
-            int chevronColor = active ? 0xEE22D3EE : 0xAA38BDF8;
+            float scrollSpeed = active ? 2.6f : 0.45f;
+            float offset = (float) ((tSec * scrollSpeed) % 1.0);
+            int chevronColor = active ? 0xFF67E8F9 : 0x8838BDF8;
+            int slatColor = active ? 0xAA0EA5E9 : 0x551E293B;
+            for (int i = 0; i < 8; i++) {
+                float slatDist = 4.15f - (((i + offset) * 0.48f) % 3.84f);
+                if (slatDist >= 0.48f && slatDist <= 4.10f) {
+                    float slatX = boothX + tx * slatDist;
+                    float slatZ = boothZ + tz * slatDist;
+                    drawOrientedBar(pose, vc, slatX, boothY + 0.258f, slatZ, sx * 0.40f, sz * 0.40f, tx * 0.032f, tz * 0.032f, 0.008f, slatColor);
+                }
+            }
             for (int i = 0; i < 6; i++) {
-                float dist = 3.95f - ((i * 0.62f + offset * 0.62f) % 3.6f);
-                if (dist < 0.45f || dist > 3.75f) {
+                float dist = 4.05f - (((i + offset) * 0.62f) % 3.72f);
+                if (dist < 0.45f || dist > 3.85f) {
                     continue;
                 }
                 float cx = boothX + tx * dist;
                 float cz = boothZ + tz * dist;
-                float tipX = cx - tx * 0.14f;
-                float tipZ = cz - tz * 0.14f;
+                float tipX = cx - tx * 0.16f;
+                float tipZ = cz - tz * 0.16f;
                 float leftWingX = cx + sx * 0.28f + tx * 0.10f;
                 float leftWingZ = cz + sz * 0.28f + tz * 0.10f;
                 float rightWingX = cx - sx * 0.28f + tx * 0.10f;
                 float rightWingZ = cz - sz * 0.28f + tz * 0.10f;
-                drawBeam(pose, vc, leftWingX, boothY + 0.272f, leftWingZ, tipX, boothY + 0.272f, tipZ, 0.028f, chevronColor);
-                drawBeam(pose, vc, rightWingX, boothY + 0.272f, rightWingZ, tipX, boothY + 0.272f, tipZ, 0.028f, chevronColor);
+                drawBeam(pose, vc, leftWingX, boothY + 0.274f, leftWingZ, tipX, boothY + 0.274f, tipZ, active ? 0.032f : 0.024f, chevronColor);
+                drawBeam(pose, vc, rightWingX, boothY + 0.274f, rightWingZ, tipX, boothY + 0.274f, tipZ, active ? 0.032f : 0.024f, chevronColor);
             }
 
             float railStart = 1.55f;
@@ -200,7 +210,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
                     portalX + sx * portalHalfW, portalTopY - braceLen, portalZ + sz * portalHalfW,
                     portalX + sx * (portalHalfW - braceLen), portalTopY, portalZ + sz * (portalHalfW - braceLen),
                     0.038f, archColor);
-            float sweepFrac = 0.5f + 0.5f * (float) Math.sin(now * (active ? 0.006 : 0.002));
+            float sweepFrac = 0.5f + 0.5f * (float) Math.sin(tSec * (active ? 6.0 : 2.0));
             float scanLineY = (boothY + 0.34f) + (portalTopY - (boothY + 0.42f)) * sweepFrac;
             drawBeam(pose, vc,
                     portalX - sx * (portalHalfW - 0.06f), scanLineY, portalZ - sz * (portalHalfW - 0.06f),
