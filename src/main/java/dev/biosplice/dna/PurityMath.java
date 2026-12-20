@@ -1,5 +1,6 @@
 package dev.biosplice.dna;
 
+import dev.biosplice.type.Purity;
 import net.minecraft.util.RandomSource;
 
 import java.util.Objects;
@@ -75,6 +76,10 @@ public final class PurityMath {
         }
         int boost = Math.max(1, (int) Math.round(lo * 0.45));
         return Math.min(100, hi + boost);
+    }
+
+    public static double failChance(Purity purity) {
+        return failChance(Objects.requireNonNull(purity, "purity").value());
     }
 
     public static double failChance(int purity) {

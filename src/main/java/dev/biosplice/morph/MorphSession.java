@@ -3,64 +3,68 @@ package dev.biosplice.morph;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.type.Purity;
+import dev.biosplice.type.UnitInterval;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.WeatheringCopper;
+
+import java.util.Objects;
 
 final class MorphSession {
     final BlockPos podPos;
     final TransformationPodBlockEntity.ChamberLayout chamber;
     final DnaVialComponent sourceDna;
     final DnaVialComponent targetDna;
-    final int purity;
+    final Purity purity;
     final int totalTicks;
     final boolean imperfect;
     boolean isCurrentlyBaby;
-    WeatheringCopper.WeatherState copperWeatherState;
-    boolean copperWaxed;
-    long nextWeatheringTick;
-    boolean copperStatueLocked = false;
+    CopperOxidation copperOxidation;
     boolean pendingShapeRestore = false;
     final TransformProgressEngine progress = new TransformProgressEngine();
-    boolean scaleApplied = false;
-    boolean shapeSwapped = false;
-    boolean stabilizeEntered = false;
-    boolean voicePlayed = false;
+    final SequenceMilestones milestones = new SequenceMilestones();
     MorphPhase phase = MorphPhase.LOCKING;
     int elapsedTicks = 0;
     int morphedTicks = 0;
-    float stability = 1.0f;
+    UnitInterval stability = UnitInterval.ONE;
 
     MorphSession(
             BlockPos podPos,
             TransformationPodBlockEntity.ChamberLayout chamber,
             DnaVialComponent sourceDna,
             DnaVialComponent targetDna,
-            int purity
+            Purity purity
     ) {
         this.podPos = podPos;
         this.chamber = chamber;
         this.sourceDna = sourceDna;
         this.targetDna = targetDna;
-        this.purity = purity;
+        this.purity = Objects.requireNonNull(purity, "purity");
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
-        this.imperfect = purity < 90;
+        this.imperfect = purity.value() < 90;
         this.isCurrentlyBaby = targetDna.isBaby();
-        this.copperWeatherState = MobDnaProfile.parseCopperWeatherState(targetDna.variant());
-        this.copperWaxed = MobDnaProfile.isCopperWaxed(targetDna.variant());
-        this.nextWeatheringTick = this.copperWaxed
-                ? MorphManager.COPPER_IGNORE_WEATHERING_TICK
-                : MorphManager.COPPER_UNSET_WEATHERING_TICK;
+        this.copperOxidation = CopperOxidation.initial(
+                MobDnaProfile.parseCopperWeatherState(targetDna.variant()),
+                MobDnaProfile.isCopperWaxed(targetDna.variant())
+        );
     }
 
     static MorphSession restored(MorphPersistenceData.SavedMorph saved) {
-        MorphSession s = new MorphSession(null, null, saved.targetDna(), saved.targetDna(), saved.purity());
+        MorphSession s = new MorphSession(
+                null,
+                null,
+                saved.targetDna(),
+                saved.targetDna(),
+                Purity.clamped(saved.purity())
+        );
         s.phase = MorphPhase.MORPHED;
         s.isCurrentlyBaby = saved.isCurrentlyBaby();
         s.morphedTicks = saved.morphedTicks();
-        s.copperWeatherState = MobDnaProfile.parseCopperWeatherState(saved.copperWeatherState());
-        s.copperWaxed = saved.copperWaxed();
-        s.nextWeatheringTick = saved.nextWeatheringTick();
-        s.stability = 1.0f;
+        s.copperOxidation = CopperOxidation.fromLegacy(
+                MobDnaProfile.parseCopperWeatherState(saved.copperWeatherState()),
+                saved.copperWaxed(),
+                saved.nextWeatheringTick()
+        );
+        s.stability = UnitInterval.ONE;
         return s;
     }
 }

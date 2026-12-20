@@ -7,9 +7,11 @@ import dev.biosplice.block.PodStatus;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.morph.BodySwapPlan;
+import dev.biosplice.morph.CopperOxidation;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.RigAnatomy;
+import dev.biosplice.morph.SequenceMilestones;
 import dev.biosplice.morph.StageProgresses;
 import dev.biosplice.morph.TransformProgress;
 import dev.biosplice.morph.TransformProgressEngine;
@@ -19,6 +21,7 @@ import dev.biosplice.type.Purity;
 import dev.biosplice.type.RenderOpacity;
 import dev.biosplice.type.RgbColor;
 import dev.biosplice.type.UnitInterval;
+import net.minecraft.world.level.block.WeatheringCopper;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -302,6 +305,87 @@ class StrictTypeRefactorTest {
         assertInstanceOf(BodySwapPlan.RegionState.Replaced.class, giraffeHeadStage.torso());
         assertTrue(giraffeHeadStage.hidePlayerTorso());
         assertTrue(giraffeHeadStage.hidePlayerHead());
+    }
+
+    @Test
+    void copperOxidationEncodesWeatheringWaxingAndStatueInvariants() {
+        CopperOxidation initial = CopperOxidation.initial(WeatheringCopper.WeatherState.UNAFFECTED, false);
+        CopperOxidation.Unscheduled unscheduled = assertInstanceOf(CopperOxidation.Unscheduled.class, initial);
+        assertEquals(CopperOxidation.LEGACY_UNSET_TICK, unscheduled.toLegacyNextTick());
+        assertFalse(unscheduled.isWaxed());
+        assertFalse(unscheduled.isStatueLocked());
+        assertTrue(unscheduled.scrapePrevious().isEmpty());
+
+        CopperOxidation.Scheduled exposedSched = assertInstanceOf(
+                CopperOxidation.Scheduled.class,
+                unscheduled.schedule(1000L).advance(500L)
+        );
+        assertEquals(WeatheringCopper.WeatherState.EXPOSED, exposedSched.weatherState());
+        assertEquals(1500L, exposedSched.nextWeatheringTick());
+        assertEquals(1500L, exposedSched.toLegacyNextTick());
+
+        CopperOxidation.Scheduled weatheredSched = assertInstanceOf(
+                CopperOxidation.Scheduled.class,
+                exposedSched.advance(500L)
+        );
+        assertEquals(WeatheringCopper.WeatherState.WEATHERED, weatheredSched.weatherState());
+        assertEquals(2000L, weatheredSched.nextWeatheringTick());
+
+        CopperOxidation.Oxidized oxidized = assertInstanceOf(
+                CopperOxidation.Oxidized.class,
+                weatheredSched.advance(500L)
+        );
+        assertEquals(WeatheringCopper.WeatherState.OXIDIZED, oxidized.weatherState());
+        assertEquals(CopperOxidation.LEGACY_OXIDIZED_TICK, oxidized.toLegacyNextTick());
+        assertFalse(oxidized.isStatueLocked());
+
+        CopperOxidation.Oxidized locked = oxidized.locked();
+        assertTrue(locked.isStatueLocked());
+        assertFalse(locked.unlockStatue().isStatueLocked());
+
+        CopperOxidation.Waxed waxed = locked.wax();
+        assertTrue(waxed.isWaxed());
+        assertFalse(waxed.isStatueLocked());
+        assertEquals(WeatheringCopper.WeatherState.OXIDIZED, waxed.weatherState());
+        assertEquals(CopperOxidation.LEGACY_IGNORE_TICK, waxed.toLegacyNextTick());
+
+        CopperOxidation unwaxed = waxed.unwax();
+        assertInstanceOf(CopperOxidation.Oxidized.class, unwaxed);
+        assertFalse(unwaxed.isStatueLocked());
+
+        CopperOxidation scraped = unwaxed.scrapePrevious().orElseThrow();
+        assertInstanceOf(CopperOxidation.Unscheduled.class, scraped);
+        assertEquals(WeatheringCopper.WeatherState.WEATHERED, scraped.weatherState());
+
+        assertInstanceOf(CopperOxidation.Waxed.class, CopperOxidation.fromLegacy(WeatheringCopper.WeatherState.EXPOSED, true, 999L));
+        assertInstanceOf(CopperOxidation.Waxed.class, CopperOxidation.fromLegacy(WeatheringCopper.WeatherState.EXPOSED, false, CopperOxidation.LEGACY_IGNORE_TICK));
+        assertInstanceOf(CopperOxidation.Unscheduled.class, CopperOxidation.fromLegacy(WeatheringCopper.WeatherState.EXPOSED, false, CopperOxidation.LEGACY_UNSET_TICK));
+        assertInstanceOf(CopperOxidation.Scheduled.class, CopperOxidation.fromLegacy(WeatheringCopper.WeatherState.EXPOSED, false, 12345L));
+        assertInstanceOf(CopperOxidation.Oxidized.class, CopperOxidation.fromLegacy(WeatheringCopper.WeatherState.OXIDIZED, false, 0L));
+
+        assertThrows(IllegalArgumentException.class, () -> new CopperOxidation.Unscheduled(WeatheringCopper.WeatherState.OXIDIZED));
+        assertThrows(IllegalArgumentException.class, () -> new CopperOxidation.Scheduled(WeatheringCopper.WeatherState.OXIDIZED, 100L));
+        assertThrows(IllegalArgumentException.class, () -> new CopperOxidation.Scheduled(WeatheringCopper.WeatherState.EXPOSED, -1L));
+    }
+
+    @Test
+    void sequenceMilestonesEnforceOneShotLatchesAndStabilizeOrdering() {
+        SequenceMilestones milestones = new SequenceMilestones();
+        assertFalse(milestones.hasReached(SequenceMilestones.Milestone.SCALE_APPLIED));
+        assertThrows(IllegalStateException.class, () -> milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED));
+
+        assertTrue(milestones.triggerOnce(SequenceMilestones.Milestone.SCALE_APPLIED));
+        assertFalse(milestones.triggerOnce(SequenceMilestones.Milestone.SCALE_APPLIED));
+        assertTrue(milestones.hasReached(SequenceMilestones.Milestone.SCALE_APPLIED));
+
+        assertTrue(milestones.triggerOnce(SequenceMilestones.Milestone.VOICE_PLAYED));
+        assertFalse(milestones.triggerOnce(SequenceMilestones.Milestone.VOICE_PLAYED));
+
+        assertTrue(milestones.triggerOnce(SequenceMilestones.Milestone.SHAPE_SWAPPED));
+        assertFalse(milestones.triggerOnce(SequenceMilestones.Milestone.SHAPE_SWAPPED));
+
+        assertTrue(milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED));
+        assertFalse(milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED));
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

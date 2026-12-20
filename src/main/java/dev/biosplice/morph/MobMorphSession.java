@@ -2,10 +2,12 @@ package dev.biosplice.morph;
 
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.type.Purity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
+import java.util.Objects;
 import java.util.UUID;
 
 final class MobMorphSession {
@@ -15,15 +17,12 @@ final class MobMorphSession {
     final TransformationPodBlockEntity.ChamberLayout chamber;
     final DnaVialComponent sourceDna;
     final DnaVialComponent targetDna;
-    final int purity;
+    final Purity purity;
     final int totalTicks;
     final boolean wasNoAi;
     final boolean wasNoGravity;
     final TransformProgressEngine progress = new TransformProgressEngine();
-    boolean scaleApplied = false;
-    boolean shapeSwapped = false;
-    boolean stabilizeEntered = false;
-    boolean voicePlayed = false;
+    final SequenceMilestones milestones = new SequenceMilestones();
     MorphPhase phase = MorphPhase.LOCKING;
     int elapsedTicks = 0;
 
@@ -34,7 +33,7 @@ final class MobMorphSession {
             TransformationPodBlockEntity.ChamberLayout chamber,
             DnaVialComponent sourceDna,
             DnaVialComponent targetDna,
-            int purity,
+            Purity purity,
             boolean wasNoAi,
             boolean wasNoGravity
     ) {
@@ -44,7 +43,7 @@ final class MobMorphSession {
         this.chamber = chamber;
         this.sourceDna = sourceDna;
         this.targetDna = targetDna;
-        this.purity = purity;
+        this.purity = Objects.requireNonNull(purity, "purity");
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.wasNoAi = wasNoAi;
         this.wasNoGravity = wasNoGravity;

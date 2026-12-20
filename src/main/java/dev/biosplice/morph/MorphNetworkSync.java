@@ -29,7 +29,7 @@ final class MorphNetworkSync {
         String targetVariant = session.targetDna.isHuman()
                 ? ""
                 : ("copper_golem".equals(session.targetDna.mobId().getPath())
-                        ? MobDnaProfile.formatCopperVariant(session.copperWeatherState, session.copperWaxed)
+                        ? MobDnaProfile.formatCopperVariant(session.copperOxidation.weatherState(), session.copperOxidation.isWaxed())
                         : session.targetDna.variant());
         double helmetY = (session.chamber != null && session.chamber.helmetRigPos() != null)
                 ? session.chamber.helmetRigPos().getY() + 0.2
@@ -44,10 +44,10 @@ final class MorphNetworkSync {
                 targetSkinUuid,
                 targetVariant,
                 session.targetDna.isBaby(),
-                Purity.clamped(session.purity),
+                session.purity,
                 session.elapsedTicks,
                 session.totalTicks,
-                UnitInterval.ofClamped(session.stability),
+                session.stability,
                 session.imperfect,
                 c.x,
                 c.y,

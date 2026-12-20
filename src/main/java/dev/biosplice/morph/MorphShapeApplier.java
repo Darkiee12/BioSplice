@@ -90,7 +90,7 @@ final class MorphShapeApplier {
             mob.setNoAi(true);
         }
         BioSpliceMod.LOGGER.info("BioSplice transformed mob {} into {} (baby={}, {}% purity)",
-                EntityType.getKey(original.getType()), session.targetDna.mobId(), asBaby, session.purity);
+                EntityType.getKey(original.getType()), session.targetDna.mobId(), asBaby, session.purity.value());
         return living;
     }
 
@@ -122,12 +122,12 @@ final class MorphShapeApplier {
                 slime.setSize(asBaby ? 1 : 2, true);
             }
             String variant = "copper_golem".equals(session.targetDna.mobId().getPath())
-                    ? MobDnaProfile.formatCopperVariant(session.copperWeatherState, session.copperWaxed)
+                    ? MobDnaProfile.formatCopperVariant(session.copperOxidation.weatherState(), session.copperOxidation.isWaxed())
                     : session.targetDna.variant();
             MobCompatRegistry.applyToEntity(level, living, variant, session.targetDna.extraData());
             MorphManager.updateShapeInternal(player, living);
             BioSpliceMod.LOGGER.info("BioSplice transformed {} into {} (baby={}, {}% purity)",
-                    player.getName().getString(), session.targetDna.mobId(), asBaby, session.purity);
+                    player.getName().getString(), session.targetDna.mobId(), asBaby, session.purity.value());
         }
     }
 
