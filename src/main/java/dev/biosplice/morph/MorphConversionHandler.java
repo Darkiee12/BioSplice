@@ -1,0 +1,180 @@
+package dev.biosplice.morph;
+
+import dev.biosplice.config.BioSpliceParticles;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Creeper;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+public final class MorphConversionHandler {
+    private static final Map<UUID, Integer> POWDER_SNOW_TICKS = new HashMap<>();
+    private static final Map<UUID, Integer> ZOMBIFY_TICKS = new HashMap<>();
+
+    private MorphConversionHandler() {}
+
+    public static void init() {
+        ServerTickEvents.END_SERVER_TICK.register(MorphConversionHandler::tickAll);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            POWDER_SNOW_TICKS.clear();
+            ZOMBIFY_TICKS.clear();
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID id = handler.player.getUUID();
+            POWDER_SNOW_TICKS.remove(id);
+            ZOMBIFY_TICKS.remove(id);
+        });
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            if (!(entity instanceof ServerPlayer victim) || !(victim.level() instanceof ServerLevel level)) {
+                return;
+            }
+            Identifier victimMorph = MorphManager.activeMorphId(victim.getUUID());
+            if (victimMorph == null) {
+                return;
+            }
+            String killerPath = resolveAttackerSpeciesPath(source.getEntity());
+            if (killerPath == null) {
+                killerPath = resolveAttackerSpeciesPath(source.getDirectEntity());
+            }
+            MorphConversion.ConversionOutcome outcome = MorphConversion.resolveZombieInfection(victimMorph.getPath(), killerPath);
+            if (outcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
+                MorphManager.convertMorphedSpecies(
+                        level,
+                        victim,
+                        convert.targetMobId(),
+                        "You were infected and turned into a Zombie Villager!"
+                );
+                level.playSound(null, victim.blockPosition(), SoundEvents.ZOMBIE_INFECT, SoundSource.PLAYERS, 1.0f, 1.0f);
+            }
+        });
+    }
+
+    public static void onLightningStrike(ServerLevel level, ServerPlayer player, LightningBolt lightning) {
+        if (level == null || player == null || !player.isAlive() || player.isSpectator()) {
+            return;
+        }
+        Identifier morphId = MorphManager.activeMorphId(player.getUUID());
+        if (morphId == null) {
+            return;
+        }
+        MorphConversion.ConversionOutcome outcome = MorphConversion.resolveLightning(morphId.getPath());
+        switch (outcome) {
+            case MorphConversion.ConversionOutcome.None _ -> {}
+            case MorphConversion.ConversionOutcome.ChargeCreeper _ -> {
+                LivingEntity shape = PlayerShape.getCurrentShape(player);
+                if (shape instanceof Creeper creeper && !creeper.isPowered()) {
+                    creeper.thunderHit(level, lightning);
+                    MorphManager.updateShapeInternal(player, creeper);
+                    BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, player.getX(), player.getY() + 0.9, player.getZ(), 18, 0.4, 0.5, 0.4, 0.05);
+                    player.sendOverlayMessage(Component.literal("Lightning supercharged you into a Charged Creeper!").withStyle(ChatFormatting.AQUA));
+                }
+            }
+            case MorphConversion.ConversionOutcome.DeoxidizeCopperGolem _ ->
+                    MorphManager.deoxidizeCopperGolemByLightning(level, player);
+            case MorphConversion.ConversionOutcome.MorphToSpecies convert -> {
+                String label = "witch".equals(convert.targetMobId().getPath())
+                        ? "Lightning transformed you into a Witch!"
+                        : "Lightning transformed you into a Zombified Piglin!";
+                MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), label);
+                BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, player.getX(), player.getY() + 0.9, player.getZ(), 20, 0.4, 0.5, 0.4, 0.06);
+            }
+        }
+    }
+
+    private static void tickAll(MinecraftServer server) {
+        long gameTime = server.overworld().getGameTime();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID id = player.getUUID();
+            if (!player.isAlive() || player.isSpectator() || player.isCreative() || MorphManager.isSubjectActive(id)) {
+                POWDER_SNOW_TICKS.remove(id);
+                ZOMBIFY_TICKS.remove(id);
+                continue;
+            }
+            Identifier morphId = MorphManager.activeMorphId(id);
+            if (morphId == null || !(player.level() instanceof ServerLevel level)) {
+                POWDER_SNOW_TICKS.remove(id);
+                ZOMBIFY_TICKS.remove(id);
+                continue;
+            }
+            String mobPath = morphId.getPath();
+
+            if ("skeleton".equals(mobPath) && player.isInPowderSnow && player.isFullyFrozen()) {
+                int ticks = POWDER_SNOW_TICKS.getOrDefault(id, 0) + 1;
+                POWDER_SNOW_TICKS.put(id, ticks);
+                if (gameTime % 20 == 0) {
+                    BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, player.getX(), player.getY() + 0.9, player.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
+                }
+                MorphConversion.ConversionOutcome freezeOutcome = MorphConversion.resolvePowderSnowFreeze(mobPath, ticks);
+                if (freezeOutcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
+                    POWDER_SNOW_TICKS.remove(id);
+                    player.setTicksFrozen(0);
+                    MorphManager.convertMorphedSpecies(
+                            level,
+                            player,
+                            convert.targetMobId(),
+                            "The bitter cold froze you into a Stray!"
+                    );
+                    level.playSound(null, player.blockPosition(), SoundEvents.SKELETON_CONVERTED_TO_STRAY, SoundSource.PLAYERS, 1.0f, 1.0f);
+                }
+            } else {
+                POWDER_SNOW_TICKS.remove(id);
+            }
+
+            boolean piglinSafe = !Boolean.TRUE.equals(
+                    level.environmentAttributes().getValue(EnvironmentAttributes.PIGLINS_ZOMBIFY, player.position())
+            );
+            boolean zombifiable = "piglin".equals(mobPath) || "piglin_brute".equals(mobPath) || "hoglin".equals(mobPath);
+            if (zombifiable && !piglinSafe) {
+                int ticks = ZOMBIFY_TICKS.getOrDefault(id, 0) + 1;
+                ZOMBIFY_TICKS.put(id, ticks);
+                if (gameTime % 20 == 0) {
+                    BioSpliceParticles.send(level, ParticleTypes.SMOKE, player.getX(), player.getY() + 0.9, player.getZ(), 5, 0.25, 0.35, 0.25, 0.02);
+                    if (ticks == 20) {
+                        player.sendOverlayMessage(Component.literal("You are shaking — leave this dimension or zombify!").withStyle(ChatFormatting.YELLOW));
+                    }
+                }
+                MorphConversion.ConversionOutcome zombifyOutcome = MorphConversion.resolveDimensionZombification(mobPath, false, ticks);
+                if (zombifyOutcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
+                    ZOMBIFY_TICKS.remove(id);
+                    String msg = "zoglin".equals(convert.targetMobId().getPath())
+                            ? "You zombified into a Zoglin!"
+                            : "You zombified into a Zombified Piglin!";
+                    MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), msg);
+                    level.playSound(null, player.blockPosition(), SoundEvents.PIGLIN_CONVERTED_TO_ZOMBIFIED, SoundSource.PLAYERS, 1.0f, 1.0f);
+                }
+            } else {
+                ZOMBIFY_TICKS.remove(id);
+            }
+        }
+    }
+
+    private static String resolveAttackerSpeciesPath(Entity attacker) {
+        if (attacker == null) {
+            return null;
+        }
+        if (attacker instanceof ServerPlayer otherPlayer) {
+            Identifier otherMorph = MorphManager.activeMorphId(otherPlayer.getUUID());
+            return otherMorph != null ? otherMorph.getPath() : null;
+        }
+        return BuiltInRegistries.ENTITY_TYPE.getKey(attacker.getType()).getPath();
+    }
+}

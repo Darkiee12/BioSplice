@@ -41,6 +41,7 @@ import net.minecraft.world.entity.animal.cow.CowSoundVariants;
 import net.minecraft.world.entity.animal.equine.AbstractChestedHorse;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -62,6 +63,7 @@ public final class MorphInteractionManager {
     private static final Map<UUID, ItemStack> EQUIPPED_SADDLES = new HashMap<>();
     private static final Map<UUID, ItemStack> EQUIPPED_BODY_ARMOR = new HashMap<>();
     private static final Map<UUID, Long> ACTIVE_STEER_TICKS = new HashMap<>();
+    private static final Map<UUID, Long> LURE_BOOST_UNTIL = new HashMap<>();
 
     private MorphInteractionManager() {}
 
@@ -81,7 +83,13 @@ public final class MorphInteractionManager {
         });
 
         UseItemCallback.EVENT.register((player, world, hand) -> {
-            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND || !(player instanceof ServerPlayer sp)) {
+            if (world.isClientSide() || !(player instanceof ServerPlayer sp)) {
+                return InteractionResult.PASS;
+            }
+            if (tryBoostSteerableMount((ServerLevel) world, sp, hand)) {
+                return InteractionResult.SUCCESS;
+            }
+            if (hand != InteractionHand.MAIN_HAND) {
                 return InteractionResult.PASS;
             }
             Identifier morphId = MorphManager.activeMorphId(sp.getUUID());
@@ -375,6 +383,50 @@ public final class MorphInteractionManager {
         return true;
     }
 
+    private static boolean tryBoostSteerableMount(ServerLevel level, ServerPlayer rider, InteractionHand hand) {
+        if (!(rider.getVehicle() instanceof ServerPlayer mount)
+                || mount.getFirstPassenger() != rider
+                || !mount.isAlive()
+                || mount.isSpectator()
+                || !hasEquippedSaddle(mount.getUUID())) {
+            return false;
+        }
+        Identifier mountMorphId = MorphManager.activeMorphId(mount.getUUID());
+        String mountMob = mountMorphId != null ? mountMorphId.getPath() : "";
+        Item requiredLure = VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob);
+        if (requiredLure == null) {
+            return false;
+        }
+        ItemStack held = rider.getItemInHand(hand);
+        if (!held.is(requiredLure)) {
+            return false;
+        }
+        long now = level.getGameTime();
+        Long until = LURE_BOOST_UNTIL.get(mount.getUUID());
+        if (until != null && now < until) {
+            return false;
+        }
+        LURE_BOOST_UNTIL.put(mount.getUUID(), now + 60L);
+        mount.addEffect(new MobEffectInstance(MobEffects.SPEED, 60, 1, true, false));
+        if (!rider.isCreative()) {
+            int cost = requiredLure == Items.WARPED_FUNGUS_ON_A_STICK ? 1 : 7;
+            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+            held.hurtAndBreak(cost, rider, slot);
+            if (held.isEmpty()) {
+                rider.setItemInHand(hand, new ItemStack(Items.FISHING_ROD));
+            }
+        }
+        level.playSound(
+                null,
+                mount.blockPosition(),
+                requiredLure == Items.WARPED_FUNGUS_ON_A_STICK ? SoundEvents.STRIDER_HAPPY : SoundEvents.PIG_SADDLE.value(),
+                SoundSource.PLAYERS,
+                0.85f,
+                1.2f
+        );
+        return true;
+    }
+
     public static void handleMountSteerInput(ServerPlayer rider, MountSteerInputPayload payload) {
         if (rider == null || payload == null || !rider.isAlive() || rider.isSpectator()
                 || !(rider.getVehicle() instanceof ServerPlayer mount)
@@ -384,7 +436,22 @@ public final class MorphInteractionManager {
         if (mount.getFirstPassenger() != rider || !hasEquippedSaddle(mount.getUUID())) {
             return;
         }
+        Identifier mountMorphId = MorphManager.activeMorphId(mount.getUUID());
+        String mountMob = mountMorphId != null ? mountMorphId.getPath() : "";
+        Item requiredLure = VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob);
         long now = mount.level().getGameTime();
+        if (requiredLure != null) {
+            boolean holdingLure = rider.getMainHandItem().is(requiredLure) || rider.getOffhandItem().is(requiredLure);
+            if (!holdingLure) {
+                ACTIVE_STEER_TICKS.remove(mount.getUUID());
+                ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
+                return;
+            }
+            ACTIVE_STEER_TICKS.put(mount.getUUID(), now);
+            ServerPlayNetworking.send(mount, new MountSteerApplyPayload(
+                    SignedUnit.ofClamped(1.0f), SignedUnit.ZERO, payload.yaw(), false, true));
+            return;
+        }
         ACTIVE_STEER_TICKS.put(mount.getUUID(), now);
         ServerPlayNetworking.send(mount, new MountSteerApplyPayload(
                 payload.forward(), payload.strafe(), payload.yaw(), payload.jumping(), true));
@@ -439,17 +506,20 @@ public final class MorphInteractionManager {
             disconnecting.stopRiding();
             if (wasPrimaryRider) {
                 ACTIVE_STEER_TICKS.remove(mount.getUUID());
+                LURE_BOOST_UNTIL.remove(mount.getUUID());
                 ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
             }
         }
 
         if (!disconnecting.getPassengers().isEmpty()) {
             ACTIVE_STEER_TICKS.remove(id);
+            LURE_BOOST_UNTIL.remove(id);
             for (Entity passenger : List.copyOf(disconnecting.getPassengers())) {
                 passenger.stopRiding();
             }
         } else {
             ACTIVE_STEER_TICKS.remove(id);
+            LURE_BOOST_UNTIL.remove(id);
         }
 
         if (leashChanged) {
@@ -705,6 +775,7 @@ public final class MorphInteractionManager {
         MILK_COOLDOWNS.remove(id);
         BRUSH_COOLDOWNS.remove(id);
         ACTIVE_STEER_TICKS.remove(id);
+        LURE_BOOST_UNTIL.remove(id);
         ServerPlayNetworking.send(player, MountSteerApplyPayload.INACTIVE);
         LeashTarget leashTarget = LEASHES.remove(id);
         if (leashTarget != null && player.level() instanceof ServerLevel sl) {
@@ -770,6 +841,7 @@ public final class MorphInteractionManager {
         MILK_COOLDOWNS.clear();
         BRUSH_COOLDOWNS.clear();
         ACTIVE_STEER_TICKS.clear();
+        LURE_BOOST_UNTIL.clear();
     }
 
     public static boolean hasEquippedSaddle(UUID playerId) {
@@ -879,6 +951,7 @@ public final class MorphInteractionManager {
             ItemStack saddle = EQUIPPED_SADDLES.remove(id);
             if (saddle != null && !saddle.isEmpty()) {
                 ACTIVE_STEER_TICKS.remove(id);
+                LURE_BOOST_UNTIL.remove(id);
                 ServerPlayNetworking.send(target, MountSteerApplyPayload.INACTIVE);
                 if (!profile.canMountWithoutSaddle()) {
                     for (Entity passenger : List.copyOf(target.getPassengers())) {

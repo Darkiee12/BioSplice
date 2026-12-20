@@ -793,6 +793,140 @@ class StrictTypeRefactorTest {
         assertEquals(walkingToward, dev.biosplice.morph.PhobiaRule.computeMagneticRepulsion(
                 walkingToward, subjectPos, List.of(undergroundThreat), creeperPhobia
         ));
+
+        Vec3 subjectAtTwelve = new Vec3(12.0, 64.0, 0.0);
+        List<dev.biosplice.morph.PhobiaRule.ThreatPoint> mixedThreats = List.of(
+                new dev.biosplice.morph.PhobiaRule.ThreatPoint(threatOrigin, 8.0),
+                new dev.biosplice.morph.PhobiaRule.ThreatPoint(threatOrigin, 15.0)
+        );
+        Vec3 repelledByLongRange = dev.biosplice.morph.PhobiaRule.computeMagneticRepulsionWithDistances(
+                Vec3.ZERO, subjectAtTwelve, mixedThreats, dev.biosplice.morph.PhobiaRule.DEFAULT_MAX_PUSH_SPEED
+        );
+        assertTrue(repelledByLongRange.x > 0.0);
+        Vec3 onlyShortRange = dev.biosplice.morph.PhobiaRule.computeMagneticRepulsionWithDistances(
+                Vec3.ZERO, subjectAtTwelve, List.of(new dev.biosplice.morph.PhobiaRule.ThreatPoint(threatOrigin, 8.0)),
+                dev.biosplice.morph.PhobiaRule.DEFAULT_MAX_PUSH_SPEED
+        );
+        assertEquals(Vec3.ZERO, onlyShortRange);
+    }
+
+    @Test
+    void temptRuleEnforcesResistibleCropPullAndStopRadius() {
+        assertTrue(dev.biosplice.morph.TemptRule.DEFAULT.isActive());
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.morph.TemptRule(-1.0, 0.1));
+        assertThrows(IllegalArgumentException.class, () -> new dev.biosplice.morph.TemptRule(8.0, Double.NaN));
+
+        Vec3 lure = new Vec3(5.0, 64.0, 0.0);
+        Vec3 subject = new Vec3(0.0, 64.0, 0.0);
+        Vec3 pulled = dev.biosplice.morph.TemptRule.computeMagneticTemptation(
+                Vec3.ZERO, subject, List.of(lure), dev.biosplice.morph.TemptRule.DEFAULT
+        );
+        assertTrue(pulled.x > 0.0);
+        assertTrue(pulled.x <= dev.biosplice.morph.TemptRule.DEFAULT.maxPullSpeed() + 1e-9);
+        assertEquals(0.0, pulled.y, 1e-9);
+
+        Vec3 resisting = new Vec3(-0.30, 0.0, 0.0);
+        Vec3 resisted = dev.biosplice.morph.TemptRule.computeMagneticTemptation(
+                resisting, subject, List.of(lure), dev.biosplice.morph.TemptRule.DEFAULT
+        );
+        assertTrue(resisted.x < 0.0);
+        assertTrue(resisted.x > resisting.x);
+
+        Vec3 tooClose = new Vec3(4.0, 64.0, 0.0);
+        assertEquals(Vec3.ZERO, dev.biosplice.morph.TemptRule.computeMagneticTemptation(
+                Vec3.ZERO, tooClose, List.of(lure), dev.biosplice.morph.TemptRule.DEFAULT
+        ));
+
+        Vec3 outOfRange = new Vec3(-5.0, 64.0, 0.0);
+        assertEquals(Vec3.ZERO, dev.biosplice.morph.TemptRule.computeMagneticTemptation(
+                Vec3.ZERO, outOfRange, List.of(lure), dev.biosplice.morph.TemptRule.DEFAULT
+        ));
+
+        Vec3 farAbove = new Vec3(0.0, 72.0, 0.0);
+        assertEquals(Vec3.ZERO, dev.biosplice.morph.TemptRule.computeMagneticTemptation(
+                Vec3.ZERO, farAbove, List.of(lure), dev.biosplice.morph.TemptRule.DEFAULT
+        ));
+    }
+
+    @Test
+    void morphConversionResolvesAllVanillaTransformations() {
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.ChargeCreeper.class,
+                dev.biosplice.morph.MorphConversion.resolveLightning("creeper")
+        );
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.DeoxidizeCopperGolem.class,
+                dev.biosplice.morph.MorphConversion.resolveLightning("copper_golem")
+        );
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies witch = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveLightning("villager")
+        );
+        assertEquals(Identifier.withDefaultNamespace("witch"), witch.targetMobId());
+        assertEquals(dev.biosplice.morph.MorphConversion.ConversionCause.LIGHTNING, witch.cause());
+
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies pigman = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveLightning("pig")
+        );
+        assertEquals(Identifier.withDefaultNamespace("zombified_piglin"), pigman.targetMobId());
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.None.class,
+                dev.biosplice.morph.MorphConversion.resolveLightning("cow")
+        );
+
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.None.class,
+                dev.biosplice.morph.MorphConversion.resolvePowderSnowFreeze("skeleton", 299)
+        );
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies stray = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolvePowderSnowFreeze("skeleton", 300)
+        );
+        assertEquals(Identifier.withDefaultNamespace("stray"), stray.targetMobId());
+        assertEquals(dev.biosplice.morph.MorphConversion.ConversionCause.POWDER_SNOW, stray.cause());
+
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.None.class,
+                dev.biosplice.morph.MorphConversion.resolveDimensionZombification("piglin", true, 400)
+        );
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.None.class,
+                dev.biosplice.morph.MorphConversion.resolveDimensionZombification("piglin", false, 299)
+        );
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies zPiglin = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveDimensionZombification("piglin", false, 300)
+        );
+        assertEquals(Identifier.withDefaultNamespace("zombified_piglin"), zPiglin.targetMobId());
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies zBrute = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveDimensionZombification("piglin_brute", false, 300)
+        );
+        assertEquals(Identifier.withDefaultNamespace("zombified_piglin"), zBrute.targetMobId());
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies zoglin = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveDimensionZombification("hoglin", false, 300)
+        );
+        assertEquals(Identifier.withDefaultNamespace("zoglin"), zoglin.targetMobId());
+
+        dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies zVillager = assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveZombieInfection("villager", "zombie")
+        );
+        assertEquals(Identifier.withDefaultNamespace("zombie_villager"), zVillager.targetMobId());
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.MorphToSpecies.class,
+                dev.biosplice.morph.MorphConversion.resolveZombieInfection("villager", "drowned")
+        );
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.None.class,
+                dev.biosplice.morph.MorphConversion.resolveZombieInfection("villager", "skeleton")
+        );
+        assertInstanceOf(
+                dev.biosplice.morph.MorphConversion.ConversionOutcome.None.class,
+                dev.biosplice.morph.MorphConversion.resolveZombieInfection("cow", "zombie")
+        );
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

@@ -11,6 +11,7 @@
     "PlayerInfoMixin",
     "CameraMixin",
     "FirstPersonHandsAndItemsRendererMixin",
+    "GameRendererMixin",
     "MinecraftMixin",
     "MouseHandlerMixin"
   ],

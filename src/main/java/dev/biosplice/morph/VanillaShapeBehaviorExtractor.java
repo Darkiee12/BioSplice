@@ -1,0 +1,199 @@
+package dev.biosplice.morph;
+
+import com.google.common.collect.ImmutableMap;
+import dev.biosplice.mixin.AvoidEntityGoalAccessor;
+import dev.biosplice.mixin.TemptGoalAccessor;
+import dev.biosplice.mixin.VillagerHostilesSensorAccessor;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ItemSteerable;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
+import net.minecraft.world.entity.ai.goal.TemptGoal;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.monster.Strider;
+import net.minecraft.world.entity.monster.Zoglin;
+import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
+import net.minecraft.world.entity.monster.zombie.ZombifiedPiglin;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+
+public final class VanillaShapeBehaviorExtractor {
+    private static final double PIGLIN_AVOID_DISTANCE = 8.0;
+
+    private VanillaShapeBehaviorExtractor() {}
+
+    public static Item requiredSteerLure(LivingEntity shape, String mobPath) {
+        if (shape instanceof Pig || "pig".equals(mobPath)) {
+            return Items.CARROT_ON_A_STICK;
+        }
+        if (shape instanceof Strider || "strider".equals(mobPath)) {
+            return Items.WARPED_FUNGUS_ON_A_STICK;
+        }
+        if (shape instanceof ItemSteerable) {
+            return Items.CARROT_ON_A_STICK;
+        }
+        return null;
+    }
+
+    public static List<PhobiaRule.ThreatPoint> collectAvoidThreats(
+            Level level,
+            Player subject,
+            LivingEntity shape,
+            String mobPath
+    ) {
+        List<PhobiaRule.ThreatPoint> threats = new ArrayList<>();
+        if (level == null || subject == null) {
+            return threats;
+        }
+        List<AvoidClassSpec> avoidSpecs = new ArrayList<>();
+        double maxRadius = 0.0;
+
+        if (shape instanceof Mob mob) {
+            for (WrappedGoal wrapped : mob.getGoalSelector().getAvailableGoals()) {
+                if (wrapped.getGoal() instanceof AvoidEntityGoal<?> avoid) {
+                    AvoidEntityGoalAccessor accessor = (AvoidEntityGoalAccessor) avoid;
+                    Class<?> avoidClass = accessor.biosplice$getAvoidClass();
+                    float dist = accessor.biosplice$getMaxDist();
+                    if (avoidClass != null && !Player.class.isAssignableFrom(avoidClass) && dist > 0.0f) {
+                        avoidSpecs.add(new AvoidClassSpec(avoidClass, dist));
+                        maxRadius = Math.max(maxRadius, dist);
+                    }
+                }
+            }
+        }
+
+        ImmutableMap<EntityType<?>, Float> villagerHostiles = null;
+        if (shape instanceof Villager) {
+            villagerHostiles = VillagerHostilesSensorAccessor.biosplice$getAcceptableDistances();
+            for (Float d : villagerHostiles.values()) {
+                if (d != null) {
+                    maxRadius = Math.max(maxRadius, d);
+                }
+            }
+        }
+
+        boolean isPiglin = shape instanceof AbstractPiglin;
+        if (isPiglin) {
+            maxRadius = Math.max(maxRadius, PIGLIN_AVOID_DISTANCE);
+        }
+
+        PhobiaRule fallback = MorphSpeciesTraits.forSpecies(mobPath).phobia();
+        if (fallback.isActive()) {
+            maxRadius = Math.max(maxRadius, fallback.keepDistance());
+        }
+
+        if (maxRadius <= 0.0) {
+            return threats;
+        }
+
+        AABB scan = subject.getBoundingBox().inflate(maxRadius);
+        for (Mob candidate : level.getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
+            double dist = matchThreatDistance(candidate, avoidSpecs, villagerHostiles, isPiglin, fallback);
+            if (dist > 0.0) {
+                threats.add(new PhobiaRule.ThreatPoint(candidate.position(), dist));
+            }
+        }
+        for (Player other : level.getEntitiesOfClass(Player.class, scan, p -> p != subject && p.isAlive() && !p.isSpectator())) {
+            LivingEntity otherShape = PlayerShape.getCurrentShape(other);
+            if (otherShape == null) {
+                continue;
+            }
+            double dist = matchThreatDistance(otherShape, avoidSpecs, villagerHostiles, isPiglin, fallback);
+            if (dist > 0.0) {
+                threats.add(new PhobiaRule.ThreatPoint(other.position(), dist));
+            }
+        }
+        return threats;
+    }
+
+    private static double matchThreatDistance(
+            LivingEntity candidate,
+            List<AvoidClassSpec> avoidSpecs,
+            ImmutableMap<EntityType<?>, Float> villagerHostiles,
+            boolean isPiglin,
+            PhobiaRule fallback
+    ) {
+        double matched = 0.0;
+        for (AvoidClassSpec spec : avoidSpecs) {
+            if (spec.avoidClass().isInstance(candidate)) {
+                matched = Math.max(matched, spec.maxDist());
+            }
+        }
+        if (villagerHostiles != null) {
+            Float d = villagerHostiles.get(candidate.getType());
+            if (d != null && d > 0.0f) {
+                matched = Math.max(matched, d);
+            }
+        }
+        if (isPiglin && (candidate instanceof ZombifiedPiglin || candidate instanceof Zoglin)) {
+            matched = Math.max(matched, PIGLIN_AVOID_DISTANCE);
+        }
+        if (fallback.isActive()) {
+            String candidatePath = BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType()).getPath();
+            if (fallback.fears(candidatePath)) {
+                matched = Math.max(matched, fallback.keepDistance());
+            }
+        }
+        return matched;
+    }
+
+    public static List<Vec3> collectTemptLures(Level level, Player subject, LivingEntity shape) {
+        List<Vec3> lures = new ArrayList<>();
+        if (level == null || subject == null || shape == null) {
+            return lures;
+        }
+        List<Predicate<ItemStack>> itemPredicates = new ArrayList<>();
+        if (shape instanceof Mob mob) {
+            for (WrappedGoal wrapped : mob.getGoalSelector().getAvailableGoals()) {
+                if (wrapped.getGoal() instanceof TemptGoal tempt) {
+                    Predicate<ItemStack> pred = ((TemptGoalAccessor) tempt).biosplice$getItems();
+                    if (pred != null) {
+                        itemPredicates.add(pred);
+                    }
+                }
+            }
+        }
+        if (itemPredicates.isEmpty() && shape instanceof Animal animal) {
+            itemPredicates.add(animal::isFood);
+        }
+        if (itemPredicates.isEmpty()) {
+            return lures;
+        }
+        AABB scan = subject.getBoundingBox().inflate(TemptRule.DEFAULT.pullDistance());
+        for (Player other : level.getEntitiesOfClass(Player.class, scan, p -> p != subject && p.isAlive() && !p.isSpectator())) {
+            if (matchesAny(itemPredicates, other.getMainHandItem()) || matchesAny(itemPredicates, other.getOffhandItem())) {
+                lures.add(other.position());
+            }
+        }
+        return lures;
+    }
+
+    private static boolean matchesAny(List<Predicate<ItemStack>> predicates, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        for (Predicate<ItemStack> pred : predicates) {
+            if (pred.test(stack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record AvoidClassSpec(Class<?> avoidClass, double maxDist) {}
+}

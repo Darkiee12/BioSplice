@@ -105,6 +105,7 @@ public final class ClientMorphState {
     private static int acclimationTicks = 0;
     private static CameraType savedCameraType = null;
     private static boolean cameraAutoSwitched = false;
+    private static String lastVisionKey = "";
     private static List<LeashSyncPayload.LeashLink> activeLeashes = Collections.emptyList();
     private static final Map<BlockPos, MobMorphVisual> ACTIVE_MOB_MORPHS = new HashMap<>();
 
@@ -242,6 +243,21 @@ public final class ClientMorphState {
             }
             savedCameraType = null;
             cameraAutoSwitched = false;
+        }
+        syncMobEyesight(mc);
+    }
+
+    private static void syncMobEyesight(Minecraft mc) {
+        if (mc == null || mc.gameRenderer == null || mc.options == null) {
+            return;
+        }
+        boolean firstPerson = mc.options.getCameraType().isFirstPerson();
+        String key = (LOCAL_STATE.phase == MorphPhase.MORPHED && firstPerson && mc.player != null)
+                ? LOCAL_STATE.mobId + ":fp"
+                : "none";
+        if (!key.equals(lastVisionKey)) {
+            lastVisionKey = key;
+            mc.gameRenderer.checkEntityPostEffect(mc.getCameraEntity());
         }
     }
 

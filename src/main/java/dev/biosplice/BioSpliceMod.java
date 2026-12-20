@@ -8,6 +8,7 @@ import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.identity.LocalSkinRegistry;
 import dev.biosplice.identity.PlayerDisguiseManager;
+import dev.biosplice.morph.MorphConversionHandler;
 import dev.biosplice.morph.MorphEcologyHandler;
 import dev.biosplice.morph.MorphInteractionManager;
 import dev.biosplice.morph.MorphManager;
@@ -31,6 +32,7 @@ public final class BioSpliceMod implements ModInitializer {
         MorphManager.init();
         MorphInteractionManager.init();
         MorphEcologyHandler.init();
+        MorphConversionHandler.init();
         AssemblyLockManager.init();
         PlayerDisguiseManager.init();
         LocalSkinRegistry.init();

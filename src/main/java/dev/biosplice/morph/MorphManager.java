@@ -426,6 +426,46 @@ public final class MorphManager {
         MorphNetworkSync.sync(player, session);
     }
 
+    static void convertMorphedSpecies(ServerLevel level, ServerPlayer player, Identifier targetMobId, String overlayMessage) {
+        if (level == null || player == null || targetMobId == null) {
+            return;
+        }
+        MorphSession existing = SESSIONS.get(player.getUUID());
+        if (existing == null || existing.phase != MorphPhase.MORPHED) {
+            return;
+        }
+        DnaVialComponent convertedDna = new DnaVialComponent(
+                targetMobId,
+                100.0,
+                existing.purity.value(),
+                "",
+                existing.targetDna.stage(),
+                level.getGameTime()
+        );
+        MorphInteractionManager.onPlayerUnmorphed(player);
+        MorphShapeApplier.resetPehkui(player);
+        MorphSession next = MorphSession.morphed(convertedDna, existing.purity);
+        SESSIONS.put(player.getUUID(), next);
+        if (player.isAlive()) {
+            MorphShapeApplier.applyWoodwalkersShape(level, player, next, convertedDna.isBaby());
+        } else {
+            next.pendingShapeRestore = true;
+        }
+        saveMorphedState(level.getServer(), player.getUUID(), next);
+        MorphNetworkSync.sync(player, next);
+        if (overlayMessage != null && !overlayMessage.isEmpty()) {
+            player.sendOverlayMessage(Component.literal(overlayMessage).withStyle(ChatFormatting.AQUA));
+        }
+    }
+
+    static void deoxidizeCopperGolemByLightning(ServerLevel level, ServerPlayer player) {
+        MorphSession session = SESSIONS.get(player.getUUID());
+        if (session == null || session.phase != MorphPhase.MORPHED) {
+            return;
+        }
+        CopperGolemMorphHandler.cleanByLightning(level, player, session);
+    }
+
     private static void ejectIntruders(ServerLevel level, TransformationPodBlockEntity.ChamberLayout chamber, UUID activeSubjectId) {
         if (chamber == null) {
             return;

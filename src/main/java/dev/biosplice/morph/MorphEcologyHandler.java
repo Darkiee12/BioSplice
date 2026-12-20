@@ -1,6 +1,7 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.config.BioSpliceParticles;
+import dev.tocraft.walkers.api.PlayerShape;
 
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -15,8 +16,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.armadillo.Armadillo;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
@@ -43,17 +47,25 @@ public final class MorphEcologyHandler {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> DRY_TICKS.clear());
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> DRY_TICKS.remove(handler.player.getUUID()));
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
-            if (!(entity instanceof ServerPlayer player) || !player.isAlive() || !(player.level() instanceof ServerLevel sl)) {
-                return;
+            if (entity instanceof ServerPlayer victim && victim.isAlive() && victim.level() instanceof ServerLevel sl) {
+                Identifier morphId = MorphManager.activeMorphId(victim.getUUID());
+                if (morphId != null) {
+                    MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(morphId.getPath());
+                    if (profile.hasWeakness(MorphSpeciesTraits.Weakness.SNOWBALL_VULNERABLE)
+                            && source.getDirectEntity() instanceof Snowball) {
+                        victim.hurtServer(sl, sl.damageSources().freeze(), 3.0f);
+                    }
+                    if (source.getEntity() instanceof LivingEntity attacker && attacker != victim) {
+                        alertNeutralMobPack(sl, victim, attacker);
+                    }
+                }
             }
-            Identifier morphId = MorphManager.activeMorphId(player.getUUID());
-            if (morphId == null) {
-                return;
-            }
-            MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(morphId.getPath());
-            if (profile.hasWeakness(MorphSpeciesTraits.Weakness.SNOWBALL_VULNERABLE)
-                    && source.getDirectEntity() instanceof Snowball) {
-                player.hurtServer(sl, sl.damageSources().freeze(), 3.0f);
+            if (entity instanceof LivingEntity target && target.isAlive()
+                    && source.getEntity() instanceof ServerPlayer attacker
+                    && attacker.isAlive()
+                    && attacker.level() instanceof ServerLevel sl
+                    && target != attacker) {
+                alertNeutralMobPack(sl, attacker, target);
             }
         });
     }
@@ -71,11 +83,12 @@ public final class MorphEcologyHandler {
                 continue;
             }
             MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(morphId.getPath());
+            ServerLevel level = (ServerLevel) player.level();
+            tickVanillaAiInfluences(level, player, morphId.getPath());
             if (profile == MorphSpeciesTraits.SpeciesProfile.EMPTY) {
                 DRY_TICKS.remove(player.getUUID());
                 continue;
             }
-            ServerLevel level = (ServerLevel) player.level();
             tickContinuousTraits(level, player, profile);
             if (gameTime % 5 == 0) {
                 tickPeriodicTraits(level, player, profile, gameTime);
@@ -114,38 +127,48 @@ public final class MorphEcologyHandler {
                 level.setBlockAndUpdate(feet, Blocks.SNOW.defaultBlockState());
             }
         }
-        tickPhobiaRepulsion(level, player, profile.phobia());
     }
 
-    private static void tickPhobiaRepulsion(ServerLevel level, ServerPlayer player, PhobiaRule rule) {
-        if (!rule.isActive() || player.isCreative() || player.isSpectator() || player.isPassenger()) {
+    private static void tickVanillaAiInfluences(ServerLevel level, ServerPlayer player, String mobPath) {
+        if (player.isCreative() || player.isSpectator() || player.isPassenger() || MorphManager.isSubjectActive(player.getUUID())) {
             return;
         }
-        if (MorphManager.isSubjectActive(player.getUUID())) {
-            return;
-        }
-        AABB scan = player.getBoundingBox().inflate(rule.keepDistance());
-        List<Vec3> threats = new ArrayList<>();
-        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
-            String mobPath = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-            if (rule.fears(mobPath)) {
-                threats.add(mob.position());
-            }
-        }
-        for (ServerPlayer other : level.getEntitiesOfClass(ServerPlayer.class, scan, p -> p != player && p.isAlive() && !p.isSpectator())) {
-            Identifier otherMorph = MorphManager.activeMorphId(other.getUUID());
-            if (otherMorph != null && rule.fears(otherMorph.getPath())) {
-                threats.add(other.position());
-            }
-        }
-        if (threats.isEmpty()) {
-            return;
-        }
+        LivingEntity shape = PlayerShape.getCurrentShape(player);
         Vec3 cur = player.getDeltaMovement();
-        Vec3 next = PhobiaRule.computeMagneticRepulsion(cur, player.position(), threats, rule);
+        Vec3 next = cur;
+
+        List<PhobiaRule.ThreatPoint> threats = VanillaShapeBehaviorExtractor.collectAvoidThreats(level, player, shape, mobPath);
+        if (!threats.isEmpty()) {
+            next = PhobiaRule.computeMagneticRepulsionWithDistances(next, player.position(), threats, PhobiaRule.DEFAULT_MAX_PUSH_SPEED);
+        }
+
+        List<Vec3> lures = VanillaShapeBehaviorExtractor.collectTemptLures(level, player, shape);
+        if (!lures.isEmpty()) {
+            next = TemptRule.computeMagneticTemptation(next, player.position(), lures, TemptRule.DEFAULT);
+        }
+
         if (next != cur) {
             player.setDeltaMovement(next);
             player.needsSync = true;
+        }
+    }
+
+    private static void alertNeutralMobPack(ServerLevel level, ServerPlayer morphedPlayer, LivingEntity target) {
+        LivingEntity shape = PlayerShape.getCurrentShape(morphedPlayer);
+        if (!(shape instanceof NeutralMob)) {
+            return;
+        }
+        AABB scan = morphedPlayer.getBoundingBox().inflate(16.0);
+        for (Mob ally : level.getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
+            if (ally.getType() != shape.getType() || ally == target || !(ally instanceof NeutralMob neutral)) {
+                continue;
+            }
+            if (ally instanceof TamableAnimal tamable && tamable.isTame() && !morphedPlayer.getUUID().equals(tamable.getOwnerReference() != null ? tamable.getOwnerReference().getUUID() : null)) {
+                continue;
+            }
+            neutral.setPersistentAngerTarget(EntityReference.of(target));
+            neutral.startPersistentAngerTimer();
+            neutral.setTarget(target);
         }
     }
 

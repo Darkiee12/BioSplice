@@ -2,8 +2,9 @@ package dev.biosplice.client;
 
 import dev.biosplice.morph.LeashTarget;
 import dev.biosplice.morph.MorphPhase;
-import dev.biosplice.morph.MorphSpeciesTraits;
 import dev.biosplice.morph.PhobiaRule;
+import dev.biosplice.morph.TemptRule;
+import dev.biosplice.morph.VanillaShapeBehaviorExtractor;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.MountSteerInputPayload;
@@ -12,15 +13,13 @@ import dev.biosplice.type.YawDegrees;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public final class ClientMountSteering {
@@ -105,6 +104,10 @@ public final class ClientMountSteering {
         double len = Math.sqrt(dx * dx + dz * dz);
         Vec3 cur = mc.player.getDeltaMovement();
         double speed = 0.36;
+        MobEffectInstance speedEffect = mc.player.getEffect(MobEffects.SPEED);
+        if (speedEffect != null) {
+            speed *= 1.0 + 0.2 * (speedEffect.getAmplifier() + 1);
+        }
         double vx = len > 0.001 ? (dx / len) * speed : cur.x * 0.15;
         double vz = len > 0.001 ? (dz / len) * speed : cur.z * 0.15;
         double vy = cur.y;
@@ -151,32 +154,22 @@ public final class ClientMountSteering {
         if (local == null || mc.level == null || local.isCreative() || local.isSpectator() || local.isPassenger()) {
             return;
         }
-        PhobiaRule rule = MorphSpeciesTraits.forSpecies(ClientMorphState.mobPath()).phobia();
-        if (!rule.isActive()) {
-            return;
-        }
-        AABB scan = local.getBoundingBox().inflate(rule.keepDistance());
-        List<Vec3> threats = new ArrayList<>();
-        for (Mob mob : mc.level.getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
-            String mobPath = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-            if (rule.fears(mobPath)) {
-                threats.add(mob.position());
-            }
-        }
-        for (Player other : mc.level.getEntitiesOfClass(Player.class, scan, p -> p != local && p.isAlive() && !p.isSpectator())) {
-            LivingEntity otherShape = PlayerShape.getCurrentShape(other);
-            if (otherShape != null) {
-                String otherPath = BuiltInRegistries.ENTITY_TYPE.getKey(otherShape.getType()).getPath();
-                if (rule.fears(otherPath)) {
-                    threats.add(other.position());
-                }
-            }
-        }
-        if (threats.isEmpty()) {
-            return;
-        }
+        LivingEntity shape = PlayerShape.getCurrentShape(local);
         Vec3 cur = local.getDeltaMovement();
-        Vec3 next = PhobiaRule.computeMagneticRepulsion(cur, local.position(), threats, rule);
+        Vec3 next = cur;
+
+        List<PhobiaRule.ThreatPoint> threats = VanillaShapeBehaviorExtractor.collectAvoidThreats(
+                mc.level, local, shape, ClientMorphState.mobPath()
+        );
+        if (!threats.isEmpty()) {
+            next = PhobiaRule.computeMagneticRepulsionWithDistances(next, local.position(), threats, PhobiaRule.DEFAULT_MAX_PUSH_SPEED);
+        }
+
+        List<Vec3> lures = VanillaShapeBehaviorExtractor.collectTemptLures(mc.level, local, shape);
+        if (!lures.isEmpty()) {
+            next = TemptRule.computeMagneticTemptation(next, local.position(), lures, TemptRule.DEFAULT);
+        }
+
         if (next != cur) {
             local.setDeltaMovement(next);
         }

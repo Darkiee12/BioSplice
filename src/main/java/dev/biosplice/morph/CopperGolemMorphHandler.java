@@ -156,4 +156,24 @@ final class CopperGolemMorphHandler {
         MorphNetworkSync.sync(target, session);
         return true;
     }
+
+    static void cleanByLightning(ServerLevel level, ServerPlayer target, MorphSession session) {
+        if (session == null || session.phase != MorphPhase.MORPHED
+                || !"copper_golem".equals(session.targetDna.mobId().getPath())
+                || session.copperOxidation.isWaxed()) {
+            return;
+        }
+        if (session.copperOxidation.weatherState() == WeatheringCopper.WeatherState.UNAFFECTED
+                && !session.copperOxidation.isStatueLocked()) {
+            return;
+        }
+        session.copperOxidation = CopperOxidation.initial(WeatheringCopper.WeatherState.UNAFFECTED, false);
+        target.removeEffect(MobEffects.SLOWNESS);
+        target.removeEffect(MobEffects.MINING_FATIGUE);
+        updateShapeWeather(target, WeatheringCopper.WeatherState.UNAFFECTED);
+        BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, target.getX(), target.getY() + 0.6, target.getZ(), 18, 0.35, 0.4, 0.35, 0.05);
+        target.sendOverlayMessage(Component.literal("Lightning cleaned all oxidation from your copper chassis!").withStyle(ChatFormatting.AQUA));
+        MorphManager.saveMorphedState(level.getServer(), target.getUUID(), session);
+        MorphNetworkSync.sync(target, session);
+    }
 }
