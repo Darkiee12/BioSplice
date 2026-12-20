@@ -1,0 +1,195 @@
+package dev.biosplice;
+
+import dev.biosplice.domain.avatar.AvatarContentHash;
+import dev.biosplice.domain.avatar.AvatarRef;
+import dev.biosplice.domain.avatar.AvatarSourceKind;
+import dev.biosplice.domain.avatar.BodyRegion;
+import dev.biosplice.domain.avatar.PartRegionMask;
+import dev.biosplice.domain.avatar.ScaleRatio;
+import dev.biosplice.domain.rig.AvatarRigTopology;
+import dev.biosplice.domain.rig.RigExecutionPolicy;
+import dev.biosplice.domain.target.MorphTarget;
+import dev.biosplice.domain.tx.MorphTransactionCoordinator;
+import dev.biosplice.morph.MorphPhase;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class FiguraAvatarDomainTest {
+    private static AvatarContentHash sampleHash(byte seed) {
+        byte[] bytes = new byte[AvatarContentHash.SHA256_BYTES];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) (seed + i);
+        }
+        return new AvatarContentHash(bytes);
+    }
+
+    @Test
+    void avatarRefRejectsPathTraversalAndBlankDisplayLabel() {
+        AvatarContentHash hash = sampleHash((byte) 1);
+        assertThrows(IllegalArgumentException.class, () ->
+                new AvatarRef("../secrets", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "Fox"));
+        assertThrows(IllegalArgumentException.class, () ->
+                new AvatarRef("local/star_fox", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "   "));
+    }
+
+    @Test
+    void scaleRatioRejectsNaNInfinityAndOutOfBounds() {
+        assertThrows(IllegalArgumentException.class, () -> new ScaleRatio(Float.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new ScaleRatio(Float.POSITIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class, () -> new ScaleRatio(0.0f));
+        assertThrows(IllegalArgumentException.class, () -> new ScaleRatio(10.5f));
+        assertEquals(1.0f, ScaleRatio.IDENTITY.value(), 1e-6f);
+    }
+
+    @Test
+    void avatarContentHashIsDefensivelyCopiedAndOrderSensitive() {
+        byte[] raw = new byte[AvatarContentHash.SHA256_BYTES];
+        raw[0] = 0x1A;
+        raw[1] = 0x2B;
+        AvatarContentHash hash = new AvatarContentHash(raw);
+        String originalHex = hash.toHex();
+        raw[0] = 0x7F;
+        assertEquals(originalHex, hash.toHex());
+        byte[] leaked = hash.bytes();
+        leaked[1] = 0x00;
+        assertEquals(originalHex, hash.toHex());
+    }
+
+    @Test
+    void partialMimicRigRejectsOverlappingOrIncompletePartition() {
+        AvatarContentHash hash = sampleHash((byte) 2);
+        PartRegionMask mapped = PartRegionMask.of(BodyRegion.HEAD, BodyRegion.TORSO);
+        PartRegionMask overlapping = PartRegionMask.of(
+                BodyRegion.TORSO, BodyRegion.LEFT_ARM, BodyRegion.RIGHT_ARM, BodyRegion.LEFT_LEG, BodyRegion.RIGHT_LEG
+        );
+        PartRegionMask incomplete = PartRegionMask.of(BodyRegion.LEFT_ARM, BodyRegion.RIGHT_ARM);
+        assertThrows(IllegalArgumentException.class, () ->
+                new AvatarRigTopology.PartialMimicRig(hash, mapped, overlapping, false));
+        assertThrows(IllegalArgumentException.class, () ->
+                new AvatarRigTopology.PartialMimicRig(hash, mapped, incomplete, false));
+    }
+
+    @Test
+    void rigExecutionPolicyVanillaMimicRigMapsAllSixCoreRegions() {
+        AvatarRigTopology.VanillaMimicRig rig = new AvatarRigTopology.VanillaMimicRig(
+                sampleHash((byte) 3), PartRegionMask.ALL_CORE, 2
+        );
+        RigExecutionPolicy policy = RigExecutionPolicy.forTopology(rig);
+        assertEquals(RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP, policy.handoffMode());
+        assertEquals(PartRegionMask.ALL_CORE, policy.vanillaMaskAllowedToHideDuringMorph());
+        assertTrue(policy.canHideVanillaRegionDuringPartialMorph(BodyRegion.LEFT_ARM));
+    }
+
+    @Test
+    void rigExecutionPolicyPartialMimicRigNeverHidesUnmappedLimbs() {
+        PartRegionMask mapped = PartRegionMask.of(BodyRegion.HEAD, BodyRegion.TORSO);
+        PartRegionMask unmapped = PartRegionMask.ALL_CORE.subtract(mapped);
+        AvatarRigTopology.PartialMimicRig rig = new AvatarRigTopology.PartialMimicRig(
+                sampleHash((byte) 4), mapped, unmapped, true
+        );
+        RigExecutionPolicy policy = RigExecutionPolicy.forTopology(rig);
+        assertEquals(RigExecutionPolicy.RenderHandoffMode.HYBRID_MAPPED_THEN_ATOMIC_CORE, policy.handoffMode());
+        assertFalse(policy.canHideVanillaRegionDuringPartialMorph(BodyRegion.LEFT_ARM));
+        assertTrue(policy.canHideVanillaRegionDuringPartialMorph(BodyRegion.HEAD));
+        assertTrue(policy.stagePlan().contains(RigExecutionPolicy.AvatarStageKind.UNMAPPED_CORE_MERGE));
+    }
+
+    @Test
+    void rigExecutionPolicyCustomLuaRootRigUsesAtomicWholeBodyDissolve() {
+        AvatarRigTopology.CustomLuaRootRig rig = new AvatarRigTopology.CustomLuaRootRig(
+                sampleHash((byte) 5), 3, true, false
+        );
+        RigExecutionPolicy policy = RigExecutionPolicy.forTopology(rig);
+        assertEquals(RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE, policy.handoffMode());
+        assertEquals(PartRegionMask.EMPTY, policy.vanillaMaskAllowedToHideDuringMorph());
+        assertFalse(policy.canHideVanillaRegionDuringPartialMorph(BodyRegion.HEAD));
+    }
+
+    @Test
+    void rigExecutionPolicyUnavailableAvatarForcesImmediateRollback() {
+        AvatarRigTopology.UnavailableAvatar unavailable = new AvatarRigTopology.UnavailableAvatar(
+                AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND, "missing-local-folder"
+        );
+        RigExecutionPolicy policy = RigExecutionPolicy.forTopology(unavailable);
+        assertEquals(List.of(RigExecutionPolicy.AvatarStageKind.ROLLBACK_IMMEDIATE), policy.stagePlan());
+        assertEquals(RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK, policy.handoffMode());
+        assertEquals(PartRegionMask.EMPTY, policy.vanillaMaskAllowedToHideDuringMorph());
+    }
+
+    @Test
+    void transactionCoordinatorIgnoresStaleClientRigReportAfterAbort() {
+        MorphTransactionCoordinator coordinator = new MorphTransactionCoordinator(
+                new MorphTransactionCoordinator.NoOpAvatarRuntimePort()
+        );
+        UUID txId = UUID.randomUUID();
+        AvatarContentHash hash = sampleHash((byte) 6);
+        AvatarRef ref = new AvatarRef("local/falco", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "Falco");
+        MorphTarget.CustomAvatar target = new MorphTarget.CustomAvatar(
+                ref, ScaleRatio.IDENTITY, MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH
+        );
+        coordinator.begin(new MorphTransactionCoordinator.MorphTransactionSnapshot(
+                txId, MorphPhase.IDLE, Optional.empty(), ScaleRatio.IDENTITY, false
+        ), target);
+
+        assertTrue(coordinator.rollback(txId, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT).isPresent());
+
+        AvatarRigTopology.VanillaMimicRig lateRig = new AvatarRigTopology.VanillaMimicRig(hash, PartRegionMask.ALL_CORE, 0);
+        boolean accepted = coordinator.acceptClientRigReport(
+                new MorphTransactionCoordinator.ClientRigReport(txId, Optional.of(hash), lateRig)
+        );
+        assertFalse(accepted);
+        assertTrue(coordinator.activePolicy().isEmpty());
+    }
+
+    @Test
+    void transactionCoordinatorRollbackIsIdempotentAndRestoresFullSnapshot() {
+        MorphTransactionCoordinator coordinator = new MorphTransactionCoordinator(
+                new MorphTransactionCoordinator.NoOpAvatarRuntimePort()
+        );
+        UUID txId = UUID.randomUUID();
+        AvatarContentHash hash = sampleHash((byte) 7);
+        AvatarRef ref = new AvatarRef("local/star_fox", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "Star Fox");
+        MorphTarget.MobSpecies prevTarget = new MorphTarget.MobSpecies(
+                new MorphTarget.MobTypeId("minecraft", "fox"), new ScaleRatio(0.75f)
+        );
+        MorphTarget.CustomAvatar nextTarget = new MorphTarget.CustomAvatar(
+                ref, new ScaleRatio(1.1f), MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH
+        );
+        coordinator.begin(new MorphTransactionCoordinator.MorphTransactionSnapshot(
+                txId, MorphPhase.MORPHED, Optional.of(prevTarget), new ScaleRatio(0.75f), true
+        ), nextTarget);
+
+        Optional<MorphTransactionCoordinator.RollbackResult> first =
+                coordinator.rollback(txId, MorphTransactionCoordinator.RollbackTrigger.CLIENT_DISCONNECT);
+        Optional<MorphTransactionCoordinator.RollbackResult> second =
+                coordinator.rollback(txId, MorphTransactionCoordinator.RollbackTrigger.TIMEOUT);
+
+        assertTrue(first.isPresent());
+        assertEquals(first, second);
+        assertEquals(1, coordinator.rollbackExecutions());
+        assertEquals(MorphPhase.MORPHED, first.get().restoredPhase());
+        assertEquals(Optional.of(prevTarget), first.get().restoredTarget());
+        assertEquals(0.75f, first.get().restoredScale().value(), 1e-6f);
+        assertTrue(first.get().walkersRestored());
+        assertTrue(first.get().avatarHandleCleared());
+    }
+
+    @Test
+    void noOpAvatarRuntimePortReportsModNotInstalledWithoutFiguraClasses() {
+        MorphTransactionCoordinator.NoOpAvatarRuntimePort port =
+                new MorphTransactionCoordinator.NoOpAvatarRuntimePort();
+        AvatarRef ref = new AvatarRef("local/falco", AvatarSourceKind.HOST_LOCAL_FOLDER, sampleHash((byte) 8), "Falco");
+        AvatarRigTopology result = port.inspect(ref);
+        assertTrue(result instanceof AvatarRigTopology.UnavailableAvatar);
+        AvatarRigTopology.UnavailableAvatar unavailable = (AvatarRigTopology.UnavailableAvatar) result;
+        assertEquals(AvatarRigTopology.AvatarFailureReason.MOD_NOT_INSTALLED, unavailable.reason());
+    }
+}
