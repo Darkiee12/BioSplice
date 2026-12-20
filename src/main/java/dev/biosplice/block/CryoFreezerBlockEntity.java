@@ -2,6 +2,7 @@ package dev.biosplice.block;
 
 import dev.biosplice.config.BioSpliceParticles;
 
+import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.menu.CryoFreezerMenu;
@@ -325,7 +326,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
                 output.putDouble("v_units_" + i, c.sampleUnits());
                 output.putInt("v_purity_" + i, c.purity());
                 output.putString("v_var_" + i, c.variant());
-                output.putString("v_stage_" + i, c.stage());
+                output.putString("v_stage_" + i, c.stage().getSerializedName());
                 output.putLong("v_tick_" + i, c.extractedAtTick());
                 output.putString("v_owner_" + i, c.ownerName());
             } else {
@@ -339,7 +340,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
         output.putDouble(prefix + "units", c.sampleUnits());
         output.putInt(prefix + "purity", c.purity());
         output.putString(prefix + "var", c.variant());
-        output.putString(prefix + "stage", c.stage());
+        output.putString(prefix + "stage", c.stage().getSerializedName());
         output.putLong(prefix + "tick", c.extractedAtTick());
         output.putString(prefix + "owner", c.ownerName());
     }
@@ -358,7 +359,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
                 input.getDoubleOr(prefix + "units", 0.0),
                 input.getIntOr(prefix + "purity", 1),
                 input.getStringOr(prefix + "var", ""),
-                input.getStringOr(prefix + "stage", DnaVialComponent.STAGE_ADULT),
+                DnaLifeStage.parseOrAdult(input.getStringOr(prefix + "stage", DnaLifeStage.ADULT.getSerializedName())),
                 input.getLongOr(prefix + "tick", 0L),
                 input.getStringOr(prefix + "owner", "")
         );
@@ -410,7 +411,7 @@ public class CryoFreezerBlockEntity extends BlockEntity implements WorldlyContai
                                 input.getDoubleOr("v_units_" + i, 0.0),
                                 input.getIntOr("v_purity_" + i, 1),
                                 input.getStringOr("v_var_" + i, ""),
-                                input.getStringOr("v_stage_" + i, DnaVialComponent.STAGE_ADULT),
+                                DnaLifeStage.parseOrAdult(input.getStringOr("v_stage_" + i, DnaLifeStage.ADULT.getSerializedName())),
                                 input.getLongOr("v_tick_" + i, 0L),
                                 input.getStringOr("v_owner_" + i, "")
                         );

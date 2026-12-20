@@ -17,22 +17,24 @@ public record DnaVialComponent(
         double sampleUnits,
         int purity,
         String variant,
-        String stage,
+        DnaLifeStage stage,
         long extractedAtTick,
         String ownerName,
         CompoundTag extraData
 ) {
     public static final Identifier HUMAN_DNA_ID = Identifier.fromNamespaceAndPath(BioSpliceMod.MOD_ID, "human");
     public static final double PLAYER_TARGET_90 = 10.0;
-    public static final String STAGE_HUMAN = "PLAYER";
-    public static final String STAGE_BABY = "BABY";
-    public static final String STAGE_ADULT = "ADULT";
-    public static final String STAGE_BABY_LOCKED = "BABY_LOCKED";
     public static final String KEY_SKIN_URL = "skin_url";
     public static final String KEY_SKIN_SLIM = "skin_slim";
     public static final String KEY_OVERRIDE_NAME = "override_name";
 
     public DnaVialComponent {
+        sampleUnits = (!Double.isFinite(sampleUnits) || sampleUnits < 0.0) ? 0.0 : sampleUnits;
+        purity = Math.clamp(purity, 0, 100);
+        variant = variant == null ? "" : variant;
+        stage = stage == null ? DnaLifeStage.ADULT : stage;
+        extractedAtTick = Math.max(0L, extractedAtTick);
+        ownerName = ownerName == null ? "" : ownerName;
         extraData = extraData == null ? new CompoundTag() : extraData.copy();
     }
 
@@ -41,7 +43,7 @@ public record DnaVialComponent(
             double sampleUnits,
             int purity,
             String variant,
-            String stage,
+            DnaLifeStage stage,
             long extractedAtTick
     ) {
         this(mobId, sampleUnits, purity, variant, stage, extractedAtTick, "", new CompoundTag());
@@ -52,7 +54,7 @@ public record DnaVialComponent(
             double sampleUnits,
             int purity,
             String variant,
-            String stage,
+            DnaLifeStage stage,
             long extractedAtTick,
             String ownerName
     ) {
@@ -64,7 +66,7 @@ public record DnaVialComponent(
             Codec.DOUBLE.fieldOf("sample_units").forGetter(DnaVialComponent::sampleUnits),
             Codec.INT.fieldOf("purity").forGetter(DnaVialComponent::purity),
             Codec.STRING.optionalFieldOf("variant", "").forGetter(DnaVialComponent::variant),
-            Codec.STRING.optionalFieldOf("stage", STAGE_ADULT).forGetter(DnaVialComponent::stage),
+            DnaLifeStage.CODEC.optionalFieldOf("stage", DnaLifeStage.ADULT).forGetter(DnaVialComponent::stage),
             Codec.LONG.optionalFieldOf("extracted_at_tick", 0L).forGetter(DnaVialComponent::extractedAtTick),
             Codec.STRING.optionalFieldOf("owner_name", "").forGetter(DnaVialComponent::ownerName),
             CompoundTag.CODEC.optionalFieldOf("extra_data", new CompoundTag()).forGetter(DnaVialComponent::extraData)
@@ -76,7 +78,7 @@ public record DnaVialComponent(
                 buf.writeDouble(v.sampleUnits);
                 buf.writeVarInt(v.purity);
                 buf.writeUtf(v.variant);
-                buf.writeUtf(v.stage);
+                DnaLifeStage.STREAM_CODEC.encode(buf, v.stage);
                 buf.writeVarLong(v.extractedAtTick);
                 buf.writeUtf(v.ownerName);
                 ByteBufCodecs.COMPOUND_TAG.encode(buf, v.extraData);
@@ -86,7 +88,7 @@ public record DnaVialComponent(
                     buf.readDouble(),
                     buf.readVarInt(),
                     buf.readUtf(),
-                    buf.readUtf(),
+                    DnaLifeStage.STREAM_CODEC.decode(buf),
                     buf.readVarLong(),
                     buf.readUtf(),
                     ByteBufCodecs.COMPOUND_TAG.decode(buf)
@@ -95,7 +97,7 @@ public record DnaVialComponent(
 
     public static DnaVialComponent playerBlood(String ownerUuid, String ownerName, double units, long gameTime) {
         int p = PurityMath.purityPercent(units, PLAYER_TARGET_90);
-        String st = computeHumanStage(units, STAGE_BABY);
+        DnaLifeStage st = computeHumanStage(units, DnaLifeStage.BABY);
         return new DnaVialComponent(HUMAN_DNA_ID, units, p, ownerUuid, st, gameTime, ownerName == null ? "" : ownerName);
     }
 
@@ -109,7 +111,7 @@ public record DnaVialComponent(
         tag.putBoolean(KEY_SKIN_SLIM, slim);
         tag.putBoolean(KEY_OVERRIDE_NAME, overrideName);
         String label = (displayName != null && !displayName.isBlank()) ? displayName : "Custom Skin";
-        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl == null ? "" : skinUrl, STAGE_HUMAN, 0L, label, tag);
+        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl == null ? "" : skinUrl, DnaLifeStage.HUMAN, 0L, label, tag);
     }
 
     public boolean hasCustomSkinUrl() {
@@ -133,7 +135,7 @@ public record DnaVialComponent(
 
     public static DnaVialComponent fromProfile(MobDnaProfile profile, double units, String variant) {
         int p = PurityMath.purityPercent(units, profile.target90());
-        String st = computeStage(profile, units, STAGE_ADULT);
+        DnaLifeStage st = computeStage(profile, units, DnaLifeStage.ADULT);
         return new DnaVialComponent(profile.mobId(), units, p, variant == null ? "" : variant, st, 0L, "", new CompoundTag());
     }
 
@@ -142,7 +144,7 @@ public record DnaVialComponent(
         double target90 = MobCompatRegistry.resolveTarget90(id);
         int p = PurityMath.purityPercent(units, target90);
         boolean babySupported = MobCompatRegistry.resolveSupportsBaby(id, entity);
-        String st = babySupported ? (units >= target90 * 1.5 ? STAGE_ADULT : STAGE_BABY) : STAGE_ADULT;
+        DnaLifeStage st = babySupported ? (units >= target90 * 1.5 ? DnaLifeStage.ADULT : DnaLifeStage.BABY) : DnaLifeStage.ADULT;
         return new DnaVialComponent(id, units, p, variant == null ? "" : variant, st, 0L, "", extraData == null ? new CompoundTag() : extraData);
     }
 
@@ -151,11 +153,11 @@ public record DnaVialComponent(
     }
 
     public boolean isBaby() {
-        return STAGE_BABY.equals(stage) || STAGE_BABY_LOCKED.equals(stage);
+        return stage.isBaby();
     }
 
     public boolean isBabyLocked() {
-        return STAGE_BABY_LOCKED.equals(stage);
+        return stage.isBabyLocked();
     }
 
     public boolean isValid() {
@@ -176,7 +178,7 @@ public record DnaVialComponent(
                     && this.isBabyLocked() == other.isBabyLocked()
                     && this.extraData.equals(other.extraData);
         }
-        return this.stage.equals(other.stage)
+        return this.stage == other.stage
                 && this.variant.equals(other.variant)
                 && this.extraData.equals(other.extraData);
     }
@@ -239,7 +241,7 @@ public record DnaVialComponent(
     public DnaVialComponent addPlayerBlood(double addedUnits, long currentGameTime) {
         double nextUnits = this.sampleUnits + Math.max(0.0, addedUnits);
         int nextPurity = PurityMath.purityPercent(nextUnits, PLAYER_TARGET_90);
-        String nextStage = computeHumanStage(nextUnits, this.stage);
+        DnaLifeStage nextStage = computeHumanStage(nextUnits, this.stage);
         return new DnaVialComponent(HUMAN_DNA_ID, nextUnits, nextPurity, variant, nextStage, currentGameTime, ownerName);
     }
 
@@ -247,8 +249,8 @@ public record DnaVialComponent(
         double nextUnits = this.sampleUnits + Math.max(0.0, addedUnits);
         int nextPurity = PurityMath.purityPercent(nextUnits, profile.target90());
         String resolvedVariant = (newVariant != null && !newVariant.isEmpty()) ? newVariant : this.variant;
-        String nextStage = STAGE_BABY_LOCKED.equals(this.stage)
-                ? STAGE_BABY_LOCKED
+        DnaLifeStage nextStage = this.stage.isBabyLocked()
+                ? DnaLifeStage.BABY_LOCKED
                 : computeStage(profile, nextUnits, this.stage);
         return new DnaVialComponent(profile.mobId(), nextUnits, nextPurity, resolvedVariant, nextStage, 0L, "", this.extraData);
     }
@@ -259,11 +261,11 @@ public record DnaVialComponent(
         int nextPurity = PurityMath.purityPercent(nextUnits, target90);
         String resolvedVariant = (newVariant != null && !newVariant.isEmpty()) ? newVariant : this.variant;
         CompoundTag resolvedExtra = (newExtraData != null && !newExtraData.isEmpty()) ? newExtraData : this.extraData;
-        String nextStage = STAGE_BABY_LOCKED.equals(this.stage)
-                ? STAGE_BABY_LOCKED
+        DnaLifeStage nextStage = this.stage.isBabyLocked()
+                ? DnaLifeStage.BABY_LOCKED
                 : (MobCompatRegistry.resolveSupportsBaby(this.mobId, entity)
-                        ? (nextUnits >= target90 * 1.5 ? STAGE_ADULT : STAGE_BABY)
-                        : STAGE_ADULT);
+                        ? (nextUnits >= target90 * 1.5 ? DnaLifeStage.ADULT : DnaLifeStage.BABY)
+                        : DnaLifeStage.ADULT);
         return new DnaVialComponent(this.mobId, nextUnits, nextPurity, resolvedVariant, nextStage, 0L, "", resolvedExtra);
     }
 
@@ -271,24 +273,24 @@ public record DnaVialComponent(
         if (!isBaby()) {
             return this;
         }
-        return new DnaVialComponent(mobId, sampleUnits, purity, variant, STAGE_BABY_LOCKED, extractedAtTick, ownerName, extraData);
+        return new DnaVialComponent(mobId, sampleUnits, purity, variant, DnaLifeStage.BABY_LOCKED, extractedAtTick, ownerName, extraData);
     }
 
-    public static String computeHumanStage(double units, String currentStage) {
-        if (STAGE_BABY_LOCKED.equals(currentStage)) {
-            return STAGE_BABY_LOCKED;
+    public static DnaLifeStage computeHumanStage(double units, DnaLifeStage currentStage) {
+        if (currentStage == DnaLifeStage.BABY_LOCKED) {
+            return DnaLifeStage.BABY_LOCKED;
         }
-        return units >= PLAYER_TARGET_90 * 1.5 ? STAGE_HUMAN : STAGE_BABY;
+        return units >= PLAYER_TARGET_90 * 1.5 ? DnaLifeStage.HUMAN : DnaLifeStage.BABY;
     }
 
-    public static String computeStage(MobDnaProfile profile, double units, String currentStage) {
+    public static DnaLifeStage computeStage(MobDnaProfile profile, double units, DnaLifeStage currentStage) {
         if (!supportsBabyForm(profile.mobId())) {
-            return STAGE_ADULT;
+            return DnaLifeStage.ADULT;
         }
-        if (STAGE_BABY_LOCKED.equals(currentStage)) {
-            return STAGE_BABY_LOCKED;
+        if (currentStage == DnaLifeStage.BABY_LOCKED) {
+            return DnaLifeStage.BABY_LOCKED;
         }
-        return units >= profile.target90() * 1.5 ? STAGE_ADULT : STAGE_BABY;
+        return units >= profile.target90() * 1.5 ? DnaLifeStage.ADULT : DnaLifeStage.BABY;
     }
 
     public static boolean supportsBabyForm(Identifier mobId) {

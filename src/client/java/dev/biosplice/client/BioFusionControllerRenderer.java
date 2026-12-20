@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BioFusionControllerBlockEntity;
 import dev.biosplice.block.BioFusionStructureValidator;
+import dev.biosplice.block.FusionStage;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.TargetPaletteExtractor;
@@ -170,7 +171,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
         poseStack.pushPose();
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
             renderBayPads(pose, vc, state);
-            if (state.stage == BioFusionControllerBlockEntity.STAGE_IDLE) {
+            if (!state.stage.isActive()) {
                 return;
             }
             RestraintRigKinematics.ArmRigState rig = RestraintRigKinematics.evaluateFusionRig(
@@ -185,15 +186,15 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
                 renderRestraintArms(pose, vc, state, rig, colDon, colRec);
             }
             renderStasisHelmets(pose, vc, state, donX, donY, donZ, donHelmetY, recX, recY, recZ, recHelmetY, colDon, colRec);
-            if (state.stage == BioFusionControllerBlockEntity.STAGE_DONOR_DISSOLUTION) {
+            if (state.stage == FusionStage.DONOR_DISSOLUTION) {
                 float frac = Math.min(1.0f, Math.max(0.0f,
                         (state.stageTicks - state.lockEnd) / (float) Math.max(1, state.dissolutionEnd - state.lockEnd)));
                 renderUpwardDissolutionHelix(pose, vc, donX, donY, donZ, donHelmetY, frac, time, state.donorPalette);
             }
-            if (state.stage == BioFusionControllerBlockEntity.STAGE_CONDUIT_TRANSFER) {
+            if (state.stage == FusionStage.CONDUIT_TRANSFER) {
                 renderConduitTransfer(pose, vc, state.conduitPath, donX, donZ, donHelmetY, recX, recZ, recHelmetY, state.bridgeRelY, time, state.donorPalette);
             }
-            if (state.stage == BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING) {
+            if (state.stage == FusionStage.LIVE_GRAFTING) {
                 float frac = Math.min(1.0f, Math.max(0.0f,
                         (state.stageTicks - state.transferEnd) / (float) Math.max(1, state.totalTicks - state.transferEnd)));
                 renderLiveGraftingAura(pose, vc, recX, recY, recZ, frac, time, colRec, colDon);
@@ -212,7 +213,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
     }
 
     private static void renderBayPads(PoseStack.Pose pose, VertexConsumer vc, FusionState state) {
-        int padColor = state.stage == BioFusionControllerBlockEntity.STAGE_IDLE ? 0x5522D3EE : 0xBB67E8F9;
+        int padColor = !state.stage.isActive() ? 0x5522D3EE : 0xBB67E8F9;
         drawBox(pose, vc, state.leftRelX - 0.42f, state.leftRelY + 0.005f, state.leftRelZ - 0.42f,
                 state.leftRelX + 0.42f, state.leftRelY + 0.03f, state.leftRelZ + 0.42f, padColor);
         drawBox(pose, vc, state.rightRelX - 0.42f, state.rightRelY + 0.005f, state.rightRelZ - 0.42f,
@@ -227,7 +228,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
             int colDon,
             int colRec
     ) {
-        boolean injecting = state.stage >= BioFusionControllerBlockEntity.STAGE_DONOR_DISSOLUTION;
+        boolean injecting = state.stage.isInjecting();
         int leftFluid = state.donorInLeftBay ? colDon : colRec;
         int rightFluid = state.donorInLeftBay ? colRec : colDon;
         RestraintRigKinematics.BoxDimensions dims = RestraintRigKinematics.computeBoxDimensions(
@@ -289,9 +290,9 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
             float recX, float recY, float recZ, float recHelmetY,
             int colDon, int colRec
     ) {
-        int donBeam = state.stage == BioFusionControllerBlockEntity.STAGE_DONOR_DISSOLUTION ? colDon : 0x8838BDF8;
-        int recBeam = state.stage >= BioFusionControllerBlockEntity.STAGE_CONDUIT_TRANSFER ? colRec : 0x8838BDF8;
-        if (state.stage < BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING) {
+        int donBeam = state.stage == FusionStage.DONOR_DISSOLUTION ? colDon : 0x8838BDF8;
+        int recBeam = state.stage.isTransferringOrGrafting() ? colRec : 0x8838BDF8;
+        if (state.stage != FusionStage.LIVE_GRAFTING) {
             drawBeam(pose, vc, donX, donHelmetY, donZ, donX, donY + 1.05f, donZ, 0.055f, donBeam);
         }
         drawBeam(pose, vc, recX, recHelmetY, recZ, recX, recY + 1.05f, recZ, 0.055f, recBeam);
@@ -489,7 +490,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
     public static final class FusionState extends BlockEntityRenderState {
         public boolean structureValid;
         public boolean donorInLeftBay;
-        public int stage;
+        public FusionStage stage = FusionStage.IDLE;
         public int stageTicks;
         public int lockEnd = BioFusionControllerBlockEntity.BASE_LOCK_TICKS;
         public int dissolutionEnd = BioFusionControllerBlockEntity.BASE_LOCK_TICKS + BioFusionControllerBlockEntity.BASE_DISSOLUTION_TICKS;

@@ -53,7 +53,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
     private final NonNullList<ItemStack> items = NonNullList.withSize(3, ItemStack.EMPTY);
 
     private int reconstructionPercent;
-    private int assemblyStatus = GlobalBioLinkValidator.STATUS_MISSING_ROUTER;
+    private BioLinkStatus assemblyStatus = BioLinkStatus.MISSING_ROUTER;
     private boolean synthesizing;
     private boolean lookupInFlight;
     private int triturationTicks;
@@ -70,7 +70,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return switch (index) {
                 case 0 -> reconstructionPercent;
                 case 1 -> synthesizing ? Math.min(100, (triturationTicks * 100) / TRITURATION_TICKS_TOTAL) : 0;
-                case 2 -> assemblyStatus;
+                case 2 -> assemblyStatus.id();
                 case 3 -> synthesizing ? 1 : 0;
                 case 4 -> (worldPosition.getX() >>> 16) & 0xFFFF;
                 case 5 -> worldPosition.getX() & 0xFFFF;
@@ -103,7 +103,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         return synthesizing ? Math.min(100, (triturationTicks * 100) / TRITURATION_TICKS_TOTAL) : 0;
     }
 
-    public int assemblyStatus() {
+    public BioLinkStatus assemblyStatus() {
         return assemblyStatus;
     }
 
@@ -141,8 +141,8 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return;
         }
         GlobalBioLinkValidator.ValidationResult result = GlobalBioLinkValidator.validate(this.level, this.worldPosition);
-        if (this.assemblyStatus != result.statusCode()) {
-            this.assemblyStatus = result.statusCode();
+        if (this.assemblyStatus != result.status()) {
+            this.assemblyStatus = result.status();
             setChanged();
             syncUpdate();
         }
@@ -167,7 +167,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             }
             return;
         }
-        if (this.assemblyStatus != GlobalBioLinkValidator.STATUS_VALID || !items.get(1).isEmpty()) {
+        if (!this.assemblyStatus.isValid() || !items.get(1).isEmpty()) {
             return;
         }
         this.triturationTicks++;
@@ -186,8 +186,8 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return;
         }
         refreshAssembly();
-        if (this.assemblyStatus != GlobalBioLinkValidator.STATUS_VALID) {
-            sendStatus(player, false, GlobalBioLinkValidator.statusTextForCode(this.assemblyStatus), "", "", false);
+        if (!this.assemblyStatus.isValid()) {
+            sendStatus(player, false, this.assemblyStatus.displayText(), "", "", false);
             return;
         }
         if (this.synthesizing || this.lookupInFlight) {
@@ -331,9 +331,9 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return;
         }
         refreshAssembly();
-        if (this.assemblyStatus != GlobalBioLinkValidator.STATUS_VALID) {
+        if (!this.assemblyStatus.isValid()) {
             if (player != null) {
-                sendStatus(player, false, GlobalBioLinkValidator.statusTextForCode(this.assemblyStatus), "", "", false);
+                sendStatus(player, false, this.assemblyStatus.displayText(), "", "", false);
             }
             return;
         }
@@ -488,7 +488,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         super.saveAdditional(output);
         ContainerHelper.saveAllItems(output, items);
         output.putInt("reconstruction_percent", reconstructionPercent);
-        output.putInt("assembly_status", assemblyStatus);
+        output.putInt("assembly_status", assemblyStatus.id());
         output.putBoolean("synthesizing", synthesizing);
         output.putInt("trituration_ticks", triturationTicks);
         output.putString("pending_subject", pendingSubjectName);
@@ -503,7 +503,7 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
         items.clear();
         ContainerHelper.loadAllItems(input, items);
         reconstructionPercent = Math.max(0, Math.min(100, input.getIntOr("reconstruction_percent", 0)));
-        assemblyStatus = input.getIntOr("assembly_status", GlobalBioLinkValidator.STATUS_MISSING_ROUTER);
+        assemblyStatus = BioLinkStatus.fromId(input.getIntOr("assembly_status", BioLinkStatus.MISSING_ROUTER.id()));
         synthesizing = input.getBooleanOr("synthesizing", false);
         triturationTicks = Math.max(0, input.getIntOr("trituration_ticks", 0));
         pendingSubjectName = input.getStringOr("pending_subject", "");

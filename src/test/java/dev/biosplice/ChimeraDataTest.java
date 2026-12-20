@@ -58,11 +58,11 @@ class ChimeraDataTest {
         assertEquals(original.primaryColor(), decoded.primaryColor());
         assertEquals(original.secondaryColor(), decoded.secondaryColor());
         assertEquals(original.activeSlots(), decoded.activeSlots());
-        assertEquals(0.75f, decoded.graftProgress(), 0.0001f);
+        assertEquals(0.75f, decoded.graftProgress().value(), 0.0001f);
 
         ChimeraData clamped = original.withGraftProgress(Float.NaN);
-        assertEquals(0.0f, clamped.graftProgress(), 0.0001f);
-        assertEquals(1.0f, original.withGraftProgress(2.5f).graftProgress(), 0.0001f);
+        assertEquals(0.0f, clamped.graftProgress().value(), 0.0001f);
+        assertEquals(1.0f, original.withGraftProgress(2.5f).graftProgress().value(), 0.0001f);
     }
 
     @Test

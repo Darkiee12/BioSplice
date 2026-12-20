@@ -38,14 +38,14 @@ public final class ChimeraRenderLayer<S extends LivingEntityRenderState, M exten
             float xRot
     ) {
         ChimeraData data = state instanceof ChimeraRenderStateAccess access ? access.biosplice$getChimeraData() : null;
-        if (data == null || data.graftProgress() <= 0.01f) {
+        if (data == null || data.graftProgress().value() <= 0.01f) {
             return;
         }
-        float rawG = Math.max(0.0f, Math.min(1.0f, data.graftProgress()));
+        float rawG = data.graftProgress().value();
         float g = 1.0f - (1.0f - rawG) * (1.0f - rawG) * (1.0f - rawG);
-        int primary = 0xEE000000 | (data.primaryColor() & 0xFFFFFF);
-        int secondary = 0xDD000000 | (data.secondaryColor() & 0xFFFFFF);
-        int aura = 0x77000000 | (data.secondaryColor() & 0xFFFFFF);
+        int primary = data.primaryColor().argb(0xEE);
+        int secondary = data.secondaryColor().argb(0xDD);
+        int aura = data.secondaryColor().argb(0x77);
 
         float bbH = Math.max(0.45f, Math.min(3.2f, state.boundingBoxHeight));
         float bbW = Math.max(0.35f, Math.min(1.6f, state.boundingBoxWidth));

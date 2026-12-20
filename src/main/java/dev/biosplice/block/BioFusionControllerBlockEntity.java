@@ -49,18 +49,12 @@ import java.util.Set;
 import java.util.UUID;
 
 public class BioFusionControllerBlockEntity extends BlockEntity {
-    public static final int STAGE_IDLE = 0;
-    public static final int STAGE_DUAL_LOCK = 1;
-    public static final int STAGE_DONOR_DISSOLUTION = 2;
-    public static final int STAGE_CONDUIT_TRANSFER = 3;
-    public static final int STAGE_LIVE_GRAFTING = 4;
-
     public static final int BASE_LOCK_TICKS = 70;
     public static final int BASE_DISSOLUTION_TICKS = 130;
     public static final int BASE_TRANSFER_TICKS = 120;
     public static final int BASE_GRAFTING_TICKS = 120;
 
-    private int stage = STAGE_IDLE;
+    private FusionStage stage = FusionStage.IDLE;
     private int stageTicks = 0;
     private int lockEnd = BASE_LOCK_TICKS;
     private int dissolutionEnd = BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS;
@@ -98,7 +92,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         return this.structureCode == BioFusionStructureValidator.STRUCT_VALID;
     }
 
-    public int getStage() {
+    public FusionStage getStage() {
         return stage;
     }
 
@@ -131,7 +125,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     public float getProgressRatio() {
-        if (stage == STAGE_IDLE) {
+        if (!stage.isActive()) {
             return 0.0f;
         }
         return Math.min(1.0f, stageTicks / (float) Math.max(1, totalTicks));
@@ -187,17 +181,17 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         if (!isStructureValid()) {
             return "Bio-Fusion: " + BioFusionStructureValidator.diagnosticMessage(this.structureCode);
         }
-        if (stage == STAGE_IDLE) {
+        if (!stage.isActive()) {
             return lastError.isEmpty()
                     ? "Bio-Fusion: Ready (Stand in either bay with Mob in other)"
                     : "Bio-Fusion: " + lastError;
         }
         String phaseName = switch (stage) {
-            case STAGE_DUAL_LOCK -> "Dual Stasis Lock";
-            case STAGE_DONOR_DISSOLUTION -> "Upward Donor Dissolution";
-            case STAGE_CONDUIT_TRANSFER -> "Conduit Transfer";
-            case STAGE_LIVE_GRAFTING -> "Live Chimera Grafting";
-            default -> "Processing";
+            case IDLE -> "Idle";
+            case DUAL_LOCK -> "Dual Stasis Lock";
+            case DONOR_DISSOLUTION -> "Upward Donor Dissolution";
+            case CONDUIT_TRANSFER -> "Conduit Transfer";
+            case LIVE_GRAFTING -> "Live Chimera Grafting";
         };
         int pct = Math.min(100, Math.round(getProgressRatio() * 100.0f));
         return "Bio-Fusion: " + phaseName + " (" + pct + "%)";
@@ -279,8 +273,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             playFailSound(sl);
             return false;
         }
-        if (this.stage != STAGE_IDLE) {
-            if (allowAbort && this.stage == STAGE_DUAL_LOCK) {
+        if (this.stage.isActive()) {
+            if (allowAbort && this.stage == FusionStage.DUAL_LOCK) {
                 abortActive(sl);
                 this.lastError = "Aborted";
                 syncBlock();
@@ -334,7 +328,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 : EntityType.getKey(donor.getType()).toString();
         this.pendingDonorName = donor.getDisplayName().getString();
         this.pendingArchetype = ChimeraArchetype.fromEntity(donor);
-        this.stage = STAGE_DUAL_LOCK;
+        this.stage = FusionStage.DUAL_LOCK;
         this.stageTicks = 0;
         this.donorResolved = false;
         this.graftStarted = false;
@@ -463,7 +457,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         } else {
             this.validationCooldown--;
         }
-        if (this.stage == STAGE_IDLE) {
+        if (!this.stage.isActive()) {
             return;
         }
         if (!isStructureValid() || this.layout == null) {
@@ -501,7 +495,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 : Math.max(0.0, 0.22 * (1.0 - (t - transferEnd) / (double) Math.max(1, totalTicks - transferEnd)));
 
         if (t < lockEnd) {
-            this.stage = STAGE_DUAL_LOCK;
+            this.stage = FusionStage.DUAL_LOCK;
             holdAt(recipient, recCenter.x, recCenter.y + lift * 0.5, recCenter.z);
             if (donor != null) {
                 holdAt(donor, donCenter.x, donCenter.y + lift * 0.5, donCenter.z);
@@ -516,8 +510,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 emitScanRing(sl, donCenter.x, donCenter.y + scanY, donCenter.z, 0x22D3EE);
             }
         } else if (t < dissolutionEnd) {
-            if (this.stage != STAGE_DONOR_DISSOLUTION) {
-                this.stage = STAGE_DONOR_DISSOLUTION;
+            if (this.stage != FusionStage.DONOR_DISSOLUTION) {
+                this.stage = FusionStage.DONOR_DISSOLUTION;
                 sl.playSound(null, this.worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.9f, 1.2f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
@@ -533,8 +527,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 sl.playSound(null, donorBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.75f, 1.08f);
             }
         } else if (t < transferEnd) {
-            if (this.stage != STAGE_CONDUIT_TRANSFER) {
-                this.stage = STAGE_CONDUIT_TRANSFER;
+            if (this.stage != FusionStage.CONDUIT_TRANSFER) {
+                this.stage = FusionStage.CONDUIT_TRANSFER;
                 resolveDonorAfterDissolution(sl, donor, donCenter);
                 sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 1.18f);
             }
@@ -547,8 +541,8 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
                 sl.playSound(null, recipientBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.85f, 1.35f);
             }
         } else if (t < totalTicks) {
-            if (this.stage != STAGE_LIVE_GRAFTING) {
-                this.stage = STAGE_LIVE_GRAFTING;
+            if (this.stage != FusionStage.LIVE_GRAFTING) {
+                this.stage = FusionStage.LIVE_GRAFTING;
                 this.graftStarted = true;
                 sl.playSound(null, recipientBay, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 1.0f, 1.32f);
                 BioSpliceParticles.send(sl, ParticleTypes.END_ROD, recCenter.x, recCenter.y + lift + 1.0, recCenter.z, 26, 0.45, 0.8, 0.45, 0.10);
@@ -619,7 +613,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
             restoreSubject(a, this.recipientWasNoAi, this.recipientWasNoGravity);
             if (this.graftStarted && this.stageTicks < totalTicks) {
                 ChimeraData cur = ChimeraAttachments.get(a);
-                if (cur != null && cur.graftProgress() < 1.0f) {
+                if (cur != null && !cur.graftProgress().isComplete()) {
                     ChimeraAttachments.clear(a);
                 }
             }
@@ -633,7 +627,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     private void clearSession() {
-        this.stage = STAGE_IDLE;
+        this.stage = FusionStage.IDLE;
         this.stageTicks = 0;
         this.recipientId = null;
         this.donorId = null;
@@ -707,7 +701,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     }
 
     public boolean isActive() {
-        return this.stage != STAGE_IDLE;
+        return this.stage.isActive();
     }
 
     private static void emitScanRing(ServerLevel sl, double cx, double y, double cz, int rgb) {
@@ -886,7 +880,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level instanceof ServerLevel sl && this.stage != STAGE_IDLE) {
+        if (this.level instanceof ServerLevel sl && this.stage.isActive()) {
             abortActive(sl);
         }
         super.preRemoveSideEffects(pos, state);
@@ -895,7 +889,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
-        output.putInt("stage", this.stage);
+        output.putInt("stage", this.stage.id());
         output.putInt("stage_ticks", this.stageTicks);
         output.putInt("lock_end", this.lockEnd);
         output.putInt("dissolution_end", this.dissolutionEnd);
@@ -925,9 +919,9 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        int prevStage = this.stage;
+        FusionStage prevStage = this.stage;
         int prevStructureCode = this.structureCode;
-        this.stage = input.getIntOr("stage", STAGE_IDLE);
+        this.stage = FusionStage.fromId(input.getIntOr("stage", FusionStage.IDLE.id()));
         this.stageTicks = input.getIntOr("stage_ticks", 0);
         this.lockEnd = Math.max(1, input.getIntOr("lock_end", BASE_LOCK_TICKS));
         this.dissolutionEnd = Math.max(this.lockEnd + 1, input.getIntOr("dissolution_end", BASE_LOCK_TICKS + BASE_DISSOLUTION_TICKS));
@@ -955,7 +949,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         this.donorId = parseUuid(sb);
         this.airGaps = decodePositions(input.getStringOr("air_gaps", ""));
         if (this.level != null && this.level.isClientSide()
-                && (prevStructureCode != this.structureCode || (prevStage != this.stage && this.stage <= STAGE_DUAL_LOCK))) {
+                && (prevStructureCode != this.structureCode || (prevStage != this.stage && this.stage.id() <= FusionStage.DUAL_LOCK.id()))) {
             this.layout = null;
         }
     }
@@ -974,7 +968,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = super.getUpdateTag(registries);
-        tag.putInt("stage", this.stage);
+        tag.putInt("stage", this.stage.id());
         tag.putInt("stage_ticks", this.stageTicks);
         tag.putInt("lock_end", this.lockEnd);
         tag.putInt("dissolution_end", this.dissolutionEnd);

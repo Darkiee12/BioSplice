@@ -1,5 +1,6 @@
 package dev.biosplice.item;
 
+import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.dna.PurityMath;
@@ -34,12 +35,15 @@ public class DnaVialItem extends Item {
         return stack;
     }
 
-    public static String formatStage(String stage) {
+    public static String formatStage(DnaLifeStage stage) {
+        if (stage == null) {
+            return "Adult";
+        }
         return switch (stage) {
-            case DnaVialComponent.STAGE_BABY -> "Baby";
-            case DnaVialComponent.STAGE_BABY_LOCKED -> "Baby (Permanent)";
-            case DnaVialComponent.STAGE_HUMAN -> "Player";
-            default -> "Adult";
+            case BABY -> "Baby";
+            case BABY_LOCKED -> "Baby (Permanent)";
+            case HUMAN -> "Player";
+            case ADULT -> "Adult";
         };
     }
 
@@ -50,9 +54,9 @@ public class DnaVialItem extends Item {
             return super.getName(stack);
         }
         String stageSuffix = switch (comp.stage()) {
-            case DnaVialComponent.STAGE_BABY -> " (Baby)";
-            case DnaVialComponent.STAGE_BABY_LOCKED -> " (Baby - Permanent)";
-            default -> "";
+            case BABY -> " (Baby)";
+            case BABY_LOCKED -> " (Baby - Permanent)";
+            case HUMAN, ADULT -> "";
         };
         if (comp.isHuman()) {
             return Component.literal(comp.displayLabel() + " DNA Vial" + stageSuffix);

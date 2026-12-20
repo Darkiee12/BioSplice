@@ -107,15 +107,15 @@ public class LabMonitorBlockEntity extends BlockEntity {
         } else if (linked instanceof DnaReconfiguratorBlockEntity reconfig) {
             nextMode = "BIOLINK";
             nextLeft = "GLOBAL DNA";
-            nextRight = reconfig.assemblyStatus() == GlobalBioLinkValidator.STATUS_VALID ? "ONLINE" : "OFFLINE";
-            nextStatus = reconfig.isSynthesizing() ? "TRITURATING" : GlobalBioLinkValidator.statusTextForCode(reconfig.assemblyStatus());
+            nextRight = reconfig.assemblyStatus().isValid() ? "ONLINE" : "OFFLINE";
+            nextStatus = reconfig.isSynthesizing() ? "TRITURATING" : reconfig.assemblyStatus().displayText();
             nextPrimary = reconfig.reconstructionPercent();
             nextSecondary = reconfig.triturationPercent();
             nextFluid = 0;
         } else if (linked instanceof DnaAnalyzerBlockEntity analyzer) {
             nextMode = "ANALYZER";
             nextLeft = analyzer.targetMobName().toUpperCase();
-            nextRight = analyzer.currentStage().replace('_', ' ');
+            nextRight = analyzer.currentStage().getSerializedName().replace('_', ' ');
             nextStatus = analyzer.isProcessing() ? "SEQUENCING" : (analyzer.hasVial() ? "READY" : "NO VIAL");
             nextPrimary = analyzer.currentPurity();
             nextSecondary = analyzer.progressPercent();

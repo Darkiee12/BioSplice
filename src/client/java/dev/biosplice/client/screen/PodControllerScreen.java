@@ -1,6 +1,6 @@
 package dev.biosplice.client.screen;
 
-import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.block.PodStatus;
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.menu.PodControllerMenu;
@@ -135,14 +135,13 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
             }
         }
 
-        String status = TransformationPodBlockEntity.statusFromCode(menu.statusCode());
+        PodStatus podStatus = menu.status();
+        String status = podStatus.displayText();
         int purity = menu.purity();
-        String statusLine = purity > 0 && menu.statusCode() <= 1
+        String statusLine = purity > 0 && podStatus.isIdleOrReady()
                 ? status + " — Purity: " + purity + "%"
                 : status;
-        int statusCol = menu.statusCode() == 1 ? 0xFF4ADE80
-                : (menu.statusCode() >= 8 && menu.statusCode() <= 12 ? 0xFF38BDF8
-                : (menu.statusCode() == 0 ? 0xFF94A3B8 : 0xFFF87171));
+        int statusCol = podStatus.hudColor();
         g.centeredText(font, fitText(statusLine, 152), x + imageWidth / 2, y + 81, statusCol);
 
         boolean hovered = mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;

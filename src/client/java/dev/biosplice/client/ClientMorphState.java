@@ -141,11 +141,7 @@ public final class ClientMorphState {
                 : REMOTE_PLAYER_STATES.computeIfAbsent(payload.entityId(), k -> new PlayerMorphState());
 
         MorphPhase prev = target.phase;
-        try {
-            target.phase = MorphPhase.valueOf(payload.phaseName());
-        } catch (IllegalArgumentException ignored) {
-            target.phase = MorphPhase.IDLE;
-        }
+        target.phase = payload.phase();
         target.sourceMobId = payload.sourceMobId();
         target.sourceName = payload.sourceName();
         target.mobId = payload.mobId();
@@ -156,21 +152,21 @@ public final class ClientMorphState {
         }
         target.targetVariant = payload.targetVariant();
         target.targetBaby = payload.targetBaby();
-        target.purity = payload.purity();
+        target.purity = payload.purity().value();
         target.elapsedTicks = payload.elapsedTicks();
         target.totalTicks = Math.max(200, payload.totalTicks());
-        target.stability = payload.stability();
+        target.stability = payload.stability().value();
         target.imperfect = payload.imperfect();
         target.chamberX = payload.chamberX();
         target.chamberY = payload.chamberY();
         target.chamberZ = payload.chamberZ();
         target.helmetY = payload.helmetY();
-        target.stage = TransformStage.parseOrIdle(payload.stageName());
-        target.scaleProgress = Math.max(0.0f, Math.min(1.0f, payload.scaleProgress()));
-        target.limbsProgress = Math.max(0.0f, Math.min(1.0f, payload.limbsProgress()));
-        target.torsoProgress = Math.max(0.0f, Math.min(1.0f, payload.torsoProgress()));
-        target.headProgress = Math.max(0.0f, Math.min(1.0f, payload.headProgress()));
-        target.overallProgress = Math.max(0.0f, Math.min(1.0f, payload.overallProgress()));
+        target.stage = payload.stage();
+        target.scaleProgress = payload.progresses().scale().value();
+        target.limbsProgress = payload.progresses().limbs().value();
+        target.torsoProgress = payload.progresses().torso().value();
+        target.headProgress = payload.progresses().head().value();
+        target.overallProgress = payload.progresses().overall().value();
 
         String path = mobPathFor(target.mobId);
         if (target.phase == MorphPhase.MORPHED || target.phase == MorphPhase.NEURAL_LOCK || target.phase == MorphPhase.STABILIZING) {
@@ -282,12 +278,7 @@ public final class ClientMorphState {
 
     public static void updateMobMorph(MobMorphSyncPayload payload) {
         BlockPos key = payload.podPos().immutable();
-        MorphPhase parsed;
-        try {
-            parsed = MorphPhase.valueOf(payload.phaseName());
-        } catch (IllegalArgumentException ignored) {
-            parsed = MorphPhase.IDLE;
-        }
+        MorphPhase parsed = payload.phase();
         if (parsed == MorphPhase.IDLE || parsed == MorphPhase.FAILED || payload.entityId() < 0) {
             ACTIVE_MOB_MORPHS.remove(key);
             return;

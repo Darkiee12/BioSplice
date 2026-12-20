@@ -4,6 +4,7 @@ import dev.biosplice.block.LabCameraMath;
 import dev.biosplice.block.LabMonitorBlockEntity;
 import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientMobTextureCache;
+import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.morph.TransformStage;
 import net.minecraft.client.Minecraft;
@@ -248,9 +249,9 @@ public class LabMonitorScreen extends Screen {
         if (id == null) {
             return null;
         }
-        String stage = DnaVialComponent.HUMAN_DNA_ID.equals(id)
-                ? (isBaby ? DnaVialComponent.STAGE_BABY : DnaVialComponent.STAGE_HUMAN)
-                : (isBaby ? DnaVialComponent.STAGE_BABY : DnaVialComponent.STAGE_ADULT);
+        DnaLifeStage stage = DnaVialComponent.HUMAN_DNA_ID.equals(id)
+                ? (isBaby ? DnaLifeStage.BABY : DnaLifeStage.HUMAN)
+                : (isBaby ? DnaLifeStage.BABY : DnaLifeStage.ADULT);
         return new DnaVialComponent(id, 100.0, 100, variant == null ? "" : variant, stage, 0L, "", new CompoundTag());
     }
 

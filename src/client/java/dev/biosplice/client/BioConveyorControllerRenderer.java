@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BioConveyorControllerBlock;
 import dev.biosplice.block.BioConveyorControllerBlockEntity;
+import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -98,7 +99,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         float sx = trackDir.getClockWise().getStepX();
         float sz = trackDir.getClockWise().getStepZ();
         long now = System.currentTimeMillis();
-        boolean active = state.stage != BioConveyorControllerBlockEntity.STAGE_IDLE;
+        boolean active = state.stage.isActive();
 
         float boothX = state.boothRelX;
         float boothY = state.boothRelY;
@@ -154,8 +155,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
             drawOrientedBar(pose, vc, boothX, boothY + 0.258f, boothZ, sx * 0.42f, sz * 0.42f, tx * 0.42f, tz * 0.42f, 0.008f, padGlow);
             drawOrientedBar(pose, vc, boothX, boothY + 0.264f, boothZ, sx * 0.26f, sz * 0.26f, tx * 0.26f, tz * 0.26f, 0.008f, 0xFF0F172A);
 
-            if (active && state.hasArms && (state.stage == BioConveyorControllerBlockEntity.STAGE_BEAM
-                    || state.stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING)) {
+            if (active && state.hasArms && state.stage.isInBooth()) {
                 float pulse = 0.030f + 0.010f * (float) Math.sin(now * 0.025);
                 int beamOuter = (state.accentColor & 0x00FFFFFF) | 0x99000000;
                 int beamCore = 0xEECCFBFF;
@@ -243,10 +243,10 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
 
             float beamTopY = ceilY - 0.06f;
             float beamBotY = boothY + 0.26f;
-            if (state.stage == BioConveyorControllerBlockEntity.STAGE_BEAM) {
+            if (state.stage == ConveyorStage.BEAM) {
                 drawBeam(pose, vc, boothX, beamTopY, boothZ, boothX, beamBotY, boothZ, 0.065f, 0x6622D3EE);
                 drawBeam(pose, vc, boothX, beamTopY, boothZ, boothX, beamBotY, boothZ, 0.028f, 0xCCECFEFF);
-            } else if (state.stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING) {
+            } else if (state.stage == ConveyorStage.DISSOLVING) {
                 float spanY = Math.max(0.5f, beamTopY - beamBotY - 0.08f);
                 float scanY = beamBotY + 0.04f + spanY * (0.5f + 0.5f * (float) Math.sin(now * 0.008));
                 int fieldArgb = (state.accentColor & 0x00FFFFFF) | 0x38000000;
@@ -355,7 +355,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
     public static final class ConveyorState extends BlockEntityRenderState {
         boolean structureValid;
         boolean largeBooth;
-        int stage;
+        ConveyorStage stage = ConveyorStage.IDLE;
         float progress;
         float squeezeProgress;
         int accentColor = 0xFF22D3EE;

@@ -1,21 +1,27 @@
 package dev.biosplice.morph;
 
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 
 import java.util.Set;
 
 public enum MorphPhase {
-    IDLE,
-    LOCKING,
-    INJECTING,
-    PARTIAL_MORPH,
-    NEURAL_LOCK,
-    STABILIZING,
-    MORPHED,
-    REVERTING,
-    FAILED;
+    IDLE(0),
+    LOCKING(1),
+    INJECTING(2),
+    PARTIAL_MORPH(3),
+    NEURAL_LOCK(4),
+    STABILIZING(5),
+    MORPHED(6),
+    REVERTING(7),
+    FAILED(8);
 
     public static final int TOTAL_DURATION_TICKS = 1200;
+
+    public static final StreamCodec<ByteBuf, MorphPhase> STREAM_CODEC =
+            ByteBufCodecs.VAR_INT.map(MorphPhase::fromWireId, MorphPhase::wireId);
 
     private static final Set<String> SMALL_MOBS = Set.of(
             "chicken", "parrot", "rabbit", "bat", "bee", "allay", "cat", "fox", "axolotl", "silverfish", "endermite", "frog", "slime",
@@ -25,6 +31,31 @@ public enum MorphPhase {
             "enderman", "iron_golem", "horse", "donkey", "mule", "camel", "polar_bear", "ravager", "warden", "wither_skeleton",
             "elder_guardian"
     );
+
+    private final int wireId;
+
+    MorphPhase(int wireId) {
+        this.wireId = wireId;
+    }
+
+    public int wireId() {
+        return wireId;
+    }
+
+    public static MorphPhase fromWireId(int id) {
+        return switch (id) {
+            case 0 -> IDLE;
+            case 1 -> LOCKING;
+            case 2 -> INJECTING;
+            case 3 -> PARTIAL_MORPH;
+            case 4 -> NEURAL_LOCK;
+            case 5 -> STABILIZING;
+            case 6 -> MORPHED;
+            case 7 -> REVERTING;
+            case 8 -> FAILED;
+            default -> IDLE;
+        };
+    }
 
     public static int totalTicksFor(Identifier mobId) {
         if (mobId == null) {

@@ -1,7 +1,7 @@
 package dev.biosplice.client.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.biosplice.block.GlobalBioLinkValidator;
+import dev.biosplice.block.BioLinkStatus;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.identity.MojangProfileResolver;
 import dev.biosplice.identity.SkinPngSanitizer;
@@ -126,9 +126,9 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
         g.text(this.font, "Global Bio-Link Sequencer", x + 10, y + 7, 0xFF67E8F9);
 
-        int statusCode = menu.assemblyStatus();
-        boolean validAssembly = menu.isAssemblyValid();
-        String asmText = GlobalBioLinkValidator.statusTextForCode(statusCode);
+        BioLinkStatus status = menu.assemblyStatus();
+        boolean validAssembly = status.isValid();
+        String asmText = status.displayText();
         int pillColor = validAssembly ? 0xFF065F46 : 0xFF7F1D1D;
         int pillBorder = validAssembly ? 0xFF34D399 : 0xFFF87171;
         int pillW = Math.min(155, this.font.width(asmText) + 12);

@@ -1,6 +1,6 @@
 package dev.biosplice.menu;
 
-import dev.biosplice.block.GlobalBioLinkValidator;
+import dev.biosplice.block.BioLinkStatus;
 import dev.biosplice.identity.RawProteinRegistry;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -62,12 +62,12 @@ public class DnaReconfiguratorMenu extends AbstractContainerMenu {
         return data.get(1);
     }
 
-    public int assemblyStatus() {
-        return data.get(2);
+    public BioLinkStatus assemblyStatus() {
+        return BioLinkStatus.fromId(data.get(2));
     }
 
     public boolean isAssemblyValid() {
-        return assemblyStatus() == GlobalBioLinkValidator.STATUS_VALID;
+        return assemblyStatus().isValid();
     }
 
     public boolean isSynthesizing() {

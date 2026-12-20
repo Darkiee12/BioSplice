@@ -1,6 +1,6 @@
 package dev.biosplice;
 
-import dev.biosplice.block.BioFusionControllerBlockEntity;
+import dev.biosplice.block.FusionStage;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.TransformProgressEngine;
@@ -80,18 +80,18 @@ class RestraintRigKinematicsTest {
     @Test
     void fusionRigFollowsSameLockAndReverseRetractionOrder() {
         RestraintRigKinematics.ArmRigState lockMid = RestraintRigKinematics.evaluateFusionRig(
-                BioFusionControllerBlockEntity.STAGE_DUAL_LOCK, 45.0f, 80, 300);
+                FusionStage.DUAL_LOCK, 45.0f, 80, 300);
         assertTrue(lockMid.boxExtend() > 0.5f);
         assertEquals(0.0f, lockMid.pinDepth(), 1e-4f);
 
         RestraintRigKinematics.ArmRigState graftingPinOut = RestraintRigKinematics.evaluateFusionRig(
-                BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING, 270.0f, 80, 300);
+                FusionStage.LIVE_GRAFTING, 270.0f, 80, 300);
         assertTrue(graftingPinOut.pinDepth() < 0.8f);
         assertEquals(1.0f, graftingPinOut.tubeSlide(), 1e-4f);
         assertEquals(1.0f, graftingPinOut.boxExtend(), 1e-4f);
 
         RestraintRigKinematics.ArmRigState graftingBoxOut = RestraintRigKinematics.evaluateFusionRig(
-                BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING, 294.0f, 80, 300);
+                FusionStage.LIVE_GRAFTING, 294.0f, 80, 300);
         assertEquals(0.0f, graftingBoxOut.pinDepth(), 1e-4f);
         assertEquals(0.0f, graftingBoxOut.tubeSlide(), 1e-4f);
         assertTrue(graftingBoxOut.boxExtend() < 0.5f);

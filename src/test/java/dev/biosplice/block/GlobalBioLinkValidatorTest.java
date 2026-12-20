@@ -12,22 +12,22 @@ class GlobalBioLinkValidatorTest {
     void validWhenAllComponentsPresentAndDishHasSky() {
         GlobalBioLinkValidator.ValidationResult res = GlobalBioLinkValidator.evaluate(true, true, true, true, true);
         assertTrue(res.valid());
-        assertEquals(GlobalBioLinkValidator.STATUS_VALID, res.statusCode());
+        assertEquals(BioLinkStatus.VALID, res.status());
         assertEquals("Uplink Online", res.statusText());
     }
 
     @Test
     void reportsEachMissingComponentDeterministically() {
-        assertEquals(GlobalBioLinkValidator.STATUS_MISSING_ROUTER,
-                GlobalBioLinkValidator.evaluate(false, true, true, true, true).statusCode());
-        assertEquals(GlobalBioLinkValidator.STATUS_MISSING_DISH,
-                GlobalBioLinkValidator.evaluate(true, false, false, true, true).statusCode());
-        assertEquals(GlobalBioLinkValidator.STATUS_DISH_NO_SKY,
-                GlobalBioLinkValidator.evaluate(true, true, false, true, true).statusCode());
-        assertEquals(GlobalBioLinkValidator.STATUS_MISSING_ANALYZER,
-                GlobalBioLinkValidator.evaluate(true, true, true, false, true).statusCode());
-        assertEquals(GlobalBioLinkValidator.STATUS_MISSING_GRINDER,
-                GlobalBioLinkValidator.evaluate(true, true, true, true, false).statusCode());
+        assertEquals(BioLinkStatus.MISSING_ROUTER,
+                GlobalBioLinkValidator.evaluate(false, true, true, true, true).status());
+        assertEquals(BioLinkStatus.MISSING_DISH,
+                GlobalBioLinkValidator.evaluate(true, false, false, true, true).status());
+        assertEquals(BioLinkStatus.DISH_NO_SKY,
+                GlobalBioLinkValidator.evaluate(true, true, false, true, true).status());
+        assertEquals(BioLinkStatus.MISSING_ANALYZER,
+                GlobalBioLinkValidator.evaluate(true, true, true, false, true).status());
+        assertEquals(BioLinkStatus.MISSING_GRINDER,
+                GlobalBioLinkValidator.evaluate(true, true, true, true, false).status());
         assertFalse(GlobalBioLinkValidator.evaluate(true, true, false, true, true).valid());
     }
 }

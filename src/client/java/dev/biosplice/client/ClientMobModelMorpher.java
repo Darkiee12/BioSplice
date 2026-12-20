@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.type.RenderOpacity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -248,32 +249,39 @@ public final class ClientMobModelMorpher {
         float limbsAlpha = MorphProportionMath.swapVisualAlpha(limbsSwap);
         float torsoAlpha = MorphProportionMath.swapVisualAlpha(torsoSwap);
         float headAlpha = MorphProportionMath.swapVisualAlpha(headSwap);
-        float tailAlpha = tailGrowth > 0.02f ? Math.min(1.0f, 0.35f + 0.65f * tailGrowth) : 0.0f;
-        float headAppAlpha = headAppendageGrowth > 0.02f ? Math.min(1.0f, 0.35f + 0.65f * headAppendageGrowth) : 0.0f;
-        boolean hasOpaque = limbsAlpha >= 0.99f || torsoAlpha >= 0.99f || headAlpha >= 0.99f
-                || tailAlpha >= 0.99f || headAppAlpha >= 0.99f;
-        boolean hasTranslucent = isMidFade(limbsAlpha) || isMidFade(torsoAlpha) || isMidFade(headAlpha)
-                || isMidFade(tailAlpha) || isMidFade(headAppAlpha);
+        float tailAlpha = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * tailGrowth) : 0.0f;
+        float headAppAlpha = headAppendageGrowth > RenderOpacity.HIDDEN_THRESHOLD ? Math.min(1.0f, 0.35f + 0.65f * headAppendageGrowth) : 0.0f;
+        RenderOpacity.DrawBucket limbsBucket = RenderOpacity.DrawBucket.classify(limbsAlpha);
+        RenderOpacity.DrawBucket torsoBucket = RenderOpacity.DrawBucket.classify(torsoAlpha);
+        RenderOpacity.DrawBucket headBucket = RenderOpacity.DrawBucket.classify(headAlpha);
+        RenderOpacity.DrawBucket tailBucket = RenderOpacity.DrawBucket.classify(tailAlpha);
+        RenderOpacity.DrawBucket headAppBucket = RenderOpacity.DrawBucket.classify(headAppAlpha);
+        boolean hasCutout = limbsBucket == RenderOpacity.DrawBucket.CUTOUT
+                || torsoBucket == RenderOpacity.DrawBucket.CUTOUT
+                || headBucket == RenderOpacity.DrawBucket.CUTOUT
+                || tailBucket == RenderOpacity.DrawBucket.CUTOUT
+                || headAppBucket == RenderOpacity.DrawBucket.CUTOUT;
+        boolean hasTranslucent = limbsBucket == RenderOpacity.DrawBucket.TRANSLUCENT
+                || torsoBucket == RenderOpacity.DrawBucket.TRANSLUCENT
+                || headBucket == RenderOpacity.DrawBucket.TRANSLUCENT
+                || tailBucket == RenderOpacity.DrawBucket.TRANSLUCENT
+                || headAppBucket == RenderOpacity.DrawBucket.TRANSLUCENT;
 
         poseStack.pushPose();
         poseStack.translate(0.0f, 1.50f, 0.0f);
         poseStack.scale(normScale, normScale, normScale);
         poseStack.translate(0.0f, -bottomY, 0.0f);
 
-        if (hasOpaque) {
+        if (hasCutout) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, true));
+                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
         }
         if (hasTranslucent) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, false));
+                    emitSwappedMobPass(basePose, vc, model, livingState, packedLight, limbsAlpha, torsoAlpha, headAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
         }
 
         poseStack.popPose();
-    }
-
-    private static boolean isMidFade(float alpha) {
-        return alpha > 0.02f && alpha < 0.99f;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -290,7 +298,7 @@ public final class ClientMobModelMorpher {
             float tailAlpha,
             float headAppendageGrowth,
             float headAppAlpha,
-            boolean opaquePass
+            RenderOpacity.DrawBucket pass
     ) {
         try {
             model.resetPose();
@@ -302,10 +310,10 @@ public final class ClientMobModelMorpher {
             model.root().visit(visitStack, (partPose, partPath, idx, cube) -> {
                 MorphProportionMath.PartRegion region = cachedRegion(partPath);
                 if (region == MorphProportionMath.PartRegion.TAIL) {
-                    if (tailGrowth <= 0.02f || !matchesPass(tailAlpha, opaquePass)) {
+                    if (tailGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(tailAlpha) != pass) {
                         return;
                     }
-                    int a = opaquePass ? 255 : Math.max(48, Math.min(254, Math.round(tailAlpha * 255.0f)));
+                    int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(tailAlpha * 255.0f)));
                     int color = (a << 24) | 0xFFFFFF;
                     MorphProportionMath.ClipDirection dir = MorphProportionMath.ClipDirection.fromPositiveAxis(
                             MorphProportionMath.pickTailClipAxis(cube.maxY - cube.minY, cube.maxZ - cube.minZ)
@@ -314,10 +322,10 @@ public final class ClientMobModelMorpher {
                     return;
                 }
                 if (region == MorphProportionMath.PartRegion.HEAD_APPENDAGE) {
-                    if (headAppendageGrowth <= 0.02f || !matchesPass(headAppAlpha, opaquePass)) {
+                    if (headAppendageGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(headAppAlpha) != pass) {
                         return;
                     }
-                    int a = opaquePass ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
+                    int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
                     int color = (a << 24) | 0xFFFFFF;
                     MorphProportionMath.ClipDirection dir = MorphProportionMath.pickHeadAppendageDirection(
                             partPath,
@@ -337,10 +345,10 @@ public final class ClientMobModelMorpher {
                                 skull[1], skull[2], skull[3], skull[4], skull[5], skull[6]
                         );
                         if (bakedDir != null) {
-                            if (headAppendageGrowth <= 0.02f || !matchesPass(headAppAlpha, opaquePass)) {
+                            if (headAppendageGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(headAppAlpha) != pass) {
                                 return;
                             }
-                            int a = opaquePass ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
+                            int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
                             int color = (a << 24) | 0xFFFFFF;
                             compileClippedCube(partPose, vc, cube, headAppendageGrowth, bakedDir, packedLight, color);
                             return;
@@ -353,19 +361,15 @@ public final class ClientMobModelMorpher {
                     case HEAD -> headAlpha;
                     default -> 0.0f;
                 };
-                if (!matchesPass(alpha, opaquePass)) {
+                if (RenderOpacity.DrawBucket.classify(alpha) != pass) {
                     return;
                 }
-                int a = opaquePass ? 255 : Math.max(12, Math.min(254, Math.round(alpha * 255.0f)));
+                int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(12, Math.min(254, Math.round(alpha * 255.0f)));
                 int color = (a << 24) | 0xFFFFFF;
                 cube.compile(partPose, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
             });
         } catch (Throwable ignored) {
         }
-    }
-
-    private static boolean matchesPass(float alpha, boolean opaquePass) {
-        return opaquePass ? alpha >= 0.99f : isMidFade(alpha);
     }
 
     public static void submitWipedPlayerLimb(

@@ -1,22 +1,48 @@
 package dev.biosplice.morph;
 
-public enum TransformStage {
-    IDLE("Idle"),
-    LOCKING("Engaging Restraints"),
-    SCALE("Resizing Subject"),
-    LIMBS("Infusing Limbs"),
-    TORSO("Infusing Torso"),
-    HEAD("Remapping Head"),
-    FINALIZE("Stabilizing");
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 
+public enum TransformStage {
+    IDLE(0, "Idle"),
+    LOCKING(1, "Engaging Restraints"),
+    SCALE(2, "Resizing Subject"),
+    LIMBS(3, "Infusing Limbs"),
+    TORSO(4, "Infusing Torso"),
+    HEAD(5, "Remapping Head"),
+    FINALIZE(6, "Stabilizing");
+
+    public static final StreamCodec<ByteBuf, TransformStage> STREAM_CODEC =
+            ByteBufCodecs.VAR_INT.map(TransformStage::fromWireId, TransformStage::wireId);
+
+    private final int wireId;
     private final String displayLabel;
 
-    TransformStage(String displayLabel) {
+    TransformStage(int wireId, String displayLabel) {
+        this.wireId = wireId;
         this.displayLabel = displayLabel;
+    }
+
+    public int wireId() {
+        return wireId;
     }
 
     public String displayLabel() {
         return displayLabel;
+    }
+
+    public static TransformStage fromWireId(int id) {
+        return switch (id) {
+            case 0 -> IDLE;
+            case 1 -> LOCKING;
+            case 2 -> SCALE;
+            case 3 -> LIMBS;
+            case 4 -> TORSO;
+            case 5 -> HEAD;
+            case 6 -> FINALIZE;
+            default -> IDLE;
+        };
     }
 
     public static TransformStage parseOrIdle(String name) {

@@ -3,6 +3,7 @@ package dev.biosplice.block;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.dna.PurityMath;
@@ -62,7 +63,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
     private int purity;
     private String variant = "";
     private String ownerName = "";
-    private String stage = DnaVialComponent.STAGE_ADULT;
+    private DnaLifeStage stage = DnaLifeStage.ADULT;
     private double pendingUnits;
     private int processTicks;
     private int totalProcessTicks;
@@ -73,7 +74,11 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             return switch (index) {
                 case 0 -> purity;
                 case 1 -> progressPercent();
-                case 2 -> DnaVialComponent.STAGE_BABY.equals(stage) ? 1 : (DnaVialComponent.STAGE_BABY_LOCKED.equals(stage) ? 2 : 0);
+                case 2 -> switch (stage) {
+                    case BABY -> 1;
+                    case BABY_LOCKED -> 2;
+                    case HUMAN, ADULT -> 0;
+                };
                 case 3 -> mobId == null ? -1 : MOB_CODES.indexOf(mobId);
                 case 4 -> isAssemblyValid() ? 1 : 0;
                 default -> 0;
@@ -112,10 +117,10 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             this.totalProcessTicks = 0;
         }
         int prevPurity = this.purity;
-        String prevStage = this.stage;
+        DnaLifeStage prevStage = this.stage;
         boolean wasEmptyVial = this.guiSlots.get(1).is(BioSpliceRegistries.EMPTY_VIAL);
         recomputePurityAndStage();
-        boolean stateChanged = completed || this.purity != prevPurity || !this.stage.equals(prevStage) || (wasEmptyVial && this.sampleUnits > 0.0);
+        boolean stateChanged = completed || this.purity != prevPurity || this.stage != prevStage || (wasEmptyVial && this.sampleUnits > 0.0);
         if (stateChanged) {
             rebuildVialSlotItem();
             setChanged();
@@ -178,7 +183,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             this.purity = 0;
             this.variant = "";
             this.ownerName = "";
-            this.stage = DnaVialComponent.STAGE_ADULT;
+            this.stage = DnaLifeStage.ADULT;
             this.pendingUnits = 0.0;
             this.processTicks = 0;
             this.totalProcessTicks = 0;
@@ -189,7 +194,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             this.purity = 0;
             this.variant = "";
             this.ownerName = "";
-            this.stage = DnaVialComponent.STAGE_ADULT;
+            this.stage = DnaLifeStage.ADULT;
         } else if (stack.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (comp != null) {
@@ -220,8 +225,8 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
 
     public boolean applyGoldenDandelion(ItemStack stack) {
         if (!this.hasVial || this.mobId == null || !stack.is(Items.GOLDEN_DANDELION)) return false;
-        if (!DnaVialComponent.STAGE_BABY.equals(this.stage)) return false;
-        this.stage = DnaVialComponent.STAGE_BABY_LOCKED;
+        if (this.stage != DnaLifeStage.BABY) return false;
+        this.stage = DnaLifeStage.BABY_LOCKED;
         stack.shrink(1);
         rebuildVialSlotItem();
         if (this.level != null) {
@@ -237,7 +242,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             return false;
         }
         if (stack.is(Items.GOLDEN_DANDELION)) {
-            return this.mobId != null && DnaVialComponent.STAGE_BABY.equals(this.stage);
+            return this.mobId != null && this.stage == DnaLifeStage.BABY;
         }
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
@@ -273,7 +278,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
             this.variant = sample.variant();
             this.ownerName = sample.ownerName();
             if (fresh) {
-                this.stage = DnaVialComponent.STAGE_BABY;
+                this.stage = DnaLifeStage.BABY;
             }
             this.pendingUnits += consume * 1.5;
             this.totalProcessTicks = Math.max(this.totalProcessTicks, this.processTicks + 24);
@@ -420,7 +425,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
         int effPurity = PurityMath.purityPercent(sampleUnits, target90);
         return Math.max(0.08f, Math.min(1.0f, effPurity / 100.0f));
     }
-    public String currentStage() { return stage; }
+    public DnaLifeStage currentStage() { return stage; }
     public int liquidColor() {
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) return 0xFFEF4444;
         if (mobId == null) return 0xFF22D3EE;
@@ -496,7 +501,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
         output.putInt("purity", purity);
         output.putString("variant", variant);
         output.putString("owner_name", ownerName);
-        output.putString("stage", stage);
+        output.putString("stage", stage.getSerializedName());
         output.putDouble("pending_units", pendingUnits);
         output.putInt("process_ticks", processTicks);
         output.putInt("total_process_ticks", totalProcessTicks);
@@ -512,7 +517,7 @@ public class DnaAnalyzerBlockEntity extends BlockEntity implements WorldlyContai
         this.purity = input.getIntOr("purity", 0);
         this.variant = input.getStringOr("variant", "");
         this.ownerName = input.getStringOr("owner_name", "");
-        this.stage = input.getStringOr("stage", DnaVialComponent.STAGE_ADULT);
+        this.stage = DnaLifeStage.parseOrAdult(input.getStringOr("stage", DnaLifeStage.ADULT.getSerializedName()));
         this.pendingUnits = input.getDoubleOr("pending_units", 0.0);
         this.processTicks = input.getIntOr("process_ticks", 0);
         this.totalProcessTicks = input.getIntOr("total_process_ticks", 0);

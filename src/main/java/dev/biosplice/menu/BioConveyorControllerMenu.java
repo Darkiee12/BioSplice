@@ -1,6 +1,7 @@
 package dev.biosplice.menu;
 
 import dev.biosplice.block.BioConveyorControllerBlockEntity;
+import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
@@ -57,8 +58,8 @@ public class BioConveyorControllerMenu extends AbstractContainerMenu {
         return data.get(0);
     }
 
-    public int stageCode() {
-        return data.get(1);
+    public ConveyorStage stage() {
+        return ConveyorStage.fromId(data.get(1));
     }
 
     public int structureCode() {

@@ -3,6 +3,8 @@ package dev.biosplice.morph;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.network.MobMorphSyncPayload;
 import dev.biosplice.network.MorphSyncPayload;
+import dev.biosplice.type.Purity;
+import dev.biosplice.type.UnitInterval;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,7 +36,7 @@ final class MorphNetworkSync {
                 : c.y + 2.8;
         return new MorphSyncPayload(
                 player.getId(),
-                session.phase.name(),
+                session.phase,
                 session.sourceDna.mobId().toString(),
                 session.sourceDna.displayLabel(),
                 session.targetDna.mobId().toString(),
@@ -42,29 +44,33 @@ final class MorphNetworkSync {
                 targetSkinUuid,
                 targetVariant,
                 session.targetDna.isBaby(),
-                session.purity,
+                Purity.clamped(session.purity),
                 session.elapsedTicks,
                 session.totalTicks,
-                session.stability,
+                UnitInterval.ofClamped(session.stability),
                 session.imperfect,
                 c.x,
                 c.y,
                 c.z,
                 helmetY,
-                session.progress.stage().name(),
-                session.progress.scaleProgress(),
-                session.progress.limbsProgress(),
-                session.progress.torsoProgress(),
-                session.progress.headProgress(),
-                session.progress.overallProgress()
+                session.progress.stage(),
+                StageProgresses.ofClamped(
+                        session.progress.scaleProgress(),
+                        session.progress.limbsProgress(),
+                        session.progress.torsoProgress(),
+                        session.progress.headProgress(),
+                        session.progress.overallProgress()
+                )
         );
     }
 
     static void syncIdle(ServerPlayer player) {
         MorphSyncPayload payload = new MorphSyncPayload(
                 player.getId(),
-                MorphPhase.IDLE.name(), "", "", "", "", "", "", false, 0, 0, MorphPhase.TOTAL_DURATION_TICKS, 0.0f, false, 0.0, 0.0, 0.0, 0.0,
-                TransformStage.IDLE.name(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+                MorphPhase.IDLE, "", "", "", "", "", "", false,
+                Purity.ZERO, 0, MorphPhase.TOTAL_DURATION_TICKS, UnitInterval.ZERO,
+                false, 0.0, 0.0, 0.0, 0.0,
+                TransformStage.IDLE, StageProgresses.ZERO);
         broadcastPlayerMorph(player, player.position(), payload);
     }
 
@@ -87,7 +93,7 @@ final class MorphNetworkSync {
         MobMorphSyncPayload payload = new MobMorphSyncPayload(
                 subject.getId(),
                 session.podPos,
-                session.phase.name(),
+                session.phase,
                 session.targetDna.mobId().toString(),
                 session.targetDna.variant(),
                 session.targetDna.isBaby(),
@@ -107,7 +113,7 @@ final class MorphNetworkSync {
         MobMorphSyncPayload payload = new MobMorphSyncPayload(
                 -1,
                 session.podPos,
-                MorphPhase.IDLE.name(),
+                MorphPhase.IDLE,
                 "",
                 "",
                 false,

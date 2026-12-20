@@ -12,13 +12,6 @@ import java.util.Queue;
 import java.util.Set;
 
 public final class GlobalBioLinkValidator {
-    public static final int STATUS_VALID = 0;
-    public static final int STATUS_MISSING_ROUTER = 1;
-    public static final int STATUS_MISSING_DISH = 2;
-    public static final int STATUS_DISH_NO_SKY = 3;
-    public static final int STATUS_MISSING_ANALYZER = 4;
-    public static final int STATUS_MISSING_GRINDER = 5;
-
     private static final int LOCAL_RADIUS = 6;
     private static final int DISH_HORIZ_RADIUS = 12;
     private static final int DISH_MAX_UP = 32;
@@ -27,14 +20,24 @@ public final class GlobalBioLinkValidator {
     private GlobalBioLinkValidator() {}
 
     public record ValidationResult(
-            boolean valid,
-            int statusCode,
-            String statusText,
+            BioLinkStatus status,
             BlockPos routerPos,
             BlockPos dishPos,
             BlockPos analyzerPos,
             BlockPos grinderPos
-    ) {}
+    ) {
+        public ValidationResult {
+            status = status == null ? BioLinkStatus.MISSING_ROUTER : status;
+        }
+
+        public boolean valid() {
+            return status.isValid();
+        }
+
+        public String statusText() {
+            return status.displayText();
+        }
+    }
 
     public static ValidationResult evaluate(
             boolean hasRouter,
@@ -43,33 +46,21 @@ public final class GlobalBioLinkValidator {
             boolean hasAnalyzer,
             boolean hasGrinder
     ) {
-        int code;
+        BioLinkStatus status;
         if (!hasRouter) {
-            code = STATUS_MISSING_ROUTER;
+            status = BioLinkStatus.MISSING_ROUTER;
         } else if (!hasDish) {
-            code = STATUS_MISSING_DISH;
+            status = BioLinkStatus.MISSING_DISH;
         } else if (!dishSeesSky) {
-            code = STATUS_DISH_NO_SKY;
+            status = BioLinkStatus.DISH_NO_SKY;
         } else if (!hasAnalyzer) {
-            code = STATUS_MISSING_ANALYZER;
+            status = BioLinkStatus.MISSING_ANALYZER;
         } else if (!hasGrinder) {
-            code = STATUS_MISSING_GRINDER;
+            status = BioLinkStatus.MISSING_GRINDER;
         } else {
-            code = STATUS_VALID;
+            status = BioLinkStatus.VALID;
         }
-        return new ValidationResult(code == STATUS_VALID, code, statusTextForCode(code), null, null, null, null);
-    }
-
-    public static String statusTextForCode(int code) {
-        return switch (code) {
-            case STATUS_VALID -> "Uplink Online";
-            case STATUS_MISSING_ROUTER -> "Missing Bio-Link Router";
-            case STATUS_MISSING_DISH -> "Missing Uplink Dish";
-            case STATUS_DISH_NO_SKY -> "Uplink Dish Sky Blocked";
-            case STATUS_MISSING_ANALYZER -> "Missing DNA Analyzer";
-            case STATUS_MISSING_GRINDER -> "Missing Bio-Grinder Press";
-            default -> "Assembly Incomplete";
-        };
+        return new ValidationResult(status, null, null, null, null);
     }
 
     public static ValidationResult validate(Level level, BlockPos reconfigPos) {
@@ -156,7 +147,7 @@ public final class GlobalBioLinkValidator {
         }
 
         ValidationResult base = evaluate(routerPos != null, dishPos != null, dishSky, analyzerPos != null, grinderPos != null);
-        return new ValidationResult(base.valid(), base.statusCode(), base.statusText(), routerPos, dishPos, analyzerPos, grinderPos);
+        return new ValidationResult(base.status(), routerPos, dishPos, analyzerPos, grinderPos);
     }
 
     private static BlockPos findSkyDishNear(Level level, BlockPos routerPos) {

@@ -1,6 +1,6 @@
 package dev.biosplice.morph;
 
-import dev.biosplice.block.BioFusionControllerBlockEntity;
+import dev.biosplice.block.FusionStage;
 
 public final class RestraintRigKinematics {
     public enum ClampArchetype {
@@ -45,15 +45,15 @@ public final class RestraintRigKinematics {
         return new ArmRigState(0.0f, 0.0f, true, 1.0f, 1.0f, 1.0f, 1.0f);
     }
 
-    public static ArmRigState evaluateFusionRig(int stage, float stageTicks, int lockEnd, int totalTicks) {
-        if (stage == BioFusionControllerBlockEntity.STAGE_IDLE) {
+    public static ArmRigState evaluateFusionRig(FusionStage stage, float stageTicks, int lockEnd, int totalTicks) {
+        if (stage == null || !stage.isActive()) {
             return ArmRigState.IDLE;
         }
-        if (stage == BioFusionControllerBlockEntity.STAGE_DUAL_LOCK) {
+        if (stage == FusionStage.DUAL_LOCK) {
             float lockFrac = clamp01(stageTicks / Math.max(1.0f, lockEnd));
             return evaluateLockFraction(lockFrac);
         }
-        if (stage == BioFusionControllerBlockEntity.STAGE_LIVE_GRAFTING) {
+        if (stage == FusionStage.LIVE_GRAFTING) {
             float retractWindow = 36.0f;
             float retractStart = Math.max(0.0f, totalTicks - retractWindow);
             if (stageTicks >= retractStart) {

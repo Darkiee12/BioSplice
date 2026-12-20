@@ -3,6 +3,7 @@ package dev.biosplice.block;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
 import dev.biosplice.menu.BioConveyorControllerMenu;
@@ -62,11 +63,6 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     public static final int OUTPUT_SLOTS = 12;
     public static final int TOTAL_SLOTS = INPUT_SLOTS + OUTPUT_SLOTS;
 
-    public static final int STAGE_IDLE = 0;
-    public static final int STAGE_CONVEYING = 1;
-    public static final int STAGE_BEAM = 2;
-    public static final int STAGE_DISSOLVING = 3;
-
     public static final int STRUCT_VALID = 0;
     public static final int STRUCT_NO_BOOTH_CORE = 1;
     public static final int STRUCT_NO_BOOTH_WALLS = 2;
@@ -87,7 +83,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
     private static final class ActiveSubject {
         final UUID uuid;
-        int stage;
+        ConveyorStage stage;
         int progressTicks;
         int estimatedYield;
         int accentColor;
@@ -97,7 +93,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         double curY;
         double curZ;
 
-        ActiveSubject(UUID uuid, int stage, int progressTicks, int estimatedYield, int accentColor, boolean shrinkApplied, double laneOffset, double curX, double curY, double curZ) {
+        ActiveSubject(UUID uuid, ConveyorStage stage, int progressTicks, int estimatedYield, int accentColor, boolean shrinkApplied, double laneOffset, double curX, double curY, double curZ) {
             this.uuid = uuid;
             this.stage = stage;
             this.progressTicks = progressTicks;
@@ -124,7 +120,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     private final List<ActiveSubject> activeSubjects = new ArrayList<>();
     private int intakeCooldownTicks;
     private int laneCursor;
-    private int stage = STAGE_IDLE;
+    private ConveyorStage stage = ConveyorStage.IDLE;
     private int progressTicks;
     private int estimatedYield;
     private int accentColor = 0xFF22D3EE;
@@ -137,7 +133,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         public int get(int index) {
             return switch (index) {
                 case 0 -> Math.min(100, (int) Math.round((progressTicks * 100.0) / TOTAL_TICKS));
-                case 1 -> stage;
+                case 1 -> stage.id();
                 case 2 -> structureCode;
                 case 3 -> countInputVials();
                 case 4 -> estimatedYield;
@@ -296,7 +292,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
             revalidateStructure();
         }
         if (this.structureCode != STRUCT_VALID || this.boothCorePos == null || this.gatePos == null) {
-            if (!this.activeSubjects.isEmpty() || this.stage != STAGE_IDLE) {
+            if (!this.activeSubjects.isEmpty() || this.stage.isActive()) {
                 abortActive(sl);
             }
             return;
@@ -316,7 +312,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         }
 
         if (this.activeSubjects.isEmpty()) {
-            if (this.stage != STAGE_IDLE) {
+            if (this.stage.isActive()) {
                 clearActiveState();
             }
             return;
@@ -360,13 +356,13 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
             entry.curZ = curZ;
 
             if (entry.progressTicks < BEAM_START) {
-                entry.stage = STAGE_CONVEYING;
+                entry.stage = ConveyorStage.CONVEYING;
                 if (entry.progressTicks % 8 == 0) {
                     BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, curX, curY + 0.1, curZ, 3, 0.2, 0.05, 0.2, 0.02);
                     sl.playSound(null, BlockPos.containing(curX, curY, curZ), SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.25f, 1.8f);
                 }
             } else if (entry.progressTicks < DISSOLVE_START) {
-                entry.stage = STAGE_BEAM;
+                entry.stage = ConveyorStage.BEAM;
                 float squeezeT = Math.min(1.0f, (entry.progressTicks - BEAM_START) / (float) Math.max(1, DISSOLVE_START - BEAM_START));
                 double jitterX = Math.sin(entry.progressTicks * 2.4) * 0.028 * squeezeT;
                 double jitterZ = Math.cos(entry.progressTicks * 2.1) * 0.028 * squeezeT;
@@ -388,7 +384,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                     sl.playSound(null, boothPos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, pitch);
                 }
             } else {
-                entry.stage = STAGE_DISSOLVING;
+                entry.stage = ConveyorStage.DISSOLVING;
                 if (!entry.shrinkApplied) {
                     entry.shrinkApplied = true;
                     applyPehkuiScale(subject, 0.06f, TOTAL_TICKS - DISSOLVE_START - 3);
@@ -492,7 +488,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     }
 
     private void startSequence(ServerLevel sl, LivingEntity subject, BlockPos gatePos, boolean alreadyInBooth) {
-        int entryStage = alreadyInBooth ? STAGE_BEAM : STAGE_CONVEYING;
+        ConveyorStage entryStage = alreadyInBooth ? ConveyorStage.BEAM : ConveyorStage.CONVEYING;
         int entryProgress = alreadyInBooth ? BEAM_START : 0;
         int entryYield = computeYield(subject);
         int entryColor;
@@ -526,7 +522,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
 
     private void refreshLeadSubjectSnapshot() {
         if (this.activeSubjects.isEmpty()) {
-            this.stage = STAGE_IDLE;
+            this.stage = ConveyorStage.IDLE;
             this.progressTicks = 0;
             this.estimatedYield = 0;
             return;
@@ -606,7 +602,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         this.activeSubjects.clear();
         this.intakeCooldownTicks = 0;
         this.laneCursor = 0;
-        this.stage = STAGE_IDLE;
+        this.stage = ConveyorStage.IDLE;
         this.progressTicks = 0;
         this.estimatedYield = 0;
         setChanged();
@@ -622,7 +618,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                     units,
                     rolledPurity,
                     sp.getStringUUID(),
-                    DnaVialComponent.STAGE_HUMAN,
+                    DnaLifeStage.HUMAN,
                     sl.getGameTime(),
                     sp.getName().getString(),
                     new CompoundTag()
@@ -634,9 +630,9 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         String variant = MobCompatRegistry.extractVariant(subject);
         CompoundTag extra = MobCompatRegistry.extractExtraData(subject);
         boolean supportsBaby = MobCompatRegistry.resolveSupportsBaby(mobId, subject) || subject.isBaby();
-        String stage = PurityMath.rollDissolutionBaby(supportsBaby, random)
-                ? DnaVialComponent.STAGE_BABY
-                : DnaVialComponent.STAGE_ADULT;
+        DnaLifeStage stage = PurityMath.rollDissolutionBaby(supportsBaby, random)
+                ? DnaLifeStage.BABY
+                : DnaLifeStage.ADULT;
         return new DnaVialComponent(
                 mobId,
                 units,
@@ -757,13 +753,13 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
     public BlockPos getBoothCorePos() { return boothCorePos; }
     public BlockPos getGatePos() { return gatePos; }
     public Direction getTrackDirection() { return trackDirection; }
-    public int getStage() { return stage; }
+    public ConveyorStage getStage() { return stage; }
     public float getProgressRatio() { return Math.min(1.0f, (float) progressTicks / TOTAL_TICKS); }
     public float getSqueezeProgress() {
-        if (stage == STAGE_BEAM) {
+        if (stage == ConveyorStage.BEAM) {
             return Math.max(0.0f, Math.min(1.0f, (progressTicks - BEAM_START) / (float) Math.max(1, DISSOLVE_START - BEAM_START)));
         }
-        if (stage == STAGE_DISSOLVING) {
+        if (stage == ConveyorStage.DISSOLVING) {
             float d = (progressTicks - DISSOLVE_START) / (float) Math.max(1, TOTAL_TICKS - DISSOLVE_START);
             return d > 0.75f ? Math.max(0.0f, 1.0f - (d - 0.75f) / 0.25f) : 1.0f;
         }
@@ -844,14 +840,14 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         for (int i = 0; i < activeSubjects.size(); i++) {
             ActiveSubject entry = activeSubjects.get(i);
             output.putString("subj_uuid_" + i, entry.uuid.toString());
-            output.putInt("subj_stage_" + i, entry.stage);
+            output.putInt("subj_stage_" + i, entry.stage.id());
             output.putInt("subj_prog_" + i, entry.progressTicks);
             output.putInt("subj_yield_" + i, entry.estimatedYield);
             output.putInt("subj_color_" + i, entry.accentColor);
             output.putBoolean("subj_shrink_" + i, entry.shrinkApplied);
             output.putDouble("subj_lane_" + i, entry.laneOffset);
         }
-        output.putInt("stage", stage);
+        output.putInt("stage", stage.id());
         output.putInt("progress", progressTicks);
         output.putInt("est_yield", estimatedYield);
         output.putInt("accent_color", accentColor);
@@ -882,7 +878,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
         this.trackDirection = Direction.from2DDataValue(input.getIntOr("track_dir", Direction.SOUTH.get2DDataValue()));
         this.boothCorePos = input.getBooleanOr("has_booth_core", false) ? BlockPos.of(input.getLongOr("booth_core", 0L)) : null;
         this.gatePos = input.getBooleanOr("has_gate_pos", false) ? BlockPos.of(input.getLongOr("gate_pos", 0L)) : null;
-        this.stage = input.getIntOr("stage", STAGE_IDLE);
+        this.stage = ConveyorStage.fromId(input.getIntOr("stage", ConveyorStage.IDLE.id()));
         this.progressTicks = input.getIntOr("progress", 0);
         this.estimatedYield = input.getIntOr("est_yield", 0);
         this.accentColor = input.getIntOr("accent_color", 0xFF22D3EE);
@@ -901,7 +897,7 @@ public class BioConveyorControllerBlockEntity extends BlockEntity implements Wor
                     UUID uuid = UUID.fromString(rawUuid);
                     this.activeSubjects.add(new ActiveSubject(
                             uuid,
-                            input.getIntOr("subj_stage_" + i, STAGE_CONVEYING),
+                            ConveyorStage.fromId(input.getIntOr("subj_stage_" + i, ConveyorStage.CONVEYING.id())),
                             input.getIntOr("subj_prog_" + i, 0),
                             input.getIntOr("subj_yield_" + i, 2),
                             input.getIntOr("subj_color_" + i, 0xFF22D3EE),

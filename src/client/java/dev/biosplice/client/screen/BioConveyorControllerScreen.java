@@ -1,6 +1,7 @@
 package dev.biosplice.client.screen;
 
 import dev.biosplice.block.BioConveyorControllerBlockEntity;
+import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.menu.BioConveyorControllerMenu;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -50,7 +51,7 @@ public class BioConveyorControllerScreen extends AbstractContainerScreen<BioConv
             drawRecessedSlot(g, sx, sy, 0xFF15803D, 0xFF142B24);
         }
 
-        drawDnaProgressArrow(g, x + 57, y + 45, menu.progressPercent(), menu.stageCode());
+        drawDnaProgressArrow(g, x + 57, y + 45, menu.progressPercent(), menu.stage());
 
         g.fill(x + 4, y + 81, x + imageWidth - 4, y + 93, 0xFF0F172A);
         g.fill(x + 5, y + 82, x + imageWidth - 5, y + 92, 0xFF172133);
@@ -74,18 +75,18 @@ public class BioConveyorControllerScreen extends AbstractContainerScreen<BioConv
             statusColor = 0xFFF87171;
             ledColor = 0xFFEF4444;
         } else {
-            int stage = menu.stageCode();
+            ConveyorStage stage = menu.stage();
             int activeCount = menu.activeSubjectCount();
             String countTag = activeCount > 1 ? " (" + activeCount + ")" : "";
-            if (stage == BioConveyorControllerBlockEntity.STAGE_CONVEYING) {
+            if (stage == ConveyorStage.CONVEYING) {
                 status = "CONVEYING " + pct + "%" + countTag;
                 statusColor = 0xFF38BDF8;
                 ledColor = 0xFF38BDF8;
-            } else if (stage == BioConveyorControllerBlockEntity.STAGE_BEAM) {
+            } else if (stage == ConveyorStage.BEAM) {
                 status = "SQUEEZING " + pct + "%" + countTag;
                 statusColor = 0xFF22D3EE;
                 ledColor = 0xFF22D3EE;
-            } else if (stage == BioConveyorControllerBlockEntity.STAGE_DISSOLVING) {
+            } else if (stage == ConveyorStage.DISSOLVING) {
                 status = "DISSOLVING " + pct + "%" + countTag;
                 statusColor = 0xFF4ADE80;
                 ledColor = 0xFF4ADE80;
@@ -134,7 +135,7 @@ public class BioConveyorControllerScreen extends AbstractContainerScreen<BioConv
         g.fill(x + 3, y + 3, x + 4, y + 8, 0x99E0F2FE);
     }
 
-    private static void drawDnaProgressArrow(GuiGraphicsExtractor g, int x, int y, int pct, int stage) {
+    private static void drawDnaProgressArrow(GuiGraphicsExtractor g, int x, int y, int pct, ConveyorStage stage) {
         int shaftW = 22;
         g.fill(x, y + 3, x + shaftW, y + 11, 0xFF111A2B);
         for (int i = 0; i < 6; i++) {
@@ -170,7 +171,7 @@ public class BioConveyorControllerScreen extends AbstractContainerScreen<BioConv
                 g.fill(colX, topY, colX + 1, botY, 0xFF1E293B);
             }
             if (dx < shaftW - 1) {
-                double phase = dx * 0.55 - (stage != BioConveyorControllerBlockEntity.STAGE_IDLE ? now * 0.008 : 0.0);
+                double phase = dx * 0.55 - (stage.isActive() ? now * 0.008 : 0.0);
                 int w1 = y + 7 + (int) Math.round(Math.sin(phase) * 2.0);
                 int w2 = y + 7 - (int) Math.round(Math.sin(phase) * 2.0);
                 int strandCol = lit ? 0xFFECFEFF : 0xFF334155;

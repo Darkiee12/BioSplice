@@ -1,5 +1,6 @@
 package dev.biosplice.menu;
 
+import dev.biosplice.block.PodStatus;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -47,7 +48,7 @@ public class PodControllerMenu extends AbstractContainerMenu {
     public int progressPercent() { return data.get(1); }
     public int purity() { return data.get(2); }
     public int fluidPercent() { return data.get(3); }
-    public int statusCode() { return data.get(4); }
+    public PodStatus status() { return PodStatus.fromId(data.get(4)); }
     public int chamberValid() { return data.get(5); }
     public BlockPos podPos() { return new BlockPos(data.get(6), data.get(7), data.get(8)); }
 
