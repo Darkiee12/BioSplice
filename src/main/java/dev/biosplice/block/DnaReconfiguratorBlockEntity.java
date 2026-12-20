@@ -10,6 +10,7 @@ import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
 import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
+import dev.biosplice.network.SynthesizeMode;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
@@ -208,14 +209,12 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             return;
         }
 
-        String mode = payload.mode() == null ? "" : payload.mode().trim().toUpperCase();
         String cleanSubject = sanitizeSubjectName(payload.subjectName());
 
-        switch (mode) {
-            case "MOJANG" -> startMojangLookup(player, payload.input(), cleanSubject);
-            case "URL" -> startUrlLookup(player, payload.input(), cleanSubject, payload.slim());
-            case "LOCAL" -> startLocalSynthesis(player, payload.pngBytes(), cleanSubject, payload.slim());
-            default -> sendStatus(player, false, SkinPngSanitizer.INVALID_DNA_MESSAGE, "", "", false);
+        switch (payload.mode()) {
+            case MOJANG -> startMojangLookup(player, payload.input(), cleanSubject);
+            case URL -> startUrlLookup(player, payload.input(), cleanSubject, payload.slim());
+            case LOCAL -> startLocalSynthesis(player, payload.pngBytes(), cleanSubject, payload.slim());
         }
     }
 
@@ -276,6 +275,9 @@ public class DnaReconfiguratorBlockEntity extends BlockEntity implements Worldly
             }
             server.execute(() -> {
                 this.lookupInFlight = false;
+                if (this.isRemoved() || this.level == null || !this.level.isLoaded(this.worldPosition)) {
+                    return;
+                }
                 ServerPlayer live = server.getPlayerList().getPlayer(playerId);
                 if (throwable != null) {
                     String err = unwrapError(throwable);

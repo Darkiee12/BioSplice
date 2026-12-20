@@ -319,7 +319,9 @@ public final class MorphInteractionManager {
     }
 
     public static void handleMountSteerInput(ServerPlayer rider, MountSteerInputPayload payload) {
-        if (rider == null || !(rider.getVehicle() instanceof ServerPlayer mount)) {
+        if (rider == null || payload == null || !rider.isAlive() || rider.isSpectator()
+                || !(rider.getVehicle() instanceof ServerPlayer mount)
+                || !mount.isAlive() || mount.isSpectator()) {
             return;
         }
         if (mount.getFirstPassenger() != rider || !hasEquippedSaddle(mount.getUUID())) {
@@ -339,7 +341,7 @@ public final class MorphInteractionManager {
                 ServerPlayer mount = server.getPlayerList().getPlayer(entry.getKey());
                 if (mount == null || !mount.isAlive() || mount.getPassengers().isEmpty() || !hasEquippedSaddle(mount.getUUID())) {
                     if (mount != null) {
-                        ServerPlayNetworking.send(mount, new MountSteerApplyPayload(0f, 0f, 0f, false, false));
+                        ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
                     }
                     steerIt.remove();
                     continue;
@@ -348,14 +350,14 @@ public final class MorphInteractionManager {
                     for (Entity passenger : List.copyOf(mount.getPassengers())) {
                         passenger.stopRiding();
                     }
-                    ServerPlayNetworking.send(mount, new MountSteerApplyPayload(0f, 0f, 0f, false, false));
+                    ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
                     mount.sendOverlayMessage(Component.literal("Bucked off rider").withStyle(ChatFormatting.AQUA));
                     steerIt.remove();
                     continue;
                 }
                 long now = mount.level().getGameTime();
                 if (now - entry.getValue() > 6L) {
-                    ServerPlayNetworking.send(mount, new MountSteerApplyPayload(0f, 0f, 0f, false, false));
+                    ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
                     steerIt.remove();
                 }
             }

@@ -11,6 +11,7 @@ import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SampleDecay;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.CopperOxidation;
 import dev.biosplice.morph.MorphPhase;
@@ -21,16 +22,29 @@ import dev.biosplice.morph.StageProgresses;
 import dev.biosplice.morph.TransformProgress;
 import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
+import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
+import dev.biosplice.network.LeashSyncPayload;
+import dev.biosplice.network.MountSteerApplyPayload;
+import dev.biosplice.network.MountSteerInputPayload;
+import dev.biosplice.network.SynthesizeMode;
 import dev.biosplice.type.IndexedState;
 import dev.biosplice.type.Purity;
 import dev.biosplice.type.RenderOpacity;
 import dev.biosplice.type.RgbColor;
+import dev.biosplice.type.SignedUnit;
 import dev.biosplice.type.UnitInterval;
+import dev.biosplice.type.YawDegrees;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.level.block.WeatheringCopper;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -443,6 +457,89 @@ class StrictTypeRefactorTest {
         }
         assertEquals(ChimeraSlot.HEAD_CREST, ChimeraSlot.fromWireId(-1));
         assertEquals(ChimeraSlot.HEAD_CREST, ChimeraSlot.fromWireId(99));
+    }
+
+    @Test
+    void signedUnitAndYawDegreesSanitizeMultiplayerSteerPayloads() {
+        assertEquals(0.0f, SignedUnit.ofClamped(Float.NaN).value());
+        assertEquals(0.0f, SignedUnit.ofClamped(Float.POSITIVE_INFINITY).value());
+        assertEquals(0.0f, SignedUnit.ofClamped(Float.NEGATIVE_INFINITY).value());
+        assertEquals(-1.0f, SignedUnit.ofClamped(-5.0f).value());
+        assertEquals(1.0f, SignedUnit.ofClamped(5.0f).value());
+        assertEquals(Float.floatToRawIntBits(0.0f), Float.floatToRawIntBits(new SignedUnit(-0.0f).value()));
+        assertThrows(IllegalArgumentException.class, () -> new SignedUnit(-1.01f));
+        assertThrows(IllegalArgumentException.class, () -> new SignedUnit(1.01f));
+        assertThrows(IllegalArgumentException.class, () -> new SignedUnit(Float.NaN));
+
+        assertEquals(0.0f, YawDegrees.ofWrapped(Float.NaN).value());
+        assertEquals(0.0f, YawDegrees.ofWrapped(Float.POSITIVE_INFINITY).value());
+        assertEquals(0.0f, YawDegrees.ofWrapped(Float.NEGATIVE_INFINITY).value());
+        assertEquals(-180.0f, YawDegrees.ofWrapped(180.0f).value(), 1e-5f);
+        assertEquals(-180.0f, YawDegrees.ofWrapped(540.0f).value(), 1e-5f);
+        assertEquals(90.0f, YawDegrees.ofWrapped(-270.0f).value(), 1e-5f);
+        assertEquals(Float.floatToRawIntBits(0.0f), Float.floatToRawIntBits(YawDegrees.ofWrapped(-0.0f).value()));
+        assertThrows(IllegalArgumentException.class, () -> new YawDegrees(180.0f));
+        assertThrows(IllegalArgumentException.class, () -> new YawDegrees(-180.01f));
+        assertThrows(IllegalArgumentException.class, () -> new YawDegrees(Float.NaN));
+
+        FriendlyByteBuf malicious = new FriendlyByteBuf(Unpooled.buffer());
+        malicious.writeFloat(Float.NaN);
+        malicious.writeFloat(999.0f);
+        malicious.writeFloat(Float.POSITIVE_INFINITY);
+        malicious.writeBoolean(true);
+        MountSteerInputPayload decoded = MountSteerInputPayload.STREAM_CODEC.decode(malicious);
+        assertEquals(0.0f, decoded.forward().value());
+        assertEquals(1.0f, decoded.strafe().value());
+        assertEquals(0.0f, decoded.yaw().value());
+        assertTrue(decoded.jumping());
+        assertFalse(MountSteerApplyPayload.INACTIVE.active());
+    }
+
+    @Test
+    void synthesizeModeAndLeashPayloadsEnforceMultiplayerWireBounds() {
+        Set<Integer> modeIds = new HashSet<>();
+        for (SynthesizeMode mode : SynthesizeMode.values()) {
+            assertTrue(modeIds.add(mode.wireId()));
+            assertEquals(mode, SynthesizeMode.fromWireId(mode.wireId()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> SynthesizeMode.fromWireId(-1));
+        assertThrows(IllegalArgumentException.class, () -> SynthesizeMode.fromWireId(99));
+
+        byte[] sourcePng = new byte[]{1, 2, 3};
+        GlobalBioLinkSynthesizePayload synth = new GlobalBioLinkSynthesizePayload(
+                BlockPos.ZERO, SynthesizeMode.LOCAL, null, null, true, sourcePng
+        );
+        sourcePng[0] = 99;
+        assertEquals(1, synth.pngBytes()[0]);
+        assertEquals("", synth.input());
+        assertEquals("", synth.subjectName());
+        assertThrows(IllegalArgumentException.class, () -> new GlobalBioLinkSynthesizePayload(
+                BlockPos.ZERO, SynthesizeMode.LOCAL, "", "", false, new byte[SkinPngSanitizer.MAX_OUTPUT_BYTES + 1]
+        ));
+        assertThrows(NullPointerException.class, () -> new GlobalBioLinkSynthesizePayload(
+                BlockPos.ZERO, null, "", "", false, new byte[0]
+        ));
+
+        LeashSyncPayload.LeashLink sanitizedLink = new LeashSyncPayload.LeashLink(
+                1, 2, true, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY
+        );
+        assertEquals(0.0, sanitizedLink.anchorX());
+        assertEquals(0.0, sanitizedLink.anchorY());
+        assertEquals(0.0, sanitizedLink.anchorZ());
+
+        List<LeashSyncPayload.LeashLink> tooMany = new ArrayList<>();
+        for (int i = 0; i <= LeashSyncPayload.MAX_LINKS; i++) {
+            tooMany.add(sanitizedLink);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new LeashSyncPayload(tooMany));
+
+        RegistryFriendlyByteBuf negativeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        negativeCount.writeVarInt(-1);
+        assertThrows(IllegalArgumentException.class, () -> LeashSyncPayload.STREAM_CODEC.decode(negativeCount));
+
+        RegistryFriendlyByteBuf hugeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        hugeCount.writeVarInt(LeashSyncPayload.MAX_LINKS + 1);
+        assertThrows(IllegalArgumentException.class, () -> LeashSyncPayload.STREAM_CODEC.decode(hugeCount));
     }
 
     private static void assertUniqueIndexedStates(IndexedState[] states) {

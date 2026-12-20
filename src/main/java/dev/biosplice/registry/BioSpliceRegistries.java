@@ -316,6 +316,9 @@ public final class BioSpliceRegistries {
         ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
                     var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
                     var level = player.level();
                     var pos = payload.pos();
                     if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
@@ -327,7 +330,13 @@ public final class BioSpliceRegistries {
         );
 
         ServerPlayNetworking.registerGlobalReceiver(BloodExtractorTogglePayload.TYPE, (payload, context) ->
-                context.server().execute(() -> BloodExtractorBlockEntity.toggleForPlayer(context.player()))
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    BloodExtractorBlockEntity.toggleForPlayer(player);
+                })
         );
 
         ServerPlayNetworking.registerGlobalReceiver(PlayerDisguiseRequestPayload.TYPE, (payload, context) ->
@@ -337,6 +346,9 @@ public final class BioSpliceRegistries {
         ServerPlayNetworking.registerGlobalReceiver(GlobalBioLinkSynthesizePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
                     var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
                     var level = player.level();
                     var pos = payload.pos();
                     if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 256.0
@@ -348,12 +360,21 @@ public final class BioSpliceRegistries {
         );
 
         ServerPlayNetworking.registerGlobalReceiver(MountSteerInputPayload.TYPE, (payload, context) ->
-                context.server().execute(() -> dev.biosplice.morph.MorphInteractionManager.handleMountSteerInput(context.player(), payload))
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    dev.biosplice.morph.MorphInteractionManager.handleMountSteerInput(player, payload);
+                })
         );
 
         ServerPlayNetworking.registerGlobalReceiver(UseMobAbilityPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
                     var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
                     if (dev.biosplice.morph.MorphManager.isSubjectActive(player.getUUID())) {
                         return;
                     }

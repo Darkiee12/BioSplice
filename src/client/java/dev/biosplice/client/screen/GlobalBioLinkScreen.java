@@ -8,6 +8,7 @@ import dev.biosplice.identity.SkinPngSanitizer;
 import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
 import dev.biosplice.network.GlobalBioLinkSynthesizePayload;
+import dev.biosplice.network.SynthesizeMode;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -462,21 +463,21 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 return;
             }
             ClientPlayNetworking.send(new GlobalBioLinkSynthesizePayload(
-                    menu.reconfiguratorPos(), "LOCAL", rawInput, subject, slimModel, loadedLocalPng));
+                    menu.reconfiguratorPos(), SynthesizeMode.LOCAL, rawInput, subject, slimModel, loadedLocalPng));
         } else if (activeTab == TAB_URL) {
             if (rawInput.isEmpty()) {
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Paste a PNG URL)");
                 return;
             }
             ClientPlayNetworking.send(new GlobalBioLinkSynthesizePayload(
-                    menu.reconfiguratorPos(), "URL", rawInput, subject, slimModel, new byte[0]));
+                    menu.reconfiguratorPos(), SynthesizeMode.URL, rawInput, subject, slimModel, new byte[0]));
         } else {
             if (rawInput.isEmpty()) {
                 setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (Enter a username)");
                 return;
             }
             ClientPlayNetworking.send(new GlobalBioLinkSynthesizePayload(
-                    menu.reconfiguratorPos(), "MOJANG", rawInput, subject, false, new byte[0]));
+                    menu.reconfiguratorPos(), SynthesizeMode.MOJANG, rawInput, subject, false, new byte[0]));
         }
     }
 

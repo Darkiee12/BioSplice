@@ -2,6 +2,8 @@ package dev.biosplice.client;
 
 import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.MountSteerInputPayload;
+import dev.biosplice.type.SignedUnit;
+import dev.biosplice.type.YawDegrees;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
@@ -9,9 +11,9 @@ import net.minecraft.world.phys.Vec3;
 
 public final class ClientMountSteering {
     private static boolean active;
-    private static float forward;
-    private static float strafe;
-    private static float yaw;
+    private static SignedUnit forward = SignedUnit.ZERO;
+    private static SignedUnit strafe = SignedUnit.ZERO;
+    private static YawDegrees yaw = YawDegrees.ZERO;
     private static boolean jumping;
     private static long lastReceivedTick;
 
@@ -25,8 +27,8 @@ public final class ClientMountSteering {
             return;
         }
         active = true;
-        forward = Math.max(-1.0f, Math.min(1.0f, payload.forward()));
-        strafe = Math.max(-1.0f, Math.min(1.0f, payload.strafe()));
+        forward = payload.forward();
+        strafe = payload.strafe();
         yaw = payload.yaw();
         jumping = payload.jumping();
         lastReceivedTick = tick;
@@ -34,9 +36,9 @@ public final class ClientMountSteering {
 
     public static void reset() {
         active = false;
-        forward = 0.0f;
-        strafe = 0.0f;
-        yaw = 0.0f;
+        forward = SignedUnit.ZERO;
+        strafe = SignedUnit.ZERO;
+        yaw = YawDegrees.ZERO;
         jumping = false;
         lastReceivedTick = 0L;
     }
@@ -50,7 +52,12 @@ public final class ClientMountSteering {
             float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
             float str = (mc.options.keyLeft.isDown() ? 1.0f : 0.0f) - (mc.options.keyRight.isDown() ? 1.0f : 0.0f);
             boolean jmp = mc.options.keyJump.isDown();
-            ClientPlayNetworking.send(new MountSteerInputPayload(fwd, str, mc.player.getYRot(), jmp));
+            ClientPlayNetworking.send(new MountSteerInputPayload(
+                    SignedUnit.ofClamped(fwd),
+                    SignedUnit.ofClamped(str),
+                    YawDegrees.ofWrapped(mc.player.getYRot()),
+                    jmp
+            ));
         }
         if (!active) {
             return;
@@ -60,15 +67,18 @@ public final class ClientMountSteering {
             active = false;
             return;
         }
-        mc.player.setYRot(yaw);
-        mc.player.yBodyRot = yaw;
-        mc.player.yHeadRot = yaw;
+        float yawVal = yaw.value();
+        float fwdVal = forward.value();
+        float strVal = strafe.value();
+        mc.player.setYRot(yawVal);
+        mc.player.yBodyRot = yawVal;
+        mc.player.yHeadRot = yawVal;
 
-        double rad = Math.toRadians(yaw);
+        double rad = Math.toRadians(yawVal);
         double sin = Math.sin(rad);
         double cos = Math.cos(rad);
-        double dx = strafe * cos - forward * sin;
-        double dz = forward * cos + strafe * sin;
+        double dx = strVal * cos - fwdVal * sin;
+        double dz = fwdVal * cos + strVal * sin;
         double len = Math.sqrt(dx * dx + dz * dz);
         Vec3 cur = mc.player.getDeltaMovement();
         double speed = 0.36;
