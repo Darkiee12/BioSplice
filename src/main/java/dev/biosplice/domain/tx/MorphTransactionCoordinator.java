@@ -87,11 +87,28 @@ public final class MorphTransactionCoordinator {
         }
     }
 
+    public sealed interface CoordinatorState permits
+            CoordinatorState.Idle,
+            CoordinatorState.AwaitingProbe,
+            CoordinatorState.Executing,
+            CoordinatorState.RolledBack {
+        record Idle() implements CoordinatorState {
+            public static final Idle INSTANCE = new Idle();
+        }
+
+        record AwaitingProbe(MorphTransactionSnapshot snapshot, MorphTarget pendingTarget) implements CoordinatorState {}
+
+        record Executing(
+                MorphTransactionSnapshot snapshot,
+                MorphTarget pendingTarget,
+                RigExecutionPolicy policy
+        ) implements CoordinatorState {}
+
+        record RolledBack(RollbackResult result) implements CoordinatorState {}
+    }
+
     private final AvatarRuntimePort runtimePort;
-    private MorphTransactionSnapshot activeSnapshot;
-    private MorphTarget pendingTarget;
-    private RigExecutionPolicy activePolicy;
-    private RollbackResult lastRollback;
+    private CoordinatorState state = CoordinatorState.Idle.INSTANCE;
     private int rollbackExecutions;
 
     public MorphTransactionCoordinator(AvatarRuntimePort runtimePort) {
@@ -99,18 +116,36 @@ public final class MorphTransactionCoordinator {
     }
 
     public void begin(MorphTransactionSnapshot snapshot, MorphTarget target) {
-        this.activeSnapshot = Objects.requireNonNull(snapshot, "snapshot");
-        this.pendingTarget = Objects.requireNonNull(target, "target");
-        this.activePolicy = null;
-        this.lastRollback = null;
+        this.state = new CoordinatorState.AwaitingProbe(
+                Objects.requireNonNull(snapshot, "snapshot"),
+                Objects.requireNonNull(target, "target")
+        );
     }
 
     public boolean acceptClientRigReport(ClientRigReport report) {
         Objects.requireNonNull(report, "report");
-        if (activeSnapshot == null || !activeSnapshot.transactionId().equals(report.transactionId())) {
+        MorphTransactionSnapshot snapshot;
+        MorphTarget target;
+        switch (state) {
+            case CoordinatorState.AwaitingProbe awaiting -> {
+                snapshot = awaiting.snapshot();
+                target = awaiting.pendingTarget();
+            }
+            case CoordinatorState.Executing executing -> {
+                snapshot = executing.snapshot();
+                target = executing.pendingTarget();
+            }
+            case CoordinatorState.Idle ignored -> {
+                return false;
+            }
+            case CoordinatorState.RolledBack ignored -> {
+                return false;
+            }
+        }
+        if (!snapshot.transactionId().equals(report.transactionId())) {
             return false;
         }
-        if (pendingTarget instanceof MorphTarget.CustomAvatar custom
+        if (target instanceof MorphTarget.CustomAvatar custom
                 && custom.presentationPolicy() == MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH) {
             boolean digestValid = report.observedDigest()
                     .map(custom.avatarRef()::matchesDigest)
@@ -130,55 +165,77 @@ public final class MorphTransactionCoordinator {
             rollback(report.transactionId(), trigger);
             return false;
         }
-        this.activePolicy = RigExecutionPolicy.forTopology(report.topology());
+        RigExecutionPolicy policy = RigExecutionPolicy.forTopology(report.topology());
+        this.state = new CoordinatorState.Executing(snapshot, target, policy);
         return true;
     }
 
     public Optional<RollbackResult> rollback(UUID transactionId, RollbackTrigger trigger) {
         Objects.requireNonNull(transactionId, "transactionId");
         Objects.requireNonNull(trigger, "trigger");
-        if (lastRollback != null && lastRollback.transactionId().equals(transactionId)) {
-            return Optional.of(lastRollback);
-        }
-        if (activeSnapshot == null || !activeSnapshot.transactionId().equals(transactionId)) {
+        return switch (state) {
+            case CoordinatorState.RolledBack rb -> rb.result().transactionId().equals(transactionId)
+                    ? Optional.of(rb.result())
+                    : Optional.empty();
+            case CoordinatorState.Idle ignored -> Optional.empty();
+            case CoordinatorState.AwaitingProbe awaiting -> executeRollback(awaiting.snapshot(), transactionId, trigger);
+            case CoordinatorState.Executing executing -> executeRollback(executing.snapshot(), transactionId, trigger);
+        };
+    }
+
+    private Optional<RollbackResult> executeRollback(
+            MorphTransactionSnapshot snapshot,
+            UUID transactionId,
+            RollbackTrigger trigger
+    ) {
+        if (!snapshot.transactionId().equals(transactionId)) {
             return Optional.empty();
         }
         runtimePort.releaseActiveHandle();
         rollbackExecutions++;
         RollbackResult result = new RollbackResult(
-                activeSnapshot.transactionId(),
-                activeSnapshot.previousPhase(),
-                activeSnapshot.previousTarget(),
-                activeSnapshot.previousPehkuiScale(),
-                activeSnapshot.previousWalkersActive(),
+                snapshot.transactionId(),
+                snapshot.previousPhase(),
+                snapshot.previousTarget(),
+                snapshot.previousPehkuiScale(),
+                snapshot.previousWalkersActive(),
                 true,
                 trigger
         );
-        this.lastRollback = result;
-        this.activeSnapshot = null;
-        this.pendingTarget = null;
-        this.activePolicy = null;
+        this.state = new CoordinatorState.RolledBack(result);
         return Optional.of(result);
     }
 
+    public CoordinatorState state() {
+        return state;
+    }
+
     public Optional<UUID> activeTransactionId() {
-        return activeSnapshot != null ? Optional.of(activeSnapshot.transactionId()) : Optional.empty();
+        return switch (state) {
+            case CoordinatorState.AwaitingProbe awaiting -> Optional.of(awaiting.snapshot().transactionId());
+            case CoordinatorState.Executing executing -> Optional.of(executing.snapshot().transactionId());
+            case CoordinatorState.Idle ignored -> Optional.empty();
+            case CoordinatorState.RolledBack ignored -> Optional.empty();
+        };
     }
 
     public Optional<RollbackResult> lastRollback() {
-        return Optional.ofNullable(lastRollback);
+        return state instanceof CoordinatorState.RolledBack rb
+                ? Optional.of(rb.result())
+                : Optional.empty();
     }
 
     public void commit(UUID transactionId) {
         Objects.requireNonNull(transactionId, "transactionId");
-        if (activeSnapshot != null && activeSnapshot.transactionId().equals(transactionId)) {
-            this.activeSnapshot = null;
-            this.pendingTarget = null;
+        if (activeTransactionId().map(transactionId::equals).orElse(false)) {
+            this.state = CoordinatorState.Idle.INSTANCE;
         }
     }
 
     public Optional<RigExecutionPolicy> activePolicy() {
-        return Optional.ofNullable(activePolicy);
+        return state instanceof CoordinatorState.Executing executing
+                ? Optional.of(executing.policy())
+                : Optional.empty();
     }
 
     public int rollbackExecutions() {

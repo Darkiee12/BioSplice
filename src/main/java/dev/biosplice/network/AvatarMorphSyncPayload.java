@@ -13,47 +13,71 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 public record AvatarMorphSyncPayload(
         int entityId,
-        boolean active,
-        Optional<UUID> transactionId,
-        Optional<AvatarRef> avatarRef,
-        MorphPhase phase,
-        RigExecutionPolicy.RenderHandoffMode handoffMode,
-        RigExecutionPolicy.AvatarStageKind stageKind,
-        UnitInterval stageProgress,
-        PartRegionMask hiddenVanillaMask,
-        ScaleRatio targetScale
+        SyncState state
 ) implements CustomPacketPayload {
-    public AvatarMorphSyncPayload {
-        Objects.requireNonNull(transactionId, "transactionId");
-        Objects.requireNonNull(avatarRef, "avatarRef");
-        phase = phase == null ? MorphPhase.IDLE : phase;
-        handoffMode = handoffMode == null ? RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK : handoffMode;
-        stageKind = stageKind == null ? RigExecutionPolicy.AvatarStageKind.ROLLBACK_IMMEDIATE : stageKind;
-        stageProgress = stageProgress == null ? UnitInterval.ZERO : stageProgress;
-        hiddenVanillaMask = hiddenVanillaMask == null ? PartRegionMask.EMPTY : hiddenVanillaMask;
-        targetScale = targetScale == null ? ScaleRatio.IDENTITY : targetScale;
-        if (active && (transactionId.isEmpty() || avatarRef.isEmpty())) {
-            throw new IllegalArgumentException("Active AvatarMorphSyncPayload requires transactionId and avatarRef");
+    public sealed interface SyncState permits SyncState.Idle, SyncState.Active {
+        record Idle() implements SyncState {
+            public static final Idle INSTANCE = new Idle();
+        }
+
+        record Active(
+                UUID transactionId,
+                AvatarRef avatarRef,
+                MorphPhase phase,
+                RigExecutionPolicy.RenderHandoffMode handoffMode,
+                RigExecutionPolicy.AvatarStageKind stageKind,
+                UnitInterval stageProgress,
+                PartRegionMask hiddenVanillaMask,
+                ScaleRatio targetScale
+        ) implements SyncState {
+            public Active {
+                Objects.requireNonNull(transactionId, "transactionId");
+                Objects.requireNonNull(avatarRef, "avatarRef");
+                Objects.requireNonNull(phase, "phase");
+                Objects.requireNonNull(handoffMode, "handoffMode");
+                Objects.requireNonNull(stageKind, "stageKind");
+                Objects.requireNonNull(stageProgress, "stageProgress");
+                Objects.requireNonNull(hiddenVanillaMask, "hiddenVanillaMask");
+                Objects.requireNonNull(targetScale, "targetScale");
+            }
         }
     }
 
+    public AvatarMorphSyncPayload {
+        Objects.requireNonNull(state, "state");
+    }
+
     public static AvatarMorphSyncPayload idle(int entityId) {
+        return new AvatarMorphSyncPayload(entityId, SyncState.Idle.INSTANCE);
+    }
+
+    public static AvatarMorphSyncPayload active(
+            int entityId,
+            UUID transactionId,
+            AvatarRef avatarRef,
+            MorphPhase phase,
+            RigExecutionPolicy.RenderHandoffMode handoffMode,
+            RigExecutionPolicy.AvatarStageKind stageKind,
+            UnitInterval stageProgress,
+            PartRegionMask hiddenVanillaMask,
+            ScaleRatio targetScale
+    ) {
         return new AvatarMorphSyncPayload(
                 entityId,
-                false,
-                Optional.empty(),
-                Optional.empty(),
-                MorphPhase.IDLE,
-                RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK,
-                RigExecutionPolicy.AvatarStageKind.ROLLBACK_IMMEDIATE,
-                UnitInterval.ZERO,
-                PartRegionMask.EMPTY,
-                ScaleRatio.IDENTITY
+                new SyncState.Active(
+                        transactionId,
+                        avatarRef,
+                        phase,
+                        handoffMode,
+                        stageKind,
+                        stageProgress,
+                        hiddenVanillaMask,
+                        targetScale
+                )
         );
     }
 
@@ -64,28 +88,30 @@ public record AvatarMorphSyncPayload(
             StreamCodec.of(
                     (buf, val) -> {
                         buf.writeVarInt(val.entityId);
-                        buf.writeBoolean(val.active);
-                        buf.writeBoolean(val.transactionId.isPresent());
-                        val.transactionId.ifPresent(buf::writeUUID);
-                        buf.writeBoolean(val.avatarRef.isPresent());
-                        val.avatarRef.ifPresent(ref -> AvatarWireCodecs.AVATAR_REF.encode(buf, ref));
-                        MorphPhase.STREAM_CODEC.encode(buf, val.phase);
-                        AvatarWireCodecs.HANDOFF_MODE.encode(buf, val.handoffMode);
-                        AvatarWireCodecs.AVATAR_STAGE_KIND.encode(buf, val.stageKind);
-                        UnitInterval.STREAM_CODEC.encode(buf, val.stageProgress);
-                        AvatarWireCodecs.PART_REGION_MASK.encode(buf, val.hiddenVanillaMask);
-                        AvatarWireCodecs.SCALE_RATIO.encode(buf, val.targetScale);
+                        switch (val.state) {
+                            case SyncState.Idle ignored -> buf.writeBoolean(false);
+                            case SyncState.Active active -> {
+                                buf.writeBoolean(true);
+                                buf.writeUUID(active.transactionId());
+                                AvatarWireCodecs.AVATAR_REF.encode(buf, active.avatarRef());
+                                MorphPhase.STREAM_CODEC.encode(buf, active.phase());
+                                AvatarWireCodecs.HANDOFF_MODE.encode(buf, active.handoffMode());
+                                AvatarWireCodecs.AVATAR_STAGE_KIND.encode(buf, active.stageKind());
+                                UnitInterval.STREAM_CODEC.encode(buf, active.stageProgress());
+                                AvatarWireCodecs.PART_REGION_MASK.encode(buf, active.hiddenVanillaMask());
+                                AvatarWireCodecs.SCALE_RATIO.encode(buf, active.targetScale());
+                            }
+                        }
                     },
                     buf -> {
                         int entityId = buf.readVarInt();
-                        boolean active = buf.readBoolean();
-                        Optional<UUID> txId = buf.readBoolean() ? Optional.of(buf.readUUID()) : Optional.empty();
-                        Optional<AvatarRef> ref = buf.readBoolean() ? Optional.of(AvatarWireCodecs.AVATAR_REF.decode(buf)) : Optional.empty();
-                        return new AvatarMorphSyncPayload(
+                        if (!buf.readBoolean()) {
+                            return idle(entityId);
+                        }
+                        return active(
                                 entityId,
-                                active,
-                                txId,
-                                ref,
+                                buf.readUUID(),
+                                AvatarWireCodecs.AVATAR_REF.decode(buf),
                                 MorphPhase.STREAM_CODEC.decode(buf),
                                 AvatarWireCodecs.HANDOFF_MODE.decode(buf),
                                 AvatarWireCodecs.AVATAR_STAGE_KIND.decode(buf),

@@ -175,32 +175,68 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                     bridge.setPartVisible(root, false);
                 }
             }
-            case PER_REGION_MIMIC_SWAP, HYBRID_MAPPED_THEN_ATOMIC_CORE -> {
+            case PER_REGION_MIMIC_SWAP -> {
                 if (atomicRevealed) {
                     restoreSavedVisibility();
                     return;
                 }
-                applyRegionVisibility(root, revealedRegions);
+                applyRegionVisibility(root, revealedRegions, false, true);
+            }
+            case HYBRID_MAPPED_THEN_ATOMIC_CORE -> {
+                if (atomicRevealed) {
+                    restoreSavedVisibility();
+                    return;
+                }
+                applyRegionVisibility(root, revealedRegions, true, true);
             }
         }
     }
 
-    private void applyRegionVisibility(Object part, PartRegionMask revealedRegions) {
-        String pt = bridge.getParentTypeName(part);
-        BodyRegion region = mapParentTypeToRegion(pt);
-        if (region != null) {
-            captureInitialVisibility(part);
-            if (revealedRegions.contains(region)) {
-                Boolean saved = savedPartVisibility.get(part);
-                bridge.setPartVisible(part, saved == null || saved);
-            } else {
-                bridge.setPartVisible(part, false);
+    private boolean applyRegionVisibility(
+            Object part,
+            PartRegionMask revealedRegions,
+            boolean hideUnmapped,
+            boolean isRoot
+    ) {
+        return switch (bridge.getPartRole(part)) {
+            case FiguraReflectionBridge.FiguraPartRole.VanillaMimic mimic -> {
+                captureInitialVisibility(part);
+                if (revealedRegions.contains(mimic.region())) {
+                    Boolean saved = savedPartVisibility.get(part);
+                    bridge.setPartVisible(part, saved == null || saved);
+                } else {
+                    bridge.setPartVisible(part, false);
+                }
+                yield true;
             }
-            return;
-        }
-        for (Object child : bridge.getPartChildren(part)) {
-            applyRegionVisibility(child, revealedRegions);
-        }
+            case FiguraReflectionBridge.FiguraPartRole.HudOrWorld ignored -> {
+                if (hideUnmapped && !isRoot) {
+                    captureInitialVisibility(part);
+                    bridge.setPartVisible(part, false);
+                }
+                yield false;
+            }
+            case FiguraReflectionBridge.FiguraPartRole.NonStandardRoot ignored -> {
+                if (hideUnmapped && !isRoot) {
+                    captureInitialVisibility(part);
+                    bridge.setPartVisible(part, false);
+                }
+                yield false;
+            }
+            case FiguraReflectionBridge.FiguraPartRole.Unmapped ignored -> {
+                boolean hasMappedDescendant = false;
+                for (Object child : bridge.getPartChildren(part)) {
+                    if (applyRegionVisibility(child, revealedRegions, hideUnmapped, false)) {
+                        hasMappedDescendant = true;
+                    }
+                }
+                if (hideUnmapped && !isRoot && !hasMappedDescendant) {
+                    captureInitialVisibility(part);
+                    bridge.setPartVisible(part, false);
+                }
+                yield hasMappedDescendant;
+            }
+        };
     }
 
     private void captureInitialVisibility(Object part) {
@@ -226,51 +262,28 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
             if (bridge.isParentTypePivot(child)) {
                 continue;
             }
-            String pt = bridge.getParentTypeName(child);
-            if (isHudOrWorldType(pt)) {
-                scan.declaresHudOrWorldParts = true;
-                scan.nonStandardRootCount++;
-                continue;
-            }
-            BodyRegion region = mapParentTypeToRegion(pt);
-            if (region != null) {
-                scan.mappedRegions = scan.mappedRegions.with(region);
-                if (region == BodyRegion.CAPE || region == BodyRegion.ELYTRA) {
-                    scan.extraSpecialPartCount++;
+            switch (bridge.getPartRole(child)) {
+                case FiguraReflectionBridge.FiguraPartRole.HudOrWorld ignored -> {
+                    scan.declaresHudOrWorldParts = true;
+                    scan.nonStandardRootCount++;
                 }
-            } else if (isRoot && isNonStandardRootType(pt)) {
-                scan.nonStandardRootCount++;
+                case FiguraReflectionBridge.FiguraPartRole.VanillaMimic mimic -> {
+                    BodyRegion region = mimic.region();
+                    scan.mappedRegions = scan.mappedRegions.with(region);
+                    if (region == BodyRegion.CAPE || region == BodyRegion.ELYTRA) {
+                        scan.extraSpecialPartCount++;
+                    }
+                    scanTree(child, false, scan);
+                }
+                case FiguraReflectionBridge.FiguraPartRole.NonStandardRoot ignored -> {
+                    if (isRoot) {
+                        scan.nonStandardRootCount++;
+                    }
+                    scanTree(child, false, scan);
+                }
+                case FiguraReflectionBridge.FiguraPartRole.Unmapped ignored -> scanTree(child, false, scan);
             }
-            scanTree(child, false, scan);
         }
-    }
-
-    private static BodyRegion mapParentTypeToRegion(String parentType) {
-        return switch (parentType) {
-            case "Head" -> BodyRegion.HEAD;
-            case "Body" -> BodyRegion.TORSO;
-            case "LeftArm" -> BodyRegion.LEFT_ARM;
-            case "RightArm" -> BodyRegion.RIGHT_ARM;
-            case "LeftLeg" -> BodyRegion.LEFT_LEG;
-            case "RightLeg" -> BodyRegion.RIGHT_LEG;
-            case "Cape" -> BodyRegion.CAPE;
-            case "LeftElytra", "RightElytra" -> BodyRegion.ELYTRA;
-            default -> null;
-        };
-    }
-
-    private static boolean isHudOrWorldType(String parentType) {
-        return "World".equals(parentType)
-                || "Hud".equals(parentType)
-                || "Camera".equals(parentType);
-    }
-
-    private static boolean isNonStandardRootType(String parentType) {
-        return "Skull".equals(parentType)
-                || "Portrait".equals(parentType)
-                || "Arrow".equals(parentType)
-                || "Trident".equals(parentType)
-                || "Item".equals(parentType);
     }
 
     private static final class RigScan {

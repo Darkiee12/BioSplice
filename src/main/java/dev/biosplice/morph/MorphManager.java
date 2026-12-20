@@ -12,6 +12,7 @@ import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
 import dev.biosplice.domain.avatar.ScaleRatio;
+import dev.biosplice.domain.rig.AvatarRigTopology;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.target.MorphTarget;
 import dev.biosplice.domain.tx.MorphTransactionCoordinator;
@@ -108,10 +109,12 @@ public final class MorphManager {
         if (session == null || session.phase == MorphPhase.IDLE || session.phase == MorphPhase.FAILED) {
             return Optional.empty();
         }
-        boolean atomicHold = session.isCustomAvatar()
-                && (session.awaitingRigReport
-                || (session.activeAvatarPolicy != null
-                && session.activeAvatarPolicy.handoffMode() == RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE));
+        boolean atomicHold = switch (session.avatarState) {
+            case MorphSession.AvatarSessionState.None ignored -> false;
+            case MorphSession.AvatarSessionState.AwaitingProbe ignored -> true;
+            case MorphSession.AvatarSessionState.Active active ->
+                    active.policy().handoffMode() == RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE;
+        };
         boolean ready = session.phase == MorphPhase.MORPHED
                 || session.phase == MorphPhase.STABILIZING
                 || session.phase == MorphPhase.NEURAL_LOCK
@@ -335,10 +338,11 @@ public final class MorphManager {
                 if (player != null) {
                     rollbackPlayerSession(player, session, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
                 } else {
-                    if (session.activeTxId != null) {
+                    UUID activeTxId = activeTransactionId(session);
+                    if (activeTxId != null) {
                         MorphTransactionCoordinator coordinator = COORDINATORS.get(entry.getKey());
                         if (coordinator != null) {
-                            coordinator.rollback(session.activeTxId, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
+                            coordinator.rollback(activeTxId, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
                         }
                     }
                     if (session.podBinding instanceof MorphSession.PodBinding.Bound(_, var chamber)) {
@@ -353,6 +357,14 @@ public final class MorphManager {
         }
     }
 
+    private static @Nullable UUID activeTransactionId(MorphSession session) {
+        return switch (session.avatarState) {
+            case MorphSession.AvatarSessionState.None ignored -> null;
+            case MorphSession.AvatarSessionState.AwaitingProbe probe -> probe.transactionId();
+            case MorphSession.AvatarSessionState.Active active -> active.transactionId();
+        };
+    }
+
     private static void rollbackPlayerSession(ServerPlayer player, MorphSession session) {
         rollbackPlayerSession(player, session, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
     }
@@ -363,10 +375,11 @@ public final class MorphManager {
             MorphTransactionCoordinator.RollbackTrigger trigger
     ) {
         Optional<MorphTransactionCoordinator.RollbackResult> txRollback = Optional.empty();
-        if (session.activeTxId != null) {
+        UUID activeTxId = activeTransactionId(session);
+        if (activeTxId != null) {
             MorphTransactionCoordinator coordinator = COORDINATORS.get(player.getUUID());
             if (coordinator != null) {
-                txRollback = coordinator.rollback(session.activeTxId, trigger);
+                txRollback = coordinator.rollback(activeTxId, trigger);
             }
         }
         applyRollbackSideEffects(player, session, txRollback);
@@ -384,23 +397,28 @@ public final class MorphManager {
             openChamberDoors(sl, chamber, true);
             updatePod(sl, podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
         }
-        if (txRollback.isPresent()) {
+        clearTransformationEffects(player);
+        if (txRollback.isPresent()
+                && txRollback.get().restoredTarget().isPresent()
+                && session.previousSession != null) {
             MorphTransactionCoordinator.RollbackResult res = txRollback.get();
             if (Math.abs(res.restoredScale().value() - ScaleRatio.IDENTITY.value()) <= 0.001f) {
                 MorphShapeApplier.resetPehkui(player);
             } else {
                 MorphShapeApplier.applyPehkuiScale(player, res.restoredScale().value(), 1);
             }
-            if (res.restoredTarget().isEmpty() || !res.walkersRestored()) {
+            if (!res.walkersRestored()) {
                 clearShapeInternal(player);
             }
-        } else {
-            MorphShapeApplier.resetPehkui(player);
-            clearShapeInternal(player);
+            SESSIONS.put(player.getUUID(), session.previousSession);
+            MorphNetworkSync.sync(player, session.previousSession);
+            MorphDisplayNameResolver.refreshTabListName(player);
+            return;
         }
+        MorphShapeApplier.resetPehkui(player);
+        clearShapeInternal(player);
         PlayerDisguiseManager.clearFromTransformation(player);
         MorphInteractionManager.onPlayerUnmorphed(player);
-        clearTransformationEffects(player);
         MorphNetworkSync.syncIdle(player);
         MorphDisplayNameResolver.refreshTabListName(player);
     }
@@ -575,6 +593,9 @@ public final class MorphManager {
 
         MorphInteractionManager.onPlayerUnmorphed(player);
         MorphSession session = new MorphSession(podPos, chamber, sourceDna, targetDna, Purity.clamped(purity), subjectName);
+        if (previous != null && previous.phase == MorphPhase.MORPHED) {
+            session.previousSession = previous;
+        }
         if (session.target instanceof MorphTarget.CustomAvatar custom) {
             UUID txId = UUID.randomUUID();
             MorphTransactionCoordinator coordinator = COORDINATORS.computeIfAbsent(
@@ -590,9 +611,7 @@ public final class MorphManager {
                             previousWalkersActive
                     );
             coordinator.begin(snapshot, custom);
-            session.activeTxId = txId;
-            session.awaitingRigReport = true;
-            session.probeTimeoutTicks = AVATAR_PROBE_TIMEOUT_TICKS;
+            session.avatarState = new MorphSession.AvatarSessionState.AwaitingProbe(txId, AVATAR_PROBE_TIMEOUT_TICKS);
         }
         SESSIONS.put(player.getUUID(), session);
 
@@ -605,8 +624,9 @@ public final class MorphManager {
         playWorldSound(level, podPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0f, 0.72f);
         playWorldSound(level, podPos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.9f, 0.65f);
         MorphNetworkSync.sync(player, session);
-        if (session.target instanceof MorphTarget.CustomAvatar custom && session.activeTxId != null) {
-            ServerPlayNetworking.send(player, new AvatarRigProbeRequestPayload(session.activeTxId, custom.avatarRef()));
+        if (session.target instanceof MorphTarget.CustomAvatar custom
+                && session.avatarState instanceof MorphSession.AvatarSessionState.AwaitingProbe probe) {
+            ServerPlayNetworking.send(player, new AvatarRigProbeRequestPayload(probe.transactionId(), custom.avatarRef()));
         }
         return true;
     }
@@ -618,10 +638,18 @@ public final class MorphManager {
         UUID playerId = player.getUUID();
         MorphSession session = SESSIONS.get(playerId);
         MorphTransactionCoordinator coordinator = COORDINATORS.get(playerId);
-        if (session == null
-                || coordinator == null
-                || !session.awaitingRigReport
-                || !Objects.equals(session.activeTxId, payload.transactionId())) {
+        if (session == null || coordinator == null) {
+            return;
+        }
+        boolean matchesActiveTx = switch (session.avatarState) {
+            case MorphSession.AvatarSessionState.None ignored -> false;
+            case MorphSession.AvatarSessionState.AwaitingProbe probe ->
+                    Objects.equals(probe.transactionId(), payload.transactionId());
+            case MorphSession.AvatarSessionState.Active active ->
+                    Objects.equals(active.transactionId(), payload.transactionId())
+                            && payload.topology() instanceof AvatarRigTopology.UnavailableAvatar;
+        };
+        if (!matchesActiveTx) {
             return;
         }
         boolean accepted = coordinator.acceptClientRigReport(payload.toClientRigReport());
@@ -633,8 +661,10 @@ public final class MorphManager {
             player.sendOverlayMessage(Component.literal(msg).withStyle(ChatFormatting.RED));
             return;
         }
-        session.awaitingRigReport = false;
-        session.activeAvatarPolicy = coordinator.activePolicy().orElse(null);
+        Optional<RigExecutionPolicy> policy = coordinator.activePolicy();
+        if (policy.isPresent()) {
+            session.avatarState = new MorphSession.AvatarSessionState.Active(payload.transactionId(), policy.get());
+        }
         MorphNetworkSync.sync(player, session);
     }
 
@@ -655,7 +685,7 @@ public final class MorphManager {
         if (session == null || session.abortTicksRemaining > 0) {
             return false;
         }
-        if (session.awaitingRigReport) {
+        if (session.avatarState instanceof MorphSession.AvatarSessionState.AwaitingProbe) {
             SESSIONS.remove(player.getUUID());
             rollbackPlayerSession(player, session, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
             return true;
@@ -1146,13 +1176,14 @@ public final class MorphManager {
             }
             return true;
         }
-        if (session.awaitingRigReport) {
-            Vec3 c = session.chamber.center();
+        if (session.avatarState instanceof MorphSession.AvatarSessionState.AwaitingProbe probe) {
+            Vec3 c = session.podBinding.centerOr(player.position());
             player.setNoGravity(true);
             player.teleportTo(c.x, c.y + 0.05, c.z);
             player.setDeltaMovement(Vec3.ZERO);
-            session.probeTimeoutTicks--;
-            if (session.probeTimeoutTicks <= 0) {
+            MorphSession.AvatarSessionState.AwaitingProbe next = probe.decremented();
+            session.avatarState = next;
+            if (next.remainingTicks() <= 0) {
                 rollbackPlayerSession(player, session, MorphTransactionCoordinator.RollbackTrigger.TIMEOUT);
                 player.sendOverlayMessage(Component.literal("Avatar probe timed out").withStyle(ChatFormatting.RED));
                 return false;
@@ -1326,10 +1357,10 @@ public final class MorphManager {
                 if (session.targetDna.hasCustomSkinUrl()) {
                     PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
                 }
-                if (session.activeTxId != null) {
+                if (session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
                     MorphTransactionCoordinator coordinator = COORDINATORS.get(player.getUUID());
                     if (coordinator != null) {
-                        coordinator.commit(session.activeTxId);
+                        coordinator.commit(active.transactionId());
                     }
                 }
                 session.phase = MorphPhase.MORPHED;

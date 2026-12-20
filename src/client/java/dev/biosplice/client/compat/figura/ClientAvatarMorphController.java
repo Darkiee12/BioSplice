@@ -63,26 +63,29 @@ public final class ClientAvatarMorphController {
         if (payload == null) {
             return;
         }
-        if (!payload.active() || payload.transactionId().isEmpty() || payload.avatarRef().isEmpty()) {
-            ACTIVE_BY_ENTITY.remove(payload.entityId());
-            if (isLocalPlayerEntity(payload.entityId())) {
-                FiguraCompatBootstrap.activePort().releaseActiveHandle();
+        switch (payload.state()) {
+            case AvatarMorphSyncPayload.SyncState.Idle ignored -> {
+                ACTIVE_BY_ENTITY.remove(payload.entityId());
+                if (isLocalPlayerEntity(payload.entityId())) {
+                    FiguraCompatBootstrap.activePort().releaseActiveHandle();
+                }
             }
-            return;
+            case AvatarMorphSyncPayload.SyncState.Active active -> {
+                ActiveAvatarState state = new ActiveAvatarState(
+                        payload.entityId(),
+                        active.transactionId(),
+                        active.avatarRef(),
+                        active.phase(),
+                        active.handoffMode(),
+                        active.stageKind(),
+                        active.stageProgress(),
+                        active.hiddenVanillaMask(),
+                        active.targetScale()
+                );
+                ACTIVE_BY_ENTITY.put(payload.entityId(), state);
+                applyLocalVisibilityIfApplicable(state);
+            }
         }
-        ActiveAvatarState state = new ActiveAvatarState(
-                payload.entityId(),
-                payload.transactionId().get(),
-                payload.avatarRef().get(),
-                payload.phase(),
-                payload.handoffMode(),
-                payload.stageKind(),
-                payload.stageProgress(),
-                payload.hiddenVanillaMask(),
-                payload.targetScale()
-        );
-        ACTIVE_BY_ENTITY.put(payload.entityId(), state);
-        applyLocalVisibilityIfApplicable(state);
     }
 
     public static void clientTick(Minecraft client) {

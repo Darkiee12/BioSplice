@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import java.util.UUID;
 
 final class MorphSession {
@@ -67,6 +68,32 @@ final class MorphSession {
         }
     }
 
+    sealed interface AvatarSessionState permits
+            AvatarSessionState.None,
+            AvatarSessionState.AwaitingProbe,
+            AvatarSessionState.Active {
+        record None() implements AvatarSessionState {
+            static final None INSTANCE = new None();
+        }
+
+        record AwaitingProbe(UUID transactionId, int remainingTicks) implements AvatarSessionState {
+            public AwaitingProbe {
+                Objects.requireNonNull(transactionId, "transactionId");
+            }
+
+            AwaitingProbe decremented() {
+                return new AwaitingProbe(transactionId, remainingTicks - 1);
+            }
+        }
+
+        record Active(UUID transactionId, RigExecutionPolicy policy) implements AvatarSessionState {
+            public Active {
+                Objects.requireNonNull(transactionId, "transactionId");
+                Objects.requireNonNull(policy, "policy");
+            }
+        }
+    }
+
     final PodBinding podBinding;
     final DnaVialComponent sourceDna;
     final DnaVialComponent targetDna;
@@ -86,10 +113,8 @@ final class MorphSession {
     int abortTicksRemaining = 0;
     float prevHeadProgress = 0.0f;
     UnitInterval stability = UnitInterval.ONE;
-    UUID activeTxId;
-    int probeTimeoutTicks = 0;
-    boolean awaitingRigReport = false;
-    RigExecutionPolicy activeAvatarPolicy;
+    AvatarSessionState avatarState = AvatarSessionState.None.INSTANCE;
+    @Nullable MorphSession previousSession = null;
 
     MorphSession(
             BlockPos podPos,

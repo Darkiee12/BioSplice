@@ -1016,20 +1016,18 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private void beginSynthesis(ServerPlayer player, String subjectName, String skinSource, boolean slim, boolean overrideName) {
-        beginSynthesisInternal(player, subjectName, skinSource, slim, overrideName, Optional.empty());
+        beginSynthesisInternal(player, subjectName, new CloneVatState.SubjectAppearance.HumanSkin(skinSource, slim), overrideName);
     }
 
     private void beginAvatarSynthesis(ServerPlayer player, String subjectName, AvatarTarget avatarTarget, boolean overrideName) {
-        beginSynthesisInternal(player, subjectName, "", false, overrideName, Optional.of(avatarTarget));
+        beginSynthesisInternal(player, subjectName, new CloneVatState.SubjectAppearance.CustomAvatar(avatarTarget), overrideName);
     }
 
     private void beginSynthesisInternal(
             ServerPlayer player,
             String subjectName,
-            String skinSource,
-            boolean slim,
-            boolean overrideName,
-            Optional<AvatarTarget> avatarTarget
+            CloneVatState.SubjectAppearance appearance,
+            boolean overrideName
     ) {
         if (this.level == null || !this.formed || !(this.vatState instanceof CloneVatState.AcceptingInput input) || !input.hasAllResources()) {
             return;
@@ -1047,7 +1045,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
 
         CloneVatState.SubjectProfile profile = new CloneVatState.SubjectProfile(
-                subjectName, skinSource, slim, overrideName, this.babyMode, lockBaby, avatarTarget);
+                subjectName, appearance, overrideName, this.babyMode, lockBaby);
         this.vatState = input.startSynthesis(profile, BioSpliceConfig.get().cloneVatDurationTicks());
         this.requester = new RequesterRef.PlayerRef(player.getUUID());
         setChanged();
@@ -1056,7 +1054,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (this.level instanceof ServerLevel sl) {
             playVatSound(sl, SoundEvents.BEACON_ACTIVATE, 0.65f, 1.25f);
         }
-        sendStatus(player, true, "Replicating " + subjectName + "...", subjectName, skinSource, slim);
+        sendStatus(player, true, "Replicating " + subjectName + "...", subjectName, profile.skinSource(), profile.slim());
     }
 
     private void completeSynthesis(CloneVatState.Synthesizing synth) {
@@ -1084,23 +1082,23 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         DnaLifeStage lifeStage = subject.babyMode()
                 ? (subject.babyLocked() ? DnaLifeStage.BABY_LOCKED : DnaLifeStage.BABY)
                 : DnaLifeStage.HUMAN;
-        if (subject.avatarTarget().isPresent()) {
-            return new DnaExtraction.Ready(DnaVialComponent.customAvatar(
-                    subject.avatarTarget().get(),
-                    subject.subjectName(),
-                    lifeStage
-            ));
-        }
-        if (subject.skinSource().isEmpty()) {
-            return DnaExtraction.Missing.INSTANCE;
-        }
-        return new DnaExtraction.Ready(DnaVialComponent.externalPlayer(
-                subject.subjectName().isEmpty() ? "Clone" : subject.subjectName(),
-                subject.skinSource(),
-                subject.slim(),
-                subject.overrideName(),
-                lifeStage
-        ));
+        return switch (subject.appearance()) {
+            case CloneVatState.SubjectAppearance.CustomAvatar custom -> new DnaExtraction.Ready(
+                    DnaVialComponent.customAvatar(
+                            custom.target(),
+                            subject.subjectName(),
+                            lifeStage
+                    ));
+            case CloneVatState.SubjectAppearance.HumanSkin human -> human.skinSource().isEmpty()
+                    ? DnaExtraction.Missing.INSTANCE
+                    : new DnaExtraction.Ready(DnaVialComponent.externalPlayer(
+                            subject.subjectName().isEmpty() ? "Clone" : subject.subjectName(),
+                            human.skinSource(),
+                            human.slim(),
+                            subject.overrideName(),
+                            lifeStage
+                    ));
+        };
     }
 
     private void completeLysis(CloneVatState.Lysing lysing) {
@@ -1318,16 +1316,17 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         output.putBoolean("active_override", subj.overrideName());
         output.putBoolean("active_baby_mode", subj.babyMode());
         output.putBoolean("active_baby_locked", subj.babyLocked());
-        if (subj.avatarTarget().isPresent()) {
-            AvatarTarget at = subj.avatarTarget().get();
-            output.putString("active_avatar_key", at.ref().canonicalKey());
-            output.putString("active_avatar_source", at.ref().sourceKind().name());
-            output.putString("active_avatar_hash", at.ref().contentHash().toHex());
-            output.putString("active_avatar_label", at.ref().displayLabel());
-            output.putFloat("active_avatar_scale", at.requestedScale().value());
-            output.putString("active_avatar_policy", at.presentationPolicy().name());
-        } else {
-            output.putString("active_avatar_key", "");
+        switch (subj.appearance()) {
+            case CloneVatState.SubjectAppearance.CustomAvatar custom -> {
+                AvatarTarget at = custom.target();
+                output.putString("active_avatar_key", at.ref().canonicalKey());
+                output.putString("active_avatar_source", at.ref().sourceKind().name());
+                output.putString("active_avatar_hash", at.ref().contentHash().toHex());
+                output.putString("active_avatar_label", at.ref().displayLabel());
+                output.putFloat("active_avatar_scale", at.requestedScale().value());
+                output.putString("active_avatar_policy", at.presentationPolicy().name());
+            }
+            case CloneVatState.SubjectAppearance.HumanSkin ignored -> output.putString("active_avatar_key", "");
         }
         output.putString("requester_uuid", requester instanceof RequesterRef.PlayerRef(UUID id) ? id.toString() : "");
         StringBuilder sb = new StringBuilder();
@@ -1374,14 +1373,18 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         autoSpin = input.getBooleanOr("auto_spin", false);
         targetYawDegrees = Math.floorMod(input.getIntOr("target_yaw", 0), 360);
         Optional<AvatarTarget> loadedAvatar = loadAvatarTarget(input);
+        CloneVatState.SubjectAppearance loadedAppearance = loadedAvatar
+                .<CloneVatState.SubjectAppearance>map(CloneVatState.SubjectAppearance.CustomAvatar::new)
+                .orElseGet(() -> new CloneVatState.SubjectAppearance.HumanSkin(
+                        input.getStringOr("active_skin", ""),
+                        input.getBooleanOr("active_slim", false)
+                ));
         CloneVatState.SubjectProfile loadedProfile = new CloneVatState.SubjectProfile(
                 input.getStringOr("active_subject", ""),
-                input.getStringOr("active_skin", ""),
-                input.getBooleanOr("active_slim", false),
+                loadedAppearance,
                 input.getBooleanOr("active_override", false),
                 input.getBooleanOr("active_baby_mode", false),
-                input.getBooleanOr("active_baby_locked", false),
-                loadedAvatar
+                input.getBooleanOr("active_baby_locked", false)
         );
         this.vatState = CloneVatState.restore(
                 loadedStage,

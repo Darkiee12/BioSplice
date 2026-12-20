@@ -46,7 +46,7 @@ class AvatarWireCodecsTest {
     }
 
     private static RegistryFriendlyByteBuf newBuf() {
-        return new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        return new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
     }
 
     @Test
@@ -108,11 +108,10 @@ class AvatarWireCodecsTest {
     @Test
     void morphSyncRoundTripsActiveAndIdle() {
         UUID txId = UUID.randomUUID();
-        AvatarMorphSyncPayload active = new AvatarMorphSyncPayload(
+        AvatarMorphSyncPayload active = AvatarMorphSyncPayload.active(
                 42,
-                true,
-                Optional.of(txId),
-                Optional.of(sampleRef((byte) 0x7E)),
+                txId,
+                sampleRef((byte) 0x7E),
                 MorphPhase.PARTIAL_MORPH,
                 RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
                 RigExecutionPolicy.AvatarStageKind.MAPPED_LIMB_SWAP,

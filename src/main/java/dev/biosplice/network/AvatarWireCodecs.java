@@ -73,40 +73,47 @@ public final class AvatarWireCodecs {
             )
     );
 
+    private enum TopologyWireTag {
+        VANILLA_MIMIC,
+        PARTIAL_MIMIC,
+        CUSTOM_LUA_ROOT,
+        UNAVAILABLE
+    }
+
     public static final StreamCodec<FriendlyByteBuf, AvatarRigTopology> RIG_TOPOLOGY = StreamCodec.of(
             (buf, val) -> {
                 switch (val) {
                     case AvatarRigTopology.VanillaMimicRig r -> {
-                        buf.writeVarInt(0);
+                        buf.writeVarInt(TopologyWireTag.VANILLA_MIMIC.ordinal());
                         CONTENT_HASH.encode(buf, r.digest());
                         PART_REGION_MASK.encode(buf, r.mimicRegions());
                         buf.writeVarInt(r.extraSpecialPartCount());
                     }
                     case AvatarRigTopology.PartialMimicRig r -> {
-                        buf.writeVarInt(1);
+                        buf.writeVarInt(TopologyWireTag.PARTIAL_MIMIC.ordinal());
                         CONTENT_HASH.encode(buf, r.digest());
                         PART_REGION_MASK.encode(buf, r.mappedRegions());
                         PART_REGION_MASK.encode(buf, r.unmappedCoreRegions());
                         buf.writeBoolean(r.hasLuaScripts());
                     }
                     case AvatarRigTopology.CustomLuaRootRig r -> {
-                        buf.writeVarInt(2);
+                        buf.writeVarInt(TopologyWireTag.CUSTOM_LUA_ROOT.ordinal());
                         CONTENT_HASH.encode(buf, r.digest());
                         buf.writeVarInt(r.nonStandardRootCount());
                         buf.writeBoolean(r.hasLuaScripts());
                         buf.writeBoolean(r.declaresHudOrWorldParts());
                     }
                     case AvatarRigTopology.UnavailableAvatar u -> {
-                        buf.writeVarInt(3);
+                        buf.writeVarInt(TopologyWireTag.UNAVAILABLE.ordinal());
                         FAILURE_REASON.encode(buf, u.reason());
                         buf.writeUtf(u.diagnosticCode(), MAX_DIAGNOSTIC_CODE_LEN);
                     }
                 }
             },
             buf -> {
-                int tag = buf.readVarInt();
+                TopologyWireTag tag = enumByOrdinal(TopologyWireTag.values(), buf.readVarInt(), "TopologyWireTag");
                 return switch (tag) {
-                    case 0 -> {
+                    case VANILLA_MIMIC -> {
                         AvatarContentHash digest = CONTENT_HASH.decode(buf);
                         PartRegionMask mimic = PART_REGION_MASK.decode(buf);
                         int extra = buf.readVarInt();
@@ -115,16 +122,16 @@ public final class AvatarWireCodecs {
                         }
                         yield new AvatarRigTopology.VanillaMimicRig(digest, mimic, extra);
                     }
-                    case 1 -> new AvatarRigTopology.PartialMimicRig(
+                    case PARTIAL_MIMIC -> new AvatarRigTopology.PartialMimicRig(
                             CONTENT_HASH.decode(buf),
                             PART_REGION_MASK.decode(buf),
                             PART_REGION_MASK.decode(buf),
                             buf.readBoolean()
                     );
-                    case 2 -> {
+                    case CUSTOM_LUA_ROOT -> {
                         AvatarContentHash digest = CONTENT_HASH.decode(buf);
                         int roots = buf.readVarInt();
-                        if (roots < 1 || roots > MAX_NON_STANDARD_ROOT_COUNT) {
+                        if (roots < 0 || roots > MAX_NON_STANDARD_ROOT_COUNT) {
                             throw new IllegalArgumentException("nonStandardRootCount out of range: " + roots);
                         }
                         yield new AvatarRigTopology.CustomLuaRootRig(
@@ -134,11 +141,10 @@ public final class AvatarWireCodecs {
                                 buf.readBoolean()
                         );
                     }
-                    case 3 -> new AvatarRigTopology.UnavailableAvatar(
+                    case UNAVAILABLE -> new AvatarRigTopology.UnavailableAvatar(
                             FAILURE_REASON.decode(buf),
                             buf.readUtf(MAX_DIAGNOSTIC_CODE_LEN)
                     );
-                    default -> throw new IllegalArgumentException("Unknown AvatarRigTopology tag: " + tag);
                 };
             }
     );

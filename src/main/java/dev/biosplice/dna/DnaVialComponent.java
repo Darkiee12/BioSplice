@@ -43,6 +43,9 @@ public record DnaVialComponent(
         ownerName = ownerName == null ? "" : ownerName;
         extraData = extraData == null ? new CompoundTag() : extraData.copy();
         avatarTarget = avatarTarget == null ? Optional.empty() : avatarTarget;
+        if (AVATAR_DNA_ID.equals(mobId) != avatarTarget.isPresent()) {
+            throw new IllegalArgumentException("Avatar DNA requires AVATAR_DNA_ID and a present avatarTarget");
+        }
     }
 
     public DnaVialComponent(

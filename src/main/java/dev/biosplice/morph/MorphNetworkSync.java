@@ -17,24 +17,24 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.Optional;
-
 final class MorphNetworkSync {
     private MorphNetworkSync() {}
 
     static void sync(ServerPlayer player, MorphSession session) {
         Vec3 c = session.podBinding.centerOr(player.position());
         broadcastPlayerMorph(player, c, buildPayload(player, session, c));
-        if (session.isCustomAvatar() && session.activeAvatarPolicy != null && session.activeTxId != null) {
-            broadcastAvatarSync(player, c, buildAvatarPayload(player, session));
+        if (session.target instanceof MorphTarget.CustomAvatar custom
+                && session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
+            broadcastAvatarSync(player, c, buildAvatarPayload(player, session, custom, active));
         }
     }
 
     static void syncToWatcher(ServerPlayer watcher, ServerPlayer subject, MorphSession session) {
         Vec3 c = session.podBinding.centerOr(subject.position());
         ServerPlayNetworking.send(watcher, buildPayload(subject, session, c));
-        if (session.isCustomAvatar() && session.activeAvatarPolicy != null && session.activeTxId != null) {
-            ServerPlayNetworking.send(watcher, buildAvatarPayload(subject, session));
+        if (session.target instanceof MorphTarget.CustomAvatar custom
+                && session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
+            ServerPlayNetworking.send(watcher, buildAvatarPayload(subject, session, custom, active));
         }
     }
 
@@ -55,17 +55,20 @@ final class MorphNetworkSync {
         }
     }
 
-    private static AvatarMorphSyncPayload buildAvatarPayload(ServerPlayer player, MorphSession session) {
-        MorphTarget.CustomAvatar custom = (MorphTarget.CustomAvatar) session.target;
-        RigExecutionPolicy policy = session.activeAvatarPolicy;
-        RigExecutionPolicy.AvatarStageKind stageKind = resolveAvatarStageKind(session, policy);
+    private static AvatarMorphSyncPayload buildAvatarPayload(
+            ServerPlayer player,
+            MorphSession session,
+            MorphTarget.CustomAvatar custom,
+            MorphSession.AvatarSessionState.Active active
+    ) {
+        RigExecutionPolicy policy = active.policy();
+        RigExecutionPolicy.AvatarStageKind stageKind = resolveAvatarStageKind(session.phase, session.progress, policy);
         UnitInterval stageProgress = UnitInterval.ofClamped(session.progress.overallProgress());
-        PartRegionMask hiddenMask = computeHiddenVanillaMask(session, policy, stageKind);
-        return new AvatarMorphSyncPayload(
+        PartRegionMask hiddenMask = computeHiddenVanillaMask(session.progress, policy, stageKind);
+        return AvatarMorphSyncPayload.active(
                 player.getId(),
-                true,
-                Optional.of(session.activeTxId),
-                Optional.of(custom.avatarRef()),
+                active.transactionId(),
+                custom.avatarRef(),
                 session.phase,
                 policy.handoffMode(),
                 stageKind,
@@ -75,11 +78,15 @@ final class MorphNetworkSync {
         );
     }
 
-    private static RigExecutionPolicy.AvatarStageKind resolveAvatarStageKind(MorphSession session, RigExecutionPolicy policy) {
-        if (session.phase == MorphPhase.MORPHED || session.progress.isCompleted()) {
+    static RigExecutionPolicy.AvatarStageKind resolveAvatarStageKind(
+            MorphPhase phase,
+            TransformProgressEngine progress,
+            RigExecutionPolicy policy
+    ) {
+        if (phase == MorphPhase.MORPHED || progress.isCompleted()) {
             return RigExecutionPolicy.AvatarStageKind.COMPLETE;
         }
-        TransformStage stage = session.progress.stage();
+        TransformStage stage = progress.stage();
         return switch (policy.handoffMode()) {
             case PER_REGION_MIMIC_SWAP -> switch (stage) {
                 case SCALE -> RigExecutionPolicy.AvatarStageKind.SCALE_ADJUST;
@@ -100,8 +107,8 @@ final class MorphNetworkSync {
         };
     }
 
-    private static PartRegionMask computeHiddenVanillaMask(
-            MorphSession session,
+    static PartRegionMask computeHiddenVanillaMask(
+            TransformProgressEngine progress,
             RigExecutionPolicy policy,
             RigExecutionPolicy.AvatarStageKind stageKind
     ) {
@@ -115,18 +122,18 @@ final class MorphNetworkSync {
             return PartRegionMask.EMPTY;
         }
         PartRegionMask revealed = PartRegionMask.EMPTY;
-        if (session.progress.limbsProgress() >= 0.35f) {
+        if (progress.limbsProgress() >= 0.35f) {
             revealed = revealed.with(BodyRegion.LEFT_LEG)
                     .with(BodyRegion.RIGHT_LEG)
                     .with(BodyRegion.LEFT_ARM)
                     .with(BodyRegion.RIGHT_ARM);
         }
-        if (session.progress.torsoProgress() >= 0.35f) {
+        if (progress.torsoProgress() >= 0.35f) {
             revealed = revealed.with(BodyRegion.TORSO)
                     .with(BodyRegion.CAPE)
                     .with(BodyRegion.ELYTRA);
         }
-        if (session.progress.headProgress() >= 0.35f) {
+        if (progress.headProgress() >= 0.35f) {
             revealed = revealed.with(BodyRegion.HEAD);
         }
         return new PartRegionMask(revealed.bits() & policy.vanillaMaskAllowedToHideDuringMorph().bits());

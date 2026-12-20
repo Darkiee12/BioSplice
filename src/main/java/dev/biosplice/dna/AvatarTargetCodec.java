@@ -8,15 +8,13 @@ import dev.biosplice.domain.avatar.AvatarRef;
 import dev.biosplice.domain.avatar.AvatarSourceKind;
 import dev.biosplice.domain.avatar.ScaleRatio;
 import dev.biosplice.domain.target.MorphTarget;
+import dev.biosplice.network.AvatarWireCodecs;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 
 import java.util.Locale;
 
 public final class AvatarTargetCodec {
-    private static final int MAX_CANONICAL_KEY_LEN = 128;
-    private static final int MAX_DISPLAY_LABEL_LEN = 64;
-
     public static final Codec<AvatarSourceKind> SOURCE_KIND_CODEC = Codec.STRING.comapFlatMap(
             raw -> {
                 if (raw == null || raw.isBlank()) {
@@ -99,15 +97,15 @@ public final class AvatarTargetCodec {
 
     public static final StreamCodec<RegistryFriendlyByteBuf, AvatarTarget> STREAM_CODEC = StreamCodec.of(
             (buf, val) -> {
-                buf.writeUtf(val.ref().canonicalKey(), MAX_CANONICAL_KEY_LEN);
+                buf.writeUtf(val.ref().canonicalKey(), AvatarWireCodecs.MAX_CANONICAL_KEY_LEN);
                 buf.writeVarInt(val.ref().sourceKind().ordinal());
                 buf.writeBytes(val.ref().contentHash().bytes());
-                buf.writeUtf(val.ref().displayLabel(), MAX_DISPLAY_LABEL_LEN);
+                buf.writeUtf(val.ref().displayLabel(), AvatarWireCodecs.MAX_DISPLAY_LABEL_LEN);
                 buf.writeFloat(val.requestedScale().value());
                 buf.writeVarInt(val.presentationPolicy().ordinal());
             },
             buf -> {
-                String key = buf.readUtf(MAX_CANONICAL_KEY_LEN);
+                String key = buf.readUtf(AvatarWireCodecs.MAX_CANONICAL_KEY_LEN);
                 int kindOrd = buf.readVarInt();
                 AvatarSourceKind[] kinds = AvatarSourceKind.values();
                 if (kindOrd < 0 || kindOrd >= kinds.length) {
@@ -115,7 +113,7 @@ public final class AvatarTargetCodec {
                 }
                 byte[] hashBytes = new byte[AvatarContentHash.SHA256_BYTES];
                 buf.readBytes(hashBytes);
-                String label = buf.readUtf(MAX_DISPLAY_LABEL_LEN);
+                String label = buf.readUtf(AvatarWireCodecs.MAX_DISPLAY_LABEL_LEN);
                 float scaleVal = buf.readFloat();
                 int policyOrd = buf.readVarInt();
                 MorphTarget.AvatarPresentationPolicy[] policies = MorphTarget.AvatarPresentationPolicy.values();

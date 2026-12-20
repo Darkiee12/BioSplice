@@ -8,11 +8,22 @@ import java.util.List;
 import java.util.Optional;
 
 public final class FiguraCompatBootstrap {
+    private sealed interface BridgeState permits BridgeState.Uninitialized, BridgeState.Unavailable, BridgeState.Ready {
+        record Uninitialized() implements BridgeState {
+            static final Uninitialized INSTANCE = new Uninitialized();
+        }
+
+        record Unavailable() implements BridgeState {
+            static final Unavailable INSTANCE = new Unavailable();
+        }
+
+        record Ready(FiguraAvatarRuntimePort port) implements BridgeState {}
+    }
+
     private static final MorphTransactionCoordinator.NoOpAvatarRuntimePort NO_OP =
             new MorphTransactionCoordinator.NoOpAvatarRuntimePort();
 
-    private static boolean initialized = false;
-    private static FiguraAvatarRuntimePort livePort = null;
+    private static BridgeState state = BridgeState.Uninitialized.INSTANCE;
 
     private FiguraCompatBootstrap() {}
 
@@ -22,38 +33,45 @@ public final class FiguraCompatBootstrap {
     }
 
     public static boolean isBridgeAvailable() {
-        ensureInitialized();
-        return livePort != null;
+        return ensureInitialized() instanceof BridgeState.Ready;
     }
 
     public static MorphTransactionCoordinator.AvatarRuntimePort activePort() {
-        ensureInitialized();
-        return livePort != null ? livePort : NO_OP;
+        return switch (ensureInitialized()) {
+            case BridgeState.Ready ready -> ready.port();
+            case BridgeState.Uninitialized ignored -> NO_OP;
+            case BridgeState.Unavailable ignored -> NO_OP;
+        };
     }
 
     public static Optional<FiguraAvatarRuntimePort> livePort() {
-        ensureInitialized();
-        return Optional.ofNullable(livePort);
+        return switch (ensureInitialized()) {
+            case BridgeState.Ready ready -> Optional.of(ready.port());
+            case BridgeState.Uninitialized ignored -> Optional.empty();
+            case BridgeState.Unavailable ignored -> Optional.empty();
+        };
     }
 
     public static List<LocalAvatarDiscovery.DiscoveredAvatar> discoverLocalAvatars() {
-        ensureInitialized();
-        Path dir = livePort != null
-                ? livePort.localAvatarDirectory()
-                : LocalAvatarDiscovery.resolveAvatarsDirectory(null);
+        Path dir = switch (ensureInitialized()) {
+            case BridgeState.Ready ready -> ready.port().localAvatarDirectory();
+            case BridgeState.Uninitialized ignored -> LocalAvatarDiscovery.resolveAvatarsDirectory(null);
+            case BridgeState.Unavailable ignored -> LocalAvatarDiscovery.resolveAvatarsDirectory(null);
+        };
         return LocalAvatarDiscovery.refresh(dir);
     }
 
-    private static synchronized void ensureInitialized() {
-        if (initialized) {
-            return;
+    private static synchronized BridgeState ensureInitialized() {
+        if (!(state instanceof BridgeState.Uninitialized)) {
+            return state;
         }
-        initialized = true;
         if (!isAvatarRuntimeModLoaded()) {
-            return;
+            state = BridgeState.Unavailable.INSTANCE;
+            return state;
         }
-        livePort = FiguraReflectionBridge.tryCreate()
-                .map(FiguraAvatarRuntimePort::new)
-                .orElse(null);
+        state = FiguraReflectionBridge.tryCreate()
+                .<BridgeState>map(bridge -> new BridgeState.Ready(new FiguraAvatarRuntimePort(bridge)))
+                .orElse(BridgeState.Unavailable.INSTANCE);
+        return state;
     }
 }

@@ -60,13 +60,17 @@ class AvatarContentHasherTest {
                 "zip:fox",
                 AvatarContentHasher.normalizeCanonicalKey(AvatarSourceKind.PORTABLE_ARCHIVE, "fox.zip")
         );
-        assertEquals(
-                "local:./secret",
-                AvatarContentHasher.normalizeCanonicalKey(AvatarSourceKind.HOST_LOCAL_FOLDER, "../secret")
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> AvatarContentHasher.normalizeCanonicalKey(AvatarSourceKind.HOST_LOCAL_FOLDER, "../secret")
         );
-        assertEquals(
-                "local:unnamed",
-                AvatarContentHasher.normalizeCanonicalKey(AvatarSourceKind.HOST_LOCAL_FOLDER, "   ")
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> AvatarContentHasher.normalizeCanonicalKey(AvatarSourceKind.HOST_LOCAL_FOLDER, "pack/../secret")
+        );
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> AvatarContentHasher.normalizeCanonicalKey(AvatarSourceKind.HOST_LOCAL_FOLDER, "   ")
         );
     }
 }

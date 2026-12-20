@@ -75,32 +75,35 @@ public final class AvatarContentHasher {
     }
 
     public static String normalizeCanonicalKey(AvatarSourceKind kind, String relativePath) {
+        Objects.requireNonNull(kind, "kind");
+        if (relativePath == null || relativePath.isBlank()) {
+            throw new IllegalArgumentException("Avatar path cannot be blank");
+        }
+        String raw = relativePath.replace('\\', '/').trim().toLowerCase(Locale.ROOT);
+        for (String segment : raw.split("/")) {
+            if ("..".equals(segment)) {
+                throw new IllegalArgumentException("Path traversal not allowed in avatar key: " + relativePath);
+            }
+        }
         String prefix = switch (kind) {
             case HOST_LOCAL_FOLDER -> "local:";
             case PORTABLE_ARCHIVE -> "zip:";
             case REMOTE_BACKEND -> "remote:";
         };
-        String raw = relativePath == null ? "" : relativePath.replace('\\', '/').trim().toLowerCase(Locale.ROOT);
         if (raw.endsWith(".zip")) {
             raw = raw.substring(0, raw.length() - 4);
         }
         StringBuilder sb = new StringBuilder(prefix);
-        boolean lastWasDot = false;
         for (int i = 0; i < raw.length() && sb.length() < 128; i++) {
             char c = raw.charAt(i);
             boolean allowed = (c >= 'a' && c <= 'z')
                     || (c >= '0' && c <= '9')
                     || c == '.' || c == '_' || c == ':' || c == '/' || c == '-';
-            char mapped = allowed ? c : '_';
-            if (mapped == '.' && lastWasDot) {
-                continue;
-            }
-            sb.append(mapped);
-            lastWasDot = mapped == '.';
+            sb.append(allowed ? c : '_');
         }
         String result = sb.toString();
         if (result.equals(prefix)) {
-            return prefix + "unnamed";
+            throw new IllegalArgumentException("Avatar key cannot be empty after normalization");
         }
         return result;
     }

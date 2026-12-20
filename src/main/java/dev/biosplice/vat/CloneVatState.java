@@ -2,6 +2,7 @@ package dev.biosplice.vat;
 
 import dev.biosplice.dna.AvatarTarget;
 
+import java.util.Objects;
 import java.util.Optional;
 
 public sealed interface CloneVatState permits
@@ -10,16 +11,30 @@ public sealed interface CloneVatState permits
         CloneVatState.Suspended,
         CloneVatState.Lysing {
 
+    sealed interface SubjectAppearance permits SubjectAppearance.HumanSkin, SubjectAppearance.CustomAvatar {
+        SubjectAppearance EMPTY = new HumanSkin("", false);
+
+        record HumanSkin(String skinSource, boolean slim) implements SubjectAppearance {
+            public HumanSkin {
+                skinSource = skinSource != null ? skinSource : "";
+            }
+        }
+
+        record CustomAvatar(AvatarTarget target) implements SubjectAppearance {
+            public CustomAvatar {
+                Objects.requireNonNull(target, "target");
+            }
+        }
+    }
+
     record SubjectProfile(
             String subjectName,
-            String skinSource,
-            boolean slim,
+            SubjectAppearance appearance,
             boolean overrideName,
             boolean babyMode,
-            boolean babyLocked,
-            Optional<AvatarTarget> avatarTarget
+            boolean babyLocked
     ) {
-        public static final SubjectProfile EMPTY = new SubjectProfile("", "", false, false, false, false, Optional.empty());
+        public static final SubjectProfile EMPTY = new SubjectProfile("", SubjectAppearance.EMPTY, false, false, false);
 
         public SubjectProfile(
                 String subjectName,
@@ -29,13 +44,33 @@ public sealed interface CloneVatState permits
                 boolean babyMode,
                 boolean babyLocked
         ) {
-            this(subjectName, skinSource, slim, overrideName, babyMode, babyLocked, Optional.empty());
+            this(subjectName, new SubjectAppearance.HumanSkin(skinSource, slim), overrideName, babyMode, babyLocked);
         }
 
         public SubjectProfile {
             subjectName = subjectName != null ? subjectName : "";
-            skinSource = skinSource != null ? skinSource : "";
-            avatarTarget = avatarTarget != null ? avatarTarget : Optional.empty();
+            appearance = appearance != null ? appearance : SubjectAppearance.EMPTY;
+        }
+
+        public String skinSource() {
+            return switch (appearance) {
+                case SubjectAppearance.HumanSkin human -> human.skinSource();
+                case SubjectAppearance.CustomAvatar ignored -> "";
+            };
+        }
+
+        public boolean slim() {
+            return switch (appearance) {
+                case SubjectAppearance.HumanSkin human -> human.slim();
+                case SubjectAppearance.CustomAvatar ignored -> false;
+            };
+        }
+
+        public Optional<AvatarTarget> avatarTarget() {
+            return switch (appearance) {
+                case SubjectAppearance.HumanSkin ignored -> Optional.empty();
+                case SubjectAppearance.CustomAvatar custom -> Optional.of(custom.target());
+            };
         }
     }
 

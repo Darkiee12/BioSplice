@@ -192,4 +192,40 @@ class FiguraAvatarDomainTest {
         AvatarRigTopology.UnavailableAvatar unavailable = (AvatarRigTopology.UnavailableAvatar) result;
         assertEquals(AvatarRigTopology.AvatarFailureReason.MOD_NOT_INSTALLED, unavailable.reason());
     }
+
+    @Test
+    void transactionCoordinatorAcceptsMidMorphFaultReportDuringExecutingState() {
+        MorphTransactionCoordinator coordinator = new MorphTransactionCoordinator(
+                new MorphTransactionCoordinator.NoOpAvatarRuntimePort()
+        );
+        UUID txId = UUID.randomUUID();
+        AvatarContentHash hash = sampleHash((byte) 9);
+        AvatarRef ref = new AvatarRef("local/fox_mech", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "Fox Mech");
+        MorphTarget.CustomAvatar target = new MorphTarget.CustomAvatar(
+                ref, ScaleRatio.IDENTITY, MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH
+        );
+        coordinator.begin(new MorphTransactionCoordinator.MorphTransactionSnapshot(
+                txId, MorphPhase.IDLE, Optional.empty(), ScaleRatio.IDENTITY, false
+        ), target);
+
+        AvatarRigTopology.VanillaMimicRig rig = new AvatarRigTopology.VanillaMimicRig(hash, PartRegionMask.ALL_CORE, 0);
+        assertTrue(coordinator.acceptClientRigReport(
+                new MorphTransactionCoordinator.ClientRigReport(txId, Optional.of(hash), rig)
+        ));
+        assertTrue(coordinator.activePolicy().isPresent());
+
+        AvatarRigTopology.UnavailableAvatar midMorphFault = new AvatarRigTopology.UnavailableAvatar(
+                AvatarRigTopology.AvatarFailureReason.DISPOSED_MID_MORPH, "avatar-reloaded-or-faulted"
+        );
+        assertFalse(coordinator.acceptClientRigReport(
+                new MorphTransactionCoordinator.ClientRigReport(txId, Optional.empty(), midMorphFault)
+        ));
+        assertTrue(coordinator.activeTransactionId().isEmpty());
+        assertTrue(coordinator.activePolicy().isEmpty());
+        assertTrue(coordinator.lastRollback().isPresent());
+        assertEquals(
+                MorphTransactionCoordinator.RollbackTrigger.AVATAR_DELETED_OR_MISSING,
+                coordinator.lastRollback().get().trigger()
+        );
+    }
 }

@@ -1,6 +1,7 @@
 package dev.biosplice.client.compat.figura;
 
 import dev.biosplice.BioSpliceMod;
+import dev.biosplice.domain.avatar.BodyRegion;
 import net.minecraft.nbt.CompoundTag;
 
 import java.lang.reflect.Field;
@@ -11,6 +12,26 @@ import java.util.Optional;
 import java.util.UUID;
 
 final class FiguraReflectionBridge {
+    sealed interface FiguraPartRole permits
+            FiguraPartRole.VanillaMimic,
+            FiguraPartRole.HudOrWorld,
+            FiguraPartRole.NonStandardRoot,
+            FiguraPartRole.Unmapped {
+        record VanillaMimic(BodyRegion region) implements FiguraPartRole {}
+
+        record HudOrWorld() implements FiguraPartRole {
+            static final HudOrWorld INSTANCE = new HudOrWorld();
+        }
+
+        record NonStandardRoot() implements FiguraPartRole {
+            static final NonStandardRoot INSTANCE = new NonStandardRoot();
+        }
+
+        record Unmapped() implements FiguraPartRole {
+            static final Unmapped INSTANCE = new Unmapped();
+        }
+    }
+
     private final Method getLoadedAvatarMethod;
     private final Method loadLocalAvatarMethod;
     private final Field panicField;
@@ -212,16 +233,33 @@ final class FiguraReflectionBridge {
         return List.of();
     }
 
-    String getParentTypeName(Object part) {
+    FiguraPartRole getPartRole(Object part) {
         if (part == null || partParentTypeField == null) {
-            return "None";
+            return FiguraPartRole.Unmapped.INSTANCE;
         }
         try {
             Object pt = partParentTypeField.get(part);
-            return pt instanceof Enum<?> e ? e.name() : "None";
+            String name = pt instanceof Enum<?> e ? e.name() : "None";
+            return classifyParentType(name);
         } catch (Throwable ignored) {
-            return "None";
+            return FiguraPartRole.Unmapped.INSTANCE;
         }
+    }
+
+    static FiguraPartRole classifyParentType(String parentType) {
+        return switch (parentType) {
+            case "Head" -> new FiguraPartRole.VanillaMimic(BodyRegion.HEAD);
+            case "Body" -> new FiguraPartRole.VanillaMimic(BodyRegion.TORSO);
+            case "LeftArm" -> new FiguraPartRole.VanillaMimic(BodyRegion.LEFT_ARM);
+            case "RightArm" -> new FiguraPartRole.VanillaMimic(BodyRegion.RIGHT_ARM);
+            case "LeftLeg" -> new FiguraPartRole.VanillaMimic(BodyRegion.LEFT_LEG);
+            case "RightLeg" -> new FiguraPartRole.VanillaMimic(BodyRegion.RIGHT_LEG);
+            case "Cape" -> new FiguraPartRole.VanillaMimic(BodyRegion.CAPE);
+            case "LeftElytra", "RightElytra" -> new FiguraPartRole.VanillaMimic(BodyRegion.ELYTRA);
+            case "World", "Hud", "Camera" -> FiguraPartRole.HudOrWorld.INSTANCE;
+            case "Skull", "Portrait", "Arrow", "Trident", "Item" -> FiguraPartRole.NonStandardRoot.INSTANCE;
+            default -> FiguraPartRole.Unmapped.INSTANCE;
+        };
     }
 
     boolean isParentTypePivot(Object part) {

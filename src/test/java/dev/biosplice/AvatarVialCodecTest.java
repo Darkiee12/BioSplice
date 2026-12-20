@@ -27,6 +27,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AvatarVialCodecTest {
@@ -54,7 +55,7 @@ class AvatarVialCodecTest {
         assertTrue(decoded.result().isPresent());
         assertEquals(original, decoded.result().get());
 
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         AvatarTargetCodec.STREAM_CODEC.encode(buf, original);
         AvatarTarget wireDecoded = AvatarTargetCodec.STREAM_CODEC.decode(buf);
         assertEquals(original, wireDecoded);
@@ -93,7 +94,7 @@ class AvatarVialCodecTest {
         assertTrue(decoded.result().isPresent());
         assertEquals(vial, decoded.result().get());
 
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         DnaVialComponent.STREAM_CODEC.encode(buf, vial);
         DnaVialComponent wireDecoded = DnaVialComponent.STREAM_CODEC.decode(buf);
         assertEquals(vial, wireDecoded);
@@ -121,7 +122,7 @@ class AvatarVialCodecTest {
         assertTrue(mobVial.avatarTarget().isEmpty());
         assertInstanceOf(MorphTarget.MobSpecies.class, mobVial.toMorphTarget());
 
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         DnaVialComponent.STREAM_CODEC.encode(buf, mobVial);
         assertEquals(mobVial, DnaVialComponent.STREAM_CODEC.decode(buf));
         assertEquals(0, buf.readableBytes());
@@ -140,12 +141,39 @@ class AvatarVialCodecTest {
                 new byte[0],
                 Optional.of(target)
         );
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         CloneVatSynthesizePayload.STREAM_CODEC.encode(buf, original);
         CloneVatSynthesizePayload decoded = CloneVatSynthesizePayload.STREAM_CODEC.decode(buf);
         assertEquals(original.pos(), decoded.pos());
         assertEquals(SynthesizeMode.AVATAR, decoded.mode());
         assertEquals(Optional.of(target), decoded.avatarTarget());
         assertEquals(0, buf.readableBytes());
+    }
+
+    @Test
+    void dnaVialComponentEnforcesAvatarInvariant() {
+        AvatarTarget target = sampleTarget();
+        assertThrows(IllegalArgumentException.class, () -> new DnaVialComponent(
+                DnaVialComponent.AVATAR_DNA_ID,
+                4.0,
+                100,
+                "",
+                DnaLifeStage.HUMAN,
+                0L,
+                "Broken Avatar",
+                new CompoundTag(),
+                Optional.empty()
+        ));
+        assertThrows(IllegalArgumentException.class, () -> new DnaVialComponent(
+                Identifier.withDefaultNamespace("fox"),
+                4.0,
+                100,
+                "",
+                DnaLifeStage.ADULT,
+                0L,
+                "Fox",
+                new CompoundTag(),
+                Optional.of(target)
+        ));
     }
 }
