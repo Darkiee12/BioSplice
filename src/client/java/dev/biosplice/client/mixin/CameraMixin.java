@@ -150,27 +150,25 @@ public abstract class CameraMixin {
         }
         this.detached = true;
         double cx = ClientMorphState.chamberX();
-        double cy = this.entity.getY() + Math.max(0.35, this.entity.getBbHeight() * 0.62);
+        double visualHeight = this.entity.getBbHeight();
         if (helmetY > 0.0) {
-            cy = Math.min(cy, ceilingLimit);
+            visualHeight = Math.min(visualHeight, Math.max(0.55, helmetY - this.entity.getY()));
         }
+        double cy = this.entity.getY() + Math.max(0.35, visualHeight * 0.65);
         double cz = ClientMorphState.chamberZ();
         if (cx == 0.0 && cz == 0.0) {
             cx = this.entity.getX();
             cz = this.entity.getZ();
         }
         float viewYaw = this.entity.getYRot() + (type == CameraType.THIRD_PERSON_FRONT ? 180.0f : 0.0f);
-        float viewPitch = Math.max(-45.0f, Math.min(55.0f, this.entity.getXRot()));
+        float viewPitch = Math.max(-45.0f, Math.min(65.0f, this.entity.getXRot()));
         double yawRad = Math.toRadians(viewYaw);
         double pitchRad = Math.toRadians(viewPitch);
-        double sizeScale = Math.max(0.42, Math.min(1.5, this.entity.getBbHeight() / 1.8));
+        double sizeScale = Math.max(0.48, Math.min(1.5, visualHeight / 1.8));
         double dist = ClientCctvController.subjectZoom() * sizeScale;
         double horizDist = dist * Math.cos(pitchRad);
         double camX = cx + Math.sin(yawRad) * horizDist;
         double camY = cy + Math.sin(pitchRad) * dist;
-        if (helmetY > 0.0) {
-            camY = Math.min(camY, ceilingLimit);
-        }
         double camZ = cz - Math.cos(yawRad) * horizDist;
 
         Vec3 targetVec = new Vec3(cx, cy, cz);

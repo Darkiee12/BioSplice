@@ -2,6 +2,7 @@ package dev.biosplice.compat;
 
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.morph.SquidSwimPhysics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
@@ -18,17 +19,22 @@ import net.minecraft.world.entity.animal.bee.Bee;
 import net.minecraft.world.entity.animal.fish.AbstractFish;
 import net.minecraft.world.entity.animal.fish.WaterAnimal;
 import net.minecraft.world.entity.animal.parrot.Parrot;
+import net.minecraft.world.entity.animal.squid.Squid;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.cubemob.Slime;
 import net.minecraft.world.level.Level;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class MobCompatRegistry {
     private static final List<MobCompatAdapter> ADAPTERS = new CopyOnWriteArrayList<>();
+    private static final Map<Squid, Float> SQUID_TENTACLE_SPEEDS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private MobCompatRegistry() {}
 
@@ -134,6 +140,33 @@ public final class MobCompatRegistry {
                     horizontalMotionSq
             );
             shape.walkAnimation.update(fallbackSpeed, 1.0f, shape.isBaby() ? 3.0f : 1.0f);
+        }
+
+        if (shape instanceof Squid squid && newTick) {
+            squid.xBodyRotO = squid.xBodyRot;
+            squid.zBodyRotO = squid.zBodyRot;
+            squid.oldTentacleMovement = squid.tentacleMovement;
+            squid.oldTentacleAngle = squid.tentacleAngle;
+            float prevSpeed = SQUID_TENTACLE_SPEEDS.getOrDefault(squid, 0.16f);
+            SquidSwimPhysics.AnimationState next = SquidSwimPhysics.stepAnimation(
+                    new SquidSwimPhysics.AnimationState(
+                            squid.tentacleMovement,
+                            squid.tentacleAngle,
+                            squid.xBodyRot,
+                            squid.zBodyRot,
+                            prevSpeed
+                    ),
+                    sourcePlayer.isInWater(),
+                    sourcePlayer.getXRot(),
+                    horizontalMotionSq,
+                    sourcePlayer.getDeltaMovement().y,
+                    sourcePlayer.isSprinting()
+            );
+            squid.tentacleMovement = next.tentacleMovement();
+            squid.tentacleAngle = next.tentacleAngle();
+            squid.xBodyRot = next.xBodyRot();
+            squid.zBodyRot = next.zBodyRot();
+            SQUID_TENTACLE_SPEEDS.put(squid, next.tentacleSpeed());
         }
     }
 

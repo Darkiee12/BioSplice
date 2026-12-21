@@ -23,6 +23,7 @@ import dev.biosplice.block.CloneVatIntakeBlock;
 import dev.biosplice.block.CloneVatIntakeBlockEntity;
 import dev.biosplice.block.ContainmentGlassBlock;
 import dev.biosplice.block.ContainmentGlassCubeBlock;
+import dev.biosplice.block.CreativePodControllerBlock;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
@@ -78,6 +79,7 @@ import dev.biosplice.menu.DnaAnalyzerMenu;
 import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.menu.DnaSplicerMenu;
 import dev.biosplice.menu.DroneInventoryMenu;
+import dev.biosplice.menu.CreativePodControllerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.identity.PlayerDisguiseManager;
@@ -97,6 +99,7 @@ import dev.biosplice.network.MountSteerInputPayload;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseRequestPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
+import dev.biosplice.network.CreativePodSelectPayload;
 import dev.biosplice.network.PodStartPayload;
 import dev.biosplice.network.UseMobAbilityPayload;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
@@ -207,6 +210,7 @@ public final class BioSpliceRegistries {
     public static final Block VIAL_PURIFIER_BLOCK = registerBlock("vial_purifier", p -> new VialPurifierBlock(p.strength(3.5f)));
     public static final Block BLOOD_EXTRACTOR_BLOCK = registerBlock("blood_extractor", p -> new BloodExtractorBlock(p.strength(3.5f)));
     public static final Block TRANSFORMATION_POD_BLOCK = registerBlock("transformation_pod", p -> new TransformationPodBlock(p.strength(4.0f)));
+    public static final Block CREATIVE_POD_CONTROLLER_BLOCK = registerBlock("creative_pod_controller", p -> new CreativePodControllerBlock(p.strength(4.0f)));
     public static final Block BIO_INTAKE_GATE_BLOCK = registerBlock("bio_intake_gate", p -> new BioIntakeGateBlock(p.strength(3.5f).noOcclusion()));
     public static final Block BIO_CONVEYOR_BELT_BLOCK = registerBlock("bio_conveyor_belt", p -> new BioConveyorBeltBlock(p.strength(3.5f).noOcclusion()));
     public static final Block BIO_EMITTER_ARM_BLOCK = registerBlock("bio_emitter_arm", p -> new BioEmitterArmBlock(p.strength(3.5f).noOcclusion()));
@@ -246,7 +250,7 @@ public final class BioSpliceRegistries {
     public static final BlockEntityType<DnaSplicerBlockEntity> DNA_SPLICER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_splicer"), FabricBlockEntityTypeBuilder.create(DnaSplicerBlockEntity::new, DNA_SPLICER_BLOCK).build());
     public static final BlockEntityType<VialPurifierBlockEntity> VIAL_PURIFIER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("vial_purifier"), FabricBlockEntityTypeBuilder.create(VialPurifierBlockEntity::new, VIAL_PURIFIER_BLOCK).build());
     public static final BlockEntityType<BloodExtractorBlockEntity> BLOOD_EXTRACTOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("blood_extractor"), FabricBlockEntityTypeBuilder.create(BloodExtractorBlockEntity::new, BLOOD_EXTRACTOR_BLOCK).build());
-    public static final BlockEntityType<TransformationPodBlockEntity> TRANSFORMATION_POD_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("transformation_pod"), FabricBlockEntityTypeBuilder.create(TransformationPodBlockEntity::new, TRANSFORMATION_POD_BLOCK).build());
+    public static final BlockEntityType<TransformationPodBlockEntity> TRANSFORMATION_POD_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("transformation_pod"), FabricBlockEntityTypeBuilder.create(TransformationPodBlockEntity::new, TRANSFORMATION_POD_BLOCK, CREATIVE_POD_CONTROLLER_BLOCK).build());
     public static final BlockEntityType<BioFluidPumpBlockEntity> FLUID_PUMP_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("fluid_pump"), FabricBlockEntityTypeBuilder.create(BioFluidPumpBlockEntity::new, FLUID_PUMP_BLOCK).build());
     public static final BlockEntityType<LabMonitorBlockEntity> LAB_MONITOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("lab_monitor"), FabricBlockEntityTypeBuilder.create(LabMonitorBlockEntity::new, LAB_MONITOR_BLOCK).build());
     public static final BlockEntityType<BioIntakePortBlockEntity> BIO_INTAKE_PORT_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("bio_intake_port"), FabricBlockEntityTypeBuilder.create(BioIntakePortBlockEntity::new, BIO_INTAKE_PORT_BLOCK).build());
@@ -268,6 +272,7 @@ public final class BioSpliceRegistries {
     public static final MenuType<DnaSplicerMenu> DNA_SPLICER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_splicer"), new MenuType<>(DnaSplicerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<VialPurifierMenu> VIAL_PURIFIER_MENU = Registry.register(BuiltInRegistries.MENU, id("vial_purifier"), new MenuType<>(VialPurifierMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<PodControllerMenu> POD_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("pod_controller"), new MenuType<>(PodControllerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<CreativePodControllerMenu> CREATIVE_POD_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("creative_pod_controller"), new MenuType<>(CreativePodControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<BioConveyorControllerMenu> BIO_CONVEYOR_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("bio_conveyor_controller"), new MenuType<>(BioConveyorControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaReconfiguratorMenu> DNA_RECONFIGURATOR_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_reconfigurator"), new MenuType<>(DnaReconfiguratorMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<CloneVatMenu> CLONE_VAT_MENU = Registry.register(BuiltInRegistries.MENU, id("clone_vat"), new MenuType<>(CloneVatMenu::new, FeatureFlags.VANILLA_SET));
@@ -297,6 +302,7 @@ public final class BioSpliceRegistries {
                         output.accept(DNA_SPLICER_BLOCK);
                         output.accept(VIAL_PURIFIER_BLOCK);
                         output.accept(TRANSFORMATION_POD_BLOCK);
+                        output.accept(CREATIVE_POD_CONTROLLER_BLOCK);
                         output.accept(BIO_CONVEYOR_CONTROLLER_BLOCK);
                         output.accept(BIO_FUSION_CONTROLLER_BLOCK);
                         output.accept(UPLINK_DISH_BLOCK);
@@ -403,6 +409,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(GlobalBioLinkStatusPayload.TYPE, GlobalBioLinkStatusPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(MountSteerApplyPayload.TYPE, MountSteerApplyPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BloodExtractorTogglePayload.TYPE, BloodExtractorTogglePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
@@ -423,6 +430,23 @@ public final class BioSpliceRegistries {
                             && level.isLoaded(pos)
                             && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
                         pod.startSequence(new TransformationPodBlockEntity.PodOperator.PlayerOperator(player), payload.subjectName());
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(CreativePodSelectPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
+                            && level.isLoaded(pos)
+                            && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod
+                            && pod.isCreativeController()) {
+                        pod.setCreativeSelection(payload.source().orElse(null), payload.target().orElse(null));
                     }
                 })
         );

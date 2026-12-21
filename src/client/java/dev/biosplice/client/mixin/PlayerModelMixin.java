@@ -461,9 +461,12 @@ public abstract class PlayerModelMixin {
             self.rightLeg.xRot = (0.12f * r * (1.0f - quad)) + (-1.25f * quad - gait);
             self.leftLeg.xRot = (0.12f * r * (1.0f - quad)) + (-1.25f * quad + gait);
         } else {
-            self.head.xRot = 0.0f;
+            float horizontalHeadPitch = (ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f)
+                    ? -(float) Math.toRadians(76.0) * spineP
+                    : 0.0f;
+            self.head.xRot = horizontalHeadPitch;
             self.head.yRot = 0.0f;
-            self.hat.xRot = 0.0f;
+            self.hat.xRot = horizontalHeadPitch;
             self.hat.yRot = 0.0f;
 
             float baseRightZ = 1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f));
@@ -524,7 +527,7 @@ public abstract class PlayerModelMixin {
         if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
             float torsoAlign = MorphProportionMath.torsoAlignProgress(ClientMorphState.torsoProgress(), true);
             if (torsoAlign > 0.005f) {
-                boolean hasSpineTilt = quad > 0.02f;
+                boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
                 boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
                 float babyP = ClientMorphState.babyScaleProgress();
                 float visualFit = ClientMorphState.visualHitboxFitScale();
@@ -556,7 +559,7 @@ public abstract class PlayerModelMixin {
         }
 
         if (targetProps.hasSwappableHead()) {
-            boolean hasSpineTilt = quad > 0.02f;
+            boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
             float align = MorphProportionMath.headAlignProgress(
                     hasSpineTilt,
                     spineP,

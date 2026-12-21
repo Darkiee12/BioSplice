@@ -213,6 +213,14 @@ final class CobblemonMorphAndMotionTest {
                 MorphProportionMath.pickTailClipDirection(-5.0f, -0.5f, 0.0f, 5.0f, 0.5f, 6.0f));
         assertEquals(MorphProportionMath.ClipDirection.POS_Z,
                 MorphProportionMath.pickTailClipDirection(-2.0f, -2.0f, -4.0f, 2.0f, 2.0f, 4.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(-2.0f, 14.0f, 7.0f, 2.0f, 18.0f, 15.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(0.0f, 14.0f, 0.0f, 3.0f, 17.0f, 7.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(0.0f, 14.0f, 0.0f, 2.0f, 16.0f, 6.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(1.0f, 10.5f, 3.0f, 2.0f, 19.5f, 12.0f));
     }
 
     @Test

@@ -363,6 +363,71 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
     }
 
+    public record SpeciesEntry(Identifier speciesId, String speciesKey, String displayName) {}
+
+    public static List<SpeciesEntry> listImplementedSpecies() {
+        if (!FabricLoader.getInstance().isModLoaded("cobblemon")) {
+            return List.of();
+        }
+        try {
+            Class<?> registryClass = Class.forName("com.cobblemon.mod.common.api.pokemon.PokemonSpecies");
+            Object instance = null;
+            try {
+                instance = registryClass.getField("INSTANCE").get(null);
+            } catch (Throwable ignored) {
+            }
+            Method listMethod = findOptionalMethod(registryClass, "getImplemented");
+            if (listMethod == null) {
+                listMethod = findOptionalMethod(registryClass, "getSpecies");
+            }
+            if (listMethod == null) {
+                return List.of();
+            }
+            Object raw = listMethod.invoke(java.lang.reflect.Modifier.isStatic(listMethod.getModifiers()) ? null : instance);
+            if (!(raw instanceof Iterable<?> iterable)) {
+                return List.of();
+            }
+            Class<?> speciesClass = Class.forName("com.cobblemon.mod.common.pokemon.Species");
+            Method getResId = speciesClass.getMethod("getResourceIdentifier");
+            Method getName = speciesClass.getMethod("getName");
+            Method getTranslated = findOptionalMethod(speciesClass, "getTranslatedName");
+            java.util.ArrayList<SpeciesEntry> result = new java.util.ArrayList<>();
+            for (Object species : iterable) {
+                if (species == null) {
+                    continue;
+                }
+                Object idObj = getResId.invoke(species);
+                if (!(idObj instanceof Identifier speciesId)) {
+                    continue;
+                }
+                String display = null;
+                if (getTranslated != null) {
+                    Object tr = getTranslated.invoke(species);
+                    if (tr instanceof Component comp) {
+                        String s = comp.getString();
+                        if (s != null && !s.isBlank() && !s.startsWith("cobblemon.species.")) {
+                            display = s;
+                        }
+                    }
+                }
+                if (display == null) {
+                    Object rawName = getName.invoke(species);
+                    if (rawName instanceof String s && !s.isBlank()) {
+                        display = s;
+                    } else {
+                        display = prettifyToken(speciesId.getPath());
+                    }
+                }
+                result.add(new SpeciesEntry(speciesId, speciesId.getPath(), display));
+            }
+            result.sort(java.util.Comparator.comparing(SpeciesEntry::displayName, String.CASE_INSENSITIVE_ORDER));
+            return List.copyOf(result);
+        } catch (Throwable t) {
+            BioSpliceMod.LOGGER.debug("Failed to list Cobblemon species", t);
+            return List.of();
+        }
+    }
+
     public static void registerIfLoaded() {
         if (!FabricLoader.getInstance().isModLoaded("cobblemon")) {
             return;

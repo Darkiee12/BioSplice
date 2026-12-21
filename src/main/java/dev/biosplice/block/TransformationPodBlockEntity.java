@@ -4,6 +4,7 @@ import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.menu.CreativePodControllerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.morph.MorphInteractionManager;
 import dev.biosplice.morph.MorphManager;
@@ -65,6 +66,8 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
 
     private final NonNullList<ItemStack> slots = NonNullList.withSize(1, ItemStack.EMPTY);
     private SplicedVialComponent splicedVial;
+    private DnaVialComponent creativeSource;
+    private DnaVialComponent creativeTarget;
     private MorphPhase activePhase = MorphPhase.IDLE;
     private TransformStage activeStage = TransformStage.IDLE;
     private float scaleProgress;
@@ -104,7 +107,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                 case 0 -> activePhase.ordinal();
                 case 1 -> Math.min(100, (int) Math.round((activeElapsedTicks * 100.0) / Math.max(1, activeTotalTicks)));
                 case 2 -> loadedPurity();
-                case 3 -> Math.round(connectedPumpRatio() * 100.0f);
+                case 3 -> isCreativeController() ? 100 : Math.round(connectedPumpRatio() * 100.0f);
                 case 4 -> status.id();
                 case 5 -> validateChamberDetailed().layout() != null ? 1 : 0;
                 case 6 -> worldPosition.getX();
@@ -120,6 +123,46 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
 
     public TransformationPodBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.TRANSFORMATION_POD_BE, pos, state);
+    }
+
+    public boolean isCreativeController() {
+        return getBlockState().getBlock() instanceof CreativePodControllerBlock;
+    }
+
+    public DnaVialComponent creativeSource() {
+        if (creativeSource != null) {
+            return creativeSource;
+        }
+        return splicedVial != null ? splicedVial.source() : null;
+    }
+
+    public DnaVialComponent creativeTarget() {
+        if (creativeTarget != null) {
+            return creativeTarget;
+        }
+        return splicedVial != null ? splicedVial.target() : null;
+    }
+
+    public void setCreativeSelection(DnaVialComponent source, DnaVialComponent target) {
+        if (!isCreativeController() || this.activePhase != MorphPhase.IDLE) {
+            return;
+        }
+        this.creativeSource = (source != null && source.isValid()) ? source : null;
+        this.creativeTarget = (target != null && target.isValid()) ? target : null;
+        if (this.creativeSource != null && this.creativeTarget != null) {
+            this.splicedVial = new SplicedVialComponent(this.creativeSource, this.creativeTarget, 0L);
+            this.statusText = "READY";
+            this.status = PodStatus.READY;
+        } else {
+            this.splicedVial = null;
+            this.statusText = "STANDBY";
+            this.status = PodStatus.STANDBY;
+        }
+        this.slots.set(0, ItemStack.EMPTY);
+        setChanged();
+        if (this.level != null) {
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+        }
     }
 
     public static boolean isValidSplicedStack(ItemStack stack) {
@@ -282,10 +325,12 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             failStart("CHAMBER TOO SMALL", PodStatus.CHAMBER_TOO_SMALL, 0.45f);
             return false;
         }
-        BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
-        if (pump == null || !pump.consumeWater(1)) {
-            failStart("NO WATER PUMP", PodStatus.NO_WATER_PUMP, 0.7f);
-            return false;
+        if (!isCreativeController()) {
+            BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
+            if (pump == null || !pump.consumeWater(1)) {
+                failStart("NO WATER PUMP", PodStatus.NO_WATER_PUMP, 0.7f);
+                return false;
+            }
         }
         int effectivePurity = this.splicedVial.combinedPurity(this.level.getGameTime());
         boolean started = MorphManager.startPodSequence(
@@ -329,10 +374,12 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             failStart("CHAMBER TOO SMALL", PodStatus.CHAMBER_TOO_SMALL, 0.45f);
             return false;
         }
-        BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
-        if (pump == null || !pump.consumeWater(1)) {
-            failStart("NO WATER PUMP", PodStatus.NO_WATER_PUMP, 0.7f);
-            return false;
+        if (!isCreativeController()) {
+            BioFluidPumpBlockEntity pump = findConnectedPump(chamber.structureBlocks());
+            if (pump == null || !pump.consumeWater(1)) {
+                failStart("NO WATER PUMP", PodStatus.NO_WATER_PUMP, 0.7f);
+                return false;
+            }
         }
         int effectivePurity = this.splicedVial.combinedPurity(this.level.getGameTime());
         boolean started = MorphManager.startMobPodSequence(
@@ -800,14 +847,17 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     public void consumeVialsAndReset() {
-        ChamberLayout layout = validateChamber();
-        Set<BlockPos> seeds = layout != null ? layout.structureBlocks() : Set.of(this.worldPosition);
-        VialPurifierBlockEntity purifier = findConnectedPurifier(seeds);
-        if (purifier != null) {
-            purifier.acceptDirtyVial(1);
+        boolean creative = isCreativeController();
+        if (!creative) {
+            ChamberLayout layout = validateChamber();
+            Set<BlockPos> seeds = layout != null ? layout.structureBlocks() : Set.of(this.worldPosition);
+            VialPurifierBlockEntity purifier = findConnectedPurifier(seeds);
+            if (purifier != null) {
+                purifier.acceptDirtyVial(1);
+            }
+            this.splicedVial = null;
+            this.slots.set(0, ItemStack.EMPTY);
         }
-        this.splicedVial = null;
-        this.slots.set(0, ItemStack.EMPTY);
         this.activePhase = MorphPhase.IDLE;
         this.activeStage = TransformStage.IDLE;
         this.scaleProgress = 0.0f;
@@ -820,8 +870,8 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         this.activeChamberBounds = null;
         this.fluidFillLevel = 0.0f;
         ACTIVE_FLUID_PODS.remove(this.worldPosition);
-        this.statusText = "STANDBY";
-        this.status = PodStatus.STANDBY;
+        this.statusText = (creative && this.splicedVial != null) ? "READY" : "STANDBY";
+        this.status = (creative && this.splicedVial != null) ? PodStatus.READY : PodStatus.STANDBY;
         this.activeSubjectName = "";
         this.activeTargetScaleRatio = 1.0f;
         setChanged();
@@ -907,8 +957,14 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     public record ChamberLayout(Vec3 center, AABB interiorBounds, Set<BlockPos> structureBlocks, List<BlockPos> doorBlocks, List<BlockPos> restraintArms, BlockPos helmetRigPos) {}
     public record ValidationResult(ChamberLayout layout, String errorText, PodStatus status) {}
 
-    @Override public Component getDisplayName() { return Component.literal("BioSplice Pod Controller"); }
-    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { rebuildSlot(); return new PodControllerMenu(id, inv, this, this.data); }
+    @Override public Component getDisplayName() { return Component.literal(isCreativeController() ? "Creative Pod Controller" : "BioSplice Pod Controller"); }
+    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) {
+        if (isCreativeController()) {
+            return new CreativePodControllerMenu(id, inv, this, this.data);
+        }
+        rebuildSlot();
+        return new PodControllerMenu(id, inv, this, this.data);
+    }
     @Override public int getContainerSize() { return 1; }
     @Override public boolean isEmpty() { return slots.get(0).isEmpty(); }
     @Override public ItemStack getItem(int slot) { return slots.get(slot); }
@@ -954,6 +1010,14 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (splicedVial != null) {
             saveDna(output, "src_", splicedVial.source());
             saveDna(output, "dst_", splicedVial.target());
+        }
+        output.putBoolean("has_csrc", creativeSource != null);
+        if (creativeSource != null) {
+            saveDna(output, "csrc_", creativeSource);
+        }
+        output.putBoolean("has_cdst", creativeTarget != null);
+        if (creativeTarget != null) {
+            saveDna(output, "cdst_", creativeTarget);
         }
     }
 
@@ -1004,7 +1068,15 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             this.statusText = this.splicedVial != null ? "READY" : "STANDBY";
             this.status = this.splicedVial != null ? PodStatus.READY : PodStatus.STANDBY;
         }
-        if (this.slots.get(0).isEmpty() && this.splicedVial != null) {
+        this.creativeSource = input.getBooleanOr("has_csrc", false) ? loadDna(input, "csrc_") : null;
+        this.creativeTarget = input.getBooleanOr("has_cdst", false) ? loadDna(input, "cdst_") : null;
+        if (this.creativeSource == null && this.splicedVial != null && isCreativeController()) {
+            this.creativeSource = this.splicedVial.source();
+        }
+        if (this.creativeTarget == null && this.splicedVial != null && isCreativeController()) {
+            this.creativeTarget = this.splicedVial.target();
+        }
+        if (!isCreativeController() && this.slots.get(0).isEmpty() && this.splicedVial != null) {
             rebuildSlot();
         }
     }
@@ -1023,6 +1095,10 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         out.putString(p + "owner", c.ownerName());
         out.putString(p + "stage", c.stage().getSerializedName());
         out.putLong(p + "tick", c.extractedAtTick());
+        CompoundTag extra = c.extraData();
+        out.putString(p + "ex_props", extra.getStringOr("pokemon_props", ""));
+        out.putString(p + "ex_species", extra.getStringOr("species_id", ""));
+        out.putString(p + "ex_display", extra.getStringOr("display_name", ""));
     }
 
     private static DnaVialComponent loadDna(ValueInput in, String p) {
@@ -1030,6 +1106,13 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (raw.isEmpty()) return null;
         Identifier mob = Identifier.tryParse(raw);
         if (mob == null || mob.getPath().isEmpty()) return null;
+        CompoundTag extra = new CompoundTag();
+        String exProps = in.getStringOr(p + "ex_props", "");
+        String exSpecies = in.getStringOr(p + "ex_species", "");
+        String exDisplay = in.getStringOr(p + "ex_display", "");
+        if (!exProps.isEmpty()) extra.putString("pokemon_props", exProps);
+        if (!exSpecies.isEmpty()) extra.putString("species_id", exSpecies);
+        if (!exDisplay.isEmpty()) extra.putString("display_name", exDisplay);
         DnaVialComponent comp = new DnaVialComponent(
                 mob,
                 in.getDoubleOr(p + "units", 0.0),
@@ -1037,7 +1120,8 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                 in.getStringOr(p + "var", ""),
                 DnaLifeStage.parseOrAdult(in.getStringOr(p + "stage", DnaLifeStage.ADULT.getSerializedName())),
                 in.getLongOr(p + "tick", 0L),
-                in.getStringOr(p + "owner", "")
+                in.getStringOr(p + "owner", ""),
+                extra
         );
         return comp.isValid() ? comp : null;
     }

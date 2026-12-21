@@ -12,6 +12,7 @@ import dev.biosplice.client.screen.DnaSplicerScreen;
 import dev.biosplice.client.screen.GlobalBioLinkScreen;
 import dev.biosplice.client.screen.LabManualScreen;
 import dev.biosplice.client.screen.LabMonitorScreen;
+import dev.biosplice.client.screen.CreativePodControllerScreen;
 import dev.biosplice.client.screen.PodControllerScreen;
 import dev.biosplice.client.screen.VialPurifierScreen;
 import dev.biosplice.item.DnaVialItem;
@@ -29,6 +30,7 @@ import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -136,6 +138,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.DNA_SPLICER_MENU, DnaSplicerScreen::new);
         MenuScreens.register(BioSpliceRegistries.VIAL_PURIFIER_MENU, VialPurifierScreen::new);
         MenuScreens.register(BioSpliceRegistries.POD_CONTROLLER_MENU, PodControllerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.CREATIVE_POD_CONTROLLER_MENU, CreativePodControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_RECONFIGURATOR_MENU, GlobalBioLinkScreen::new);
         MenuScreens.register(BioSpliceRegistries.CLONE_VAT_MENU, CloneVatScreen::new);
@@ -153,7 +156,22 @@ public final class BioSpliceClient implements ClientModInitializer {
             }
         });
 
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            registerNoOpSquidUpdater("squid");
+            registerNoOpSquidUpdater("glow_squid");
+        });
+
         BioSpliceMod.LOGGER.info("BioSplice client initialized");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void registerNoOpSquidUpdater(String entityPath) {
+        net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                .getOptional(net.minecraft.resources.Identifier.withDefaultNamespace(entityPath))
+                .ifPresent(type -> dev.tocraft.walkers.api.model.EntityUpdaters.register(
+                        (net.minecraft.world.entity.EntityType<net.minecraft.world.entity.LivingEntity>) type,
+                        (player, entity) -> {}
+                ));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

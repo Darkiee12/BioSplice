@@ -1390,20 +1390,29 @@ public final class MorphProportionMath {
         float cy = (minY + maxY) * 0.5f;
         float cz = (minZ + maxZ) * 0.5f;
         ClipDirection bestDir = null;
-        float bestAbsCenter = 0.0f;
-        if (spanX > 1e-3f && Math.abs(cx) > bestAbsCenter) {
-            bestAbsCenter = Math.abs(cx);
-            bestDir = cx >= 0.0f ? ClipDirection.POS_X : ClipDirection.NEG_X;
+        float bestScore = 0.0f;
+        if (spanX > 1e-3f && Math.abs(cx) > 0.25f) {
+            float scoreX = Math.min(Math.abs(cx), spanX * 0.5f);
+            if (scoreX > bestScore) {
+                bestScore = scoreX;
+                bestDir = cx >= 0.0f ? ClipDirection.POS_X : ClipDirection.NEG_X;
+            }
         }
-        if (spanY > 1e-3f && Math.abs(cy) > bestAbsCenter) {
-            bestAbsCenter = Math.abs(cy);
-            bestDir = cy >= 0.0f ? ClipDirection.POS_Y : ClipDirection.NEG_Y;
+        if (spanY > 1e-3f && Math.abs(cy) > 0.25f) {
+            float scoreY = Math.min(Math.abs(cy), spanY * 0.5f);
+            if (scoreY > bestScore) {
+                bestScore = scoreY;
+                bestDir = cy >= 0.0f ? ClipDirection.POS_Y : ClipDirection.NEG_Y;
+            }
         }
-        if (spanZ > 1e-3f && Math.abs(cz) > bestAbsCenter) {
-            bestAbsCenter = Math.abs(cz);
-            bestDir = cz >= 0.0f ? ClipDirection.POS_Z : ClipDirection.NEG_Z;
+        if (spanZ > 1e-3f && Math.abs(cz) > 0.25f) {
+            float scoreZ = Math.min(Math.abs(cz), spanZ * 0.5f);
+            if (scoreZ >= bestScore) {
+                bestScore = scoreZ;
+                bestDir = cz >= 0.0f ? ClipDirection.POS_Z : ClipDirection.NEG_Z;
+            }
         }
-        if (bestDir != null && bestAbsCenter > 0.25f) {
+        if (bestDir != null && bestScore > 0.25f) {
             return bestDir;
         }
         if (spanZ >= spanY && spanZ >= spanX && spanZ > 1e-3f) {
