@@ -53,8 +53,9 @@ class MorphTopologyTest {
         MorphProportionMath.PartBounds phantomWholeWithWings = new MorphProportionMath.PartBounds(-1.50f, 1.15f, -0.50f, 1.50f, 1.55f, 1.10f);
         MorphProportionMath.PartBounds phantomCoreWhole = new MorphProportionMath.PartBounds(-0.18f, 1.1875f, -0.28125f, 0.18f, 1.50f, 0.28125f);
         MorphProportionMath.PartBounds phantomCoreTorso = new MorphProportionMath.PartBounds(-0.15625f, 1.1875f, -0.28125f, 0.15625f, 1.50f, 0.28125f);
+        MorphProportionMath.PartBounds empty = MorphProportionMath.PartBounds.EMPTY;
         MorphProportionMath.TargetProportions phantomProps = MorphProportionMath.computeProportions(
-                phantomWholeWithWings, null, phantomCoreTorso, null, null, null, null, null, 0,
+                phantomWholeWithWings, empty, phantomCoreTorso, empty, empty, empty, empty, empty, 0,
                 phantomCoreWhole, phantomCoreTorso
         );
         assertTrue(phantomProps.horizontalTorso());
@@ -64,7 +65,7 @@ class MorphTopologyTest {
         MorphProportionMath.PartBounds squidWhole = new MorphProportionMath.PartBounds(-0.375f, 0.25f, -0.375f, 0.375f, 2.25f, 0.375f);
         MorphProportionMath.PartBounds squidCoreWhole = new MorphProportionMath.PartBounds(-0.375f, 0.25f, -0.375f, 0.375f, 1.25f, 0.375f);
         MorphProportionMath.TargetProportions squidProps = MorphProportionMath.computeProportions(
-                squidWhole, null, squidCoreWhole, null, null, null, null, null, 0,
+                squidWhole, empty, squidCoreWhole, empty, empty, empty, empty, empty, 0,
                 squidCoreWhole, squidCoreWhole
         );
         assertEquals(2.25f, squidProps.modelBottomY(), 1e-4f);
@@ -73,8 +74,8 @@ class MorphTopologyTest {
         MorphProportionMath.PartBounds blazeWhole = new MorphProportionMath.PartBounds(-0.65f, 0.0f, -0.65f, 0.65f, 1.50f, 0.65f);
         MorphProportionMath.PartBounds blazeHead = new MorphProportionMath.PartBounds(-0.25f, 0.0f, -0.25f, 0.25f, 0.50f, 0.25f);
         MorphProportionMath.TargetProportions blazeProps = MorphProportionMath.computeProportions(
-                blazeWhole, blazeHead, blazeWhole, null, null, null, null, null, 0,
-                blazeHead, MorphProportionMath.PartBounds.EMPTY
+                blazeWhole, blazeHead, blazeWhole, empty, empty, empty, empty, empty, 0,
+                blazeHead, empty
         );
         assertEquals(1.50f, blazeProps.modelBottomY(), 1e-4f);
         assertTrue(blazeProps.modelHeight() >= blazeWhole.sizeY() * 0.85f - 1e-4f);

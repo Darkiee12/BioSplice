@@ -71,7 +71,8 @@ class MorphProportionMathTest {
     @Test
     void invalidOrTinyBoundsReturnIdentity() {
         MorphProportionMath.TargetProportions empty = MorphProportionMath.computeProportions(
-                MorphProportionMath.PartBounds.EMPTY, null, null, null, null
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY
         );
         assertFalse(empty.valid());
         assertFalse(empty.hasSwappableHead());
@@ -124,7 +125,9 @@ class MorphProportionMathTest {
         MorphProportionMath.PartBounds whole = new MorphProportionMath.PartBounds(-0.15f, 1.20f, -0.60f, 0.15f, 1.50f, 0.60f);
         MorphProportionMath.PartBounds head = new MorphProportionMath.PartBounds(-0.12f, 1.24f, -0.60f, 0.12f, 1.46f, -0.35f);
         MorphProportionMath.PartBounds torso = new MorphProportionMath.PartBounds(-0.15f, 1.20f, -0.35f, 0.15f, 1.50f, 0.60f);
-        MorphProportionMath.TargetProportions snake = MorphProportionMath.computeProportions(whole, head, torso, null, null);
+        MorphProportionMath.TargetProportions snake = MorphProportionMath.computeProportions(
+                whole, head, torso, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY
+        );
         assertTrue(snake.valid());
         assertTrue(snake.isLimbless());
         assertFalse(snake.hasSwappableLimbs());
@@ -162,9 +165,15 @@ class MorphProportionMathTest {
 
         MorphProportionMath.PartBounds whole = new MorphProportionMath.PartBounds(-0.20f, 0.94f, -0.22f, 0.20f, 1.50f, 0.24f);
         MorphProportionMath.PartBounds tail = new MorphProportionMath.PartBounds(-0.05f, 1.32f, 0.08f, 0.05f, 1.56f, 0.14f);
-        MorphProportionMath.TargetProportions withTail = MorphProportionMath.computeProportions(whole, null, null, null, null, tail);
+        MorphProportionMath.TargetProportions withTail = MorphProportionMath.computeProportions(
+                whole, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, tail
+        );
         assertTrue(withTail.hasTailParts());
-        MorphProportionMath.TargetProportions withoutTail = MorphProportionMath.computeProportions(whole, null, null, null, null);
+        MorphProportionMath.TargetProportions withoutTail = MorphProportionMath.computeProportions(
+                whole, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY
+        );
         assertFalse(withoutTail.hasTailParts());
     }
 
@@ -188,15 +197,15 @@ class MorphProportionMathTest {
         );
 
         assertEquals(
-                MorphProportionMath.ClipDirection.NEG_Y,
+                new MorphProportionMath.BakedAppendageMatch.Matched(MorphProportionMath.ClipDirection.NEG_Y),
                 MorphProportionMath.detectBakedHeadAppendageDirection(-2.0f, -5.0f, 0.0f, 0.0f, -3.0f, 1.0f, -2.0f, -3.0f, -2.0f, 4.0f, 3.0f, 2.0f)
         );
         assertEquals(
-                MorphProportionMath.ClipDirection.NEG_Z,
+                new MorphProportionMath.BakedAppendageMatch.Matched(MorphProportionMath.ClipDirection.NEG_Z),
                 MorphProportionMath.detectBakedHeadAppendageDirection(-0.5f, 0.0f, -5.0f, 2.5f, 3.0f, -2.0f, -2.0f, -3.0f, -2.0f, 4.0f, 3.0f, 2.0f)
         );
         assertEquals(
-                null,
+                MorphProportionMath.BakedAppendageMatch.None.INSTANCE,
                 MorphProportionMath.detectBakedHeadAppendageDirection(-2.0f, -3.0f, -2.0f, 4.0f, 3.0f, 2.0f, -2.0f, -3.0f, -2.0f, 4.0f, 3.0f, 2.0f)
         );
 
@@ -210,9 +219,15 @@ class MorphProportionMathTest {
 
         MorphProportionMath.PartBounds whole = new MorphProportionMath.PartBounds(-0.20f, 0.94f, -0.22f, 0.20f, 1.50f, 0.24f);
         MorphProportionMath.PartBounds ear = new MorphProportionMath.PartBounds(-0.12f, 0.72f, -0.05f, 0.12f, 0.94f, 0.05f);
-        MorphProportionMath.TargetProportions withEars = MorphProportionMath.computeProportions(whole, null, null, null, null, null, ear);
+        MorphProportionMath.TargetProportions withEars = MorphProportionMath.computeProportions(
+                whole, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, ear
+        );
         assertTrue(withEars.hasHeadAppendages());
-        MorphProportionMath.TargetProportions withoutEars = MorphProportionMath.computeProportions(whole, null, null, null, null, null, null);
+        MorphProportionMath.TargetProportions withoutEars = MorphProportionMath.computeProportions(
+                whole, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY
+        );
         assertFalse(withoutEars.hasHeadAppendages());
     }
 
@@ -233,7 +248,7 @@ class MorphProportionMathTest {
         MorphProportionMath.PartBounds giraffeTorso = new MorphProportionMath.PartBounds(-0.45f, -0.20f, -0.75f, 0.45f, 0.55f, 0.75f);
         MorphProportionMath.PartBounds giraffeLeg = new MorphProportionMath.PartBounds(-0.14f, 0.55f, -0.14f, 0.14f, 1.50f, 0.14f);
         MorphProportionMath.TargetProportions giraffeProps = MorphProportionMath.computeProportions(
-                giraffeWhole, null, giraffeTorso, null, giraffeLeg, null, null, 4
+                giraffeWhole, MorphProportionMath.PartBounds.EMPTY, giraffeTorso, MorphProportionMath.PartBounds.EMPTY, giraffeLeg, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, 4
         );
         assertTrue(giraffeProps.quadrupedModel());
 
@@ -241,7 +256,7 @@ class MorphProportionMathTest {
         MorphProportionMath.PartBounds bipedTorso = new MorphProportionMath.PartBounds(-0.25f, 0.00f, -0.125f, 0.25f, 0.75f, 0.125f);
         MorphProportionMath.PartBounds bipedLeg = new MorphProportionMath.PartBounds(-0.125f, 0.75f, -0.125f, 0.125f, 1.50f, 0.125f);
         MorphProportionMath.TargetProportions bipedProps = MorphProportionMath.computeProportions(
-                bipedWhole, null, bipedTorso, null, bipedLeg, null, null, 2
+                bipedWhole, MorphProportionMath.PartBounds.EMPTY, bipedTorso, MorphProportionMath.PartBounds.EMPTY, bipedLeg, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, 2
         );
         assertFalse(bipedProps.quadrupedModel());
 
@@ -254,7 +269,7 @@ class MorphProportionMathTest {
         MorphProportionMath.PartBounds allayWhole = new MorphProportionMath.PartBounds(-0.20f, 0.80f, -0.15f, 0.20f, 1.50f, 0.15f);
         MorphProportionMath.PartBounds allayArm = new MorphProportionMath.PartBounds(-0.12f, 1.05f, -0.05f, -0.04f, 1.30f, 0.05f);
         MorphProportionMath.TargetProportions allay = MorphProportionMath.computeProportions(
-                allayWhole, null, null, allayArm, null, null, null, 0
+                allayWhole, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, allayArm, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY, 0
         );
         assertTrue(allay.isLegless());
         assertFalse(allay.isArmless(false));
@@ -384,7 +399,7 @@ class MorphProportionMathTest {
         MorphProportionMath.PartBounds leftArm = new MorphProportionMath.PartBounds(0.09f, 1.14f, -0.0625f, 0.35f, 1.38f, 0.0625f);
 
         MorphProportionMath.TargetProportions vexProps = MorphProportionMath.computeProportions(
-                whole, head, torso, leftArm, null
+                whole, head, torso, leftArm, MorphProportionMath.PartBounds.EMPTY
         );
         assertTrue(MorphProportionMath.isUpperBodyOnlyModel(
                 vexProps.hasTorsoParts(), vexProps.hasArmOrWingParts(), vexProps.hasLegParts()
@@ -483,7 +498,7 @@ class MorphProportionMathTest {
         MorphProportionMath.PartBounds leg = new MorphProportionMath.PartBounds(-0.21875f, 1.375f, -0.125f, 0.21875f, 1.50f, -0.125f);
 
         MorphProportionMath.TargetProportions beeProps = MorphProportionMath.computeProportions(
-                whole, null, torso, null, leg
+                whole, MorphProportionMath.PartBounds.EMPTY, torso, MorphProportionMath.PartBounds.EMPTY, leg
         );
         assertTrue(beeProps.valid());
         assertTrue(beeProps.quadrupedModel());
@@ -549,20 +564,24 @@ class MorphProportionMathTest {
                 MorphProportionMath.headAppendageChainRootPath("root/body/neck/head/ear_right/ear2_left")
         );
         assertEquals(
-                MorphProportionMath.ClipDirection.POS_X,
+                new MorphProportionMath.OutwardDirection.Resolved(MorphProportionMath.ClipDirection.POS_X),
                 MorphProportionMath.pickLocalOutwardDirection(0.45f, 0.05f, 0.0f, 5.0f, 2.0f, 1.0f)
         );
         assertEquals(
-                MorphProportionMath.ClipDirection.NEG_X,
+                new MorphProportionMath.OutwardDirection.Resolved(MorphProportionMath.ClipDirection.NEG_X),
                 MorphProportionMath.pickLocalOutwardDirection(-0.45f, 0.05f, 0.0f, 5.0f, 2.0f, 1.0f)
         );
         assertEquals(
-                MorphProportionMath.ClipDirection.NEG_Y,
+                new MorphProportionMath.OutwardDirection.Resolved(MorphProportionMath.ClipDirection.NEG_Y),
                 MorphProportionMath.pickLocalOutwardDirection(0.05f, -0.50f, 0.0f, 1.0f, 4.0f, 1.0f)
         );
         assertEquals(
-                MorphProportionMath.ClipDirection.NEG_Z,
+                new MorphProportionMath.OutwardDirection.Resolved(MorphProportionMath.ClipDirection.NEG_Z),
                 MorphProportionMath.pickLocalOutwardDirection(0.0f, 0.0f, -0.40f, 2.0f, 2.0f, 4.0f)
+        );
+        assertEquals(
+                MorphProportionMath.OutwardDirection.Indeterminate.INSTANCE,
+                MorphProportionMath.pickLocalOutwardDirection(0.0f, 0.0f, 0.0f, 2.0f, 2.0f, 4.0f)
         );
     }
 

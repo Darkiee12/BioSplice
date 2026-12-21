@@ -233,7 +233,7 @@ public final class ClientMobModelMorpher {
                 if (headSkull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
                         c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ,
                         headSkull[1], headSkull[2], headSkull[3], headSkull[4], headSkull[5], headSkull[6]
-                ) != null) {
+                ) instanceof MorphProportionMath.BakedAppendageMatch.Matched) {
                     headAppendages[0] = headAppendages[0].union(cb);
                 }
             }
@@ -844,20 +844,17 @@ public final class ClientMobModelMorpher {
                 }
                 if (region == MorphProportionMath.PartRegion.HEAD) {
                     float[] skull = skullByPath.get(partPath);
-                    if (skull != null) {
-                        MorphProportionMath.ClipDirection bakedDir = MorphProportionMath.detectBakedHeadAppendageDirection(
-                                cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ,
-                                skull[1], skull[2], skull[3], skull[4], skull[5], skull[6]
-                        );
-                        if (bakedDir != null) {
-                            if (headAppendageGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(headAppAlpha) != pass) {
-                                return;
-                            }
-                            int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
-                            int color = (a << 24) | 0xFFFFFF;
-                            compileClippedCube(partPose, vc, cube, headAppendageGrowth, bakedDir, packedLight, color);
+                    if (skull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
+                            cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ,
+                            skull[1], skull[2], skull[3], skull[4], skull[5], skull[6]
+                    ) instanceof MorphProportionMath.BakedAppendageMatch.Matched(var bakedDir)) {
+                        if (headAppendageGrowth <= RenderOpacity.HIDDEN_THRESHOLD || RenderOpacity.DrawBucket.classify(headAppAlpha) != pass) {
                             return;
                         }
+                        int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
+                        int color = (a << 24) | 0xFFFFFF;
+                        compileClippedCube(partPose, vc, cube, headAppendageGrowth, bakedDir, packedLight, color);
+                        return;
                     }
                 }
                 if (region == MorphProportionMath.PartRegion.LEGS) {
@@ -1122,15 +1119,14 @@ public final class ClientMobModelMorpher {
             if (axZ.lengthSquared() > 1e-8f) {
                 axZ.normalize();
             }
-            MorphProportionMath.ClipDirection geomDir = MorphProportionMath.pickLocalOutwardDirection(
+            if (MorphProportionMath.pickLocalOutwardDirection(
                     outModel.dot(axX),
                     outModel.dot(axY),
                     outModel.dot(axZ),
                     cube.maxX - cube.minX,
                     cube.maxY - cube.minY,
                     cube.maxZ - cube.minZ
-            );
-            if (geomDir != null) {
+            ) instanceof MorphProportionMath.OutwardDirection.Resolved(MorphProportionMath.ClipDirection geomDir)) {
                 return geomDir;
             }
         }
@@ -1503,14 +1499,11 @@ public final class ClientMobModelMorpher {
                         }
                         if (region == MorphProportionMath.PartRegion.HEAD) {
                             float[] skull = skullByPath.get(partPath);
-                            if (skull != null) {
-                                MorphProportionMath.ClipDirection bakedDir = MorphProportionMath.detectBakedHeadAppendageDirection(
-                                        cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ,
-                                        skull[1], skull[2], skull[3], skull[4], skull[5], skull[6]
-                                );
-                                if (bakedDir != null) {
-                                    compileClippedCube(partPose, vc, cube, visibleFrac, bakedDir, packedLight, color);
-                                }
+                            if (skull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
+                                    cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ,
+                                    skull[1], skull[2], skull[3], skull[4], skull[5], skull[6]
+                            ) instanceof MorphProportionMath.BakedAppendageMatch.Matched(var bakedDir)) {
+                                compileClippedCube(partPose, vc, cube, visibleFrac, bakedDir, packedLight, color);
                             }
                         }
                         return;

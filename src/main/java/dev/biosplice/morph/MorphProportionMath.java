@@ -1,7 +1,10 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.NullMarked;
+
 import java.util.Locale;
 
+@NullMarked
 public final class MorphProportionMath {
     public static final float PLAYER_HEIGHT = 2.0f;
     public static final float PLAYER_RENDERED_SCALE = 0.9375f;
@@ -63,7 +66,7 @@ public final class MorphProportionMath {
     }
 
     public static ModelNormalization resolveNormalization(TargetProportions props, float babyMul) {
-        if (props == null || !props.valid()) {
+        if (!props.valid()) {
             return ModelNormalization.forStanding(PLAYER_HEIGHT, babyMul);
         }
         return resolveNormalization(
@@ -188,7 +191,7 @@ public final class MorphProportionMath {
         }
 
         public PartBounds union(PartBounds other) {
-            if (other == null || !other.isValid()) {
+            if (!other.isValid()) {
                 return this;
             }
             if (!this.isValid()) {
@@ -234,9 +237,6 @@ public final class MorphProportionMath {
             int legPartCount
     ) {
         public TargetProportions {
-            if (armPoseArchetype == null) {
-                throw new IllegalArgumentException("armPoseArchetype must not be null");
-            }
             if (legPartCount < 0) {
                 throw new IllegalArgumentException("legPartCount must be >= 0");
             }
@@ -509,9 +509,6 @@ public final class MorphProportionMath {
         }
 
         public TargetProportions withArmPoseArchetype(ArmPoseArchetype pose) {
-            if (pose == null) {
-                throw new IllegalArgumentException("pose must not be null");
-            }
             return new TargetProportions(
                     valid,
                     headX, headY, headZ,
@@ -567,7 +564,7 @@ public final class MorphProportionMath {
     private MorphProportionMath() {}
 
     public static PartRegion classifyPartPath(String rawPath) {
-        if (rawPath == null || rawPath.isBlank()) {
+        if (rawPath.isBlank()) {
             return PartRegion.OTHER;
         }
         String p = rawPath.toLowerCase(Locale.ROOT);
@@ -628,7 +625,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean isOrbitingRodPath(String partPath) {
-        if (partPath == null || partPath.isBlank()) {
+        if (partPath.isBlank()) {
             return false;
         }
         String[] segments = partPath.toLowerCase(Locale.ROOT).split("/");
@@ -649,7 +646,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean isNeckPartPath(String rawPath) {
-        if (rawPath == null || rawPath.isBlank()) {
+        if (rawPath.isBlank()) {
             return false;
         }
         String p = rawPath.toLowerCase(Locale.ROOT);
@@ -778,19 +775,19 @@ public final class MorphProportionMath {
             PartBounds coreWhole,
             PartBounds coreTorso
     ) {
-        if (whole == null || !whole.isValid() || whole.sizeY() < 0.05f) {
+        if (!whole.isValid() || whole.sizeY() < 0.05f) {
             return TargetProportions.IDENTITY;
         }
-        PartBounds effectiveWhole = (coreWhole != null && coreWhole.isValid() && coreWhole.sizeY() >= 0.05f)
+        PartBounds effectiveWhole = (coreWhole.isValid() && coreWhole.sizeY() >= 0.05f)
                 ? coreWhole
                 : whole;
-        boolean hasCoreTorso = coreTorso != null && coreTorso.isValid();
+        boolean hasCoreTorso = coreTorso.isValid();
         PartBounds effectiveTorso = hasCoreTorso ? coreTorso : torso;
-        boolean hasTorso = torso != null && torso.isValid();
+        boolean hasTorso = torso.isValid();
         boolean orbitingOnlyTorso = hasTorso && !hasCoreTorso;
-        boolean hasEffectiveTorso = effectiveTorso != null && effectiveTorso.isValid();
-        boolean hasArm = singleArmOrWing != null && singleArmOrWing.isValid();
-        boolean hasLeg = singleLeg != null && singleLeg.isValid();
+        boolean hasEffectiveTorso = effectiveTorso.isValid();
+        boolean hasArm = singleArmOrWing.isValid();
+        boolean hasLeg = singleLeg.isValid();
         boolean horizontalTorso = hasCoreTorso
                 ? (coreTorso.sizeZ() > coreTorso.sizeY() * 1.05f)
                 : (!orbitingOnlyTorso && effectiveWhole.sizeZ() > effectiveWhole.sizeY() * 1.25f);
@@ -820,7 +817,7 @@ public final class MorphProportionMath {
         float hx = 1.0f;
         float hy = 1.0f;
         float hz = 1.0f;
-        boolean hasHead = head != null && head.isValid();
+        boolean hasHead = head.isValid();
         if (hasHead) {
             float rawHx = (head.sizeX() * norm) / PLAYER_HEAD_W;
             float rawHy = (head.sizeY() * norm) / PLAYER_HEAD_H;
@@ -855,9 +852,9 @@ public final class MorphProportionMath {
             lz = clampScale((singleLeg.sizeZ() * norm) / PLAYER_LIMB_D, 0.25f, 1.60f);
         }
 
-        boolean hasTail = tail != null && tail.isValid();
-        boolean hasHeadApp = headAppendages != null && headAppendages.isValid();
-        boolean hasWings = wings != null && wings.isValid();
+        boolean hasTail = tail.isValid();
+        boolean hasHeadApp = headAppendages.isValid();
+        boolean hasWings = wings.isValid();
         float hcx = hasHead ? (head.minX() + head.maxX()) * 0.5f : 0.0f;
         float hcy = hasHead ? (head.minY() + head.maxY()) * 0.5f : effectiveWhole.minY();
         float hcz = hasHead ? (head.minZ() + head.maxZ()) * 0.5f : 0.0f;
@@ -918,7 +915,7 @@ public final class MorphProportionMath {
     public static final float HEAD_PAINT_COMPLETE_FOR_GROWTH = 0.52f;
 
     public static boolean needsHeadOutwardGrowth(TargetProportions props) {
-        if (props == null || !props.valid() || !props.hasHeadParts()) {
+        if (!props.valid() || !props.hasHeadParts()) {
             return false;
         }
         return Math.max(props.headX(), Math.max(props.headY(), props.headZ())) > HEAD_OUTWARD_GROWTH_THRESHOLD;
@@ -1147,7 +1144,7 @@ public final class MorphProportionMath {
             float spanZ,
             float centerX
     ) {
-        String low = partPath == null ? "" : partPath.toLowerCase(Locale.ROOT);
+        String low = partPath.toLowerCase(Locale.ROOT);
         float ax = Math.abs(spanX);
         float ay = Math.abs(spanY);
         float az = Math.abs(spanZ);
@@ -1173,7 +1170,7 @@ public final class MorphProportionMath {
     }
 
     public static String wingChainRootPath(String partPath) {
-        if (partPath == null || partPath.isBlank()) {
+        if (partPath.isBlank()) {
             return "";
         }
         String[] segments = partPath.split("/");
@@ -1209,9 +1206,6 @@ public final class MorphProportionMath {
     }
 
     public static boolean couplesWithTorsoScale(PartRegion region) {
-        if (region == null) {
-            return false;
-        }
         return switch (region) {
             case TORSO, OTHER, WINGS, TAIL -> true;
             case HEAD, HEAD_APPENDAGE, ARMS_WINGS, LEGS -> false;
@@ -1223,7 +1217,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean isLimblessSpecies(String mobPath) {
-        if (mobPath == null || mobPath.isBlank()) {
+        if (mobPath.isBlank()) {
             return false;
         }
         String p = mobPath.toLowerCase(Locale.ROOT);
@@ -1237,7 +1231,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean isFusedBodySpecies(String mobPath) {
-        if (mobPath == null || mobPath.isBlank()) {
+        if (mobPath.isBlank()) {
             return false;
         }
         String p = mobPath.toLowerCase(Locale.ROOT);
@@ -1249,7 +1243,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean hasBodyFeaturesForSpecies(String mobPath) {
-        if (mobPath == null || mobPath.isBlank()) {
+        if (mobPath.isBlank()) {
             return false;
         }
         String p = mobPath.toLowerCase(Locale.ROOT);
@@ -1266,7 +1260,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean hasHeadFeaturesForSpecies(String mobPath) {
-        if (mobPath == null || mobPath.isBlank()) {
+        if (mobPath.isBlank()) {
             return false;
         }
         String p = mobPath.toLowerCase(Locale.ROOT);
@@ -1340,7 +1334,7 @@ public final class MorphProportionMath {
     }
 
     public static String tailChainRootPath(String partPath) {
-        if (partPath == null || partPath.isBlank()) {
+        if (partPath.isBlank()) {
             return "";
         }
         int start = 0;
@@ -1363,7 +1357,7 @@ public final class MorphProportionMath {
     }
 
     public static String headAppendageChainRootPath(String partPath) {
-        if (partPath == null || partPath.isBlank()) {
+        if (partPath.isBlank()) {
             return "";
         }
         int start = 0;
@@ -1386,7 +1380,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean isNeckCollarPath(String partPath) {
-        if (partPath == null || partPath.isBlank()) {
+        if (partPath.isBlank()) {
             return false;
         }
         String low = partPath.toLowerCase(Locale.ROOT);
@@ -1413,7 +1407,16 @@ public final class MorphProportionMath {
         return 0.02f + 0.98f * smoothRange(growth, 0.0f, 1.0f);
     }
 
-    public static ClipDirection pickLocalOutwardDirection(
+    public sealed interface OutwardDirection permits OutwardDirection.Indeterminate, OutwardDirection.Resolved {
+        enum Indeterminate implements OutwardDirection {
+            INSTANCE
+        }
+
+        record Resolved(ClipDirection direction) implements OutwardDirection {
+        }
+    }
+
+    public static OutwardDirection pickLocalOutwardDirection(
             float localOutX,
             float localOutY,
             float localOutZ,
@@ -1422,22 +1425,22 @@ public final class MorphProportionMath {
             float spanZ
     ) {
         if (!Float.isFinite(localOutX) || !Float.isFinite(localOutY) || !Float.isFinite(localOutZ)) {
-            return null;
+            return OutwardDirection.Indeterminate.INSTANCE;
         }
         float scoreX = Math.abs(localOutX) * (0.35f + Math.max(0.0f, spanX));
         float scoreY = Math.abs(localOutY) * (0.35f + Math.max(0.0f, spanY));
         float scoreZ = Math.abs(localOutZ) * (0.35f + Math.max(0.0f, spanZ));
         float best = Math.max(scoreX, Math.max(scoreY, scoreZ));
         if (best <= 1e-5f) {
-            return null;
+            return OutwardDirection.Indeterminate.INSTANCE;
         }
         if (scoreX >= scoreY && scoreX >= scoreZ) {
-            return localOutX >= 0.0f ? ClipDirection.POS_X : ClipDirection.NEG_X;
+            return new OutwardDirection.Resolved(localOutX >= 0.0f ? ClipDirection.POS_X : ClipDirection.NEG_X);
         }
         if (scoreY >= scoreZ) {
-            return localOutY >= 0.0f ? ClipDirection.POS_Y : ClipDirection.NEG_Y;
+            return new OutwardDirection.Resolved(localOutY >= 0.0f ? ClipDirection.POS_Y : ClipDirection.NEG_Y);
         }
-        return localOutZ >= 0.0f ? ClipDirection.POS_Z : ClipDirection.NEG_Z;
+        return new OutwardDirection.Resolved(localOutZ >= 0.0f ? ClipDirection.POS_Z : ClipDirection.NEG_Z);
     }
 
     public static ClipDirection pickTailClipDirection(
@@ -1454,13 +1457,15 @@ public final class MorphProportionMath {
         float cx = (minX + maxX) * 0.5f;
         float cy = (minY + maxY) * 0.5f;
         float cz = (minZ + maxZ) * 0.5f;
-        ClipDirection bestDir = null;
+        ClipDirection bestDir = ClipDirection.POS_Z;
+        boolean hasBestDir = false;
         float bestScore = 0.0f;
         if (spanX > 1e-3f && Math.abs(cx) > 0.25f) {
             float scoreX = Math.min(Math.abs(cx), spanX * 0.5f);
             if (scoreX > bestScore) {
                 bestScore = scoreX;
                 bestDir = cx >= 0.0f ? ClipDirection.POS_X : ClipDirection.NEG_X;
+                hasBestDir = true;
             }
         }
         if (spanY > 1e-3f && Math.abs(cy) > 0.25f) {
@@ -1468,6 +1473,7 @@ public final class MorphProportionMath {
             if (scoreY > bestScore) {
                 bestScore = scoreY;
                 bestDir = cy >= 0.0f ? ClipDirection.POS_Y : ClipDirection.NEG_Y;
+                hasBestDir = true;
             }
         }
         if (spanZ > 1e-3f && Math.abs(cz) > 0.25f) {
@@ -1475,9 +1481,10 @@ public final class MorphProportionMath {
             if (scoreZ >= bestScore) {
                 bestScore = scoreZ;
                 bestDir = cz >= 0.0f ? ClipDirection.POS_Z : ClipDirection.NEG_Z;
+                hasBestDir = true;
             }
         }
-        if (bestDir != null && bestScore > 0.25f) {
+        if (hasBestDir && bestScore > 0.25f) {
             return bestDir;
         }
         if (spanZ >= spanY && spanZ >= spanX && spanZ > 1e-3f) {
@@ -1508,7 +1515,7 @@ public final class MorphProportionMath {
             float spanZ,
             float centerX
     ) {
-        String low = partPath == null ? "" : partPath.toLowerCase(Locale.ROOT);
+        String low = partPath.toLowerCase(Locale.ROOT);
         if (containsAny(low, "snout", "muzzle", "nose", "beak", "bill", "trunk", "tusk", "mandible")) {
             return ClipDirection.NEG_Z;
         }
@@ -1548,7 +1555,15 @@ public final class MorphProportionMath {
         return ClipDirection.NEG_Y;
     }
 
-    public static ClipDirection detectBakedHeadAppendageDirection(
+    public sealed interface BakedAppendageMatch permits BakedAppendageMatch.None, BakedAppendageMatch.Matched {
+        enum None implements BakedAppendageMatch {
+            INSTANCE
+        }
+
+        record Matched(ClipDirection direction) implements BakedAppendageMatch {}
+    }
+
+    public static BakedAppendageMatch detectBakedHeadAppendageDirection(
             float cubeMinX, float cubeMinY, float cubeMinZ,
             float cubeMaxX, float cubeMaxY, float cubeMaxZ,
             float skullMinX, float skullMinY, float skullMinZ,
@@ -1563,7 +1578,7 @@ public final class MorphProportionMath {
         float cubeD = Math.max(0.0f, cubeMaxZ - cubeMinZ);
         float cubeVol = cubeW * cubeH * cubeD;
         if (cubeVol <= 1e-4f || cubeVol >= skullVol * 0.55f) {
-            return null;
+            return BakedAppendageMatch.None.INSTANCE;
         }
         float upProtrusion = skullMinY - cubeMinY;
         float fwdProtrusion = skullMinZ - cubeMinZ;
@@ -1572,20 +1587,20 @@ public final class MorphProportionMath {
         float cubeMidY = (cubeMinY + cubeMaxY) * 0.5f;
         float skullMidY = (skullMinY + skullMaxY) * 0.5f;
         if (upProtrusion > skullH * 0.12f && cubeMidY < skullMidY) {
-            return ClipDirection.NEG_Y;
+            return new BakedAppendageMatch.Matched(ClipDirection.NEG_Y);
         }
         float cubeMidZ = (cubeMinZ + cubeMaxZ) * 0.5f;
         float skullMidZ = (skullMinZ + skullMaxZ) * 0.5f;
         if (fwdProtrusion > skullD * 0.12f && cubeMidZ < skullMidZ) {
-            return ClipDirection.NEG_Z;
+            return new BakedAppendageMatch.Matched(ClipDirection.NEG_Z);
         }
         if (leftProtrusion > skullW * 0.18f && leftProtrusion >= rightProtrusion) {
-            return ClipDirection.NEG_X;
+            return new BakedAppendageMatch.Matched(ClipDirection.NEG_X);
         }
         if (rightProtrusion > skullW * 0.18f) {
-            return ClipDirection.POS_X;
+            return new BakedAppendageMatch.Matched(ClipDirection.POS_X);
         }
-        return null;
+        return BakedAppendageMatch.None.INSTANCE;
     }
 
     private static float clampScale(float v, float min, float max) {
