@@ -859,12 +859,14 @@ public final class ClientMorphState {
             case IDLE -> 0.0f;
         };
         int estTicks = estimateStageTicks(st.stage, topology.isLimbless(), BioSpliceConfig.get());
-        boolean srcWings = srcProps != null && srcProps.valid() && srcProps.hasWingParts();
-        boolean dstWings = (dstProps != null && dstProps.valid() && dstProps.hasWingParts()) || WINGED_MOBS.contains(dstPath);
-        boolean srcTail = srcProps != null && srcProps.valid() && srcProps.hasTailParts();
-        boolean dstTail = dstProps != null && dstProps.valid() && dstProps.hasTailParts();
-        boolean srcHeadApp = srcProps != null && srcProps.valid() && srcProps.hasHeadAppendages();
-        boolean dstHeadApp = dstProps != null && dstProps.valid() && dstProps.hasHeadAppendages();
+        StageCommentary.SubjectProportions sourceProps = (st.sourceMobId.isEmpty() || "human".equals(mobPathFor(st.sourceMobId)))
+                ? StageCommentary.SubjectProportions.HUMAN
+                : StageCommentary.SubjectProportions.fromMeasured(srcProps);
+        StageCommentary.SubjectProportions targetProps = (st.mobId.isEmpty() || "human".equals(dstPath))
+                ? StageCommentary.SubjectProportions.HUMAN
+                : StageCommentary.SubjectProportions.fromMeasured(dstProps);
+        StageCommentary.FeatureProfile sourceFeatures = StageCommentary.FeatureProfile.from(sourceProps, false);
+        StageCommentary.FeatureProfile targetFeatures = StageCommentary.FeatureProfile.from(targetProps, WINGED_MOBS.contains(dstPath));
 
         StageCommentary.TransitionSnapshot snap = new StageCommentary.TransitionSnapshot(
                 st.stage,
@@ -874,14 +876,10 @@ public final class ClientMorphState {
                 subject,
                 scaleRatio,
                 topology,
-                srcProps,
-                dstProps,
-                srcWings,
-                dstWings,
-                srcTail,
-                dstTail,
-                srcHeadApp,
-                dstHeadApp
+                sourceProps,
+                targetProps,
+                sourceFeatures,
+                targetFeatures
         );
         return new CommentaryObservation(sessionKey, snap);
     }
@@ -923,9 +921,8 @@ public final class ClientMorphState {
             stageProg = mob.stabilizeProgress();
         }
         int estTicks = estimateStageTicks(inferredStage, topology.isLimbless(), BioSpliceConfig.get());
-        boolean dstWings = (dstProps != null && dstProps.valid() && dstProps.hasWingParts()) || WINGED_MOBS.contains(dstPath);
-        boolean dstTail = dstProps != null && dstProps.valid() && dstProps.hasTailParts();
-        boolean dstHeadApp = dstProps != null && dstProps.valid() && dstProps.hasHeadAppendages();
+        StageCommentary.SubjectProportions targetProps = StageCommentary.SubjectProportions.fromMeasured(dstProps);
+        StageCommentary.FeatureProfile targetFeatures = StageCommentary.FeatureProfile.from(targetProps, WINGED_MOBS.contains(dstPath));
 
         StageCommentary.TransitionSnapshot snap = new StageCommentary.TransitionSnapshot(
                 inferredStage,
@@ -935,14 +932,10 @@ public final class ClientMorphState {
                 subject,
                 1.0f,
                 topology,
-                null,
-                dstProps,
-                false,
-                dstWings,
-                false,
-                dstTail,
-                false,
-                dstHeadApp
+                StageCommentary.SubjectProportions.UNMEASURED,
+                targetProps,
+                StageCommentary.FeatureProfile.NONE,
+                targetFeatures
         );
         return new CommentaryObservation("mob:" + mob.podPos().asLong() + ":" + mob.targetMobId(), snap);
     }

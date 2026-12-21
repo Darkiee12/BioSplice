@@ -48,11 +48,13 @@ class PodExperienceUpgradesTest {
     @Test
     void stageCommentaryCoversShrinkingArmsGrowingWingsAndTail() {
         MorphProportionMath.TargetProportions smallArms = props(true, 1.0f, 1.0f, 0.55f, 1.0f, true, true, true, true, true, false, true, false, false);
+        StageCommentary.SubjectProportions targetProps = StageCommentary.SubjectProportions.fromMeasured(smallArms);
+        StageCommentary.FeatureProfile targetFeatures = StageCommentary.FeatureProfile.from(targetProps, false);
         StageCommentary.TransitionSnapshot armsSnap = new StageCommentary.TransitionSnapshot(
                 TransformStage.LIMBS, MorphPhase.PARTIAL_MORPH, 0.25f, 140,
                 "Alex", 0.7f, MorphTopology.STANDARD_BIPED,
-                null, smallArms,
-                false, true, false, true, false, false
+                StageCommentary.SubjectProportions.HUMAN, targetProps,
+                StageCommentary.FeatureProfile.NONE, targetFeatures
         );
         StageCommentary.Line armsLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(armsSnap));
         assertEquals("[Pod]: Shrinking the arms of Alex", armsLine.text());
@@ -60,8 +62,8 @@ class PodExperienceUpgradesTest {
         StageCommentary.TransitionSnapshot wingsSnap = new StageCommentary.TransitionSnapshot(
                 TransformStage.BODY_FEATURES, MorphPhase.PARTIAL_MORPH, 0.20f, 100,
                 "Alex", 0.7f, MorphTopology.STANDARD_BIPED,
-                null, smallArms,
-                false, true, false, true, false, false
+                StageCommentary.SubjectProportions.HUMAN, targetProps,
+                StageCommentary.FeatureProfile.NONE, targetFeatures
         );
         StageCommentary.Line wingsLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(wingsSnap));
         assertEquals("[Pod]: Growing wings on Alex", wingsLine.text());
@@ -69,8 +71,8 @@ class PodExperienceUpgradesTest {
         StageCommentary.TransitionSnapshot tailSnap = new StageCommentary.TransitionSnapshot(
                 TransformStage.BODY_FEATURES, MorphPhase.PARTIAL_MORPH, 0.75f, 100,
                 "Alex", 0.7f, MorphTopology.STANDARD_BIPED,
-                null, smallArms,
-                false, true, false, true, false, false
+                StageCommentary.SubjectProportions.HUMAN, targetProps,
+                StageCommentary.FeatureProfile.NONE, targetFeatures
         );
         StageCommentary.Line tailLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(tailSnap));
         assertEquals("[Pod]: Growing tail on Alex", tailLine.text());
@@ -82,8 +84,8 @@ class PodExperienceUpgradesTest {
         StageCommentary.TransitionSnapshot limbsSecondHalf = new StageCommentary.TransitionSnapshot(
                 TransformStage.LIMBS, MorphPhase.PARTIAL_MORPH, 0.70f, 210,
                 "Steve", 0.8f, slimeTopology,
-                null, null,
-                false, false, false, false, false, false
+                StageCommentary.SubjectProportions.HUMAN, StageCommentary.SubjectProportions.UNMEASURED,
+                StageCommentary.FeatureProfile.NONE, StageCommentary.FeatureProfile.NONE
         );
         StageCommentary.Line legsLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(limbsSecondHalf));
         assertEquals("[Pod]: Deforming the legs of Steve", legsLine.text());
@@ -91,8 +93,8 @@ class PodExperienceUpgradesTest {
         StageCommentary.TransitionSnapshot headEarly = new StageCommentary.TransitionSnapshot(
                 TransformStage.HEAD, MorphPhase.PARTIAL_MORPH, 0.20f, 120,
                 "Steve", 0.8f, slimeTopology,
-                null, null,
-                false, false, false, false, false, false
+                StageCommentary.SubjectProportions.HUMAN, StageCommentary.SubjectProportions.UNMEASURED,
+                StageCommentary.FeatureProfile.NONE, StageCommentary.FeatureProfile.NONE
         );
         StageCommentary.Line deformHead = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(headEarly));
         assertEquals("[Pod]: Deforming the head of Steve", deformHead.text());
@@ -100,8 +102,8 @@ class PodExperienceUpgradesTest {
         StageCommentary.TransitionSnapshot headLate = new StageCommentary.TransitionSnapshot(
                 TransformStage.HEAD, MorphPhase.PARTIAL_MORPH, 0.70f, 120,
                 "Steve", 0.8f, slimeTopology,
-                null, null,
-                false, false, false, false, false, false
+                StageCommentary.SubjectProportions.HUMAN, StageCommentary.SubjectProportions.UNMEASURED,
+                StageCommentary.FeatureProfile.NONE, StageCommentary.FeatureProfile.NONE
         );
         StageCommentary.Line fuseHead = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(headLate));
         assertEquals("[Pod]: Fusing the cranium of Steve", fuseHead.text());
@@ -113,18 +115,20 @@ class PodExperienceUpgradesTest {
         StageCommentary.TransitionSnapshot fastLimbs = new StageCommentary.TransitionSnapshot(
                 TransformStage.LIMBS, MorphPhase.PARTIAL_MORPH, 0.80f, 45,
                 "Steve", 1.0f, slimeTopology,
-                null, null,
-                false, false, false, false, false, false
+                StageCommentary.SubjectProportions.HUMAN, StageCommentary.SubjectProportions.UNMEASURED,
+                StageCommentary.FeatureProfile.NONE, StageCommentary.FeatureProfile.NONE
         );
         StageCommentary.Line singleLimb = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(fastLimbs));
         assertEquals("[Pod]: Deforming the limbs of Steve", singleLimb.text());
 
         MorphProportionMath.TargetProportions invalidProps = props(false, 0.2f, 0.2f, 0.2f, 0.2f, true, true, true, true, false, false, false, false, false);
+        StageCommentary.SubjectProportions invalidWrapped = StageCommentary.SubjectProportions.fromMeasured(invalidProps);
+        assertEquals(StageCommentary.SubjectProportions.UNMEASURED, invalidWrapped);
         StageCommentary.TransitionSnapshot fallbackSnap = new StageCommentary.TransitionSnapshot(
                 TransformStage.LIMBS, MorphPhase.PARTIAL_MORPH, 0.20f, 140,
                 "Pikachu", 1.0f, MorphTopology.STANDARD_BIPED,
-                null, invalidProps,
-                false, false, false, false, false, false
+                StageCommentary.SubjectProportions.HUMAN, invalidWrapped,
+                StageCommentary.FeatureProfile.NONE, StageCommentary.FeatureProfile.NONE
         );
         StageCommentary.Line fallbackLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(fallbackSnap));
         assertEquals("[Pod]: Restructuring the arms of Pikachu", fallbackLine.text());

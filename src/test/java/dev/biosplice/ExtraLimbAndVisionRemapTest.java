@@ -1,10 +1,13 @@
 package dev.biosplice;
 
+import dev.biosplice.morph.ArmPoseArchetype;
 import dev.biosplice.morph.ExtraLimbGrowthPlan;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.MorphTopology;
 import dev.biosplice.morph.RestraintAnchorMapper;
 import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.StageCommentary;
 import dev.biosplice.morph.TorsoEnvelopePlan;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.morph.VisionRemapSequence;
@@ -240,5 +243,73 @@ class ExtraLimbAndVisionRemapTest {
         assertEquals(1.335f, layout.rightUpper().y(), 0.01f);
         assertTrue(layout.rightUpper().x() < -0.60f);
         assertTrue(layout.leftUpper().x() > 0.60f);
+    }
+
+    @Test
+    void stageCommentaryBodyFeaturesUsesNonNullSubjectProportionsAndFeatureProfiles() {
+        var humanToGeneric = new StageCommentary.TransitionSnapshot(
+                TransformStage.BODY_FEATURES,
+                MorphPhase.PARTIAL_MORPH,
+                0.5f,
+                100,
+                "DarkNotPhoton",
+                1.0f,
+                MorphTopology.STANDARD_BIPED,
+                StageCommentary.SubjectProportions.HUMAN,
+                StageCommentary.SubjectProportions.UNMEASURED,
+                StageCommentary.FeatureProfile.NONE,
+                StageCommentary.FeatureProfile.NONE
+        );
+        var genericLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(humanToGeneric));
+        assertEquals("BODY_FEATURES:GENERIC", genericLine.key());
+
+        var spiderRaw = new MorphProportionMath.TargetProportions(
+                true,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 1.0f,
+                1.5f, 1.0f,
+                0.0f, 0.5f, 0.0f,
+                true, true, false, true, false, false, false, true,
+                0.0f, 0.75f, 0.0f,
+                true, true, 1.0f,
+                ArmPoseArchetype.HANGING_VERTICAL,
+                8
+        );
+        var spiderProps = StageCommentary.SubjectProportions.fromMeasured(spiderRaw);
+        var spiderFeatures = StageCommentary.FeatureProfile.from(spiderProps, false);
+
+        var humanToSpider = new StageCommentary.TransitionSnapshot(
+                TransformStage.BODY_FEATURES,
+                MorphPhase.PARTIAL_MORPH,
+                0.5f,
+                100,
+                "DarkNotPhoton",
+                1.0f,
+                MorphTopology.STANDARD_BIPED,
+                StageCommentary.SubjectProportions.HUMAN,
+                spiderProps,
+                StageCommentary.FeatureProfile.NONE,
+                spiderFeatures
+        );
+        var growLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(humanToSpider));
+        assertEquals("BODY_FEATURES:GROW_EXTRA_LIMBS", growLine.key());
+
+        var spiderToHuman = new StageCommentary.TransitionSnapshot(
+                TransformStage.BODY_FEATURES,
+                MorphPhase.PARTIAL_MORPH,
+                0.5f,
+                100,
+                "DarkNotPhoton",
+                1.0f,
+                MorphTopology.STANDARD_BIPED,
+                spiderProps,
+                StageCommentary.SubjectProportions.HUMAN,
+                spiderFeatures,
+                StageCommentary.FeatureProfile.NONE
+        );
+        var retractLine = assertInstanceOf(StageCommentary.Line.class, StageCommentary.resolve(spiderToHuman));
+        assertEquals("BODY_FEATURES:RETRACT_EXTRA_LIMBS", retractLine.key());
     }
 }

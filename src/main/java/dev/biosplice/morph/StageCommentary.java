@@ -1,5 +1,7 @@
 package dev.biosplice.morph;
 
+import java.util.Objects;
+
 public sealed interface StageCommentary permits StageCommentary.None, StageCommentary.Line {
     None NONE = new None();
 
@@ -23,6 +25,78 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
         }
     }
 
+    sealed interface SubjectProportions permits
+            SubjectProportions.HumanBaseline,
+            SubjectProportions.Unmeasured,
+            SubjectProportions.Measured {
+        HumanBaseline HUMAN = new HumanBaseline();
+        Unmeasured UNMEASURED = new Unmeasured();
+
+        record HumanBaseline() implements SubjectProportions {}
+
+        record Unmeasured() implements SubjectProportions {}
+
+        record Measured(MorphProportionMath.TargetProportions props) implements SubjectProportions {
+            public Measured {
+                if (props == null || !props.valid()) {
+                    throw new IllegalArgumentException("Measured SubjectProportions requires valid TargetProportions");
+                }
+            }
+        }
+
+        static SubjectProportions fromMeasured(MorphProportionMath.TargetProportions props) {
+            return (props != null && props.valid()) ? new Measured(props) : UNMEASURED;
+        }
+    }
+
+    record FeatureProfile(
+            boolean hasWings,
+            boolean hasTail,
+            boolean hasHeadAppendages,
+            boolean hasExtraLimbs
+    ) {
+        public static final FeatureProfile NONE = new FeatureProfile(false, false, false, false);
+
+        public static FeatureProfile from(SubjectProportions proportions, boolean forceWings) {
+            Objects.requireNonNull(proportions, "proportions must not be null");
+            return switch (proportions) {
+                case SubjectProportions.HumanBaseline _, SubjectProportions.Unmeasured _ ->
+                        forceWings ? new FeatureProfile(true, false, false, false) : NONE;
+                case SubjectProportions.Measured(var p) -> new FeatureProfile(
+                        p.hasWingParts() || forceWings,
+                        p.hasTailParts(),
+                        p.hasHeadAppendages(),
+                        p.hasExtraLimbs()
+                );
+            };
+        }
+    }
+
+    enum BodyPartMetric {
+        ARMS,
+        LEGS,
+        TORSO,
+        HEAD;
+
+        boolean presentIn(MorphProportionMath.TargetProportions p) {
+            return switch (this) {
+                case ARMS -> p.hasArmOrWingParts();
+                case LEGS -> p.hasLegParts();
+                case TORSO -> p.hasTorsoParts();
+                case HEAD -> p.hasHeadParts();
+            };
+        }
+
+        float magnitudeOf(MorphProportionMath.TargetProportions p) {
+            return switch (this) {
+                case ARMS -> geomMean(p.armX(), p.armY(), p.armZ());
+                case LEGS -> geomMean(p.legX(), p.legY(), p.legZ());
+                case TORSO -> geomMean(p.torsoX(), p.torsoY(), p.torsoZ());
+                case HEAD -> geomMean(p.headX(), p.headY(), p.headZ());
+            };
+        }
+    }
+
     record TransitionSnapshot(
             TransformStage stage,
             MorphPhase phase,
@@ -31,14 +105,10 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
             String subjectName,
             float targetScaleRatio,
             MorphTopology targetTopology,
-            MorphProportionMath.TargetProportions sourceProps,
-            MorphProportionMath.TargetProportions targetProps,
-            boolean sourceHasWings,
-            boolean targetHasWings,
-            boolean sourceHasTail,
-            boolean targetHasTail,
-            boolean sourceHasHeadAppendages,
-            boolean targetHasHeadAppendages
+            SubjectProportions sourceProps,
+            SubjectProportions targetProps,
+            FeatureProfile sourceFeatures,
+            FeatureProfile targetFeatures
     ) {
         public TransitionSnapshot {
             stage = stage != null ? stage : TransformStage.IDLE;
@@ -48,6 +118,10 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
             subjectName = (subjectName == null || subjectName.isBlank()) ? "Subject" : subjectName.trim();
             targetScaleRatio = Float.isFinite(targetScaleRatio) && targetScaleRatio > 0.0f ? targetScaleRatio : 1.0f;
             targetTopology = targetTopology != null ? targetTopology : MorphTopology.STANDARD_BIPED;
+            Objects.requireNonNull(sourceProps, "sourceProps must not be null");
+            Objects.requireNonNull(targetProps, "targetProps must not be null");
+            Objects.requireNonNull(sourceFeatures, "sourceFeatures must not be null");
+            Objects.requireNonNull(targetFeatures, "targetFeatures must not be null");
         }
     }
 
@@ -100,7 +174,7 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
                 case LIMBLESS, LEGS_ONLY -> line("LIMBS:ABSORB_ARMS", "Absorbing the arms of " + subject);
                 case QUADRUPED_LIMBS -> line("LIMBS:FORELIMBS", "Reshaping the forelimbs of " + subject);
                 case BIPED_LIMBS, ARMS_ONLY -> {
-                    float ratio = armScaleRatio(s.sourceProps(), s.targetProps());
+                    float ratio = partScaleRatio(s.sourceProps(), s.targetProps(), BodyPartMetric.ARMS);
                     if (ratio < SHRINK_THRESHOLD) {
                         yield line("LIMBS:SHRINK_ARMS", "Shrinking the arms of " + subject);
                     }
@@ -115,7 +189,7 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
             case LIMBLESS, ARMS_ONLY -> line("LIMBS:DEFORM_LEGS", "Deforming the legs of " + subject);
             case QUADRUPED_LIMBS -> line("LIMBS:HINDLIMBS", "Reshaping the hindlimbs of " + subject);
             case BIPED_LIMBS, LEGS_ONLY -> {
-                float ratio = legScaleRatio(s.sourceProps(), s.targetProps());
+                float ratio = partScaleRatio(s.sourceProps(), s.targetProps(), BodyPartMetric.LEGS);
                 if (ratio < SHRINK_THRESHOLD) {
                     yield line("LIMBS:SHRINK_LEGS", "Shrinking the legs of " + subject);
                 }
@@ -134,7 +208,7 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
         if (topology.isHorizontal()) {
             return line("TORSO:SPINE", "Realigning the spine of " + subject);
         }
-        float ratio = torsoScaleRatio(s.sourceProps(), s.targetProps());
+        float ratio = partScaleRatio(s.sourceProps(), s.targetProps(), BodyPartMetric.TORSO);
         if (ratio < SHRINK_THRESHOLD) {
             return line("TORSO:COMPRESS", "Compressing the torso of " + subject);
         }
@@ -150,25 +224,25 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
             boolean allowSplit,
             boolean secondHalf
     ) {
-        boolean wingsChange = s.sourceHasWings() != s.targetHasWings() || s.targetHasWings();
-        boolean tailChange = s.sourceHasTail() != s.targetHasTail() || s.targetHasTail();
+        FeatureProfile src = s.sourceFeatures();
+        FeatureProfile dst = s.targetFeatures();
+        boolean wingsChange = src.hasWings() != dst.hasWings() || dst.hasWings();
+        boolean tailChange = src.hasTail() != dst.hasTail() || dst.hasTail();
 
         if (wingsChange && tailChange) {
             if (!secondHalf || !allowSplit) {
-                return wingCue(s.sourceHasWings(), s.targetHasWings(), subject);
+                return wingCue(src.hasWings(), dst.hasWings(), subject);
             }
-            return tailCue(s.sourceHasTail(), s.targetHasTail(), subject);
+            return tailCue(src.hasTail(), dst.hasTail(), subject);
         }
         if (wingsChange) {
-            return wingCue(s.sourceHasWings(), s.targetHasWings(), subject);
+            return wingCue(src.hasWings(), dst.hasWings(), subject);
         }
         if (tailChange) {
-            return tailCue(s.sourceHasTail(), s.targetHasTail(), subject);
+            return tailCue(src.hasTail(), dst.hasTail(), subject);
         }
-        boolean srcExtraLimbs = s.sourceProps().hasExtraLimbs();
-        boolean dstExtraLimbs = s.targetProps().hasExtraLimbs();
-        if (srcExtraLimbs || dstExtraLimbs) {
-            return extraLimbsCue(srcExtraLimbs, dstExtraLimbs, subject);
+        if (src.hasExtraLimbs() || dst.hasExtraLimbs()) {
+            return extraLimbsCue(src.hasExtraLimbs(), dst.hasExtraLimbs(), subject);
         }
         return line("BODY_FEATURES:GENERIC", "Forming body features on " + subject);
     }
@@ -214,7 +288,7 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
                     ? line("HEAD:FUSE_CRANIUM", "Fusing the cranium of " + subject)
                     : line("HEAD:DEFORM", "Deforming the head of " + subject);
         }
-        float ratio = headScaleRatio(s.sourceProps(), s.targetProps());
+        float ratio = partScaleRatio(s.sourceProps(), s.targetProps(), BodyPartMetric.HEAD);
         if (ratio < SHRINK_THRESHOLD) {
             return line("HEAD:SHRINK", "Shrinking the head of " + subject);
         }
@@ -225,10 +299,12 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
     }
 
     private static StageCommentary resolveHeadFeatures(TransitionSnapshot s, String subject) {
-        if (!s.sourceHasHeadAppendages() && s.targetHasHeadAppendages()) {
+        boolean src = s.sourceFeatures().hasHeadAppendages();
+        boolean dst = s.targetFeatures().hasHeadAppendages();
+        if (!src && dst) {
             return line("HEAD_FEATURES:GROW", "Growing head features on " + subject);
         }
-        if (s.sourceHasHeadAppendages() && !s.targetHasHeadAppendages()) {
+        if (src && !dst) {
             return line("HEAD_FEATURES:RETRACT", "Retracting head features of " + subject);
         }
         return line("HEAD_FEATURES:SHAPE", "Shaping facial features of " + subject);
@@ -238,60 +314,25 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
         return new Line(key, CHAT_PREFIX + message);
     }
 
-    private static float armScaleRatio(
-            MorphProportionMath.TargetProportions src,
-            MorphProportionMath.TargetProportions dst
+    private static float partScaleRatio(
+            SubjectProportions src,
+            SubjectProportions dst,
+            BodyPartMetric metric
     ) {
-        if (dst == null || !dst.valid() || !dst.hasArmOrWingParts()) {
-            return 1.0f;
-        }
-        float dstMag = geomMean(dst.armX(), dst.armY(), dst.armZ());
-        float srcMag = (src != null && src.valid() && src.hasArmOrWingParts())
-                ? geomMean(src.armX(), src.armY(), src.armZ())
-                : 1.0f;
-        return safeRatio(dstMag, srcMag);
-    }
-
-    private static float legScaleRatio(
-            MorphProportionMath.TargetProportions src,
-            MorphProportionMath.TargetProportions dst
-    ) {
-        if (dst == null || !dst.valid() || !dst.hasLegParts()) {
-            return 1.0f;
-        }
-        float dstMag = geomMean(dst.legX(), dst.legY(), dst.legZ());
-        float srcMag = (src != null && src.valid() && src.hasLegParts())
-                ? geomMean(src.legX(), src.legY(), src.legZ())
-                : 1.0f;
-        return safeRatio(dstMag, srcMag);
-    }
-
-    private static float torsoScaleRatio(
-            MorphProportionMath.TargetProportions src,
-            MorphProportionMath.TargetProportions dst
-    ) {
-        if (dst == null || !dst.valid() || !dst.hasTorsoParts()) {
-            return 1.0f;
-        }
-        float dstMag = geomMean(dst.torsoX(), dst.torsoY(), dst.torsoZ());
-        float srcMag = (src != null && src.valid() && src.hasTorsoParts())
-                ? geomMean(src.torsoX(), src.torsoY(), src.torsoZ())
-                : 1.0f;
-        return safeRatio(dstMag, srcMag);
-    }
-
-    private static float headScaleRatio(
-            MorphProportionMath.TargetProportions src,
-            MorphProportionMath.TargetProportions dst
-    ) {
-        if (dst == null || !dst.valid() || !dst.hasHeadParts()) {
-            return 1.0f;
-        }
-        float dstMag = geomMean(dst.headX(), dst.headY(), dst.headZ());
-        float srcMag = (src != null && src.valid() && src.hasHeadParts())
-                ? geomMean(src.headX(), src.headY(), src.headZ())
-                : 1.0f;
-        return safeRatio(dstMag, srcMag);
+        return switch (dst) {
+            case SubjectProportions.HumanBaseline _, SubjectProportions.Unmeasured _ -> 1.0f;
+            case SubjectProportions.Measured(var d) -> {
+                if (!metric.presentIn(d)) {
+                    yield 1.0f;
+                }
+                float dstMag = metric.magnitudeOf(d);
+                float srcMag = switch (src) {
+                    case SubjectProportions.HumanBaseline _, SubjectProportions.Unmeasured _ -> 1.0f;
+                    case SubjectProportions.Measured(var s) -> metric.presentIn(s) ? metric.magnitudeOf(s) : 1.0f;
+                };
+                yield safeRatio(dstMag, srcMag);
+            }
+        };
     }
 
     private static float geomMean(float x, float y, float z) {
