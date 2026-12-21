@@ -72,7 +72,7 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
             case EAST -> 90.0f;
             default -> 0.0f;
         };
-        poseStack.mulPose(new Matrix4f().rotate(Axis.YP.rotationDegrees(yaw)));
+        ClientRenderMath.rotateYDeg(poseStack, yaw);
         poseStack.translate(0.0, 0.34, 0.506);
         poseStack.scale(0.0085f, -0.0085f, 0.0085f);
 
@@ -94,16 +94,16 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
             drawBar(poseStack, collector, -42, 67, 42, 72, state.primaryPercent, lightCol, fullBright);
         } else if ("POD".equals(state.mode)) {
             drawCentered(poseStack, collector, "BioSplice Pod", 0, 1, 0xFF67E8F9, fullBright);
-            drawRect(poseStack, collector, -44, 12, -6, 30, 0.25f, 0xCC0E2A3A, fullBright);
-            drawRect(poseStack, collector, 6, 12, 44, 30, 0.25f, 0xCC13322A, fullBright);
-            drawCentered(poseStack, collector, trim(state.leftLabel, 8), -25, 17, 0xFFFDE047, fullBright);
-            drawCentered(poseStack, collector, "->", 0, 17, 0xFF22D3EE, fullBright);
-            drawCentered(poseStack, collector, trim(state.rightLabel, 8), 25, 17, 0xFF4ADE80, fullBright);
+            drawRect(poseStack, collector, -44, 11, -6, 25, 0.25f, 0xCC0E2A3A, fullBright);
+            drawRect(poseStack, collector, 6, 11, 44, 25, 0.25f, 0xCC13322A, fullBright);
+            drawCentered(poseStack, collector, trim(state.leftLabel, 8), -25, 14, 0xFFFDE047, fullBright);
+            drawCentered(poseStack, collector, "->", 0, 14, 0xFF22D3EE, fullBright);
+            drawCentered(poseStack, collector, trim(state.rightLabel, 8), 25, 14, 0xFF4ADE80, fullBright);
 
-            drawCentered(poseStack, collector, trim(state.statusLine, 18), 0, 34, 0xFFFFFFFF, fullBright);
-            drawCentered(poseStack, collector, state.primaryPercent + "% | Purity " + state.secondaryPercent + "%", 0, 45, 0xFF22D3EE, fullBright);
-            drawBar(poseStack, collector, -42, 56, 42, 63, state.primaryPercent, 0xFF22D3EE, fullBright);
-            drawBar(poseStack, collector, -42, 67, 42, 72, state.fluidPercent, 0xFF06B6D4, fullBright);
+            drawCentered(poseStack, collector, trim(state.statusLine, 18), 0, 27, 0xFFFFFFFF, fullBright);
+            drawBiometricEcgAndHelix(poseStack, collector, state.rightLabel, state.primaryPercent / 100.0f, fullBright);
+            drawBar(poseStack, collector, -42, 60, 42, 65, state.primaryPercent, 0xFF22D3EE, fullBright);
+            drawBar(poseStack, collector, -42, 68, 42, 72, state.fluidPercent, 0xFF06B6D4, fullBright);
         } else if ("ANALYZER".equals(state.mode)) {
             drawCentered(poseStack, collector, "DNA Extract", 0, 1, 0xFF67E8F9, fullBright);
             drawCentered(poseStack, collector, trim(state.leftLabel, 13), 0, 14, 0xFFFFFFFF, fullBright);
@@ -176,6 +176,36 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
         ps.translate(0.0f, 0.0f, 1.0f);
         collector.submitText(ps, x, y, seq, false, Font.DisplayMode.NORMAL, light, color, 0, 0);
         ps.popPose();
+    }
+
+    private void drawBiometricEcgAndHelix(PoseStack ps, SubmitNodeCollector collector, String targetLabel, float morphProgress, int light) {
+        dev.biosplice.morph.PodTransformationFxPlan.EcgArchetype ecg =
+                dev.biosplice.morph.PodTransformationFxPlan.classifyEcg(targetLabel);
+        float timeSec = (System.currentTimeMillis() % 60000L) / 1000.0f;
+        int bpm = Math.round(dev.biosplice.morph.PodTransformationFxPlan.blendedBpm(ecg, morphProgress));
+        drawRect(ps, collector, -42, 37, 16, 57, 0.25f, 0xCC04101B, light);
+        drawRect(ps, collector, 20, 37, 42, 57, 0.25f, 0xCC04101B, light);
+
+        int traceCol = ecg.traceArgb();
+        int samples = 24;
+        for (int i = 0; i < samples; i++) {
+            float sx = -40.0f + (i * 54.0f / (samples - 1));
+            float t = timeSec - ((samples - 1 - i) * 0.055f);
+            float v = dev.biosplice.morph.PodTransformationFxPlan.sampleEcgVoltage(ecg, morphProgress, t);
+            float sy = 50.0f - v * 9.5f;
+            drawRect(ps, collector, sx, sy, sx + 1.8f, sy + 1.6f, 0.55f, traceCol, light);
+        }
+        drawLeft(ps, collector, bpm + " BPM", -40, 38, traceCol, light);
+
+        for (int i = 0; i < 8; i++) {
+            float y = 39.0f + i * 2.1f;
+            float angle = timeSec * 2.8f + i * 0.72f;
+            float dx = (float) Math.sin(angle) * 7.5f;
+            float cx = 31.0f;
+            drawRect(ps, collector, cx - Math.abs(dx), y + 0.5f, cx + Math.abs(dx), y + 1.1f, 0.45f, 0x6638BDF8, light);
+            drawRect(ps, collector, cx + dx - 1.2f, y, cx + dx + 1.2f, y + 1.6f, 0.65f, 0xFF22D3EE, light);
+            drawRect(ps, collector, cx - dx - 1.2f, y, cx - dx + 1.2f, y + 1.6f, 0.65f, 0xFF4ADE80, light);
+        }
     }
 
     private static String trim(String s, int max) {

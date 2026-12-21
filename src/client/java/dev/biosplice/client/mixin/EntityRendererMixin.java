@@ -27,7 +27,7 @@ public abstract class EntityRendererMixin {
             method = "createRenderState(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;",
             at = @At("HEAD"),
             argsOnly = true,
-            index = 2
+            ordinal = 0
     )
     private float biosplice$restoreShapePartialTicks(float partialTicks, Entity entity) {
         if (entity instanceof LivingEntity living) {

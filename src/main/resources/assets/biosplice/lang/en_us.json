@@ -9,6 +9,7 @@
   "item.biosplice.spliced_dna_vial": "Spliced DNA Vial",
   "item.biosplice.blood_sample": "Blood Sample Syringe",
   "item.biosplice.bio_swab": "Bio-Swab",
+  "item.biosplice.creative_bio_swab": "Creative Bio-Swab",
   "item.biosplice.blood_syringe": "Blood Syringe",
   "item.biosplice.parrot_feather": "Parrot Feather",
   "item.biosplice.dolphin_scale": "Dolphin Scale",
@@ -100,5 +101,12 @@
   "item.biosplice.sample_extractor": "Sample Extractor",
   "item.biosplice.sterile_tissue": "Sterile Tissue Culture",
   "item.biosplice.saline_flask": "Lab-Grade Saline Flask",
-  "item.biosplice.bio_hammer": "Assembly Hammer"
+  "item.biosplice.bio_hammer": "Assembly Hammer",
+  "block.biosplice.drone_station_core": "Drone Station Core",
+  "item.biosplice.drone_station_core": "Drone Station Core",
+  "block.biosplice.drone_supply_bay": "Drone Supply Bay",
+  "item.biosplice.drone_supply_bay": "Drone Supply Bay",
+  "item.biosplice.lab_assist_drone_spawn_egg": "Lab Assist Drone Spawn Egg",
+  "entity.biosplice.lab_assist_drone": "Lab Assist Drone",
+  "effect.biosplice.stasis_paralyze": "Stasis Paralysis"
 }

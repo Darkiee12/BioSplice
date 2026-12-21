@@ -845,6 +845,36 @@ public final class MorphInteractionManager {
         }
     }
 
+    public static List<ItemStack> extractEquippedGearForDrone(ServerPlayer player) {
+        UUID id = player.getUUID();
+        List<ItemStack> extracted = new ArrayList<>();
+        SimpleContainer bag = SADDLEBAGS.remove(id);
+        if (bag != null) {
+            for (int i = 0; i < bag.getContainerSize(); i++) {
+                ItemStack s = bag.getItem(i);
+                if (!s.isEmpty()) {
+                    extracted.add(s.copy());
+                    bag.setItem(i, ItemStack.EMPTY);
+                }
+            }
+        }
+        ItemStack saddle = EQUIPPED_SADDLES.remove(id);
+        if (saddle != null && !saddle.isEmpty()) {
+            extracted.add(saddle.copy());
+        }
+        ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
+        if (armor != null && !armor.isEmpty()) {
+            extracted.add(armor.copy());
+        }
+        for (Entity passenger : List.copyOf(player.getPassengers())) {
+            passenger.stopRiding();
+        }
+        if (player.getVehicle() instanceof ServerPlayer) {
+            player.stopRiding();
+        }
+        return extracted;
+    }
+
     private static void onServerStopping(MinecraftServer server) {
         for (Map.Entry<UUID, SimpleContainer> entry : new ArrayList<>(SADDLEBAGS.entrySet())) {
             ServerPlayer owner = server.getPlayerList().getPlayer(entry.getKey());

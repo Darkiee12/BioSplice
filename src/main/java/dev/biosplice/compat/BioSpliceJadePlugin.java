@@ -3,6 +3,7 @@ package dev.biosplice.compat;
 import dev.biosplice.block.BioFluidPumpBlockEntity;
 import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
+import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
 import dev.biosplice.block.PerfusionReservoirBlockEntity;
 import dev.biosplice.block.PerfusionTubingBlock;
@@ -11,10 +12,14 @@ import dev.biosplice.block.SampleExtractorBlockEntity;
 import dev.biosplice.block.TissueAutoclaveBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.block.WaterDeionizerBlockEntity;
+import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import snownee.jade.api.BlockAccessor;
 import snownee.jade.api.IServerDataProvider;
 import snownee.jade.api.IWailaCommonRegistration;
@@ -32,6 +37,7 @@ public class BioSpliceJadePlugin implements IWailaPlugin {
     public static final Identifier SAMPLE_EXTRACTOR_UID = BioSpliceRegistries.id("jade_sample_extractor");
     public static final Identifier PIPE_FLOW_UID = BioSpliceRegistries.id("jade_pipe_flow");
     public static final Identifier BLOOD_EXTRACTOR_UID = BioSpliceRegistries.id("jade_blood_extractor");
+    public static final Identifier CRYO_FREEZER_UID = BioSpliceRegistries.id("jade_cryo_freezer");
 
     @Override
     public void register(IWailaCommonRegistration registration) {
@@ -45,6 +51,7 @@ public class BioSpliceJadePlugin implements IWailaPlugin {
         registration.registerBlockDataProvider(PipeFlowDataProvider.INSTANCE, PerfusionTubingBlock.class);
         registration.registerBlockDataProvider(PipeFlowDataProvider.INSTANCE, BioPipeBlock.class);
         registration.registerBlockDataProvider(BloodExtractorDataProvider.INSTANCE, BloodExtractorBlockEntity.class);
+        registration.registerBlockDataProvider(CryoFreezerDataProvider.INSTANCE, CryoFreezerBlockEntity.class);
     }
 
     private enum AnalyzerDataProvider implements IServerDataProvider<BlockAccessor> {
@@ -220,6 +227,43 @@ public class BioSpliceJadePlugin implements IWailaPlugin {
         @Override
         public Identifier getUid() {
             return BLOOD_EXTRACTOR_UID;
+        }
+    }
+
+    private enum CryoFreezerDataProvider implements IServerDataProvider<BlockAccessor> {
+        INSTANCE;
+
+        @Override
+        public void appendServerData(CompoundTag data, BlockAccessor accessor) {
+            if (!(accessor.getBlockEntity() instanceof CryoFreezerBlockEntity freezer)) {
+                return;
+            }
+            long now = accessor.getLevel() != null ? accessor.getLevel().getGameTime() : 0L;
+            Map<String, Integer> splicedCounts = new LinkedHashMap<>();
+            for (int i = 0; i < CryoFreezerBlockEntity.MAX_VIALS; i++) {
+                ItemStack stack = freezer.getItem(i);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                SplicedVialComponent spliced = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
+                if (spliced == null) {
+                    continue;
+                }
+                int purity = now > 0L ? spliced.combinedPurity(now) : spliced.basePurity();
+                String key = spliced.source().displayLabel() + " -> " + spliced.target().displayLabel() + " (" + purity + "%)";
+                splicedCounts.merge(key, stack.getCount(), Integer::sum);
+            }
+            data.putInt("spliced_count", splicedCounts.size());
+            int idx = 0;
+            for (Map.Entry<String, Integer> entry : splicedCounts.entrySet()) {
+                data.putString("spliced_" + idx, entry.getValue() + "x " + entry.getKey());
+                idx++;
+            }
+        }
+
+        @Override
+        public Identifier getUid() {
+            return CRYO_FREEZER_UID;
         }
     }
 }

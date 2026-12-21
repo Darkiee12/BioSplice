@@ -1,7 +1,13 @@
 package dev.biosplice.block;
 
+import dev.biosplice.drone.DroneConstructAssembler;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -13,6 +19,14 @@ public class StasisHelmetRigBlock extends Block {
 
     public StasisHelmetRigBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (level instanceof ServerLevel sl) {
+            DroneConstructAssembler.tryAssemble(sl, pos, placer instanceof ServerPlayer sp ? sp : null);
+        }
     }
 
     @Override

@@ -9,12 +9,15 @@ import dev.biosplice.block.BioIntakePortBlock;
 import dev.biosplice.block.BioLinkRouterBlock;
 import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.CloneVatControllerBlockEntity;
+import dev.biosplice.block.DroneStationCoreBlockEntity;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
 import dev.biosplice.block.DnaReconfiguratorBlockEntity;
 import dev.biosplice.block.PipeNetwork;
+import dev.biosplice.block.StasisHelmetRigBlock;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.block.UplinkDishBlock;
+import dev.biosplice.drone.DroneConstructAssembler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -78,7 +81,7 @@ public final class BioHammerItem extends Item {
             return InteractionResult.SUCCESS;
         }
         if (level.isClientSide()) {
-            return AssemblyLockManager.isControllerBlock(state)
+            return (AssemblyLockManager.isControllerBlock(state) || state.getBlock() instanceof StasisHelmetRigBlock)
                     ? InteractionResult.SUCCESS
                     : InteractionResult.PASS;
         }
@@ -87,6 +90,13 @@ public final class BioHammerItem extends Item {
         }
         if (sp.getCooldowns().isOnCooldown(stack)) {
             return InteractionResult.FAIL;
+        }
+
+        if (state.getBlock() instanceof StasisHelmetRigBlock) {
+            if (DroneConstructAssembler.tryAssemble(serverLevel, pos, sp)) {
+                sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);
+                return InteractionResult.SUCCESS;
+            }
         }
 
         BlockEntity be = serverLevel.getBlockEntity(pos);
@@ -101,6 +111,10 @@ public final class BioHammerItem extends Item {
         if (be instanceof CloneVatControllerBlockEntity vat) {
             sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);
             return vat.toggleHammerLock(serverLevel, sp);
+        }
+        if (be instanceof DroneStationCoreBlockEntity droneStation) {
+            sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);
+            return droneStation.toggleHammerLock(serverLevel, sp);
         }
         if (be instanceof DnaReconfiguratorBlockEntity || be instanceof DnaAnalyzerBlockEntity) {
             sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);

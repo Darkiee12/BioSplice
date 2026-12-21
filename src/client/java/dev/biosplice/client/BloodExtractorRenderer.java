@@ -87,7 +87,7 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
             case EAST -> 270.0f;
             default -> 0.0f;
         };
-        poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(yDeg)));
+        ClientRenderMath.rotateYDeg(poseStack, yDeg);
         long now = System.currentTimeMillis();
         float pulse = state.locked ? (float) Math.abs(Math.sin(now / 220.0)) : 0.0f;
 
@@ -105,7 +105,7 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
             float tremble = (float) Math.sin(now / 55.0) * 0.004f;
             poseStack.pushPose();
             poseStack.translate(tremble, 1.155f + flinch, -0.50f);
-            poseStack.mulPose(new Matrix4f().rotationX((float) Math.toRadians(92.0f)));
+            ClientRenderMath.rotateXDeg(poseStack, 92.0f);
             poseStack.scale(0.92f, 1.05f, 0.72f);
             poseStack.translate(state.slimArm ? 0.03125f : 0.0625f, 0.0f, 0.0f);
             collector.submitModelPart(

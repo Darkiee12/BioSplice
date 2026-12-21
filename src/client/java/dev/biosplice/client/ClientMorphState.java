@@ -3,13 +3,17 @@ package dev.biosplice.client;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.morph.AcclimationState;
+import dev.biosplice.morph.AcousticPlan;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.MorphTopology;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.RigAnatomy;
+import dev.biosplice.morph.StageCommentary;
 import dev.biosplice.morph.StageProgresses;
 import dev.biosplice.morph.TopologyMorphPolicy;
 import dev.biosplice.morph.TransformProgressEngine;
@@ -22,10 +26,13 @@ import dev.biosplice.type.SubjectName;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -112,7 +119,10 @@ public final class ClientMorphState {
 
     private static boolean bloodExtractorLocked = false;
     private static int bloodExtractorPurity = 0;
-    private static int acclimationTicks = 0;
+    private static AcclimationState acclimationState = AcclimationState.INACTIVE;
+    private static boolean acclimationBeatTriggered = false;
+    private static int abortTicksRemaining = 0;
+    private static int lastHeartbeatTick = -1;
     private static CameraType savedCameraType = null;
     private static boolean cameraAutoSwitched = false;
     private static String lastVisionKey = "";
@@ -206,10 +216,17 @@ public final class ClientMorphState {
 
         if (isLocal) {
             if (target.phase == MorphPhase.MORPHED && prev != MorphPhase.MORPHED && !path.isEmpty() && !"human".equals(path)) {
-                acclimationTicks = 140;
+                acclimationState = AcclimationState.start(path, target.targetName);
+                acclimationBeatTriggered = false;
+                lastHeartbeatTick = -1;
                 DirectionalMorphSkinCache.release(mc.player.getUUID());
             } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
-                acclimationTicks = 0;
+                if (target.phase == MorphPhase.FAILED && prev != null && prev.isTransforming()) {
+                    abortTicksRemaining = dev.biosplice.morph.PodTransformationFxPlan.ABORT_DURATION_TICKS;
+                }
+                acclimationState = AcclimationState.INACTIVE;
+                acclimationBeatTriggered = false;
+                lastHeartbeatTick = -1;
                 DirectionalMorphSkinCache.release(mc.player.getUUID());
             }
         } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
@@ -225,8 +242,15 @@ public final class ClientMorphState {
     }
 
     public static void clientTick(Minecraft mc) {
-        if (acclimationTicks > 0) {
-            acclimationTicks--;
+        if (abortTicksRemaining > 0) {
+            abortTicksRemaining--;
+        }
+        if (acclimationState.isActive()) {
+            applyPostMorphAcclimationTick(mc, acclimationState);
+            acclimationState = acclimationState.tick();
+            if (!acclimationState.isActive()) {
+                acclimationBeatTriggered = false;
+            }
         }
         ensureClientShapeSynced(mc);
         if (mc != null && mc.level != null) {
@@ -243,7 +267,7 @@ public final class ClientMorphState {
             }
         }
         if (isInsideChamberFor(LOCAL_STATE)) {
-            if (!cameraAutoSwitched && mc.options != null) {
+            if (!cameraAutoSwitched && mc.options != null && dev.biosplice.config.BioSpliceConfig.get().autoThirdPersonInPod) {
                 savedCameraType = mc.options.getCameraType();
                 if (savedCameraType.isFirstPerson()) {
                     mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
@@ -258,6 +282,75 @@ public final class ClientMorphState {
             cameraAutoSwitched = false;
         }
         syncMobEyesight(mc);
+        tickLocalAcoustics(mc);
+        ClientPodCommentaryTracker.tick(mc);
+    }
+
+    private static void applyPostMorphAcclimationTick(Minecraft mc, AcclimationState acc) {
+        if (mc == null || mc.player == null || isInsideChamberFor(LOCAL_STATE)) {
+            return;
+        }
+        var cfg = dev.biosplice.config.BioSpliceConfig.get();
+        boolean enabled = cfg.enableAcclimationEffect && cfg.preset != dev.biosplice.config.BioSpliceConfig.Preset.COMFORT;
+        if (!enabled) {
+            return;
+        }
+        float ramp = acc.movementRampMultiplier(true);
+        if (ramp < 0.99f && mc.player.onGround()) {
+            var vel = mc.player.getDeltaMovement();
+            mc.player.setDeltaMovement(vel.x * ramp, vel.y, vel.z * ramp);
+        }
+        float impulse = acc.motorBeatImpulse(0.0f, true);
+        if (impulse > 0.02f) {
+            switch (acc.motorBeat()) {
+                case SLIME_BOUNCE -> {
+                    if (!acclimationBeatTriggered && impulse >= 0.65f && mc.player.onGround()) {
+                        acclimationBeatTriggered = true;
+                        var vel = mc.player.getDeltaMovement();
+                        mc.player.setDeltaMovement(vel.x, Math.max(vel.y, 0.24), vel.z);
+                        mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.SLIME_SQUISH_SMALL, 1.05f, 0.45f));
+                    }
+                }
+                case WING_FLUTTER -> {
+                    if (!acclimationBeatTriggered && impulse >= 0.55f) {
+                        acclimationBeatTriggered = true;
+                        var vel = mc.player.getDeltaMovement();
+                        mc.player.setDeltaMovement(vel.x, Math.max(vel.y, 0.12), vel.z);
+                        mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PHANTOM_FLAP, 1.35f, 0.35f));
+                    }
+                }
+                case TAIL_WAG, QUADRUPED_STRIDE -> {
+                    float sway = (float) Math.sin(acc.elapsedTicks() * 0.75) * 0.9f * impulse;
+                    mc.player.setYRot(mc.player.getYRot() + sway);
+                }
+                case NONE -> {
+                }
+            }
+        }
+    }
+
+    private static void tickLocalAcoustics(Minecraft mc) {
+        if (mc == null || mc.player == null || !isInsideChamberFor(LOCAL_STATE)) {
+            lastHeartbeatTick = -1;
+            return;
+        }
+        int tick = LOCAL_STATE.elapsedTicks;
+        if (tick == lastHeartbeatTick) {
+            return;
+        }
+        Optional<AcousticPlan.SubjectCue> cueOpt = AcousticPlan.evaluateClientHeartbeat(
+                LOCAL_STATE.phase,
+                LOCAL_STATE.stage,
+                LOCAL_STATE.scaleProgress,
+                LOCAL_STATE.overallProgress,
+                tick,
+                BioSpliceConfig.get().enablePodAcoustics
+        );
+        if (cueOpt.isPresent()) {
+            lastHeartbeatTick = tick;
+            AcousticPlan.SubjectCue cue = cueOpt.get();
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.WARDEN_HEARTBEAT, cue.pitch(), cue.volume()));
+        }
     }
 
     private static void syncMobEyesight(Minecraft mc) {
@@ -616,10 +709,14 @@ public final class ClientMorphState {
         REMOTE_PLAYER_STATES.clear();
         bloodExtractorLocked = false;
         bloodExtractorPurity = 0;
-        acclimationTicks = 0;
+        acclimationState = AcclimationState.INACTIVE;
+        abortTicksRemaining = 0;
+        lastHeartbeatTick = -1;
         activeLeashes = Collections.emptyList();
         ACTIVE_MOB_MORPHS.clear();
+        ClientPodCommentaryTracker.reset();
         DirectionalMorphSkinCache.reset();
+        BfsFeatureTextureCache.reset();
         ClientMobModelMorpher.reset();
         dev.biosplice.client.screen.PodControllerScreen.clearCachedNames();
         dev.biosplice.client.screen.GlobalBioLinkScreen.clearCachedState();
@@ -631,7 +728,205 @@ public final class ClientMorphState {
     }
 
     public static int acclimationTicks() {
-        return acclimationTicks;
+        return acclimationState.remainingTicks();
+    }
+
+    public static AcclimationState acclimationState() {
+        return acclimationState;
+    }
+
+    public static int abortTicksRemaining() {
+        return abortTicksRemaining;
+    }
+
+    public record CommentaryObservation(String sessionKey, StageCommentary.TransitionSnapshot snapshot) {}
+
+    public static Optional<CommentaryObservation> resolveObservedCommentary(Minecraft mc) {
+        if (mc == null || mc.player == null) {
+            return Optional.empty();
+        }
+        if (isInsideChamberFor(LOCAL_STATE)) {
+            String subject = resolveSubjectLabel(LOCAL_STATE, mc.player.getName().getString());
+            return Optional.of(buildPlayerObservation("local:" + LOCAL_STATE.mobId + ":" + LOCAL_STATE.targetVariant, LOCAL_STATE, subject));
+        }
+        if (!ClientCctvController.isActive() || mc.level == null) {
+            return Optional.empty();
+        }
+        Vec3 camPos = ClientCctvController.currentLensPos();
+        double bestDistSq = 24.0 * 24.0;
+        CommentaryObservation best = null;
+
+        for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
+            PlayerMorphState st = entry.getValue();
+            if (!isInsideChamberFor(st)) {
+                continue;
+            }
+            double distSq = camPos.distanceToSqr(st.chamberX, st.chamberY, st.chamberZ);
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                Entity ent = mc.level.getEntity(entry.getKey());
+                String fallbackName = ent != null ? ent.getName().getString() : "Subject";
+                String subject = resolveSubjectLabel(st, fallbackName);
+                best = buildPlayerObservation("remote:" + entry.getKey() + ":" + st.mobId + ":" + st.targetVariant, st, subject);
+            }
+        }
+
+        for (MobMorphVisual mob : ACTIVE_MOB_MORPHS.values()) {
+            if (!mob.isRestrained()) {
+                continue;
+            }
+            double distSq = camPos.distanceToSqr(mob.podPos().getX() + 0.5, mob.podPos().getY() + 0.5, mob.podPos().getZ() + 0.5);
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = buildMobObservation(mc, mob);
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static String resolveSubjectLabel(PlayerMorphState st, String fallback) {
+        if (st.subjectName instanceof SubjectName.Custom(String customName) && !customName.isBlank()) {
+            return customName;
+        }
+        return (fallback != null && !fallback.isBlank()) ? fallback : "Subject";
+    }
+
+    private static CommentaryObservation buildPlayerObservation(String sessionKey, PlayerMorphState st, String subject) {
+        String dstPath = mobPathFor(st.mobId);
+        MorphProportionMath.TargetProportions dstProps = ClientMobModelMorpher.getProportions(st.mobId, st.targetBaby, st.targetVariant);
+        MorphProportionMath.TargetProportions srcProps = (!st.sourceMobId.isEmpty() && !"human".equals(mobPathFor(st.sourceMobId)))
+                ? ClientMobModelMorpher.getProportions(st.sourceMobId, false, st.activeShapeVariant)
+                : null;
+        MorphTopology topology = MorphTopology.classify(
+                dstPath,
+                dstProps,
+                isQuadrupedMobId(st.mobId, st.targetBaby, st.targetVariant),
+                MorphProportionMath.isLimblessSpecies(dstPath),
+                MorphProportionMath.isFusedBodySpecies(dstPath)
+        );
+        float scaleRatio = 1.0f;
+        if (!st.mobId.isEmpty()) {
+            Identifier targetId = Identifier.tryParse(st.mobId);
+            if (targetId != null) {
+                scaleRatio = MobCompatRegistry.resolveTargetScale(targetId, null) * (st.targetBaby ? 0.58f : 1.0f);
+                if (dstProps != null && dstProps.valid() && !topology.isProceduralCube()) {
+                    scaleRatio *= dstProps.visualHitboxRatio();
+                }
+            }
+        }
+        float stageProg = switch (st.stage) {
+            case LOCKING -> Math.min(1.0f, st.elapsedTicks / TransformProgressEngine.LOCK_BASE_TICKS);
+            case SCALE -> st.scaleProgress;
+            case LIMBS -> st.limbsProgress;
+            case TORSO -> st.torsoProgress;
+            case BODY_FEATURES -> st.bodyFeaturesProgress;
+            case HEAD -> st.headProgress;
+            case HEAD_FEATURES -> st.headFeaturesProgress;
+            case FINALIZE -> st.overallProgress;
+            case IDLE -> 0.0f;
+        };
+        int estTicks = estimateStageTicks(st.stage, topology.isLimbless(), BioSpliceConfig.get());
+        boolean srcWings = srcProps != null && srcProps.valid() && srcProps.hasWingParts();
+        boolean dstWings = (dstProps != null && dstProps.valid() && dstProps.hasWingParts()) || WINGED_MOBS.contains(dstPath);
+        boolean srcTail = srcProps != null && srcProps.valid() && srcProps.hasTailParts();
+        boolean dstTail = dstProps != null && dstProps.valid() && dstProps.hasTailParts();
+        boolean srcHeadApp = srcProps != null && srcProps.valid() && srcProps.hasHeadAppendages();
+        boolean dstHeadApp = dstProps != null && dstProps.valid() && dstProps.hasHeadAppendages();
+
+        StageCommentary.TransitionSnapshot snap = new StageCommentary.TransitionSnapshot(
+                st.stage,
+                st.phase,
+                stageProg,
+                estTicks,
+                subject,
+                scaleRatio,
+                topology,
+                srcProps,
+                dstProps,
+                srcWings,
+                dstWings,
+                srcTail,
+                dstTail,
+                srcHeadApp,
+                dstHeadApp
+        );
+        return new CommentaryObservation(sessionKey, snap);
+    }
+
+    private static CommentaryObservation buildMobObservation(Minecraft mc, MobMorphVisual mob) {
+        Entity ent = mc.level != null ? mc.level.getEntity(mob.entityId()) : null;
+        String subject = ent != null ? ent.getDisplayName().getString() : "Subject";
+        String dstPath = mobPathFor(mob.targetMobId());
+        MorphProportionMath.TargetProportions dstProps = ClientMobModelMorpher.getProportions(mob.targetMobId(), mob.targetBaby(), mob.targetVariant());
+        MorphTopology topology = MorphTopology.classify(
+                dstPath,
+                dstProps,
+                isQuadrupedMobId(mob.targetMobId(), mob.targetBaby(), mob.targetVariant()),
+                MorphProportionMath.isLimblessSpecies(dstPath),
+                MorphProportionMath.isFusedBodySpecies(dstPath)
+        );
+        TransformStage inferredStage;
+        float stageProg;
+        if (mob.phase() == MorphPhase.LOCKING) {
+            inferredStage = TransformStage.LOCKING;
+            stageProg = Math.min(1.0f, mob.elapsedTicks() / Math.max(1.0f, MorphPhase.lockingEnd(mob.totalTicks())));
+        } else if (mob.phase() == MorphPhase.INJECTING) {
+            inferredStage = TransformStage.SCALE;
+            stageProg = Math.min(1.0f, Math.max(0.0f, (mob.elapsedTicks() - MorphPhase.lockingEnd(mob.totalTicks())) / Math.max(1.0f, MorphPhase.injectingEnd(mob.totalTicks()) - MorphPhase.lockingEnd(mob.totalTicks()))));
+        } else if (mob.phase() == MorphPhase.PARTIAL_MORPH) {
+            float g = mob.anatomyGrowthProgress();
+            if (g < 0.36f) {
+                inferredStage = TransformStage.LIMBS;
+                stageProg = mob.limbsProgress();
+            } else if (g < 0.70f) {
+                inferredStage = TransformStage.TORSO;
+                stageProg = mob.torsoProgress();
+            } else {
+                inferredStage = TransformStage.HEAD;
+                stageProg = mob.headProgress();
+            }
+        } else {
+            inferredStage = TransformStage.FINALIZE;
+            stageProg = mob.stabilizeProgress();
+        }
+        int estTicks = estimateStageTicks(inferredStage, topology.isLimbless(), BioSpliceConfig.get());
+        boolean dstWings = (dstProps != null && dstProps.valid() && dstProps.hasWingParts()) || WINGED_MOBS.contains(dstPath);
+        boolean dstTail = dstProps != null && dstProps.valid() && dstProps.hasTailParts();
+        boolean dstHeadApp = dstProps != null && dstProps.valid() && dstProps.hasHeadAppendages();
+
+        StageCommentary.TransitionSnapshot snap = new StageCommentary.TransitionSnapshot(
+                inferredStage,
+                mob.phase(),
+                stageProg,
+                estTicks,
+                subject,
+                1.0f,
+                topology,
+                null,
+                dstProps,
+                false,
+                dstWings,
+                false,
+                dstTail,
+                false,
+                dstHeadApp
+        );
+        return new CommentaryObservation("mob:" + mob.podPos().asLong() + ":" + mob.targetMobId(), snap);
+    }
+
+    private static int estimateStageTicks(TransformStage stage, boolean limbless, BioSpliceConfig cfg) {
+        double overall = Math.max(0.10, cfg.overallSpeedMultiplier);
+        return switch (stage) {
+            case IDLE -> 0;
+            case LOCKING -> Math.round(TransformProgressEngine.LOCK_BASE_TICKS);
+            case SCALE -> (int) Math.round(TransformProgressEngine.SCALE_BASE_TICKS / (overall * Math.max(0.25, cfg.scaleStageSpeed)));
+            case LIMBS -> (int) Math.round((limbless ? TransformProgressEngine.LIMBS_LIMBLESS_BASE_TICKS : TransformProgressEngine.LIMBS_BASE_TICKS) / (overall * Math.max(0.25, cfg.limbsStageSpeed)));
+            case TORSO -> (int) Math.round(TransformProgressEngine.TORSO_BASE_TICKS / (overall * Math.max(0.25, cfg.torsoStageSpeed)));
+            case BODY_FEATURES -> (int) Math.round(TransformProgressEngine.BODY_FEATURES_BASE_TICKS / (overall * Math.max(0.25, cfg.bodyFeaturesStageSpeed)));
+            case HEAD -> (int) Math.round(TransformProgressEngine.HEAD_BASE_TICKS / (overall * Math.max(0.25, cfg.headStageSpeed)));
+            case HEAD_FEATURES -> (int) Math.round(TransformProgressEngine.HEAD_FEATURES_BASE_TICKS / (overall * Math.max(0.25, cfg.headFeaturesStageSpeed)));
+            case FINALIZE -> Math.round(TransformProgressEngine.FINALIZE_BASE_TICKS);
+        };
     }
 
     public static void updateBloodExtractor(BloodExtractorStatePayload payload) {
@@ -897,6 +1192,10 @@ public final class ClientMorphState {
     }
 
     public static float babyScaleProgress() {
+        return scaleStageProgress();
+    }
+
+    public static float scaleStageProgress() {
         PlayerMorphState st = current();
         if (!isTransforming()) {
             return 0.0f;
@@ -914,6 +1213,17 @@ public final class ClientMorphState {
             return 1.0f;
         }
         return 0.0f;
+    }
+
+    public static float visualHitboxFitScale() {
+        if (!isTransforming() || "human".equals(mobPath()) || targetTopology().isProceduralCube()) {
+            return 1.0f;
+        }
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
+        if (!props.valid()) {
+            return 1.0f;
+        }
+        return MorphProportionMath.lerpVisualFitScale(props.visualHitboxRatio(), scaleStageProgress());
     }
 
     public static StageProgresses stageProgresses() {

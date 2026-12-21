@@ -27,6 +27,8 @@ final class MorphSession {
     MorphPhase phase = MorphPhase.LOCKING;
     int elapsedTicks = 0;
     int morphedTicks = 0;
+    int abortTicksRemaining = 0;
+    float prevHeadProgress = 0.0f;
     UnitInterval stability = UnitInterval.ONE;
 
     MorphSession(

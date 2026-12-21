@@ -2,10 +2,17 @@ package dev.biosplice.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.biosplice.client.BioSpliceMorphLayer;
+import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.client.DirectionalMorphSkinCache;
 import dev.biosplice.client.identity.ClientDisguiseCache;
+import dev.biosplice.morph.DirectionalSkinMath;
+import dev.biosplice.morph.FirstPersonHandPlan;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -114,15 +121,16 @@ public abstract class AvatarRendererMixin {
         try {
             float babyP = ClientMorphState.babyScaleProgress();
             float spineP = ClientMorphState.spineTiltProgress();
-            if (ClientMorphState.targetBaby() && babyP > 0.02f) {
-                float babyScale = 1.0f - 0.50f * babyP;
-                poseStack.scale(babyScale, babyScale, babyScale);
+            float babyScale = (ClientMorphState.targetBaby() && babyP > 0.02f) ? (1.0f - 0.50f * babyP) : 1.0f;
+            float avatarScale = babyScale * ClientMorphState.visualHitboxFitScale();
+            if (Math.abs(avatarScale - 1.0f) > 0.005f) {
+                poseStack.scale(avatarScale, avatarScale, avatarScale);
             }
             if (!ClientMorphState.isQuadrupedTarget() || spineP <= 0.02f) {
                 return;
             }
             poseStack.translate(0.0, 0.72 * spineP, 0.0);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-76.0f * spineP)));
+            dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -76.0f * spineP);
             poseStack.translate(0.0, -0.58 * spineP, 0.0);
         } finally {
             ClientMorphState.popRenderSubject();
@@ -184,59 +192,67 @@ public abstract class AvatarRendererMixin {
         if (!ClientMorphState.isTransforming()) {
             return;
         }
-        float t = Math.max(ClientMorphState.dissolveProgress(), ClientMorphState.anatomyGrowthProgress());
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(
+                ClientMorphState.mobId(),
+                ClientMorphState.targetBaby(),
+                ClientMorphState.targetVariant()
+        );
+        FirstPersonHandPlan.HandPreviewState handPlan = FirstPersonHandPlan.evaluate(
+                ClientMorphState.phase(),
+                ClientMorphState.limbsProgress(),
+                ClientMorphState.dissolveProgress(),
+                ClientMorphState.anatomyGrowthProgress(),
+                props,
+                ClientMorphState.targetAnatomy(),
+                ClientMorphState.mobPath(),
+                ClientMorphState.targetBaby(),
+                ClientMorphState.elapsedTicks()
+        );
+        if (handPlan.isCompletelyHidden()) {
+            ci.cancel();
+            return;
+        }
+        if (handPlan.style() instanceof FirstPersonHandPlan.HandMorphStyle.DissolveLimbless && handPlan.visibleFraction() < 0.98f) {
+            Identifier overlayTex = null;
+            if (mc.player != null) {
+                int[] targetPixels = ClientMobTextureCache.resolveFilledMobPixels(
+                        ClientMorphState.mobId(),
+                        ClientMorphState.targetBaby(),
+                        ClientMorphState.targetVariant(),
+                        ClientMorphState.targetSkinUuid()
+                );
+                if (targetPixels != null) {
+                    String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
+                    overlayTex = DirectionalMorphSkinCache.getOverlayTexture(
+                            mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
+                            handPlan.spreadProgress(), 0.0f, 0.0f,
+                            DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE,
+                            DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
+                    );
+                }
+            }
+            arm.resetPose();
+            arm.visible = true;
+            poseStack.pushPose();
+            poseStack.scale(handPlan.scaleX(), handPlan.scaleY(), handPlan.scaleZ());
+            ClientMobModelMorpher.submitWipedPlayerLimb(
+                    collector, poseStack, texture, overlayTex, packedLight,
+                    arm, null, false, handPlan.visibleFraction(), 0xFF22D3EE
+            );
+            poseStack.popPose();
+            ci.cancel();
+            return;
+        }
         int ticks = ClientMorphState.elapsedTicks();
-        float jitter = (float) Math.sin(ticks * 1.9) * 0.025f * t;
-        poseStack.translate(jitter, -jitter * 0.5f, 0.0f);
-
-        String mob = ClientMorphState.mobPath();
-        switch (mob) {
-            case "allay" -> {
-                float hover = (float) Math.sin(ticks * 0.35) * 0.04f * t;
-                poseStack.translate(0.0f, hover, 0.0f);
-                poseStack.scale(1.0f - 0.38f * t, 1.0f - 0.20f * t, 1.0f - 0.38f * t);
-                float tilt = (float) Math.sin(ticks * 0.45) * 10.0f * t;
-                poseStack.mulPose(new Matrix4f().rotate(Axis.ZP.rotationDegrees(tilt)));
-            }
-            case "parrot", "chicken", "bat" -> {
-                poseStack.scale(1.0f + 0.45f * t, 1.0f - 0.55f * t, 1.0f + 0.35f * t);
-                float flap = (float) Math.sin(ticks * 0.55) * 14.0f * t;
-                poseStack.mulPose(new Matrix4f().rotate(Axis.ZP.rotationDegrees(flap)));
-            }
-            case "spider", "cave_spider" -> {
-                poseStack.scale(1.0f - 0.52f * t, 1.0f + 0.48f * t, 1.0f - 0.52f * t);
-                poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-18.0f * t)));
-            }
-            case "dolphin", "salmon" -> {
-                poseStack.scale(1.0f - 0.32f * t, 1.0f + 0.25f * t, 1.0f - 0.62f * t);
-                poseStack.mulPose(new Matrix4f().rotate(Axis.YP.rotationDegrees(12.0f * t)));
-            }
-            case "enderman" -> {
-                poseStack.scale(1.0f - 0.56f * t, 1.0f + 0.82f * t, 1.0f - 0.56f * t);
-            }
-            case "horse", "donkey", "camel", "cow" -> {
-                boolean baby = ClientMorphState.targetBaby();
-                float yScale = baby ? (1.0f - 0.22f * t) : (1.0f + 0.42f * t);
-                poseStack.scale(1.0f - 0.15f * t, yScale, 1.0f - 0.15f * t);
-                poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-12.0f * t)));
-            }
-            case "frog" -> {
-                poseStack.scale(1.0f + 0.22f * t, 1.0f - 0.38f * t, 1.0f + 0.18f * t);
-            }
-            case "slime", "magma_cube", "sulfur_cube" -> {
-                float wobble = 1.0f + (float) Math.sin(ticks * 0.45) * 0.14f * t;
-                float melt = Math.max(0.28f, 1.0f - 0.65f * t);
-                poseStack.scale(wobble * (1.0f + 0.22f * t), melt / wobble, wobble * (1.0f + 0.22f * t));
-            }
-            default -> {
-                Identifier parsed = Identifier.tryParse(ClientMorphState.mobId());
-                net.minecraft.world.entity.LivingEntity preview = parsed == null
-                        ? null
-                        : ClientMobTextureCache.getPreviewEntity(parsed, ClientMorphState.targetBaby(), ClientMorphState.targetVariant());
-                float targetScale = preview != null ? Math.max(0.45f, Math.min(1.65f, preview.getBbHeight() / 1.8f)) : 0.85f;
-                float s = 1.0f + (targetScale - 1.0f) * t;
-                poseStack.scale(s, s, s);
-            }
+        float t = Math.max(ClientMorphState.dissolveProgress(), ClientMorphState.anatomyGrowthProgress());
+        float jitter = (float) Math.sin(ticks * 1.9) * 0.018f * t;
+        poseStack.translate(jitter, -jitter * 0.45f, 0.0f);
+        poseStack.scale(handPlan.scaleX(), handPlan.scaleY(), handPlan.scaleZ());
+        if (Math.abs(handPlan.pitchDeg()) > 0.01f) {
+            dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, handPlan.pitchDeg());
+        }
+        if (Math.abs(handPlan.rollDeg()) > 0.01f) {
+            dev.biosplice.client.ClientRenderMath.rotateZDeg(poseStack, handPlan.rollDeg());
         }
     }
 
@@ -253,33 +269,94 @@ public abstract class AvatarRendererMixin {
         if (!ClientMorphState.isTransforming()) {
             return;
         }
-        Identifier liveTex = ClientMorphState.resolveTargetSkinTexture();
-        if (liveTex == null) {
-            return;
-        }
-        float frac = ClientMorphState.limbDissolveAlpha(0.00f, 0.45f);
-        if (frac <= 0.02f) {
-            return;
-        }
-        boolean opaque = frac >= 0.90f;
-        int alpha = opaque ? 255 : Math.max(28, Math.min(255, Math.round(frac * 255.0f)));
-        int tint = (alpha << 24) | 0xFFFFFF;
-        float cx = arm.x / 16.0f;
-        float cy = arm.y / 16.0f;
-        float cz = arm.z / 16.0f;
-        poseStack.pushPose();
-        poseStack.translate(cx, cy, cz);
-        poseStack.scale(1.14f, 1.05f, 1.14f);
-        poseStack.translate(-cx, -cy, -cz);
-        collector.submitModelPart(
-                arm,
-                poseStack,
-                opaque ? RenderTypes.entitySolidZOffsetForward(liveTex) : RenderTypes.entityTranslucent(liveTex),
-                packedLight,
-                OverlayTexture.NO_OVERLAY,
-                null,
-                tint
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(
+                ClientMorphState.mobId(),
+                ClientMorphState.targetBaby(),
+                ClientMorphState.targetVariant()
         );
-        poseStack.popPose();
+        FirstPersonHandPlan.HandPreviewState handPlan = FirstPersonHandPlan.evaluate(
+                ClientMorphState.phase(),
+                ClientMorphState.limbsProgress(),
+                ClientMorphState.dissolveProgress(),
+                ClientMorphState.anatomyGrowthProgress(),
+                props,
+                ClientMorphState.targetAnatomy(),
+                ClientMorphState.mobPath(),
+                ClientMorphState.targetBaby(),
+                ClientMorphState.elapsedTicks()
+        );
+        if (handPlan.isCompletelyHidden()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        Identifier overlayTex = null;
+        if (mc.player != null && handPlan.spreadProgress() > 0.01f) {
+            int[] targetPixels = ClientMobTextureCache.resolveFilledMobPixels(
+                    ClientMorphState.mobId(),
+                    ClientMorphState.targetBaby(),
+                    ClientMorphState.targetVariant(),
+                    ClientMorphState.targetSkinUuid()
+            );
+            if (targetPixels != null) {
+                String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
+                overlayTex = DirectionalMorphSkinCache.getOverlayTexture(
+                        mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
+                        handPlan.spreadProgress(), 0.0f, 0.0f,
+                        DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS,
+                        DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
+                );
+            }
+        }
+        if (overlayTex != null) {
+            float cx = arm.x / 16.0f;
+            float cy = arm.y / 16.0f;
+            float cz = arm.z / 16.0f;
+            poseStack.pushPose();
+            poseStack.translate(cx, cy, cz);
+            poseStack.scale(1.07f, 1.04f, 1.07f);
+            poseStack.translate(-cx, -cy, -cz);
+            collector.submitModelPart(
+                    arm,
+                    poseStack,
+                    RenderTypes.entityTranslucent(overlayTex),
+                    packedLight,
+                    OverlayTexture.NO_OVERLAY,
+                    null,
+                    0xFFFFFFFF
+            );
+            poseStack.popPose();
+        } else {
+            Identifier liveTex = ClientMorphState.resolveTargetSkinTexture();
+            float frac = ClientMorphState.limbDissolveAlpha(0.00f, 0.45f);
+            if (liveTex != null && frac > 0.02f) {
+                boolean opaque = frac >= 0.90f;
+                int alpha = opaque ? 255 : Math.max(28, Math.min(255, Math.round(frac * 255.0f)));
+                int tint = (alpha << 24) | 0xFFFFFF;
+                float cx = arm.x / 16.0f;
+                float cy = arm.y / 16.0f;
+                float cz = arm.z / 16.0f;
+                poseStack.pushPose();
+                poseStack.translate(cx, cy, cz);
+                poseStack.scale(1.12f, 1.05f, 1.12f);
+                poseStack.translate(-cx, -cy, -cz);
+                collector.submitModelPart(
+                        arm,
+                        poseStack,
+                        opaque ? RenderTypes.entitySolidZOffsetForward(liveTex) : RenderTypes.entityTranslucent(liveTex),
+                        packedLight,
+                        OverlayTexture.NO_OVERLAY,
+                        null,
+                        tint
+                );
+                poseStack.popPose();
+            }
+        }
+        if (handPlan.featureGrowth() > 0.03f) {
+            collector.submitCustomGeometry(
+                    poseStack,
+                    RenderTypes.entityTranslucent(BioSpliceRegistries.id("textures/entity/stasis_rig.png")),
+                    (pose, vc) -> BioSpliceMorphLayer.renderFirstPersonHandFeatures(pose, vc, handPlan, 0x38BDF8)
+            );
+        }
     }
 }

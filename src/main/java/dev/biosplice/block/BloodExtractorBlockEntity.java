@@ -47,6 +47,16 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     private static final Map<UUID, BlockPos> ACTIVE_PLAYERS = new HashMap<>();
 
+    static {
+        dev.biosplice.util.ScopedCacheRegistry.register(dev.biosplice.util.CacheScope.SERVER_LIFECYCLE, ACTIVE_PLAYERS::clear);
+    }
+
+    public static void onPlayerDisconnect(UUID playerId) {
+        if (playerId != null) {
+            ACTIVE_PLAYERS.remove(playerId);
+        }
+    }
+
     private ItemStack vialSlot = ItemStack.EMPTY;
     private UUID lockedPlayerId;
     private Vec3 lockedPos;

@@ -4,6 +4,9 @@ import dev.biosplice.compat.WalkAnimationSync;
 import dev.biosplice.morph.MorphProportionMath;
 import org.junit.jupiter.api.Test;
 
+import java.util.EnumSet;
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -149,5 +152,112 @@ final class CobblemonMorphAndMotionTest {
                 new WalkAnimationSync.SyncAction.CopyRaw(new WalkAnimationSync.RawState(0.0f, 0.0f, 0.0f, 3.0f)),
                 WalkAnimationSync.plan(new WalkAnimationSync.RawState(Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, 0.0f), Double.NaN, false, true)
         );
+    }
+
+    @Test
+    void resolveSupportedFallsBackCleanlyForGroundFlyingAndStandOnlyPosers() {
+        Set<CobblemonMotionPose> flareonPoses = EnumSet.of(
+                CobblemonMotionPose.STAND,
+                CobblemonMotionPose.WALK,
+                CobblemonMotionPose.SWIM,
+                CobblemonMotionPose.FLOAT
+        );
+        assertEquals(CobblemonMotionPose.WALK, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.FLY, flareonPoses::contains));
+        assertEquals(CobblemonMotionPose.WALK, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.GLIDE, flareonPoses::contains));
+        assertEquals(CobblemonMotionPose.FLOAT, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.HOVER, flareonPoses::contains));
+        assertEquals(CobblemonMotionPose.WALK, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.WALK, flareonPoses::contains));
+        assertEquals(CobblemonMotionPose.SWIM, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.SWIM, flareonPoses::contains));
+        assertEquals(CobblemonMotionPose.STAND, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.SLEEP, flareonPoses::contains));
+
+        Set<CobblemonMotionPose> noFloatGroundPoses = EnumSet.of(CobblemonMotionPose.STAND, CobblemonMotionPose.WALK);
+        assertEquals(CobblemonMotionPose.STAND, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.HOVER, noFloatGroundPoses::contains));
+        assertEquals(CobblemonMotionPose.WALK, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.SWIM, noFloatGroundPoses::contains));
+
+        Set<CobblemonMotionPose> flyerPoses = EnumSet.of(
+                CobblemonMotionPose.STAND,
+                CobblemonMotionPose.WALK,
+                CobblemonMotionPose.FLY,
+                CobblemonMotionPose.HOVER
+        );
+        assertEquals(CobblemonMotionPose.FLY, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.FLY, flyerPoses::contains));
+        assertEquals(CobblemonMotionPose.HOVER, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.HOVER, flyerPoses::contains));
+        assertEquals(CobblemonMotionPose.FLY, CobblemonMotionPose.resolveSupported(CobblemonMotionPose.GLIDE, flyerPoses::contains));
+
+        Set<CobblemonMotionPose> standOnly = EnumSet.of(CobblemonMotionPose.STAND);
+        for (CobblemonMotionPose pose : CobblemonMotionPose.values()) {
+            assertEquals(CobblemonMotionPose.STAND, CobblemonMotionPose.resolveSupported(pose, standOnly::contains));
+        }
+    }
+
+    @Test
+    void picksLocalTailClipDirectionFromOffsetAndLongestAxis() {
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(-5.0f, -5.0f, -0.5f, 5.0f, 5.0f, 5.5f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(-6.5f, -6.5f, -2.0f, 6.5f, 6.5f, 5.0f));
+        assertEquals(MorphProportionMath.ClipDirection.NEG_X,
+                MorphProportionMath.pickTailClipDirection(-3.0f, -5.5f, 0.0f, 0.0f, 5.5f, 0.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_X,
+                MorphProportionMath.pickTailClipDirection(0.0f, -5.5f, 0.0f, 3.0f, 5.5f, 0.0f));
+        assertEquals(MorphProportionMath.ClipDirection.NEG_Y,
+                MorphProportionMath.pickTailClipDirection(-5.5f, -3.0f, 0.0f, 5.5f, 0.0f, 0.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Y,
+                MorphProportionMath.pickTailClipDirection(-5.5f, 0.0f, 0.0f, 5.5f, 3.0f, 0.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Y,
+                MorphProportionMath.pickTailClipDirection(-1.0f, 0.0f, -1.0f, 1.0f, 8.0f, 1.0f));
+        assertEquals(MorphProportionMath.ClipDirection.NEG_Y,
+                MorphProportionMath.pickTailClipDirection(-2.0f, -6.0f, 0.0f, 2.0f, 0.0f, 4.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(0.0f, -1.0f, 5.0f, 0.0f, 0.0f, 7.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(-5.0f, -0.5f, 0.0f, 5.0f, 0.5f, 6.0f));
+        assertEquals(MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickTailClipDirection(-2.0f, -2.0f, -4.0f, 2.0f, 2.0f, 4.0f));
+    }
+
+    @Test
+    void extractsTailChainRootPathAcrossMultiSegmentAndTwinTails() {
+        assertEquals("flareon/body/waist/torso/tail",
+                MorphProportionMath.tailChainRootPath("flareon/body/waist/torso/tail/tail2/fur1/fur_tail_left1"));
+        assertEquals("head/tail0",
+                MorphProportionMath.tailChainRootPath("head/tail0/tail1/tail2"));
+        assertEquals("tentacle0",
+                MorphProportionMath.tailChainRootPath("tentacle0"));
+        assertEquals("body/tail_left",
+                MorphProportionMath.tailChainRootPath("body/tail_left/tail_left2"));
+        assertEquals("body/tail_right",
+                MorphProportionMath.tailChainRootPath("body/tail_right/tail_right2"));
+        assertEquals("", MorphProportionMath.tailChainRootPath(""));
+    }
+
+    @Test
+    void chainSegmentWindowGrowsFlareonTailSequentiallyFromBaseToTip() {
+        float chainMin = -0.5f;
+        float chainMax = 33.5f;
+        var tail = MorphProportionMath.ChainSegmentWindow.fromArcBounds(-0.5f, 5.5f, chainMin, chainMax);
+        var tail2 = MorphProportionMath.ChainSegmentWindow.fromArcBounds(1.5f, 8.5f, chainMin, chainMax);
+        var tail3 = MorphProportionMath.ChainSegmentWindow.fromArcBounds(7.0f, 14.0f, chainMin, chainMax);
+        var tail4 = MorphProportionMath.ChainSegmentWindow.fromArcBounds(11.0f, 21.0f, chainMin, chainMax);
+        var tail5 = MorphProportionMath.ChainSegmentWindow.fromArcBounds(19.0f, 28.0f, chainMin, chainMax);
+        var tail6 = MorphProportionMath.ChainSegmentWindow.fromArcBounds(27.0f, 33.5f, chainMin, chainMax);
+
+        assertEquals(1.0f, tail.segmentGrowth(0.20f), 1e-4f);
+        float t2At20 = tail2.segmentGrowth(0.20f);
+        assertTrue(t2At20 > 0.0f && t2At20 < 1.0f);
+        assertEquals(0.0f, tail5.segmentGrowth(0.20f), 1e-4f);
+        assertEquals(0.0f, tail6.segmentGrowth(0.20f), 1e-4f);
+
+        assertEquals(1.0f, tail.segmentGrowth(0.90f), 1e-4f);
+        assertEquals(1.0f, tail2.segmentGrowth(0.90f), 1e-4f);
+        assertEquals(1.0f, tail3.segmentGrowth(0.90f), 1e-4f);
+        assertEquals(1.0f, tail4.segmentGrowth(0.90f), 1e-4f);
+        assertEquals(1.0f, tail5.segmentGrowth(0.90f), 1e-4f);
+        float t6At90 = tail6.segmentGrowth(0.90f);
+        assertTrue(t6At90 > 0.0f && t6At90 < 1.0f);
+
+        var single = MorphProportionMath.ChainSegmentWindow.fromArcBounds(0.0f, 10.0f, 0.0f, 10.0f);
+        assertEquals(0.37f, single.segmentGrowth(0.37f), 1e-5f);
+        assertEquals(0.0f, single.segmentGrowth(Float.NaN), 1e-5f);
+        assertEquals(1.0f, single.segmentGrowth(1.25f), 1e-5f);
     }
 }

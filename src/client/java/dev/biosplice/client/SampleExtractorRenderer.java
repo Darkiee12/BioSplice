@@ -62,7 +62,7 @@ public final class SampleExtractorRenderer implements BlockEntityRenderer<Sample
             default -> 0.0f;
         };
         if (rotDeg != 0.0f) {
-            poseStack.mulPose(new Matrix4f().rotate(Axis.YP.rotationDegrees(rotDeg)));
+            ClientRenderMath.rotateYDeg(poseStack, rotDeg);
         }
 
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {

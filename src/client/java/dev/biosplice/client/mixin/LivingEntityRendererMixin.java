@@ -7,12 +7,15 @@ import dev.biosplice.client.ChimeraRenderLayer;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.compat.cobblemon.CobblemonMotionPose;
+import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,10 +28,31 @@ public abstract class LivingEntityRendererMixin {
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
     private void biosplice$captureChimeraState(LivingEntity entity, LivingEntityRenderState state, float partialTicks, CallbackInfo ci) {
         ChimeraRenderLayer.recordState(state, ChimeraAttachments.get(entity));
+        Minecraft mc = Minecraft.getInstance();
+        int ownerId = -1;
+        if (!(state instanceof AvatarRenderState)) {
+            Optional<Player> ownerOpt = ClientMorphState.findShapeOwnerPlayer(entity, mc);
+            if (ownerOpt.isPresent()) {
+                Player owner = ownerOpt.get();
+                ownerId = owner.getId();
+                float ownerSpeed = owner.walkAnimation.speed(partialTicks);
+                float ownerPos = owner.walkAnimation.position(partialTicks);
+                double dx = owner.getX() - owner.xo;
+                double dz = owner.getZ() - owner.zo;
+                double dispSq = dx * dx + dz * dz;
+                double vx = owner.getDeltaMovement().x;
+                double vz = owner.getDeltaMovement().z;
+                double velSq = vx * vx + vz * vz;
+                float effectiveSpeed = CobblemonMotionPose.resolveEffectiveWalkSpeed(ownerSpeed, Math.max(dispSq, velSq));
+                state.walkAnimationSpeed = effectiveSpeed;
+                if (ownerSpeed > 0.001f || effectiveSpeed <= 0.01f) {
+                    state.walkAnimationPos = ownerPos;
+                } else {
+                    state.walkAnimationPos = (owner.tickCount + partialTicks) * 0.65f;
+                }
+            }
+        }
         if (state instanceof dev.biosplice.client.ChimeraRenderStateAccess access) {
-            int ownerId = (state instanceof AvatarRenderState)
-                    ? -1
-                    : ClientMorphState.findShapeOwnerPlayerId(entity, Minecraft.getInstance());
             access.biosplice$setShapeOwnerId(ownerId);
         }
     }
@@ -99,12 +123,12 @@ public abstract class LivingEntityRendererMixin {
         if (sourceQuad && !targetQuad) {
             float pivotY = Math.max(0.28f, state.boundingBoxHeight * 0.55f);
             poseStack.translate(0.0, pivotY + 0.16 * growth, 0.0);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(74.0f * growth)));
+            dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, 74.0f * growth);
             poseStack.translate(0.0, -pivotY, 0.0);
         } else if (!sourceQuad && targetQuad) {
             float pivotY = Math.max(0.45f, state.boundingBoxHeight * 0.45f);
             poseStack.translate(0.0, pivotY, 0.0);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-74.0f * growth)));
+            dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -74.0f * growth);
             poseStack.translate(0.0, -pivotY * (1.0f - 0.20f * growth), 0.0);
         }
     }

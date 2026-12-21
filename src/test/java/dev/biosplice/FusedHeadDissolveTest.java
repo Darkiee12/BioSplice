@@ -3,9 +3,11 @@ package dev.biosplice;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.MorphTopology;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.RigAnatomy;
 import dev.biosplice.morph.StageProgresses;
+import dev.biosplice.morph.TopologyMorphPolicy;
 import dev.biosplice.type.UnitInterval;
 import org.junit.jupiter.api.Test;
 
@@ -126,5 +128,79 @@ class FusedHeadDissolveTest {
         assertEquals(0.0f, RestraintRigKinematics.resolveHelmetExtend(1.0f, fusedPlanAt(0.70f), false), 1e-5f);
         assertEquals(1.0f, MorphProportionMath.fusedHeadHelmetRetract(1.0f), 1e-5f);
         assertEquals(0.0f, MorphProportionMath.fusedHeadHelmetRetract(0.0f), 1e-5f);
+    }
+
+    @Test
+    void faceToBackSpreadConvertsFrontToBackAndMirrorsHatLayer() {
+        DirectionalSkinMath.HeadSpreadOrigin origin = DirectionalSkinMath.HeadSpreadOrigin.FACE_TO_BACK;
+        DirectionalSkinMath.TorsoSpreadOrigin torso = DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE;
+        float front = DirectionalSkinMath.lookup(11, 11, torso, origin).spreadCoord();
+        float back = DirectionalSkinMath.lookup(27, 11, torso, origin).spreadCoord();
+        assertEquals(0.0f, front, 1e-6f);
+        assertTrue(back >= 0.90f);
+
+        assertTrue(DirectionalSkinMath.lookup(7, 11, torso, origin).spreadCoord()
+                < DirectionalSkinMath.lookup(0, 11, torso, origin).spreadCoord());
+        assertTrue(DirectionalSkinMath.lookup(16, 11, torso, origin).spreadCoord()
+                < DirectionalSkinMath.lookup(23, 11, torso, origin).spreadCoord());
+        assertTrue(DirectionalSkinMath.lookup(11, 7, torso, origin).spreadCoord()
+                < DirectionalSkinMath.lookup(11, 0, torso, origin).spreadCoord());
+        assertTrue(DirectionalSkinMath.lookup(19, 7, torso, origin).spreadCoord()
+                < DirectionalSkinMath.lookup(19, 0, torso, origin).spreadCoord());
+
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 32; x++) {
+                assertEquals(
+                        DirectionalSkinMath.lookup(x, y, torso, origin),
+                        DirectionalSkinMath.lookup(x + 32, y, torso, origin)
+                );
+            }
+        }
+    }
+
+    @Test
+    void topologyPolicySelectsHeadSpreadAndClipDirectionBySpineAxis() {
+        MorphProportionMath.TargetProportions verticalFused = new MorphProportionMath.TargetProportions(
+                true, 1.0f, 1.0f, 1.0f, 1.0f, 1.2f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 0.0f, 0.0f, 0.0f,
+                false, true, false, false, false, false, false, false,
+                0.0f, 0.375f, 0.0f, false
+        );
+        TopologyMorphPolicy slimePolicy = TopologyMorphPolicy.derive(
+                MorphTopology.classify("slime", verticalFused, false, true, true)
+        );
+        assertEquals(DirectionalSkinMath.HeadSpreadOrigin.CROWN_DOWN, slimePolicy.headSpreadOrigin());
+        assertEquals(MorphProportionMath.ClipDirection.NEG_Y, slimePolicy.headDissolveClipDirection());
+
+        TopologyMorphPolicy squidPolicy = TopologyMorphPolicy.derive(
+                MorphTopology.classify("squid", verticalFused, false, true, true)
+        );
+        assertEquals(DirectionalSkinMath.HeadSpreadOrigin.CROWN_DOWN, squidPolicy.headSpreadOrigin());
+        assertEquals(MorphProportionMath.ClipDirection.NEG_Y, squidPolicy.headDissolveClipDirection());
+
+        MorphProportionMath.TargetProportions horizontalFused = new MorphProportionMath.TargetProportions(
+                true, 1.0f, 1.0f, 1.0f, 1.0f, 0.9f, 1.6f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                1.0f, 1.0f, 0.0f, 0.0f, 0.0f,
+                false, true, false, false, false, false, false, false,
+                0.0f, 0.375f, 0.0f, true
+        );
+        for (String species : new String[]{"bee", "silverfish", "guardian"}) {
+            TopologyMorphPolicy policy = TopologyMorphPolicy.derive(
+                    MorphTopology.classify(species, horizontalFused, false, true, true)
+            );
+            assertEquals(DirectionalSkinMath.HeadSpreadOrigin.FACE_TO_BACK, policy.headSpreadOrigin());
+            assertEquals(MorphProportionMath.ClipDirection.NEG_Z, policy.headDissolveClipDirection());
+        }
+
+        MorphProportionMath.TargetProportions separateHead = new MorphProportionMath.TargetProportions(
+                true, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                1.8f, 1.8f, 0.0f, 0.0f, 0.0f,
+                true, true, true, true, false, false, false, false,
+                0.0f, 0.375f, 0.0f, false
+        );
+        TopologyMorphPolicy zombiePolicy = TopologyMorphPolicy.derive(
+                MorphTopology.classify("zombie", separateHead, false, false, false)
+        );
+        assertEquals(DirectionalSkinMath.HeadSpreadOrigin.NECK_UP, zombiePolicy.headSpreadOrigin());
     }
 }

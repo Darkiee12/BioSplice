@@ -178,9 +178,9 @@ public class LabMonitorScreen extends Screen {
         g.fill(rightX, cardTop, rightX + sideW, cardTop + cardH, 0xCC0B2620);
         g.outline(rightX, cardTop, sideW, cardH, 0xFF15803D);
 
-        String leftHeader = running ? "LIVE SUBJECT (X)" : "SOURCE DNA (X)";
+        String leftHeader = running ? "LIVE SUBJECT" : "ORIGIN DNA";
         g.centeredText(font, leftHeader, leftX + sideW / 2, cardTop + 5, running ? 0xFF38BDF8 : 0xFFFDE047);
-        g.centeredText(font, "TARGET DNA (Y)", rightX + sideW / 2, cardTop + 5, 0xFF4ADE80);
+        g.centeredText(font, "TARGET DNA", rightX + sideW / 2, cardTop + 5, 0xFF4ADE80);
 
         DnaVialComponent srcDna = buildPreviewVial(monitor.sourceMobId(), monitor.sourceVariant(), monitor.sourceIsBaby());
         DnaVialComponent dstDna = buildPreviewVial(monitor.targetMobId(), monitor.targetVariant(), monitor.targetIsBaby());

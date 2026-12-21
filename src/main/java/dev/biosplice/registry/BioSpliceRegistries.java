@@ -33,6 +33,12 @@ import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.DnaReconfiguratorBlockEntity;
 import dev.biosplice.block.DnaSplicerBlock;
 import dev.biosplice.block.DnaSplicerBlockEntity;
+import dev.biosplice.block.DroneStationCoreBlock;
+import dev.biosplice.block.DroneStationCoreBlockEntity;
+import dev.biosplice.block.DroneSupplyBayBlock;
+import dev.biosplice.block.DroneSupplyBayBlockEntity;
+import dev.biosplice.drone.LabAssistDroneEntity;
+import dev.biosplice.drone.StasisParalyzeEffect;
 import dev.biosplice.block.UplinkDishBlock;
 import dev.biosplice.block.LabCameraBlock;
 import dev.biosplice.block.LabCasingBlock;
@@ -61,6 +67,7 @@ import dev.biosplice.item.PurifiableMaterialItem;
 import dev.biosplice.item.BioSwabItem;
 import dev.biosplice.item.BloodSampleItem;
 import dev.biosplice.item.BloodSyringeItem;
+import dev.biosplice.item.CreativeBioSwabItem;
 import dev.biosplice.item.DnaVialItem;
 import dev.biosplice.item.LabManualItem;
 import dev.biosplice.item.SplicedVialItem;
@@ -70,6 +77,7 @@ import dev.biosplice.menu.CryoFreezerMenu;
 import dev.biosplice.menu.DnaAnalyzerMenu;
 import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.menu.DnaSplicerMenu;
+import dev.biosplice.menu.DroneInventoryMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.identity.PlayerDisguiseManager;
@@ -96,6 +104,7 @@ import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
@@ -105,12 +114,16 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -132,6 +145,11 @@ public final class BioSpliceRegistries {
             DataComponentType.<SplicedVialComponent>builder().persistent(SplicedVialComponent.CODEC).networkSynchronized(SplicedVialComponent.STREAM_CODEC).build()
     );
 
+    public static final DataComponentType<CreativeBioSwabItem.SwabMode> CREATIVE_SWAB_MODE_COMPONENT = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("creative_swab_mode"),
+            DataComponentType.<CreativeBioSwabItem.SwabMode>builder().persistent(CreativeBioSwabItem.SwabMode.CODEC).networkSynchronized(CreativeBioSwabItem.SwabMode.STREAM_CODEC).build()
+    );
+
     public static final Item LAB_MANUAL = registerItem("lab_manual", p -> new LabManualItem(p.stacksTo(1)));
     public static final Item EMPTY_VIAL = registerItem("empty_vial", p -> new BioMaterialItem(p.stacksTo(16), "Sterile container for biological DNA sequencing"));
     public static final Item DIRTY_VIAL = registerItem("dirty_vial", p -> new PurifiableMaterialItem(p.stacksTo(16), "Contaminated vial — sterilize in a Vial Purifier"));
@@ -142,6 +160,7 @@ public final class BioSpliceRegistries {
     public static final Item STERILE_TISSUE = registerItem("sterile_tissue", p -> new BioMaterialItem(p.stacksTo(64), "Autoclaved sterile tissue culture for Bio-Replicator synthesis"));
     public static final Item SALINE_FLASK = registerItem("saline_flask", p -> new BioMaterialItem(p.stacksTo(16), "1000 mL deionized lab-grade saline for Bio-Replicator perfusion"));
     public static final Item BIO_SWAB = registerItem("bio_swab", p -> new BioSwabItem(p.stacksTo(1)));
+    public static final Item CREATIVE_BIO_SWAB = registerItem("creative_bio_swab", p -> new CreativeBioSwabItem(p.stacksTo(1)));
     public static final Item BLOOD_SYRINGE = registerItem("blood_syringe", p -> new BloodSyringeItem(p.stacksTo(1)));
     public static final Item BIO_HAMMER = registerItem("bio_hammer", p -> new BioHammerItem(p.stacksTo(1)));
     public static final Item PARROT_FEATHER = registerItem("parrot_feather", p -> new BioMaterialItem(p.stacksTo(64), "Vibrant tropical plumage suitable for DNA analysis"));
@@ -197,6 +216,23 @@ public final class BioSpliceRegistries {
     public static final Block WATER_DEIONIZER_BLOCK = registerBlock("water_deionizer", p -> new WaterDeionizerBlock(p.strength(3.5f).noOcclusion()));
     public static final Block PERFUSION_RESERVOIR_BLOCK = registerBlock("perfusion_reservoir", p -> new PerfusionReservoirBlock(p.strength(3.5f).noOcclusion()));
     public static final Block SAMPLE_EXTRACTOR_BLOCK = registerBlock("sample_extractor", p -> new SampleExtractorBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block DRONE_STATION_CORE_BLOCK = registerBlock("drone_station_core", p -> new DroneStationCoreBlock(p.strength(4.0f)));
+    public static final Block DRONE_SUPPLY_BAY_BLOCK = registerBlock("drone_supply_bay", p -> new DroneSupplyBayBlock(p.strength(3.5f)));
+
+    public static final Holder<MobEffect> STASIS_PARALYZE_EFFECT = Registry.registerForHolder(
+            BuiltInRegistries.MOB_EFFECT, id("stasis_paralyze"), new StasisParalyzeEffect());
+
+    public static final EntityType<LabAssistDroneEntity> LAB_ASSIST_DRONE_ENTITY = Registry.register(
+            BuiltInRegistries.ENTITY_TYPE,
+            id("lab_assist_drone"),
+            EntityType.Builder.of(LabAssistDroneEntity::new, MobCategory.MISC)
+                    .sized(0.9f, 1.05f)
+                    .clientTrackingRange(10)
+                    .build(ResourceKey.create(Registries.ENTITY_TYPE, id("lab_assist_drone"))));
+
+    public static final Item LAB_ASSIST_DRONE_SPAWN_EGG = registerItem(
+            "lab_assist_drone_spawn_egg",
+            p -> new SpawnEggItem(p.spawnEgg(LAB_ASSIST_DRONE_ENTITY)));
 
     public static final BlockEntityType<DnaAnalyzerBlockEntity> DNA_ANALYZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_analyzer"), FabricBlockEntityTypeBuilder.create(DnaAnalyzerBlockEntity::new, DNA_ANALYZER_BLOCK).build());
     public static final BlockEntityType<DnaSplicerBlockEntity> DNA_SPLICER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("dna_splicer"), FabricBlockEntityTypeBuilder.create(DnaSplicerBlockEntity::new, DNA_SPLICER_BLOCK).build());
@@ -216,6 +252,8 @@ public final class BioSpliceRegistries {
     public static final BlockEntityType<WaterDeionizerBlockEntity> WATER_DEIONIZER_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("water_deionizer"), FabricBlockEntityTypeBuilder.create(WaterDeionizerBlockEntity::new, WATER_DEIONIZER_BLOCK).build());
     public static final BlockEntityType<PerfusionReservoirBlockEntity> PERFUSION_RESERVOIR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("perfusion_reservoir"), FabricBlockEntityTypeBuilder.create(PerfusionReservoirBlockEntity::new, PERFUSION_RESERVOIR_BLOCK).build());
     public static final BlockEntityType<SampleExtractorBlockEntity> SAMPLE_EXTRACTOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("sample_extractor"), FabricBlockEntityTypeBuilder.create(SampleExtractorBlockEntity::new, SAMPLE_EXTRACTOR_BLOCK).build());
+    public static final BlockEntityType<DroneStationCoreBlockEntity> DRONE_STATION_CORE_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_station_core"), FabricBlockEntityTypeBuilder.create(DroneStationCoreBlockEntity::new, DRONE_STATION_CORE_BLOCK).build());
+    public static final BlockEntityType<DroneSupplyBayBlockEntity> DRONE_SUPPLY_BAY_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_supply_bay"), FabricBlockEntityTypeBuilder.create(DroneSupplyBayBlockEntity::new, DRONE_SUPPLY_BAY_BLOCK).build());
 
     public static final MenuType<CryoFreezerMenu> CRYO_FREEZER_MENU = Registry.register(BuiltInRegistries.MENU, id("cryo_freezer"), new MenuType<>(CryoFreezerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaAnalyzerMenu> DNA_ANALYZER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_analyzer"), new MenuType<>(DnaAnalyzerMenu::new, FeatureFlags.VANILLA_SET));
@@ -225,6 +263,7 @@ public final class BioSpliceRegistries {
     public static final MenuType<BioConveyorControllerMenu> BIO_CONVEYOR_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("bio_conveyor_controller"), new MenuType<>(BioConveyorControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaReconfiguratorMenu> DNA_RECONFIGURATOR_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_reconfigurator"), new MenuType<>(DnaReconfiguratorMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<CloneVatMenu> CLONE_VAT_MENU = Registry.register(BuiltInRegistries.MENU, id("clone_vat"), new MenuType<>(CloneVatMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<DroneInventoryMenu> DRONE_INVENTORY_MENU = Registry.register(BuiltInRegistries.MENU, id("drone_inventory"), new MenuType<>(DroneInventoryMenu::new, FeatureFlags.VANILLA_SET));
 
     public static final CreativeModeTab BIOSPLICE_TAB = Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB, id("main"),
@@ -262,6 +301,9 @@ public final class BioSpliceRegistries {
                         output.accept(WATER_DEIONIZER_BLOCK);
                         output.accept(PERFUSION_RESERVOIR_BLOCK);
                         output.accept(SAMPLE_EXTRACTOR_BLOCK);
+                        output.accept(DRONE_STATION_CORE_BLOCK);
+                        output.accept(DRONE_SUPPLY_BAY_BLOCK);
+                        output.accept(LAB_ASSIST_DRONE_SPAWN_EGG);
                         output.accept(DISSOLUTION_BOOTH_CORE_BLOCK);
                         output.accept(BIO_CONVEYOR_BELT_BLOCK);
                         output.accept(BIO_EMITTER_ARM_BLOCK);
@@ -272,6 +314,7 @@ public final class BioSpliceRegistries {
                         output.accept(STERILE_TISSUE);
                         output.accept(SALINE_FLASK);
                         output.accept(BIO_SWAB);
+                        output.accept(CREATIVE_BIO_SWAB);
                         output.accept(BLOOD_SYRINGE);
                         output.accept(BIO_HAMMER);
                         output.accept(PARROT_FEATHER);
@@ -340,6 +383,7 @@ public final class BioSpliceRegistries {
     }
 
     public static void init() {
+        FabricDefaultAttributeRegistry.register(LAB_ASSIST_DRONE_ENTITY, LabAssistDroneEntity.createAttributes());
         PayloadTypeRegistry.clientboundPlay().register(MorphSyncPayload.TYPE, MorphSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(MobMorphSyncPayload.TYPE, MobMorphSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BloodExtractorStatePayload.TYPE, BloodExtractorStatePayload.STREAM_CODEC);
@@ -370,7 +414,7 @@ public final class BioSpliceRegistries {
                     if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
                             && level.isLoaded(pos)
                             && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
-                        pod.startSequence(player, payload.subjectName());
+                        pod.startSequence(new TransformationPodBlockEntity.PodOperator.PlayerOperator(player), payload.subjectName());
                     }
                 })
         );

@@ -3,6 +3,7 @@ package dev.biosplice.client.compat;
 import dev.biosplice.block.BioFluidPumpBlock;
 import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlock;
+import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.DnaAnalyzerBlock;
 import dev.biosplice.block.PerfusionReservoirBlock;
 import dev.biosplice.block.PerfusionReservoirBlockEntity;
@@ -41,6 +42,7 @@ public class BioSpliceJadeClientPlugin implements IWailaPlugin {
         registration.registerBlockComponent(PipeFlowTooltipProvider.INSTANCE, PerfusionTubingBlock.class);
         registration.registerBlockComponent(PipeFlowTooltipProvider.INSTANCE, BioPipeBlock.class);
         registration.registerBlockComponent(BloodExtractorTooltipProvider.INSTANCE, BloodExtractorBlock.class);
+        registration.registerBlockComponent(CryoFreezerTooltipProvider.INSTANCE, CryoFreezerBlock.class);
     }
 
     private enum AnalyzerTooltipProvider implements IBlockComponentProvider {
@@ -282,6 +284,27 @@ public class BioSpliceJadeClientPlugin implements IWailaPlugin {
         @Override
         public Identifier getUid() {
             return BioSpliceJadePlugin.BLOOD_EXTRACTOR_UID;
+        }
+    }
+
+    private enum CryoFreezerTooltipProvider implements IBlockComponentProvider {
+        INSTANCE;
+
+        @Override
+        public void appendTooltip(ITooltip tooltip, BlockAccessor accessor, IPluginConfig config) {
+            CompoundTag data = accessor.getServerData();
+            int count = Math.min(9, data.getIntOr("spliced_count", 0));
+            for (int i = 0; i < count; i++) {
+                String line = data.getStringOr("spliced_" + i, "");
+                if (!line.isEmpty()) {
+                    tooltip.add(Component.literal("Splice: " + line).withStyle(ChatFormatting.AQUA));
+                }
+            }
+        }
+
+        @Override
+        public Identifier getUid() {
+            return BioSpliceJadePlugin.CRYO_FREEZER_UID;
         }
     }
 }

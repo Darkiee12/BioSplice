@@ -37,40 +37,51 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.lang.ref.WeakReference;
 import java.util.UUID;
 
 public final class ClientMobTextureCache {
-    private static final Map<String, LivingEntity> PREVIEW_CACHE = new HashMap<>();
-    private static final Map<String, Identifier> TEXTURE_CACHE = new HashMap<>();
-    private static final Map<String, Identifier> FILLED_SKIN_CACHE = new HashMap<>();
-    private static final Map<String, int[]> FILLED_PIXELS_CACHE = new HashMap<>();
-    private static final Map<String, int[]> PALETTE_CACHE = new HashMap<>();
-    private static int cachedLevelHash = 0;
+    private static final dev.biosplice.util.BoundedResourceCache<String, LivingEntity> PREVIEW_CACHE =
+            new dev.biosplice.util.BoundedResourceCache<>(96, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
+    private static final dev.biosplice.util.BoundedResourceCache<String, Identifier> TEXTURE_CACHE =
+            new dev.biosplice.util.BoundedResourceCache<>(256, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
+    private static final dev.biosplice.util.BoundedResourceCache<String, Identifier> FILLED_SKIN_CACHE =
+            new dev.biosplice.util.BoundedResourceCache<>(96, dev.biosplice.util.CacheScope.CLIENT_SESSION, ClientMobTextureCache::releaseDynamicTexture);
+    private static final dev.biosplice.util.BoundedResourceCache<String, int[]> FILLED_PIXELS_CACHE =
+            new dev.biosplice.util.BoundedResourceCache<>(96, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
+    private static final dev.biosplice.util.BoundedResourceCache<String, int[]> PALETTE_CACHE =
+            new dev.biosplice.util.BoundedResourceCache<>(256, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
+    private static WeakReference<net.minecraft.client.multiplayer.ClientLevel> cachedLevelRef = new WeakReference<>(null);
 
     private ClientMobTextureCache() {}
 
     public static void reset() {
-        releaseDynamicTextures();
         PREVIEW_CACHE.clear();
         TEXTURE_CACHE.clear();
         FILLED_SKIN_CACHE.clear();
         FILLED_PIXELS_CACHE.clear();
         PALETTE_CACHE.clear();
-        cachedLevelHash = 0;
+        cachedLevelRef = new WeakReference<>(null);
     }
 
-    private static void releaseDynamicTextures() {
+    private static void releaseDynamicTexture(Identifier id) {
+        if (id == null || !id.getPath().startsWith("dynamic/")) {
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getTextureManager() == null) {
             return;
         }
-        for (Identifier id : FILLED_SKIN_CACHE.values()) {
-            if (id != null && id.getPath().startsWith("dynamic/")) {
-                try {
-                    mc.getTextureManager().release(id);
-                } catch (Throwable ignored) {
-                }
-            }
+        try {
+            mc.getTextureManager().release(id);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void syncCachedLevel(net.minecraft.client.multiplayer.ClientLevel level) {
+        if (cachedLevelRef.get() != level) {
+            reset();
+            cachedLevelRef = new WeakReference<>(level);
         }
     }
 
@@ -91,11 +102,7 @@ public final class ClientMobTextureCache {
             if (mc.level == null) {
                 return null;
             }
-            int levelHash = System.identityHashCode(mc.level);
-            if (levelHash != cachedLevelHash) {
-                reset();
-                cachedLevelHash = levelHash;
-            }
+            syncCachedLevel(mc.level);
             String skinRef = dna.hasCustomSkinUrl() ? dna.customSkinUrl() : dna.variant();
             return getHumanPreviewEntity(mc, skinRef, dna.isCustomSkinSlim());
         }
@@ -111,11 +118,7 @@ public final class ClientMobTextureCache {
         if (mc.level == null) {
             return null;
         }
-        int levelHash = System.identityHashCode(mc.level);
-        if (levelHash != cachedLevelHash) {
-            reset();
-            cachedLevelHash = levelHash;
-        }
+        syncCachedLevel(mc.level);
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return getHumanPreviewEntity(mc, variant);
         }

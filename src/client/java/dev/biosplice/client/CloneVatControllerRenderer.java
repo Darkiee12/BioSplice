@@ -118,7 +118,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         if (hasAnyBones) {
             poseStack.pushPose();
             poseStack.translate(0.0f, 0.52f, 0.0f);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.YP.rotationDegrees(yawDegrees)));
+            ClientRenderMath.rotateYDeg(poseStack, yawDegrees);
             if (state.babyMode) {
                 poseStack.scale(0.58f, 0.58f, 0.58f);
             }
@@ -209,14 +209,14 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         if (clipLocalY < 1.32f + armHalfW) {
             poseStack.pushPose();
             poseStack.translate(-0.25f, 1.32f, 0.0f);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.ZP.rotationDegrees(-90.0f)));
+            ClientRenderMath.rotateZDeg(poseStack, -90.0f);
             collector.order(0).submitCustomGeometry(poseStack, RenderTypes.entityCutout(skinTex), (pose, vc) ->
                     drawUvBox(pose, vc, -armHalfW, -0.65f, -0.133f, armHalfW, 0.08f, 0.133f, 44, 20, armTexW, 12, 4));
             poseStack.popPose();
 
             poseStack.pushPose();
             poseStack.translate(0.25f, 1.32f, 0.0f);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.ZP.rotationDegrees(90.0f)));
+            ClientRenderMath.rotateZDeg(poseStack, 90.0f);
             collector.order(0).submitCustomGeometry(poseStack, RenderTypes.entityCutout(skinTex), (pose, vc) ->
                     drawUvBox(pose, vc, -armHalfW, -0.65f, -0.133f, armHalfW, 0.08f, 0.133f, 36, 52, armTexW, 12, 4));
             poseStack.popPose();
@@ -226,14 +226,14 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
             float legClipLocal = Math.max(-0.72f, clipLocalY - 0.72f);
             poseStack.pushPose();
             poseStack.translate(-0.125f, 0.72f, 0.0f);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.ZP.rotationDegrees(-10.0f)));
+            ClientRenderMath.rotateZDeg(poseStack, -10.0f);
             collector.order(0).submitCustomGeometry(poseStack, RenderTypes.entityCutout(skinTex), (pose, vc) ->
                     drawClippedUvBox(pose, vc, -0.133f, -0.72f, -0.133f, 0.133f, 0.0f, 0.133f, 4, 20, 4, 12, 4, legClipLocal));
             poseStack.popPose();
 
             poseStack.pushPose();
             poseStack.translate(0.125f, 0.72f, 0.0f);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.ZP.rotationDegrees(10.0f)));
+            ClientRenderMath.rotateZDeg(poseStack, 10.0f);
             collector.order(0).submitCustomGeometry(poseStack, RenderTypes.entityCutout(skinTex), (pose, vc) ->
                     drawClippedUvBox(pose, vc, -0.133f, -0.72f, -0.133f, 0.133f, 0.0f, 0.133f, 20, 52, 4, 12, 4, legClipLocal));
             poseStack.popPose();

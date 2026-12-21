@@ -7,7 +7,23 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 public interface RestraintAnchorMapper {
 
-    record AnchorPose(float x, float y, float z, float cuffHalf, boolean verticalCuff) {
+    record AnchorPose(float x, float y, float z, float cuffHalf, RestraintRigKinematics.CuffOrientation orientation) {
+        public AnchorPose {
+            if (orientation == null) {
+                throw new IllegalArgumentException("orientation must not be null");
+            }
+        }
+
+        public AnchorPose(float x, float y, float z, float cuffHalf, boolean verticalCuff) {
+            this(x, y, z, cuffHalf, verticalCuff
+                    ? RestraintRigKinematics.CuffOrientation.HORIZONTAL_X
+                    : RestraintRigKinematics.CuffOrientation.VERTICAL_Y);
+        }
+
+        public boolean verticalCuff() {
+            return orientation.axis() == RestraintRigKinematics.CuffAxis.HORIZONTAL_X;
+        }
+
         public AnchorPose lerpTo(AnchorPose target, float t) {
             if (target == null || t <= 0.0f) {
                 return this;
@@ -20,7 +36,7 @@ public interface RestraintAnchorMapper {
                     y + (target.y - y) * t,
                     z + (target.z - z) * t,
                     cuffHalf + (target.cuffHalf - cuffHalf) * t,
-                    t < 0.5f ? verticalCuff : target.verticalCuff
+                    orientation.lerpTo(target.orientation, t)
             );
         }
     }
@@ -67,7 +83,7 @@ public interface RestraintAnchorMapper {
             float uy = norm.mapY(raw.y(), modelBottomY);
             float uz = raw.z() * normScale;
             float cuff = Math.max(0.022f, Math.min(0.26f, raw.cuffHalf() * normScale));
-            return new AnchorPose(ux, uy, uz, cuff, raw.verticalCuff());
+            return new AnchorPose(ux, uy, uz, cuff, raw.orientation());
         }
     }
 
@@ -113,12 +129,21 @@ public interface RestraintAnchorMapper {
             Map<String, MorphProportionMath.PartBounds> armParts,
             Map<String, MorphProportionMath.PartBounds> legParts
     ) {
+        return measureFromParts(armParts, legParts, ArmPoseArchetype.classify(armParts));
+    }
+
+    static TargetLimbLayout measureFromParts(
+            Map<String, MorphProportionMath.PartBounds> armParts,
+            Map<String, MorphProportionMath.PartBounds> legParts,
+            ArmPoseArchetype armPose
+    ) {
+        ArmPoseArchetype resolvedPose = armPose != null ? armPose : ArmPoseArchetype.classify(armParts);
         MorphProportionMath.PartBounds[] upperPair = pickLeftRightPair(armParts);
         MorphProportionMath.PartBounds[] lowerPair = pickLeftRightPair(legParts);
-        AnchorPose rightUpper = toRawAnchor(upperPair[0], true);
-        AnchorPose leftUpper = toRawAnchor(upperPair[1], true);
-        AnchorPose rightLower = toRawAnchor(lowerPair[0], false);
-        AnchorPose leftLower = toRawAnchor(lowerPair[1], false);
+        AnchorPose rightUpper = toRawAnchor(upperPair[0], true, resolvedPose);
+        AnchorPose leftUpper = toRawAnchor(upperPair[1], true, resolvedPose);
+        AnchorPose rightLower = toRawAnchor(lowerPair[0], false, resolvedPose);
+        AnchorPose leftLower = toRawAnchor(lowerPair[1], false, resolvedPose);
         boolean any = rightUpper != null || leftUpper != null || rightLower != null || leftLower != null;
         if (!any) {
             return TargetLimbLayout.EMPTY;
@@ -180,7 +205,7 @@ public interface RestraintAnchorMapper {
         return new MorphProportionMath.PartBounds[]{right, left};
     }
 
-    private static AnchorPose toRawAnchor(MorphProportionMath.PartBounds b, boolean upperSlot) {
+    private static AnchorPose toRawAnchor(MorphProportionMath.PartBounds b, boolean upperSlot, ArmPoseArchetype armPose) {
         if (b == null || !b.isValid()) {
             return null;
         }
@@ -190,22 +215,66 @@ public interface RestraintAnchorMapper {
                 ? Math.min(maxXZ, minXZ * 1.25f)
                 : Math.min(maxXZ, Math.max(b.sizeY() * 0.75f, 0.06f));
         float halfSpan = Math.max(0.022f, limbThick * 0.54f + 0.008f);
-        boolean angledOutwardArm = upperSlot && b.sizeX() > limbThick * 1.35f && b.sizeY() > 0.04f;
-        float cx;
-        float cy;
-        if (angledOutwardArm) {
-            float inset = Math.min(b.sizeX() * 0.35f, limbThick * 0.45f);
-            cx = b.centerX() < 0.0f ? (b.minX() + inset) : (b.maxX() - inset);
-            cy = b.minY() + b.sizeY() * 0.80f;
-        } else {
-            cx = b.centerX();
-            cy = b.minY() + b.sizeY() * 0.95f;
+        if (!upperSlot) {
+            return new AnchorPose(
+                    b.centerX(),
+                    b.minY() + b.sizeY() * 0.95f,
+                    b.centerZ(),
+                    halfSpan,
+                    RestraintRigKinematics.CuffOrientation.VERTICAL_Y
+            );
         }
-        float cz = b.centerZ();
-        boolean horizontalLimb = b.sizeX() > b.sizeY() * 1.15f;
-        boolean groundAnchored = b.maxY() >= 1.20f;
-        boolean verticalCuff = upperSlot && !groundAnchored && horizontalLimb;
-        return new AnchorPose(cx, cy, cz, halfSpan, verticalCuff);
+        return switch (armPose) {
+            case ArmPoseArchetype.OutstretchedForward _ -> new AnchorPose(
+                    b.centerX(),
+                    b.centerY(),
+                    b.minZ() + Math.min(b.sizeZ() * 0.22f, limbThick * 0.55f),
+                    halfSpan,
+                    RestraintRigKinematics.CuffOrientation.HORIZONTAL_Z
+            );
+            case ArmPoseArchetype.CrossedChest _ -> {
+                ArmPoseArchetype.ArmEulerPose crossed = ArmPoseArchetype.CROSSED_CHEST.targetArmPose();
+                boolean isRight = b.centerX() < 0.0f;
+                RestraintRigKinematics.CuffOrientation orient = isRight
+                        ? RestraintRigKinematics.CuffOrientation.fromModelPart(crossed.rightXRot(), crossed.rightYRot(), crossed.rightZRot())
+                        : RestraintRigKinematics.CuffOrientation.fromModelPart(crossed.leftXRot(), crossed.leftYRot(), crossed.leftZRot());
+                yield new AnchorPose(
+                        b.centerX(),
+                        b.minY() + b.sizeY() * 0.72f,
+                        b.minZ() + b.sizeZ() * 0.30f,
+                        halfSpan,
+                        orient
+                );
+            }
+            case ArmPoseArchetype.SplayedOutward(float splay) -> {
+                float inset = Math.min(b.sizeX() * 0.35f, limbThick * 0.45f);
+                boolean isRight = b.centerX() < 0.0f;
+                float cx = isRight ? (b.minX() + inset) : (b.maxX() - inset);
+                float cy = b.minY() + b.sizeY() * 0.80f;
+                RestraintRigKinematics.CuffOrientation orient = RestraintRigKinematics.CuffOrientation.fromModelPart(
+                        -0.15f, 0.0f, isRight ? splay : -splay
+                );
+                yield new AnchorPose(cx, cy, b.centerZ(), halfSpan, orient);
+            }
+            case ArmPoseArchetype.HangingVertical _ -> {
+                boolean angledOutwardArm = b.sizeX() > limbThick * 1.35f && b.sizeY() > 0.04f;
+                if (angledOutwardArm) {
+                    float inset = Math.min(b.sizeX() * 0.35f, limbThick * 0.45f);
+                    float cx = b.centerX() < 0.0f ? (b.minX() + inset) : (b.maxX() - inset);
+                    float cy = b.minY() + b.sizeY() * 0.80f;
+                    boolean groundAnchored = b.maxY() >= 1.20f;
+                    boolean verticalCuff = !groundAnchored && b.sizeX() > b.sizeY() * 1.15f;
+                    yield new AnchorPose(cx, cy, b.centerZ(), halfSpan, verticalCuff);
+                }
+                yield new AnchorPose(
+                        b.centerX(),
+                        b.minY() + b.sizeY() * 0.90f,
+                        b.centerZ(),
+                        halfSpan,
+                        RestraintRigKinematics.CuffOrientation.VERTICAL_Y
+                );
+            }
+        };
     }
 
     final class TargetModelTrackingMapper implements RestraintAnchorMapper {

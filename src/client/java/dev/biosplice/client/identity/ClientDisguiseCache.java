@@ -48,10 +48,13 @@ public final class ClientDisguiseCache {
 
     private static final Map<UUID, PlayerDisguiseState> ACTIVE = new ConcurrentHashMap<>();
     private static final Map<UUID, PlayerDisguiseState> PREVIEW_SKINS = new ConcurrentHashMap<>();
-    private static final Map<String, Identifier> SKIN_TEXTURES = new ConcurrentHashMap<>();
-    private static final Map<String, int[]> SKIN_PIXELS = new ConcurrentHashMap<>();
+    private static final dev.biosplice.util.BoundedResourceCache<String, Identifier> SKIN_TEXTURES =
+            new dev.biosplice.util.BoundedResourceCache<>(128, dev.biosplice.util.CacheScope.CLIENT_SESSION, ClientDisguiseCache::releaseSkinTexture);
+    private static final dev.biosplice.util.BoundedResourceCache<String, int[]> SKIN_PIXELS =
+            new dev.biosplice.util.BoundedResourceCache<>(128, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
-    private static final Map<String, String> FAILED_URLS = new ConcurrentHashMap<>();
+    private static final dev.biosplice.util.BoundedResourceCache<String, String> FAILED_URLS =
+            new dev.biosplice.util.BoundedResourceCache<>(256, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
 
     private static final ThreadLocal<Boolean> SUPPRESS_DISGUISE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
@@ -239,17 +242,6 @@ public final class ClientDisguiseCache {
     public static void reset() {
         ACTIVE.clear();
         PREVIEW_SKINS.clear();
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && mc.getTextureManager() != null) {
-            for (Identifier id : SKIN_TEXTURES.values()) {
-                if (id != null) {
-                    try {
-                        mc.getTextureManager().release(id);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-        }
         SKIN_TEXTURES.clear();
         SKIN_PIXELS.clear();
         FAILED_URLS.clear();
@@ -257,6 +249,22 @@ public final class ClientDisguiseCache {
         lastFeedbackMessage = "";
         lastFeedbackSuccess = true;
         lastBioLinkStatus = null;
+    }
+
+    private static void releaseSkinTexture(Identifier id) {
+        if (id == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getTextureManager() == null) {
+            return;
+        }
+        mc.execute(() -> {
+            try {
+                mc.getTextureManager().release(id);
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     private static void ensureSkinDownloaded(String skinUrl) {

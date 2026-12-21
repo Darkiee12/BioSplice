@@ -6,6 +6,7 @@
     "AvatarRendererMixin",
     "EntityRendererMixin",
     "LivingEntityRendererMixin",
+    "LivingEntityRendererAccessor",
     "LivingEntityRenderStateMixin",
     "PlayerModelMixin",
     "PlayerInfoMixin",
@@ -13,7 +14,8 @@
     "FirstPersonHandsAndItemsRendererMixin",
     "GameRendererMixin",
     "MinecraftMixin",
-    "MouseHandlerMixin"
+    "MouseHandlerMixin",
+    "VariantMenuMixin"
   ],
   "injectors": {
     "defaultRequire": 1

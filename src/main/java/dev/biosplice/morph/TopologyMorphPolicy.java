@@ -85,6 +85,23 @@ public record TopologyMorphPolicy(
         };
     }
 
+    public DirectionalSkinMath.HeadSpreadOrigin headSpreadOrigin() {
+        return switch (topology.headCoupling()) {
+            case SEPARATE_HEAD -> DirectionalSkinMath.HeadSpreadOrigin.NECK_UP;
+            case FUSED_INTO_TORSO -> switch (topology.bodyAxis()) {
+                case VERTICAL_Y -> DirectionalSkinMath.HeadSpreadOrigin.CROWN_DOWN;
+                case HORIZONTAL_Z -> DirectionalSkinMath.HeadSpreadOrigin.FACE_TO_BACK;
+            };
+        };
+    }
+
+    public MorphProportionMath.ClipDirection headDissolveClipDirection() {
+        return switch (topology.bodyAxis()) {
+            case VERTICAL_Y -> MorphProportionMath.ClipDirection.NEG_Y;
+            case HORIZONTAL_Z -> MorphProportionMath.ClipDirection.NEG_Z;
+        };
+    }
+
     public RestraintRigKinematics.CuffAxis resolveTorsoCuffAxis(boolean hasSpineTilt, float spineProgress) {
         if (topology.isProceduralCube()) {
             return RestraintRigKinematics.CuffAxis.VERTICAL_Y;

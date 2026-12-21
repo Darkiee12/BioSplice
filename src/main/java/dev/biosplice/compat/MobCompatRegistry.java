@@ -107,6 +107,7 @@ public final class MobCompatRegistry {
         double dx = sourcePlayer.getX() - sourcePlayer.xo;
         double dz = sourcePlayer.getZ() - sourcePlayer.zo;
         double displacementHorizontalSq = dx * dx + dz * dz;
+        double horizontalMotionSq = Math.max(displacementHorizontalSq, sourcePlayer.getDeltaMovement().horizontalDistanceSqr());
         if (sourcePlayer.walkAnimation instanceof dev.biosplice.mixin.WalkAnimationStateAccessor srcAccessor
                 && shape.walkAnimation instanceof dev.biosplice.mixin.WalkAnimationStateAccessor dstAccessor) {
             WalkAnimationSync.RawState rawSource = new WalkAnimationSync.RawState(
@@ -115,7 +116,7 @@ public final class MobCompatRegistry {
                     srcAccessor.biosplice$getPosition(),
                     srcAccessor.biosplice$getPositionScale()
             );
-            switch (WalkAnimationSync.plan(rawSource, displacementHorizontalSq, newTick, shape.isBaby())) {
+            switch (WalkAnimationSync.plan(rawSource, horizontalMotionSq, newTick, shape.isBaby())) {
                 case WalkAnimationSync.SyncAction.CopyRaw(WalkAnimationSync.RawState state) -> {
                     dstAccessor.biosplice$setSpeedOld(state.speedOld());
                     dstAccessor.biosplice$setSpeed(state.speed());
@@ -130,7 +131,7 @@ public final class MobCompatRegistry {
         } else if (newTick) {
             float fallbackSpeed = dev.biosplice.compat.cobblemon.CobblemonMotionPose.resolveEffectiveWalkSpeed(
                     sourcePlayer.walkAnimation.speed(pt),
-                    displacementHorizontalSq
+                    horizontalMotionSq
             );
             shape.walkAnimation.update(fallbackSpeed, 1.0f, shape.isBaby() ? 3.0f : 1.0f);
         }

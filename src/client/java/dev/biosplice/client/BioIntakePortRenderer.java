@@ -85,7 +85,7 @@ public final class BioIntakePortRenderer implements BlockEntityRenderer<BioIntak
             poseStack.pushPose();
             poseStack.translate(0.5, itemY, 0.5);
             float rotDeg = state.grinding ? (now % 6000L) * 0.03f : (now % 8000L) * 0.045f;
-            poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(rotDeg)));
+            ClientRenderMath.rotateYDeg(poseStack, rotDeg);
             poseStack.scale(scaleXZ, scaleY, scaleXZ);
             state.itemState.submit(poseStack, collector, 0xF000F0, OverlayTexture.NO_OVERLAY, 0);
             poseStack.popPose();

@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -152,7 +153,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         }
     }
 
-    public boolean loadVial(ServerPlayer player, ItemStack stack) {
+    public boolean loadVial(ItemStack stack) {
         if (this.activePhase != MorphPhase.IDLE || this.splicedVial != null) return false;
         if (!isValidSplicedStack(stack)) return false;
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
@@ -191,27 +192,29 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         }
         ServerPlayer subject = findSubjectInside(sl, validation.layout());
         if (subject != null) {
-            startSequence(subject);
+            startSequence(PodOperator.Automated.REDSTONE);
             return;
         }
         LivingEntity mobSubject = findMobSubjectInside(sl, validation.layout());
         if (mobSubject != null) {
-            startSequence(null);
+            startSequence(PodOperator.Automated.REDSTONE);
         }
     }
 
-    public boolean startSequence(ServerPlayer operator) {
+    public boolean startSequence(PodOperator operator) {
         return startSequence(operator, SubjectName.DEFAULT);
     }
 
-    public boolean startSequence(ServerPlayer operator, SubjectName subjectName) {
+    public boolean startSequence(PodOperator operator, SubjectName subjectName) {
+        Objects.requireNonNull(operator, "operator");
         SubjectName safeName = subjectName != null ? subjectName : SubjectName.DEFAULT;
         if (!(this.level instanceof ServerLevel sl)) return false;
         if (this.activePhase != MorphPhase.IDLE) {
-            if (operator != null && MorphManager.tryAbort(operator)) {
-                return true;
-            }
-            return MorphManager.tryAbortAtPod(sl, this.worldPosition);
+            return switch (operator) {
+                case PodOperator.PlayerOperator(ServerPlayer p) ->
+                        MorphManager.tryAbort(p) || MorphManager.tryAbortAtPod(sl, this.worldPosition);
+                case PodOperator.Automated _ -> MorphManager.tryAbortAtPod(sl, this.worldPosition);
+            };
         }
         if (this.splicedVial == null) {
             failStart("NEED SPLICED VIAL", PodStatus.NEED_SPLICED_VIAL, 0.6f);
@@ -423,16 +426,32 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 || !subject.getItemBySlot(EquipmentSlot.FEET).isEmpty();
     }
 
-    private static boolean matchesSubjectDna(ServerPlayer subject, DnaVialComponent expectedSource) {
+    public static boolean matchesSubjectDna(ServerPlayer subject, DnaVialComponent expectedSource) {
         LivingEntity currentShape = PlayerShape.getCurrentShape(subject);
         if (currentShape == null) {
-            return expectedSource.isHuman();
+            if (!expectedSource.isHuman()) {
+                return false;
+            }
+            String variant = expectedSource.variant();
+            if (variant != null && !variant.isBlank() && isUuidString(variant)) {
+                return subject.getUUID().toString().equalsIgnoreCase(variant.trim());
+            }
+            return true;
         }
         if (expectedSource.isHuman()) {
             return false;
         }
         Identifier currentId = EntityType.getKey(currentShape.getType());
         return currentId.equals(expectedSource.mobId());
+    }
+
+    private static boolean isUuidString(String value) {
+        try {
+            java.util.UUID.fromString(value.trim());
+            return true;
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     public ChamberLayout validateChamber() {
@@ -849,6 +868,19 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
     public float activeTargetScaleRatio() { return activeTargetScaleRatio; }
     public boolean isLimblessTarget() {
         return splicedVial != null && dev.biosplice.morph.MorphProportionMath.isLimblessSpecies(splicedVial.target().mobId().getPath());
+    }
+
+    public sealed interface PodOperator permits PodOperator.PlayerOperator, PodOperator.Automated {
+        record PlayerOperator(ServerPlayer player) implements PodOperator {
+            public PlayerOperator {
+                Objects.requireNonNull(player, "player");
+            }
+        }
+
+        enum Automated implements PodOperator {
+            DRONE,
+            REDSTONE
+        }
     }
 
     public record ChamberLayout(Vec3 center, AABB interiorBounds, Set<BlockPos> structureBlocks, List<BlockPos> doorBlocks, List<BlockPos> restraintArms, BlockPos helmetRigPos) {}

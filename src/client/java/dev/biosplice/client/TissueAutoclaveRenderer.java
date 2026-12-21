@@ -85,7 +85,7 @@ public final class TissueAutoclaveRenderer implements BlockEntityRenderer<Tissue
             poseStack.pushPose();
             double xOffset = state.hasOutput ? 0.38 : 0.5;
             poseStack.translate(xOffset, 0.44 + (state.sterilizing ? bob : 0.0f), 0.5);
-            poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(rotDeg)));
+            ClientRenderMath.rotateYDeg(poseStack, rotDeg);
             poseStack.scale(0.46f, 0.46f, 0.46f);
             state.rawItemState.submit(poseStack, collector, 0xF000F0, OverlayTexture.NO_OVERLAY, 0);
             poseStack.popPose();
@@ -95,7 +95,7 @@ public final class TissueAutoclaveRenderer implements BlockEntityRenderer<Tissue
             poseStack.pushPose();
             double xOffset = state.hasRaw ? 0.64 : 0.5;
             poseStack.translate(xOffset, 0.42 + bob * 0.6f, 0.5);
-            poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(-rotDeg * 0.8f)));
+            ClientRenderMath.rotateYDeg(poseStack, -rotDeg * 0.8f);
             poseStack.scale(0.40f, 0.40f, 0.40f);
             state.outputItemState.submit(poseStack, collector, 0xF000F0, OverlayTexture.NO_OVERLAY, 0);
             poseStack.popPose();

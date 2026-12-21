@@ -28,6 +28,8 @@ import dev.biosplice.block.DnaAnalyzerBlock;
 import dev.biosplice.block.DnaAnalyzerBlockEntity;
 import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.DnaSplicerBlock;
+import dev.biosplice.block.DroneStationCoreBlock;
+import dev.biosplice.block.DroneSupplyBayBlock;
 import dev.biosplice.block.LabCasingBlock;
 import dev.biosplice.block.LabMonitorBlock;
 import dev.biosplice.block.PerfusionReservoirBlock;
@@ -169,6 +171,7 @@ public final class BlueprintHologramRenderer {
         SubmitNodeCollector collector = context.submitNodeCollector();
 
         renderChamberFluids(mc.level, cam, poseStack, collector);
+        renderChamberCondensation(mc.level, cam, poseStack, collector);
         renderCustomLeashes(mc.level, cam, poseStack, collector);
         renderFallbackCustomRig(mc, cam, poseStack, collector);
 
@@ -286,6 +289,87 @@ public final class BlueprintHologramRenderer {
                         float r = 0.045f;
                         drawBox(pose, vc, bx - r, by - r, bz - r, bx + r, by + r, bz + r, 0x66BAE6FD);
                     }
+                }
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void renderChamberCondensation(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
+        var podPositions = TransformationPodBlockEntity.activeFluidPods();
+        if (podPositions.isEmpty()) {
+            return;
+        }
+        List<ChamberCondensationRender> panels = new ArrayList<>();
+        for (BlockPos pos : podPositions) {
+            if (cam.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 2304.0) {
+                continue;
+            }
+            if (level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
+                var bounds = pod.activeChamberBounds();
+                if (bounds == null) {
+                    continue;
+                }
+                float stabP = pod.activePhase() == dev.biosplice.morph.MorphPhase.STABILIZING
+                        ? Math.max(0.0f, Math.min(1.0f, (pod.overallProgress() - 0.945f) / 0.055f))
+                        : 0.0f;
+                int accent = 0x38BDF8;
+                var sample = dev.biosplice.morph.ChamberCondensation.evaluate(
+                        pod.activePhase(),
+                        pod.activeStage(),
+                        pod.torsoProgress(),
+                        stabP,
+                        accent
+                );
+                if (sample.isVisible()) {
+                    panels.add(new ChamberCondensationRender(bounds, sample));
+                }
+            }
+        }
+        if (panels.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        float drift = (now % 4200L) / 4200.0f;
+        poseStack.pushPose();
+        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            for (ChamberCondensationRender cr : panels) {
+                var s = cr.sample;
+                float x0 = (float) cr.bounds.minX + 0.008f;
+                float z0 = (float) cr.bounds.minZ + 0.008f;
+                float x1 = (float) cr.bounds.maxX - 0.008f;
+                float z1 = (float) cr.bounds.maxZ - 0.008f;
+                float y0 = (float) cr.bounds.minY + 0.02f;
+                float fullH = Math.max(0.1f, (float) (cr.bounds.maxY - cr.bounds.minY) - 0.04f);
+                float mistH = fullH * Math.max(0.15f, s.mistHeightFraction());
+                float y1 = y0 + mistH;
+                float wallT = 0.018f;
+                if (s.fogAlpha() > 0.01f) {
+                    int fogA = Math.min(170, Math.max(10, Math.round(s.fogAlpha() * 220.0f)));
+                    int fogCol = (fogA << 24) | s.tintRgb();
+                    drawBox(pose, vc, x0, y0, z0, x1, y1, z0 + wallT, fogCol);
+                    drawBox(pose, vc, x0, y0, z1 - wallT, x1, y1, z1, fogCol);
+                    drawBox(pose, vc, x0, y0, z0 + wallT, x0 + wallT, y1, z1 - wallT, fogCol);
+                    drawBox(pose, vc, x1 - wallT, y0, z0 + wallT, x1, y1, z1 - wallT, fogCol);
+                }
+                if (s.dropletAlpha() > 0.02f) {
+                    int dropA = Math.min(180, Math.max(12, Math.round(s.dropletAlpha() * 200.0f)));
+                    int dropCol = (dropA << 24) | 0xE0F2FE;
+                    for (int i = 0; i < 8; i++) {
+                        float u = ((i * 29 + 7) % 100) / 100.0f;
+                        float dropY = y1 - (((drift + i * 0.13f) % 1.0f) * mistH * 0.85f);
+                        float px = x0 + 0.15f + u * Math.max(0.2f, (x1 - x0) - 0.30f);
+                        float pz = z0 + 0.15f + u * Math.max(0.2f, (z1 - z0) - 0.30f);
+                        drawBox(pose, vc, px - 0.012f, dropY - 0.055f, z0 + 0.016f, px + 0.012f, dropY, z0 + 0.028f, dropCol);
+                        drawBox(pose, vc, x0 + 0.016f, dropY - 0.055f, pz - 0.012f, x0 + 0.028f, dropY, pz + 0.012f, dropCol);
+                    }
+                }
+                if (s.purgeSteamAlpha() > 0.01f) {
+                    int steamA = Math.min(190, Math.max(12, Math.round(s.purgeSteamAlpha() * 225.0f)));
+                    int steamCol = (steamA << 24) | 0xF8FAFC;
+                    float steamTop = y0 + fullH * (0.45f + 0.55f * (1.0f - s.purgeSteamAlpha()));
+                    drawBox(pose, vc, x0 + 0.04f, y0, z0 + 0.04f, x1 - 0.04f, steamTop, z1 - 0.04f, steamCol);
                 }
             }
         });
@@ -493,6 +577,8 @@ public final class BlueprintHologramRenderer {
             case 'Y' -> b instanceof UplinkDishBlock;
             case 'v' -> b instanceof CloneVatControllerBlock;
             case 'k' -> b instanceof CloneVatIntakeBlock;
+            case 'd' -> b instanceof DroneStationCoreBlock;
+            case 'y' -> b instanceof DroneSupplyBayBlock;
             case 't' -> b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock;
             case 'r' -> b instanceof PerfusionReservoirBlock;
             case 's' -> b instanceof StainedGlassBlock
@@ -509,10 +595,10 @@ public final class BlueprintHologramRenderer {
             case 'C' -> 0x38BDF8;
             case 'G', 's' -> 0x67E8F9;
             case 'D' -> 0x4ADE80;
-            case 'O', 'B', 'K', 'N', 'Q', 'v' -> 0xFACC15;
+            case 'O', 'B', 'K', 'N', 'Q', 'v', 'd' -> 0xFACC15;
             case 'A', 'H', 'L' -> 0xC084FC;
             case 'R' -> 0xF43F5E;
-            case 'T', 'I', 'Z', 'k' -> 0x34D399;
+            case 'T', 'I', 'Z', 'k', 'y' -> 0x34D399;
             case 'W', 'U', 'Y' -> 0x0EA5E9;
             case '_' -> 0x22D3EE;
             default -> 0x7DD3FC;
@@ -547,6 +633,8 @@ public final class BlueprintHologramRenderer {
             case 'Y' -> "Phased-Array Uplink Dish";
             case 'v' -> "Bio-Replicator Core";
             case 'k' -> "Bio-Replicator Port";
+            case 'd' -> "Drone Station Core";
+            case 'y' -> "Drone Supply Bay";
             case 't' -> "Perfusion Tubing (or Bio-Pipe)";
             case 'r' -> "Perfusion Reservoir";
             case 's' -> "Lab Glass or Stained Glass";
@@ -588,4 +676,6 @@ public final class BlueprintHologramRenderer {
     private record GhostCell(int dx, int dy, int dz, char code) {}
     private record GhostRender(BlockPos pos, int argb, boolean isAirGap) {}
     private record ChamberFluidRender(net.minecraft.world.phys.AABB bounds, float fill) {}
+
+    private record ChamberCondensationRender(net.minecraft.world.phys.AABB bounds, dev.biosplice.morph.ChamberCondensation.CondensationSample sample) {}
 }

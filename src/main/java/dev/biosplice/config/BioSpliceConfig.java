@@ -163,6 +163,11 @@ public final class BioSpliceConfig {
     public int particleDensity = 100;
     public boolean showStageLabelInHud = true;
     public boolean enableLiquidPulses = true;
+    public boolean enablePodCommentary = true;
+    public boolean enableVisionTransitions = true;
+    public boolean enablePodAcoustics = true;
+    public boolean enableAcclimationEffect = true;
+    public boolean autoThirdPersonInPod = false;
     public int cloneVatDurationSeconds = 60;
 
     public static BioSpliceConfig get() {
@@ -264,6 +269,11 @@ public final class BioSpliceConfig {
         copy.particleDensity = this.particleDensity;
         copy.showStageLabelInHud = this.showStageLabelInHud;
         copy.enableLiquidPulses = this.enableLiquidPulses;
+        copy.enablePodCommentary = this.enablePodCommentary;
+        copy.enableVisionTransitions = this.enableVisionTransitions;
+        copy.enablePodAcoustics = this.enablePodAcoustics;
+        copy.enableAcclimationEffect = this.enableAcclimationEffect;
+        copy.autoThirdPersonInPod = this.autoThirdPersonInPod;
         copy.cloneVatDurationSeconds = this.cloneVatDurationSeconds;
         copy.clampAll();
         return copy;
@@ -287,6 +297,16 @@ public final class BioSpliceConfig {
         this.bodyShakeIntensity = resolved.bodyShake();
         this.cameraShakeIntensity = resolved.cameraShake();
         this.particleDensity = resolved.particleDensity();
+        if (resolved == Preset.COMFORT) {
+            this.enableVisionTransitions = false;
+            this.enableAcclimationEffect = false;
+        } else if (resolved == Preset.SNAPPY) {
+            this.enableVisionTransitions = true;
+            this.enableAcclimationEffect = false;
+        } else {
+            this.enableVisionTransitions = true;
+            this.enableAcclimationEffect = true;
+        }
         clampAll();
     }
 

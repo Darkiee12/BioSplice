@@ -73,11 +73,21 @@ public final class BioSpliceHudOverlay implements HudElement {
         int ticks = ClientMorphState.elapsedTicks();
 
         if (phase == MorphPhase.MORPHED) {
-            renderStabilityBar(graphics, font, w);
-            int acc = ClientMorphState.acclimationTicks();
-            if (acc > 0) {
-                float frac = Math.min(1.0f, acc / 120.0f);
-                int baseRgb = switch (ClientMorphState.mobPath()) {
+            dev.biosplice.morph.AcclimationState acc = ClientMorphState.acclimationState();
+            BioSpliceConfig accCfg = BioSpliceConfig.get();
+            boolean accEnabled = acc.isActive() && accCfg.enableAcclimationEffect && accCfg.preset != BioSpliceConfig.Preset.COMFORT;
+            if (acc.isActive() && accCfg.enableAcclimationEffect) {
+                float pt = deltaTracker.getGameTimeDeltaPartialTick(false);
+                float blinkAlpha = acc.blinkOverlayAlpha(pt, accEnabled);
+                if (blinkAlpha > 0.01f) {
+                    int lidH = Math.max(4, Math.round((h * 0.36f) * blinkAlpha));
+                    int lidA = Math.min(220, Math.round(blinkAlpha * 240.0f));
+                    int lidCol = (lidA << 24) | 0x050810;
+                    graphics.fill(0, 0, w, lidH, lidCol);
+                    graphics.fill(0, h - lidH, w, h, lidCol);
+                }
+                float frac = acc.hudFadeFraction();
+                int baseRgb = switch (acc.mobPath()) {
                     case "cat", "wolf", "bat" -> 0xF59E0B;
                     case "dolphin", "frog", "allay" -> 0x22D3EE;
                     case "enderman" -> 0xC084FC;
@@ -90,7 +100,7 @@ public final class BioSpliceHudOverlay implements HudElement {
                 graphics.fill(0, 6, 6, h - 6, edgeCol);
                 graphics.fill(w - 6, 6, w, h - 6, edgeCol);
                 int textAlpha = Math.max(40, Math.min(255, (int) (frac * 255.0f)));
-                String label = "Sensory Calibration Complete — " + ClientMorphState.targetName() + " Motor Control Online";
+                String label = "Sensory Calibration Complete — " + acc.targetName() + " Motor Control Online";
                 graphics.centeredText(font, label, w / 2, 26, (textAlpha << 24) | 0xE0F2FE);
             }
             return;
@@ -130,6 +140,19 @@ public final class BioSpliceHudOverlay implements HudElement {
             for (int y = (ticks * 3) % 16; y < h; y += 16) {
                 graphics.fill(0, y, w, y + 1, 0x22FFFFFF);
             }
+            BioSpliceConfig cfg = BioSpliceConfig.get();
+            dev.biosplice.morph.CraniumVisionCue visionCue = dev.biosplice.morph.CraniumVisionCue.evaluateSensory(
+                    phase,
+                    stage,
+                    ClientMorphState.headProgress(),
+                    ClientMorphState.targetTopology().headCoupling(),
+                    ClientMorphState.mobPath(),
+                    ClientMorphState.mobId(),
+                    accent,
+                    cfg.enableVisionTransitions,
+                    cfg.preset == BioSpliceConfig.Preset.COMFORT
+            );
+            renderCraniumVisionOverlay(graphics, visionCue, w, h, ticks);
         } else if (phase == MorphPhase.NEURAL_LOCK) {
             float p = Math.min(1.0f, Math.max(0.0f, (overall - 0.90f) / 0.045f));
             int flashAlpha = (int) ((1.0f - p) * 0x50);
@@ -162,6 +185,12 @@ public final class BioSpliceHudOverlay implements HudElement {
                 if (targetId != null) {
                     float rel = dev.biosplice.compat.MobCompatRegistry.resolveTargetScale(targetId, null);
                     targetScaleRatio = rel * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
+                    var props = ClientMobModelMorpher.getProportions(
+                            ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant()
+                    );
+                    if (props.valid() && !ClientMorphState.targetTopology().isProceduralCube()) {
+                        targetScaleRatio *= props.visualHitboxRatio();
+                    }
                 }
             }
             stageLabel = stage.formatDisplayLabel(subjectLabel, targetScaleRatio);
@@ -170,6 +199,121 @@ public final class BioSpliceHudOverlay implements HudElement {
                 ? String.format(Locale.ROOT, "%s  %d%%", stageLabel, pct)
                 : String.format(Locale.ROOT, "%d%%", pct);
         graphics.centeredText(font, label, w / 2, barY - 11, 0xFFE0F2FE);
+    }
+
+    private static void renderCraniumVisionOverlay(
+            GuiGraphicsExtractor graphics,
+            dev.biosplice.morph.CraniumVisionCue visionCue,
+            int w,
+            int h,
+            int ticks
+    ) {
+        switch (visionCue) {
+            case dev.biosplice.morph.CraniumVisionCue.None() -> {
+            }
+            case dev.biosplice.morph.CraniumVisionCue.EdgeVignette(int rgb, float vigAlpha, int thickness, float scanAlpha) -> {
+                drawEdgeVignetteBands(graphics, w, h, rgb, 0xE0F2FE, vigAlpha, thickness, scanAlpha, ticks);
+            }
+            case dev.biosplice.morph.CraniumVisionCue.SensoryVignette(
+                    dev.biosplice.morph.CraniumVisionCue.SensoryProfile profile,
+                    int primaryRgb,
+                    int secondaryRgb,
+                    float vigAlpha,
+                    int thickness,
+                    float scanAlpha,
+                    float sensoryBlend
+            ) -> {
+                drawEdgeVignetteBands(graphics, w, h, primaryRgb, secondaryRgb, vigAlpha, thickness, scanAlpha, ticks);
+                if (sensoryBlend <= 0.02f) {
+                    return;
+                }
+                int sa = Math.min(180, Math.max(12, Math.round(sensoryBlend * 150.0f)));
+                switch (profile) {
+                    case COMPOUND_HEX -> {
+                        int cellSize = 18;
+                        int borderDepth = Math.max(thickness + 16, Math.round(sensoryBlend * 54.0f));
+                        int hexCol = (sa << 24) | secondaryRgb;
+                        int row = 0;
+                        for (int y = 0; y < h; y += cellSize) {
+                            int xOffset = (row & 1) * (cellSize / 2);
+                            for (int x = -xOffset; x < w; x += cellSize) {
+                                boolean nearEdge = x < borderDepth || x > w - borderDepth - cellSize
+                                        || y < borderDepth || y > h - borderDepth - cellSize;
+                                if (nearEdge) {
+                                    graphics.outline(x + 2, y + 2, cellSize - 4, cellSize - 4, hexCol);
+                                }
+                            }
+                            row++;
+                        }
+                    }
+                    case THERMAL_AMBER -> {
+                        int washAlpha = Math.min(54, Math.round(sensoryBlend * 48.0f));
+                        graphics.fill(0, 0, w, h, (washAlpha << 24) | primaryRgb);
+                        int shimmerCol = ((sa / 2) << 24) | secondaryRgb;
+                        for (int y = h - ((ticks * 3) % 14); y >= 0; y -= 14) {
+                            graphics.fill(0, y, w, y + 1, shimmerCol);
+                        }
+                    }
+                    case AQUATIC_CLARITY -> {
+                        int washAlpha = Math.min(44, Math.round(sensoryBlend * 38.0f));
+                        graphics.fill(0, 0, w, h, (washAlpha << 24) | primaryRgb);
+                        int causticCol = ((sa / 2) << 24) | secondaryRgb;
+                        for (int i = 0; i < 6; i++) {
+                            int cy = (int) ((h * (0.12f + i * 0.15f)) + Math.sin(ticks * 0.12 + i * 1.4) * 8.0);
+                            graphics.fill(0, cy, w, cy + 2, causticCol);
+                        }
+                    }
+                    case NOCTURNAL_LOWLIGHT -> {
+                        int liftAlpha = Math.min(34, Math.round(sensoryBlend * 30.0f));
+                        graphics.fill(0, 0, w, h, (liftAlpha << 24) | 0xD8F3DC);
+                        int bracketCol = (sa << 24) | secondaryRgb;
+                        int bLen = 22;
+                        int pad = thickness + 6;
+                        graphics.fill(pad, pad, pad + bLen, pad + 2, bracketCol);
+                        graphics.fill(pad, pad, pad + 2, pad + bLen, bracketCol);
+                        graphics.fill(w - pad - bLen, pad, w - pad, pad + 2, bracketCol);
+                        graphics.fill(w - pad - 2, pad, w - pad, pad + bLen, bracketCol);
+                        graphics.fill(pad, h - pad - 2, pad + bLen, h - pad, bracketCol);
+                        graphics.fill(pad, h - pad - bLen, pad + 2, h - pad, bracketCol);
+                        graphics.fill(w - pad - bLen, h - pad - 2, w - pad, h - pad, bracketCol);
+                        graphics.fill(w - pad - 2, h - pad - bLen, w - pad, h - pad, bracketCol);
+                    }
+                    case DEFAULT -> {
+                    }
+                }
+            }
+        }
+    }
+
+    private static void drawEdgeVignetteBands(
+            GuiGraphicsExtractor graphics,
+            int w,
+            int h,
+            int rgb,
+            int scanRgb,
+            float vigAlpha,
+            int thickness,
+            float scanAlpha,
+            int ticks
+    ) {
+        int a = Math.min(255, Math.max(0, Math.round(vigAlpha * 255.0f)));
+        int col = (a << 24) | rgb;
+        graphics.fill(0, 0, w, thickness, col);
+        graphics.fill(0, h - thickness, w, h, col);
+        graphics.fill(0, thickness, thickness, h - thickness, col);
+        graphics.fill(w - thickness, thickness, w, h - thickness, col);
+        int inner = Math.max(2, thickness / 2);
+        int innerCol = ((a / 2) << 24) | rgb;
+        graphics.fill(thickness, thickness, w - thickness, thickness + inner, innerCol);
+        graphics.fill(thickness, h - thickness - inner, w - thickness, h - thickness, innerCol);
+        int sa = Math.min(255, Math.max(0, Math.round(scanAlpha * 255.0f)));
+        if (sa > 0) {
+            int scanCol = (sa << 24) | scanRgb;
+            for (int y = (ticks * 2) % 10; y < h; y += 10) {
+                graphics.fill(0, y, thickness, y + 1, scanCol);
+                graphics.fill(w - thickness, y, w, y + 1, scanCol);
+            }
+        }
     }
 
     private static void renderHologramStatus(GuiGraphicsExtractor g, Font font) {
@@ -184,8 +328,15 @@ public final class BioSpliceHudOverlay implements HudElement {
 
     private static void renderBioSwabReticle(GuiGraphicsExtractor g, Font font, Minecraft mc, int w, int h) {
         if (mc.player == null) return;
-        boolean holdingSwab = mc.player.getMainHandItem().is(BioSpliceRegistries.BIO_SWAB)
-                || mc.player.getOffhandItem().is(BioSpliceRegistries.BIO_SWAB);
+        ItemStack main = mc.player.getMainHandItem();
+        ItemStack off = mc.player.getOffhandItem();
+        ItemStack creativeSwab = main.is(BioSpliceRegistries.CREATIVE_BIO_SWAB)
+                ? main
+                : (off.is(BioSpliceRegistries.CREATIVE_BIO_SWAB) ? off : ItemStack.EMPTY);
+        boolean holdingCreative = !creativeSwab.isEmpty();
+        boolean holdingSwab = holdingCreative
+                || main.is(BioSpliceRegistries.BIO_SWAB)
+                || off.is(BioSpliceRegistries.BIO_SWAB);
         if (!holdingSwab || !(mc.hitResult instanceof EntityHitResult ehr) || !(ehr.getEntity() instanceof LivingEntity living)) {
             return;
         }
@@ -204,20 +355,25 @@ public final class BioSpliceHudOverlay implements HudElement {
         g.fill(cx + 6, cy + 11, cx + 12, cy + 12, accent);
         g.fill(cx + 11, cy + 6, cx + 12, cy + 12, accent);
 
-        int existingPurity = -1;
-        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
-            ItemStack s = mc.player.getInventory().getItem(i);
-            if (s.is(BioSpliceRegistries.DNA_VIAL)) {
-                DnaVialComponent c = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                if (c != null && c.mobId().equals(profile.mobId())) {
-                    existingPurity = Math.max(existingPurity, c.purity());
-                }
-            }
-        }
         List<String> lines = new ArrayList<>();
         lines.add(profile.displayName() + " DNA");
         lines.add("Baby Stage: " + (DnaVialComponent.supportsBabyForm(profile.mobId()) ? "Supported" : "Adult Only"));
-        lines.add(existingPurity >= 0 ? "Carried Vial: " + existingPurity + "% Purity" : "Right-Click to Swab");
+        if (holdingCreative) {
+            dev.biosplice.item.CreativeBioSwabItem.SwabMode mode = dev.biosplice.item.CreativeBioSwabItem.getMode(creativeSwab);
+            lines.add("Creative Mode: " + mode.displayName() + " (100%)");
+        } else {
+            int existingPurity = -1;
+            for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+                ItemStack s = mc.player.getInventory().getItem(i);
+                if (s.is(BioSpliceRegistries.DNA_VIAL)) {
+                    DnaVialComponent c = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+                    if (c != null && c.mobId().equals(profile.mobId())) {
+                        existingPurity = Math.max(existingPurity, c.purity());
+                    }
+                }
+            }
+            lines.add(existingPurity >= 0 ? "Carried Vial: " + existingPurity + "% Purity" : "Right-Click to Swab");
+        }
         drawCard(g, font, cx + 16, cy - 18, lines, accent);
     }
 
@@ -382,19 +538,6 @@ public final class BioSpliceHudOverlay implements HudElement {
             graphics.fill(px, rowY, px + 2, rowY + rowH - 1, (alpha << 24) | (accents[i] & 0x00FFFFFF));
             graphics.text(font, text, px + 6, rowY + 2, (alpha << 24) | (colors[i] & 0x00FFFFFF));
         }
-    }
-
-    private static void renderStabilityBar(GuiGraphicsExtractor graphics, Font font, int w) {
-        int barW = 120;
-        int x = w - barW - 10;
-        int y = 10;
-        float stab = Math.max(0.0f, Math.min(1.0f, ClientMorphState.stability()));
-        int fillCol = stab > 0.35f ? 0xFF22D3EE : (stab > 0.15f ? 0xFFF59E0B : 0xFFEF4444);
-        graphics.fill(x - 4, y - 3, x + barW + 4, y + 19, 0x990F172A);
-        String title = ClientMorphState.imperfect() ? "DNA Stability (Imperfect)" : "DNA Stability";
-        graphics.text(font, title, x, y, 0xFFE2E8F0);
-        graphics.fill(x, y + 11, x + barW, y + 16, 0xFF1E293B);
-        graphics.fill(x, y + 11, x + (int) (barW * stab), y + 16, fillCol);
     }
 
     private static int resolveAccent() {

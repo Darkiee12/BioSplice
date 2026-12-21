@@ -24,6 +24,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(PlayerModel.class)
 public abstract class PlayerModelMixin {
+    @Unique
+    private static final Matrix4f BIOSPLICE$SCRATCH_INV = new Matrix4f();
+    @Unique
+    private static final Vector4f BIOSPLICE$SCRATCH_DESIRED = new Vector4f();
+    @Unique
+    private static final Vector3f BIOSPLICE$SCRATCH_LOCAL = new Vector3f();
+    @Unique
+    private static final Quaternionf BIOSPLICE$SCRATCH_QUAT = new Quaternionf();
+
     @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
     private void biosplice$applyRestraintPoses(AvatarRenderState state, CallbackInfo ci) {
         PlayerModel self = (PlayerModel) (Object) this;
@@ -188,10 +197,11 @@ public abstract class PlayerModelMixin {
                     self.leftLeg.zScale = lz;
                 }
             }
-            if (torsoP > 0.01f && targetProps.hasTorsoParts()) {
-                self.body.xScale = MorphProportionMath.lerpScale(targetProps.torsoX(), torsoP);
-                self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoP);
-                self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoP);
+            if (torsoP > 0.01f && targetProps.hasTorsoParts() && targetProps.hasCoreTorso()) {
+                float torsoGeomP = MorphProportionMath.torsoGeometryProgress(torsoP, targetProps.horizontalTorso() || isQuadTarget);
+                self.body.xScale = MorphProportionMath.lerpScale(targetProps.torsoX(), torsoGeomP);
+                self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoGeomP);
+                self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoGeomP);
             }
             float headScaleP = swapPlan.headScaleProgress().value();
             if (headScaleP > 0.01f && targetProps.hasHeadParts()) {
@@ -456,12 +466,28 @@ public abstract class PlayerModelMixin {
             self.hat.xRot = 0.0f;
             self.hat.yRot = 0.0f;
 
-            self.rightArm.zRot = 1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f)) + tremor;
-            self.leftArm.zRot = -1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f)) - tremor;
-            self.rightArm.xRot = -0.22f * r;
-            self.leftArm.xRot = -0.22f * r;
-            self.rightArm.yRot = 0.0f;
-            self.leftArm.yRot = 0.0f;
+            float baseRightZ = 1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f));
+            float baseLeftZ = -baseRightZ;
+            float baseX = -0.22f * r;
+            float armBlend = (targetProps.valid() && targetProps.hasArmOrWingParts() && !swapPlan.anatomy().isArmless())
+                    ? MorphProportionMath.armPoseTransitionProgress(ClientMorphState.limbsProgress(), ClientMorphState.torsoProgress())
+                    : 0.0f;
+            if (armBlend > 0.001f) {
+                dev.biosplice.morph.ArmPoseArchetype.ArmEulerPose goal = targetProps.armPoseArchetype().targetArmPose();
+                self.rightArm.xRot = baseX + (goal.rightXRot() - baseX) * armBlend;
+                self.rightArm.yRot = goal.rightYRot() * armBlend;
+                self.rightArm.zRot = baseRightZ + (goal.rightZRot() - baseRightZ) * armBlend + tremor;
+                self.leftArm.xRot = baseX + (goal.leftXRot() - baseX) * armBlend;
+                self.leftArm.yRot = goal.leftYRot() * armBlend;
+                self.leftArm.zRot = baseLeftZ + (goal.leftZRot() - baseLeftZ) * armBlend - tremor;
+            } else {
+                self.rightArm.zRot = baseRightZ + tremor;
+                self.leftArm.zRot = baseLeftZ - tremor;
+                self.rightArm.xRot = baseX;
+                self.leftArm.xRot = baseX;
+                self.rightArm.yRot = 0.0f;
+                self.leftArm.yRot = 0.0f;
+            }
 
             self.rightLeg.zRot = 0.18f * r;
             self.leftLeg.zRot = -0.18f * r;
@@ -488,12 +514,14 @@ public abstract class PlayerModelMixin {
         self.leftSleeve.zRot = self.leftArm.zRot;
         self.rightSleeve.xRot = self.rightArm.xRot;
         self.leftSleeve.xRot = self.leftArm.xRot;
+        self.rightSleeve.yRot = self.rightArm.yRot;
+        self.leftSleeve.yRot = self.leftArm.yRot;
         self.rightPants.zRot = self.rightLeg.zRot;
         self.leftPants.zRot = self.leftLeg.zRot;
         self.rightPants.xRot = self.rightLeg.xRot;
         self.leftPants.xRot = self.leftLeg.xRot;
 
-        if (targetProps.hasSwappableTorso()) {
+        if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
             float torsoAlign = MorphProportionMath.torsoAlignProgress(ClientMorphState.torsoProgress(), true);
             if (torsoAlign > 0.005f) {
                 boolean hasSpineTilt = quad > 0.02f;
@@ -501,10 +529,10 @@ public abstract class PlayerModelMixin {
                 float babyP = ClientMorphState.babyScaleProgress();
                 Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
                 float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP);
-                Vector4f desiredModel = new Vector4f(targetTorso[0], targetTorso[1], targetTorso[2], 1.0f);
-                modelToUpright.invert(new Matrix4f()).transform(desiredModel);
-                Vector3f localOffset = new Vector3f(0.0f, 0.375f * self.body.yScale, 0.0f);
-                localOffset.rotate(new Quaternionf().rotationZYX(self.body.zRot, self.body.yRot, self.body.xRot));
+                Vector4f desiredModel = BIOSPLICE$SCRATCH_DESIRED.set(targetTorso[0], targetTorso[1], targetTorso[2], 1.0f);
+                modelToUpright.invert(BIOSPLICE$SCRATCH_INV).transform(desiredModel);
+                Vector3f localOffset = BIOSPLICE$SCRATCH_LOCAL.set(0.0f, 0.375f * self.body.yScale, 0.0f);
+                localOffset.rotate(BIOSPLICE$SCRATCH_QUAT.rotationZYX(self.body.zRot, self.body.yRot, self.body.xRot));
                 float dx = ((desiredModel.x - localOffset.x) * 16.0f - self.body.x) * torsoAlign;
                 float dy = ((desiredModel.y - localOffset.y) * 16.0f - self.body.y) * torsoAlign;
                 float dz = ((desiredModel.z - localOffset.z) * 16.0f - self.body.z) * torsoAlign;
@@ -539,10 +567,10 @@ public abstract class PlayerModelMixin {
                 float babyP = ClientMorphState.babyScaleProgress();
                 Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
                 float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP);
-                Vector4f desiredModel = new Vector4f(targetHead[0], targetHead[1], targetHead[2], 1.0f);
-                modelToUpright.invert(new Matrix4f()).transform(desiredModel);
-                Vector3f localOffset = new Vector3f(0.0f, -0.25f * self.head.yScale, 0.0f);
-                localOffset.rotate(new Quaternionf().rotationZYX(self.head.zRot, self.head.yRot, self.head.xRot));
+                Vector4f desiredModel = BIOSPLICE$SCRATCH_DESIRED.set(targetHead[0], targetHead[1], targetHead[2], 1.0f);
+                modelToUpright.invert(BIOSPLICE$SCRATCH_INV).transform(desiredModel);
+                Vector3f localOffset = BIOSPLICE$SCRATCH_LOCAL.set(0.0f, -0.25f * self.head.yScale, 0.0f);
+                localOffset.rotate(BIOSPLICE$SCRATCH_QUAT.rotationZYX(self.head.zRot, self.head.yRot, self.head.xRot));
                 float targetPx = (desiredModel.x - localOffset.x) * 16.0f;
                 float targetPy = (desiredModel.y - localOffset.y) * 16.0f;
                 float targetPz = (desiredModel.z - localOffset.z) * 16.0f;
@@ -553,6 +581,29 @@ public abstract class PlayerModelMixin {
                 self.hat.y = self.head.y;
                 self.hat.z = self.head.z;
             }
+        }
+
+        dev.biosplice.morph.PodTransformationFxPlan.ReflexTwitchSample twitch =
+                dev.biosplice.morph.PodTransformationFxPlan.evaluateReflexTwitch(
+                        ClientMorphState.phase(),
+                        ClientMorphState.limbsProgress(),
+                        ClientMorphState.torsoProgress(),
+                        ClientMorphState.headProgress(),
+                        ClientMorphState.elapsedTicks()
+                );
+        if (twitch.active()) {
+            self.rightArm.xRot += twitch.handFlexRad();
+            self.leftArm.xRot -= twitch.handFlexRad() * 0.85f;
+            self.rightArm.zRot += twitch.appendageSpasmRad() * 0.35f;
+            self.leftArm.zRot -= twitch.appendageSpasmRad() * 0.35f;
+            self.head.zRot += twitch.headTiltRad();
+            self.head.yRot += twitch.headTiltRad() * 0.45f;
+            self.rightSleeve.xRot = self.rightArm.xRot;
+            self.rightSleeve.zRot = self.rightArm.zRot;
+            self.leftSleeve.xRot = self.leftArm.xRot;
+            self.leftSleeve.zRot = self.leftArm.zRot;
+            self.hat.zRot = self.head.zRot;
+            self.hat.yRot = self.head.yRot;
         }
 
         float strip = ClientMorphState.isTransforming()

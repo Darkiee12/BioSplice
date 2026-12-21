@@ -33,7 +33,8 @@ public final class MojangProfileResolver {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
-    private static final Map<String, CachedProfile> CACHE = new ConcurrentHashMap<>();
+    private static final dev.biosplice.util.BoundedResourceCache<String, CachedProfile> CACHE =
+            new dev.biosplice.util.BoundedResourceCache<>(256, dev.biosplice.util.CacheScope.SERVER_LIFECYCLE, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
 
     private MojangProfileResolver() {}
 

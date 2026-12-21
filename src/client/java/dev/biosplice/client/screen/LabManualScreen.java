@@ -24,6 +24,9 @@ public class LabManualScreen extends Screen {
     private static final int PANEL_H = 224;
     private static final int SIDEBAR_W = 92;
 
+    private static final int TAB_STEP = 18;
+    private static final int TAB_HEIGHT = 16;
+
     private static final String[] TABS = {
             "Overview",
             "DNA Extractor",
@@ -33,6 +36,7 @@ public class LabManualScreen extends Screen {
             "Conveyor",
             "Water & Lab",
             "Bio-Replicator",
+            "Drone Station",
             "Mob Samples"
     };
 
@@ -62,7 +66,7 @@ public class LabManualScreen extends Screen {
         legend.put('U', new LegendEntry(new ItemStack(BioSpliceRegistries.FLUID_PUMP_BLOCK), "Bio-Fluid Pump", "Place directly touching Water. Floods the Pod chamber & feeds the Vial Purifier."));
         legend.put('E', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "DNA Extractor", "Base unit. Hoppers: Top/Side vials, Bottom finished DNA vial. Shift-click to insert/take."));
         legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Crushes mob samples into titration droplets for the DNA Extractor below."));
-        legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "DNA Fusion Splicer", "Splices Source + Target DNA, or refines 2 matching low-purity DNA vials into 1 higher-purity vial."));
+        legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "DNA Fusion Splicer", "Splices Origin + Target DNA, or refines 2 matching low-purity DNA vials into 1 higher-purity vial."));
         legend.put('V', new LegendEntry(new ItemStack(BioSpliceRegistries.VIAL_PURIFIER_BLOCK), "Vial Purifier", "Top: Any Vial (recycles Dirty, Wasted, DNA & Spliced). Side: Water/Pipe or Bucket. Bottom: Clean Vials."));
         legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Standalone! Insert Empty Bio-Vial & press [V] for Human DNA, or pipe to a Perfusion Reservoir."));
         legend.put('t', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_TUBING_BLOCK), "Perfusion Tubing", "Glass conduit carrying Saline, Blood, or Lysate between wet-lab blocks."));
@@ -80,6 +84,8 @@ public class LabManualScreen extends Screen {
         legend.put('v', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BLOCK), "Bio-Replicator Core", "Front-center of the 5x6x5 Bio-Replicator base. Tap with Assembly Hammer to seal the curved glass cylinder."));
         legend.put('k', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_INTAKE_BLOCK), "Bio-Replicator Port", "Place in the 5x5 base. Hopper-friendly input for Bones, Sterile Tissue, Blood, Saline, and Vials, and bottom output for DNA Vials."));
         legend.put('s', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Lab Glass or Stained Glass", "Forms the 3-tall glass walls. Hammering the Bio-Replicator Core seals all 48 blocks into a curved cylinder."));
+        legend.put('d', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_STATION_CORE_BLOCK), "Drone Station Core", "Hammer-lock 3x1x3 pad. Click with Spliced Vial to task, empty hand for GUI, Shift+Click to cancel."));
+        legend.put('y', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_SUPPLY_BAY_BLOCK), "Drone Supply Bay", "Hoppers: Side/Top = Slowness Potions (any level), Bottom = recovered armor & empty bottles."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial, droplets, or growing clone render here."));
     }
@@ -332,6 +338,36 @@ public class LabManualScreen extends Screen {
                         })
                 )
         ));
+
+        blueprints.add(new Blueprint(
+                "Drone Station & Construct (3x3x3)",
+                List.of(
+                        new Layer("Layer 1 — Drone Pad Base (Y+0)", new String[]{
+                                "CCC",
+                                "ydy",
+                                "CCC"
+                        }, new String[]{
+                                "1+ Supply Bay + Casing. Hammer Core to lock.",
+                                "Vial=task, Shift+Click=cancel, Hand=GUI."
+                        }),
+                        new Layer("Layer 2 — Drone Frame Body (Y+1)", new String[]{
+                                "...",
+                                "ACA",
+                                "..."
+                        }, new String[]{
+                                "Place Bio-Lab Casing + 2 Restraint Arms (X or Z).",
+                                "Can be built on top of the pad or anywhere nearby."
+                        }),
+                        new Layer("Layer 3 — Drone Frame Head (Y+2)", new String[]{
+                                "...",
+                                ".H.",
+                                "..."
+                        }, new String[]{
+                                "Top with Stasis Helmet Rig to auto-assemble Drone.",
+                                "Or tap the Rig with Assembly Hammer; auto-binds to pad."
+                        })
+                )
+        ));
     }
 
     private void initSamples() {
@@ -409,17 +445,17 @@ public class LabManualScreen extends Screen {
         g.outline(sideX, sideY, SIDEBAR_W, PANEL_H - 34, 0xFF1E293B);
 
         for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 4 + i * 20;
+            int ty = sideY + 4 + i * TAB_STEP;
             boolean selected = (i == activeTab);
-            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, 18);
+            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, TAB_HEIGHT);
             int bg = selected ? 0xFF0E7490 : (hover ? 0xFF162436 : 0xFF0F172A);
             int border = selected ? 0xFF67E8F9 : 0xFF1E293B;
-            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + 18, bg);
-            g.outline(sideX + 3, ty, SIDEBAR_W - 6, 18, border);
+            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + TAB_HEIGHT, bg);
+            g.outline(sideX + 3, ty, SIDEBAR_W - 6, TAB_HEIGHT, border);
             if (selected) {
-                g.fill(sideX + 3, ty + 2, sideX + 5, ty + 16, 0xFF67E8F9);
+                g.fill(sideX + 3, ty + 2, sideX + 5, ty + TAB_HEIGHT - 2, 0xFF67E8F9);
             }
-            g.text(this.font, TABS[i], sideX + 10, ty + 5, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
+            g.text(this.font, TABS[i], sideX + 10, ty + 4, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
         }
 
         int cx = sideX + SIDEBAR_W + 6;
@@ -445,7 +481,7 @@ public class LabManualScreen extends Screen {
         Object[][] steps = {
                 {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Empty Bio-Vial into Blood Extractor & press [V] (no DNA Extractor needed)."},
                 {new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "2. Extract Mob DNA", "Grind mob samples at Y+2 above Extractor (keep Y+1 air!)."},
-                {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Source + Target DNA. Freeze Spliced Vials in Cryo-Freezer to stop decay."},
+                {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Origin + Target DNA. Freeze Spliced Vials in Cryo-Freezer to stop decay."},
                 {new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "4. Build Pod + Water", "Up to 11x11 shell, tileable Airlock Doors, 4 Arms, Helmet, Water Pump."},
                 {new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL), "5. Start Sequence", "Load Spliced Vial in Pod Controller, step inside, hit Start."}
         };
@@ -639,8 +675,8 @@ public class LabManualScreen extends Screen {
         int sideX = x0 + 6;
         int sideY = y0 + 28;
         for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 4 + i * 20;
-            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, 18)) {
+            int ty = sideY + 4 + i * TAB_STEP;
+            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, TAB_HEIGHT)) {
                 activeTab = i;
                 activeLayer = 0;
                 return true;

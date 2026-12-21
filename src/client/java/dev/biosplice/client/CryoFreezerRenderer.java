@@ -73,7 +73,7 @@ public final class CryoFreezerRenderer implements BlockEntityRenderer<CryoFreeze
             case EAST -> -90.0f;
             default -> 0.0f;
         };
-        poseStack.mulPose(new Matrix4f().rotationY((float) Math.toRadians(yaw)));
+        ClientRenderMath.rotateYDeg(poseStack, yaw);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
             if (state.chilled) {
                 drawBox(pose, vc, -0.30f, 0.14f, -0.34f, 0.30f, 0.84f, 0.28f, 0x2267E8F9);

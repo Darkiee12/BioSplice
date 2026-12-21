@@ -29,6 +29,10 @@ public class BioSpliceConfigScreen extends Screen {
     private Button presetButton;
     private CycleButton<Boolean> hudLabelToggle;
     private CycleButton<Boolean> liquidPulseToggle;
+    private CycleButton<Boolean> podCommentaryToggle;
+    private CycleButton<Boolean> visionTransitionsToggle;
+    private CycleButton<Boolean> podAcousticsToggle;
+    private CycleButton<Boolean> acclimationEffectToggle;
     private final List<NumericControlBinding> numericBindings = new ArrayList<>();
 
     private boolean syncingWidgets = false;
@@ -51,10 +55,10 @@ public class BioSpliceConfigScreen extends Screen {
         boolean compact = this.height < 250;
         int topY = compact ? 20 : 28;
         int footerH = compact ? 18 : 20;
-        int availH = Math.max(126, this.height - topY - footerH - 12);
-        int rowH = Math.max(16, Math.min(21, availH / 8));
-        int widgetH = Math.min(20, Math.max(15, rowH - 2));
-        int sectionGap = compact ? 2 : 5;
+        int availH = Math.max(140, this.height - topY - footerH - 10);
+        int rowH = Math.max(15, Math.min(20, availH / 10));
+        int widgetH = Math.min(19, Math.max(14, rowH - 2));
+        int sectionGap = compact ? 2 : 4;
         int boxW = 40;
         int boxGap = 3;
         int sliderW = colW - boxW - boxGap;
@@ -197,6 +201,28 @@ public class BioSpliceConfigScreen extends Screen {
                 .withTooltip(v -> Tooltip.create(Component.literal("Animate target-colored liquid pulses through restraint arms and helmet pipe.")))
                 .create(rightX, y, colW, widgetH, Component.literal("Liquid Pulses"), (btn, val) -> working.enableLiquidPulses = val);
         addRenderableWidget(liquidPulseToggle);
+
+        y += rowH;
+        podCommentaryToggle = CycleButton.onOffBuilder(working.enablePodCommentary)
+                .withTooltip(v -> Tooltip.create(Component.literal("Emit [Pod] transformation commentary in chat for the subject and CCTV viewers.")))
+                .create(leftX, y, colW, widgetH, Component.literal("Pod Chat Log"), (btn, val) -> working.enablePodCommentary = val);
+        addRenderableWidget(podCommentaryToggle);
+
+        visionTransitionsToggle = CycleButton.onOffBuilder(working.enableVisionTransitions)
+                .withTooltip(v -> Tooltip.create(Component.literal("Show peripheral visor vignette transitions during head remapping.")))
+                .create(rightX, y, colW, widgetH, Component.literal("Vision Transitions"), (btn, val) -> working.enableVisionTransitions = val);
+        addRenderableWidget(visionTransitionsToggle);
+
+        y += rowH;
+        podAcousticsToggle = CycleButton.onOffBuilder(working.enablePodAcoustics)
+                .withTooltip(v -> Tooltip.create(Component.literal("Play subject-only ramping heartbeat acoustics inside the transformation pod.")))
+                .create(leftX, y, colW, widgetH, Component.literal("Pod Acoustics"), (btn, val) -> working.enablePodAcoustics = val);
+        addRenderableWidget(podAcousticsToggle);
+
+        acclimationEffectToggle = CycleButton.onOffBuilder(working.enableAcclimationEffect)
+                .withTooltip(v -> Tooltip.create(Component.literal("Enable cosmetic post-morph calibration HUD and brief camera settle.")))
+                .create(rightX, y, colW, widgetH, Component.literal("Acclimation"), (btn, val) -> working.enableAcclimationEffect = val);
+        addRenderableWidget(acclimationEffectToggle);
 
         int minFooterY = y + widgetH + 4;
         int footerY = Math.max(minFooterY, Math.min(this.height - footerH - 6, y + rowH + 10));
@@ -415,6 +441,18 @@ public class BioSpliceConfigScreen extends Screen {
             }
             if (liquidPulseToggle != null) {
                 liquidPulseToggle.setValue(working.enableLiquidPulses);
+            }
+            if (podCommentaryToggle != null) {
+                podCommentaryToggle.setValue(working.enablePodCommentary);
+            }
+            if (visionTransitionsToggle != null) {
+                visionTransitionsToggle.setValue(working.enableVisionTransitions);
+            }
+            if (podAcousticsToggle != null) {
+                podAcousticsToggle.setValue(working.enablePodAcoustics);
+            }
+            if (acclimationEffectToggle != null) {
+                acclimationEffectToggle.setValue(working.enableAcclimationEffect);
             }
         } finally {
             syncingWidgets = false;

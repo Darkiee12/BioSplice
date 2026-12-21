@@ -75,7 +75,7 @@ public final class VialPurifierRenderer implements BlockEntityRenderer<VialPurif
             poseStack.pushPose();
             poseStack.translate(0.0, 0.385, 0.0);
             if (Math.abs(frame.wobbleAngleDeg()) > 0.01f) {
-                poseStack.mulPose(new Matrix4f().rotationZ((float) Math.toRadians(frame.wobbleAngleDeg())));
+                ClientRenderMath.rotateZDeg(poseStack, frame.wobbleAngleDeg());
             }
             poseStack.translate(0.0, -0.385, 0.0);
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) ->

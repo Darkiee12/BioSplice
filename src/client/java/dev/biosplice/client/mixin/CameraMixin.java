@@ -1,19 +1,24 @@
 package dev.biosplice.client.mixin;
 
 import dev.biosplice.client.ClientCctvController;
+import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceConfig;
-import dev.biosplice.morph.TransformStage;
+import dev.biosplice.morph.PodCameraCinematics;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -32,10 +37,47 @@ public abstract class CameraMixin {
     private boolean detached;
 
     @Shadow
+    @Final
+    private Quaternionf rotation;
+
+    @Shadow
+    private Vec3 position;
+
+    @Shadow
     protected abstract void setRotation(float yRot, float xRot);
 
     @Shadow
     protected abstract void setPosition(double x, double y, double z);
+
+    @Unique
+    private static PodCameraCinematics.CameraSample biosplice$sampleTransformCamera(float partialTicks) {
+        BioSpliceConfig cfg = BioSpliceConfig.get();
+        float targetRatio = 1.0f;
+        String mobIdStr = ClientMorphState.mobId();
+        if (!mobIdStr.isEmpty()) {
+            Identifier id = Identifier.tryParse(mobIdStr);
+            if (id != null) {
+                targetRatio = MobCompatRegistry.resolveTargetScale(id, null) * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
+                var props = ClientMobModelMorpher.getProportions(mobIdStr, ClientMorphState.targetBaby(), ClientMorphState.targetVariant());
+                if (props.valid() && !ClientMorphState.targetTopology().isProceduralCube()) {
+                    targetRatio *= props.visualHitboxRatio();
+                }
+            }
+        }
+        return PodCameraCinematics.evaluateTransformCamera(
+                ClientMorphState.phase(),
+                ClientMorphState.stage(),
+                ClientMorphState.scaleProgress(),
+                ClientMorphState.spineTiltProgress(),
+                ClientMorphState.helmetProgress(),
+                ClientMorphState.anatomyGrowthProgress(),
+                targetRatio,
+                ClientMorphState.isQuadrupedTarget(),
+                ClientMorphState.elapsedTicks() + partialTicks,
+                cfg.cameraShakeIntensity / 100.0f,
+                cfg.preset == BioSpliceConfig.Preset.COMFORT
+        );
+    }
 
     @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
     private void biosplice$applyCctvZoom(float partialTicks, CallbackInfoReturnable<Float> cir) {
@@ -44,6 +86,23 @@ public abstract class CameraMixin {
             if (z > 1.001f) {
                 cir.setReturnValue(Math.max(15.0f, cir.getReturnValue() / z));
             }
+            return;
+        }
+        if (ClientMorphState.isInsideChamber()) {
+            PodCameraCinematics.CameraSample sample = biosplice$sampleTransformCamera(partialTicks);
+            if (Math.abs(sample.fovOffsetDeg()) > 0.001f) {
+                cir.setReturnValue(Math.max(30.0f, Math.min(125.0f, cir.getReturnValue() + sample.fovOffsetDeg())));
+            }
+            return;
+        }
+        BioSpliceConfig cfg = BioSpliceConfig.get();
+        float settleOffset = ClientMorphState.acclimationState().cameraSettleOffsetFov(
+                partialTicks,
+                cfg.cameraShakeIntensity / 100.0f,
+                cfg.enableAcclimationEffect && cfg.preset != BioSpliceConfig.Preset.COMFORT
+        );
+        if (settleOffset > 0.001f) {
+            cir.setReturnValue(cir.getReturnValue() + settleOffset);
         }
     }
 
@@ -57,14 +116,35 @@ public abstract class CameraMixin {
             return;
         }
         if (!ClientMorphState.isInsideChamber() || this.entity == null) {
+            BioSpliceConfig cfg = BioSpliceConfig.get();
+            float rollDeg = ClientMorphState.acclimationState().headTiltRollDeg(
+                    partialTicks,
+                    cfg.cameraShakeIntensity / 100.0f,
+                    cfg.enableAcclimationEffect && cfg.preset != BioSpliceConfig.Preset.COMFORT
+            );
+            if (Math.abs(rollDeg) > 0.001f) {
+                this.rotation.rotateZ((float) Math.toRadians(rollDeg));
+            }
             return;
         }
         CameraType type = this.minecraft.options.getCameraType();
         double helmetY = ClientMorphState.helmetY();
         double ceilingLimit = helmetY > 0.0 ? helmetY - 0.28 : Double.POSITIVE_INFINITY;
+        PodCameraCinematics.CameraSample camSample = biosplice$sampleTransformCamera(partialTicks);
         if (type.isFirstPerson()) {
-            if (helmetY > 0.0 && this.entity.getEyeY() > ceilingLimit) {
-                this.setPosition(this.entity.getX(), ceilingLimit, this.entity.getZ());
+            double camX = this.position.x + camSample.wobbleX();
+            double camY = this.position.y + camSample.eyeHeightOffsetBlocks() + camSample.wobbleY();
+            double camZ = this.position.z + camSample.wobbleZ();
+            if (helmetY > 0.0 && camY > ceilingLimit) {
+                camY = ceilingLimit;
+            }
+            double floorLimit = this.entity.getY() + 0.22;
+            if (camY < floorLimit) {
+                camY = floorLimit;
+            }
+            this.setPosition(camX, camY, camZ);
+            if (Math.abs(camSample.dutchRollDeg()) > 0.001f) {
+                this.rotation.rotateZ((float) Math.toRadians(camSample.dutchRollDeg()));
             }
             return;
         }
@@ -79,7 +159,6 @@ public abstract class CameraMixin {
             cx = this.entity.getX();
             cz = this.entity.getZ();
         }
-        float t = ClientMorphState.elapsedTicks() + partialTicks;
         float viewYaw = this.entity.getYRot() + (type == CameraType.THIRD_PERSON_FRONT ? 180.0f : 0.0f);
         float viewPitch = Math.max(-45.0f, Math.min(55.0f, this.entity.getXRot()));
         double yawRad = Math.toRadians(viewYaw);
@@ -110,27 +189,10 @@ public abstract class CameraMixin {
             }
         }
 
-        float shakeScale = BioSpliceConfig.get().cameraShakeIntensity / 100.0f;
-        float shake = 0.0f;
-        if (ClientMorphState.isTransforming() && shakeScale > 0.001f) {
-            TransformStage stage = ClientMorphState.stage();
-            float baseShake = switch (stage) {
-                case SCALE -> 0.022f;
-                case LIMBS -> 0.036f;
-                case TORSO -> 0.048f;
-                case HEAD -> 0.062f;
-                default -> 0.018f;
-            };
-            float g = ClientMorphState.anatomyGrowthProgress();
-            boolean surge = (g > 0.22f && g < 0.28f) || (g > 0.47f && g < 0.53f) || (g > 0.72f && g < 0.78f);
-            shake = Math.min(0.14f, (surge ? baseShake * 1.45f : baseShake) * shakeScale);
-        }
-        if (shake > 0.0f) {
-            double horizShake = (Math.sin(t * 4.7) + 0.5 * Math.sin(t * 9.3)) * shake;
-            double vertShake = (Math.cos(t * 5.3) + 0.4 * Math.cos(t * 10.1)) * shake * 0.75;
-            camX += Math.cos(yawRad) * horizShake;
-            camZ += Math.sin(yawRad) * horizShake;
-            camY += vertShake;
+        if (!camSample.isNeutral()) {
+            camX += Math.cos(yawRad) * camSample.wobbleX() - Math.sin(yawRad) * camSample.wobbleZ();
+            camZ += Math.sin(yawRad) * camSample.wobbleX() + Math.cos(yawRad) * camSample.wobbleZ();
+            camY += camSample.wobbleY();
         }
 
         double dx = cx - camX;
@@ -142,5 +204,8 @@ public abstract class CameraMixin {
 
         this.setPosition(camX, camY, camZ);
         this.setRotation(lookYaw, lookPitch);
+        if (Math.abs(camSample.dutchRollDeg()) > 0.001f) {
+            this.rotation.rotateZ((float) Math.toRadians(camSample.dutchRollDeg() * 0.55f));
+        }
     }
 }

@@ -92,7 +92,9 @@ public final class BioSpliceClient implements ClientModInitializer {
                     MobMorphRigLayer.reset();
                     ClientMobTextureCache.reset();
                     DirectionalMorphSkinCache.reset();
+                    BfsFeatureTextureCache.reset();
                     CloneVatScreen.clearDrafts();
+                    dev.biosplice.util.ScopedCacheRegistry.clearScope(dev.biosplice.util.CacheScope.CLIENT_SESSION);
                 }));
 
         bloodArmKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -108,6 +110,7 @@ public final class BioSpliceClient implements ClientModInitializer {
             ClientMorphState.clientTick(client);
             ClientCctvController.clientTick(client);
             ClientMountSteering.clientTick(client);
+            ClientDroneCarryController.clientTick(client);
             while (bloodArmKey.consumeClick()) {
                 ClientPlayNetworking.send(new BloodExtractorTogglePayload());
             }
@@ -136,6 +139,8 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_RECONFIGURATOR_MENU, GlobalBioLinkScreen::new);
         MenuScreens.register(BioSpliceRegistries.CLONE_VAT_MENU, CloneVatScreen::new);
+        MenuScreens.register(BioSpliceRegistries.DRONE_INVENTORY_MENU, dev.biosplice.client.screen.DroneInventoryScreen::new);
+        net.minecraft.client.renderer.entity.EntityRenderers.register(BioSpliceRegistries.LAB_ASSIST_DRONE_ENTITY, LabAssistDroneRenderer::new);
         LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
         DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getGameTime() : 0L;
 

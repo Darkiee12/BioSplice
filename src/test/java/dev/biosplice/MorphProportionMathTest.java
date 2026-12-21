@@ -481,4 +481,85 @@ class MorphProportionMathTest {
         assertEquals(1.0f, MorphProportionMath.torsoAlignProgress(0.90f, true), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.torsoAlignProgress(0.90f, false), 1e-4f);
     }
+
+    @Test
+    void normalizesGhastAndCompensatesVisualToHitboxScaleBidirectionally() {
+        MorphProportionMath.PartBounds ghastBody = new MorphProportionMath.PartBounds(-2.25f, 0.0f, -2.25f, 2.25f, 4.5f, 2.25f);
+        MorphProportionMath.PartBounds ghastWhole = new MorphProportionMath.PartBounds(-2.25f, 0.0f, -2.25f, 2.25f, 7.8f, 2.25f);
+        MorphProportionMath.TargetProportions ghastProps = MorphProportionMath.computeProportions(
+                ghastWhole, MorphProportionMath.PartBounds.EMPTY, ghastBody,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY, 0,
+                ghastBody, ghastBody
+        );
+        MorphProportionMath.ModelNormalization ghastNorm = MorphProportionMath.resolveNormalization(ghastProps, 1.0f);
+        assertTrue(ghastNorm.normScale() < 0.35f);
+        assertEquals(MorphProportionMath.PLAYER_HEIGHT / ghastProps.modelHeight(), ghastNorm.normScale(), 1e-4f);
+        assertTrue(ghastProps.torsoX() > 2.0f);
+        assertTrue(ghastProps.torsoZ() > 4.0f);
+
+        float ghastRatio = MorphProportionMath.computeVisualHitboxRatio(ghastProps.modelHeight(), 4.0f, MorphProportionMath.PLAYER_HEIGHT);
+        assertTrue(ghastRatio > 1.4f);
+        assertEquals(1.0f, MorphProportionMath.lerpVisualFitScale(ghastRatio, 0.0f), 1e-5f);
+        assertEquals(ghastRatio, MorphProportionMath.lerpVisualFitScale(ghastRatio, 1.0f), 1e-5f);
+        float mid = MorphProportionMath.lerpVisualFitScale(ghastRatio, 0.5f);
+        assertTrue(mid > 1.0f && mid < ghastRatio);
+
+        float smallRatio = MorphProportionMath.computeVisualHitboxRatio(0.42f, 0.90f, MorphProportionMath.PLAYER_HEIGHT);
+        assertTrue(smallRatio < 0.55f);
+
+        assertEquals(1.0f, MorphProportionMath.computeVisualHitboxRatio(1.95f, 1.95f, MorphProportionMath.PLAYER_HEIGHT), 1e-5f);
+
+        var ghastCuff = dev.biosplice.morph.RestraintRigKinematics.computeLimblessTorsoCuffDimensions(
+                2.71f, 1.81f, 5.43f, 1.0f, dev.biosplice.morph.RestraintRigKinematics.CuffAxis.VERTICAL_Y
+        );
+        assertTrue(ghastCuff.halfX() > 0.60f);
+        assertTrue(ghastCuff.halfZ() > 0.60f);
+    }
+
+    @Test
+    void groupsHeadAppendageChainsAndPicksGeometricOutwardDirection() {
+        assertEquals(
+                "root/body/neck/head/ear_left",
+                MorphProportionMath.headAppendageChainRootPath("root/body/neck/head/ear_left/ear2_right")
+        );
+        assertEquals(
+                "root/body/neck/head/ear_right",
+                MorphProportionMath.headAppendageChainRootPath("root/body/neck/head/ear_right/ear2_left")
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.POS_X,
+                MorphProportionMath.pickLocalOutwardDirection(0.45f, 0.05f, 0.0f, 5.0f, 2.0f, 1.0f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_X,
+                MorphProportionMath.pickLocalOutwardDirection(-0.45f, 0.05f, 0.0f, 5.0f, 2.0f, 1.0f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_Y,
+                MorphProportionMath.pickLocalOutwardDirection(0.05f, -0.50f, 0.0f, 1.0f, 4.0f, 1.0f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_Z,
+                MorphProportionMath.pickLocalOutwardDirection(0.0f, 0.0f, -0.40f, 2.0f, 2.0f, 4.0f)
+        );
+    }
+
+    @Test
+    void classifiesNeckCollarPathsAndScalesMonotonicallyOutward() {
+        assertTrue(MorphProportionMath.isNeckCollarPath("root/body/neck/mane_main"));
+        assertTrue(MorphProportionMath.isNeckCollarPath("root/body/neck/mane_main/mane_back/manefur3"));
+        assertTrue(MorphProportionMath.isNeckCollarPath("root/body/neck/neck_fur"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("root/body/neck"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("root/body/neck/head"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("root/body/neck/head/ear_left"));
+
+        float s0 = MorphProportionMath.neckCollarScale(0.0f);
+        float sMid = MorphProportionMath.neckCollarScale(0.5f);
+        float s1 = MorphProportionMath.neckCollarScale(1.0f);
+        assertEquals(0.02f, s0, 1e-6f);
+        assertTrue(sMid > s0 && sMid < s1);
+        assertEquals(1.0f, s1, 1e-6f);
+    }
 }

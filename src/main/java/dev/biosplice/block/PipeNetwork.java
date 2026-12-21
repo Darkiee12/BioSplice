@@ -19,6 +19,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PipeNetwork {
     private static final Map<ResourceKey<Level>, Map<BlockPos, EnumSet<Direction>>> BLOCKED_SIDES = new ConcurrentHashMap<>();
 
+    static {
+        dev.biosplice.util.ScopedCacheRegistry.register(dev.biosplice.util.CacheScope.SERVER_LIFECYCLE, BLOCKED_SIDES::clear);
+    }
+
     private PipeNetwork() {}
 
     public static boolean isPipe(Block block) {

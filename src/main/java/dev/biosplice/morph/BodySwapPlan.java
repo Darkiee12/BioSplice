@@ -141,6 +141,7 @@ public record BodySwapPlan(
             RegionState.PlayerIntact,
             RegionState.MergingIntoCore,
             RegionState.Merged,
+            RegionState.DissolvingToOrbit,
             RegionState.Swapping,
             RegionState.Replaced {
 
@@ -151,6 +152,7 @@ public record BodySwapPlan(
         record PlayerIntact() implements RegionState {}
         record MergingIntoCore(UnitInterval visibleFraction) implements RegionState {}
         record Merged() implements RegionState {}
+        record DissolvingToOrbit(UnitInterval visibleFraction, UnitInterval orbitProgress, UnitInterval cuffRetract) implements RegionState {}
         record Swapping(UnitInterval swapFactor, boolean hidePlayerPart) implements RegionState {}
         record Replaced() implements RegionState {}
 
@@ -159,6 +161,7 @@ public record BodySwapPlan(
                 case PlayerIntact _ -> false;
                 case MergingIntoCore _ -> true;
                 case Merged _ -> true;
+                case DissolvingToOrbit _ -> true;
                 case Swapping s -> s.hidePlayerPart();
                 case Replaced _ -> true;
             };
@@ -167,6 +170,7 @@ public record BodySwapPlan(
         default float targetSwapFactor() {
             return switch (this) {
                 case PlayerIntact _, MergingIntoCore _, Merged _ -> 0.0f;
+                case DissolvingToOrbit(_, UnitInterval orbitProgress, _) -> orbitProgress.value();
                 case Swapping s -> s.swapFactor().value();
                 case Replaced _ -> 1.0f;
             };
@@ -176,6 +180,7 @@ public record BodySwapPlan(
             return switch (this) {
                 case MergingIntoCore m -> m.visibleFraction().value();
                 case Merged _ -> 0.0f;
+                case DissolvingToOrbit(UnitInterval visibleFraction, _, _) -> visibleFraction.value();
                 case PlayerIntact _, Swapping _, Replaced _ -> 1.0f;
             };
         }
@@ -266,7 +271,9 @@ public record BodySwapPlan(
                 }
             }
         } else {
-            torsoState = evaluateRegion(torsoP, safeProps.hasSwappableTorso());
+            torsoState = safeProps.isOrbitingOnlyTorso()
+                    ? evaluateOrbitingOnlyTorso(torsoP)
+                    : evaluateRegion(torsoP, safeProps.hasSwappableTorso());
             headState = evaluateRegion(headP, safeProps.hasSwappableHead());
         }
 
@@ -317,6 +324,27 @@ public record BodySwapPlan(
         }
         boolean hide = MorphProportionMath.shouldHidePlayerRegion(effLimbP, true);
         return new LimbState.Swapping(UnitInterval.ofClamped(swap), hide);
+    }
+
+    private static RegionState evaluateOrbitingOnlyTorso(float torsoP) {
+        if (torsoP <= MorphProportionMath.ORBITING_TORSO_DISSOLVE_START) {
+            return RegionState.PLAYER_INTACT;
+        }
+        if (torsoP >= MorphProportionMath.ORBITING_ROD_EMERGE_END) {
+            return RegionState.REPLACED;
+        }
+        float visible = MorphProportionMath.orbitingTorsoDissolveVisibleFrac(torsoP);
+        float orbitP = MorphProportionMath.smoothRange(
+                torsoP,
+                MorphProportionMath.ORBITING_ROD_EMERGE_START,
+                MorphProportionMath.ORBITING_ROD_EMERGE_END
+        );
+        float cuffRetract = MorphProportionMath.orbitingTorsoCuffRetract(torsoP);
+        return new RegionState.DissolvingToOrbit(
+                UnitInterval.ofClamped(visible),
+                UnitInterval.ofClamped(orbitP),
+                UnitInterval.ofClamped(cuffRetract)
+        );
     }
 
     private static RegionState evaluateRegion(float stageProgress, boolean swappable) {

@@ -11,7 +11,77 @@ public final class RestraintRigKinematics {
 
     public enum CuffAxis {
         VERTICAL_Y,
+        HORIZONTAL_X,
         HORIZONTAL_Z
+    }
+
+    public record CuffOrientation(CuffAxis axis, float pitchRad, float yawRad, float rollRad) {
+        public static final CuffOrientation VERTICAL_Y = new CuffOrientation(CuffAxis.VERTICAL_Y, 0.0f, 0.0f, 0.0f);
+        public static final CuffOrientation HORIZONTAL_X = new CuffOrientation(CuffAxis.HORIZONTAL_X, 0.0f, 0.0f, (float) (Math.PI * 0.5));
+        public static final CuffOrientation HORIZONTAL_Z = new CuffOrientation(CuffAxis.HORIZONTAL_Z, -(float) (Math.PI * 0.5), 0.0f, 0.0f);
+
+        public CuffOrientation {
+            if (axis == null) {
+                throw new IllegalArgumentException("axis must not be null");
+            }
+            if (!Float.isFinite(pitchRad) || !Float.isFinite(yawRad) || !Float.isFinite(rollRad)) {
+                throw new IllegalArgumentException("CuffOrientation angles must be finite");
+            }
+        }
+
+        public static CuffOrientation ofAxis(CuffAxis axis) {
+            if (axis == null) {
+                throw new IllegalArgumentException("axis must not be null");
+            }
+            return switch (axis) {
+                case VERTICAL_Y -> VERTICAL_Y;
+                case HORIZONTAL_X -> HORIZONTAL_X;
+                case HORIZONTAL_Z -> HORIZONTAL_Z;
+            };
+        }
+
+        public static CuffOrientation fromModelPart(float xRot, float yRot, float zRot) {
+            float safeX = Float.isFinite(xRot) ? xRot : 0.0f;
+            float safeY = Float.isFinite(yRot) ? yRot : 0.0f;
+            float safeZ = Float.isFinite(zRot) ? zRot : 0.0f;
+            float cosX = (float) Math.cos(safeX);
+            float sinX = (float) Math.sin(safeX);
+            float cosY = (float) Math.cos(safeY);
+            float sinY = (float) Math.sin(safeY);
+            float cosZ = (float) Math.cos(safeZ);
+            float sinZ = (float) Math.sin(safeZ);
+            float x2 = sinX * sinY;
+            float y2 = cosX;
+            float z2 = sinX * cosY;
+            float dx = x2 * cosZ - y2 * sinZ;
+            float dy = x2 * sinZ + y2 * cosZ;
+            float dz = z2;
+            float ax = Math.abs(dx);
+            float ay = Math.abs(dy);
+            float az = Math.abs(dz);
+            CuffAxis inferred;
+            if (az >= ax && az >= ay) {
+                inferred = CuffAxis.HORIZONTAL_Z;
+            } else if (ax >= ay) {
+                inferred = CuffAxis.HORIZONTAL_X;
+            } else {
+                inferred = CuffAxis.VERTICAL_Y;
+            }
+            return new CuffOrientation(inferred, safeX, safeY, safeZ);
+        }
+
+        public CuffOrientation lerpTo(CuffOrientation target, float t) {
+            if (target == null || t <= 0.0f) {
+                return this;
+            }
+            if (t >= 1.0f) {
+                return target;
+            }
+            float p = pitchRad + (target.pitchRad - pitchRad) * t;
+            float y = yawRad + (target.yawRad - yawRad) * t;
+            float r = rollRad + (target.rollRad - rollRad) * t;
+            return fromModelPart(p, y, r);
+        }
     }
 
     public enum LimbSlot {
@@ -354,7 +424,7 @@ public final class RestraintRigKinematics {
             case BodySwapPlan.RegionState.MergingIntoCore(dev.biosplice.type.UnitInterval visible) ->
                     safeBase * MorphProportionMath.fusedHeadHelmetRetract(visible.value());
             case BodySwapPlan.RegionState.Merged _ -> 0.0f;
-            case BodySwapPlan.RegionState.Swapping _, BodySwapPlan.RegionState.Replaced _ -> safeBase;
+            case BodySwapPlan.RegionState.DissolvingToOrbit _, BodySwapPlan.RegionState.Swapping _, BodySwapPlan.RegionState.Replaced _ -> safeBase;
         };
     }
 
@@ -375,15 +445,16 @@ public final class RestraintRigKinematics {
             CuffAxis axis
     ) {
         float safeBaby = clampRange(Float.isFinite(babyScale) ? babyScale : 1.0f, 0.25f, 1.0f);
-        float sx = clampRange(Math.abs(Float.isFinite(bodyXScale) ? bodyXScale : 1.0f), 0.25f, 2.0f);
-        float sy = clampRange(Math.abs(Float.isFinite(bodyYScale) ? bodyYScale : 1.0f), 0.25f, 2.0f);
-        float sz = clampRange(Math.abs(Float.isFinite(bodyZScale) ? bodyZScale : 1.0f), 0.25f, 2.0f);
-        float hx = clampRange((0.25f * sx + 0.025f) * safeBaby, 0.050f * safeBaby, 0.54f * safeBaby);
-        float bandHalf = clampRange((0.155f * sy + 0.015f) * safeBaby, 0.042f * safeBaby, 0.24f * safeBaby);
-        float depthHalf = clampRange((0.125f * sz + 0.025f) * safeBaby, 0.042f * safeBaby, 0.48f * safeBaby);
+        float sx = clampRange(Math.abs(Float.isFinite(bodyXScale) ? bodyXScale : 1.0f), 0.25f, 3.40f);
+        float sy = clampRange(Math.abs(Float.isFinite(bodyYScale) ? bodyYScale : 1.0f), 0.25f, 2.60f);
+        float sz = clampRange(Math.abs(Float.isFinite(bodyZScale) ? bodyZScale : 1.0f), 0.25f, 6.00f);
+        float hx = clampRange((0.25f * sx + 0.025f) * safeBaby, 0.050f * safeBaby, 0.88f * safeBaby);
+        float bandHalf = clampRange((0.155f * sy + 0.015f) * safeBaby, 0.042f * safeBaby, 0.34f * safeBaby);
+        float depthHalf = clampRange((0.125f * sz + 0.025f) * safeBaby, 0.042f * safeBaby, 0.88f * safeBaby);
         CuffAxis resolved = axis != null ? axis : CuffAxis.VERTICAL_Y;
         return switch (resolved) {
             case VERTICAL_Y -> new BoxDimensions(hx, bandHalf, depthHalf);
+            case HORIZONTAL_X -> new BoxDimensions(bandHalf, depthHalf, hx);
             case HORIZONTAL_Z -> new BoxDimensions(hx, depthHalf, bandHalf);
         };
     }
@@ -405,18 +476,36 @@ public final class RestraintRigKinematics {
             MorphPhase phase,
             float stabilizeProgress
     ) {
+        return evaluateLimblessCoreRig(limblessTarget, limbsProgress, phase, stabilizeProgress, null, false);
+    }
+
+    public static ArmRigState evaluateLimblessCoreRig(
+            boolean limblessTarget,
+            float limbsProgress,
+            MorphPhase phase,
+            float stabilizeProgress,
+            BodySwapPlan.RegionState torsoState,
+            boolean orbitingOnlyTorso
+    ) {
         if (!limblessTarget || phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
             return ArmRigState.IDLE;
         }
+        if (orbitingOnlyTorso) {
+            if (torsoState instanceof BodySwapPlan.RegionState.Replaced) {
+                return ArmRigState.IDLE;
+            }
+            if (torsoState instanceof BodySwapPlan.RegionState.DissolvingToOrbit(_, _, dev.biosplice.type.UnitInterval cuffRetract)) {
+                float r = cuffRetract.value();
+                if (r >= 0.999f) {
+                    return ArmRigState.IDLE;
+                }
+                if (r > 0.001f) {
+                    return evaluateLimblessCoreRetract(r);
+                }
+            }
+        }
         if (phase == MorphPhase.STABILIZING) {
-            float s = clamp01(stabilizeProgress);
-            float pin = 1.0f - inertialDecelerate(range01(s, 0.00f, 0.28f));
-            float tube = 1.0f - inertialAccelerate(range01(s, 0.28f, 0.54f));
-            float latch = 1.0f - inertialDecelerate(range01(s, 0.52f, 0.64f));
-            float box = 1.0f - inertialAccelerate(range01(s, 0.58f, 0.86f));
-            float aperture = 1.0f - clamp01(dampedHarmonic(range01(s, 0.82f, 0.98f), 0.62f, 7.5f));
-            float hookSpread = (float) Math.sin(range01(s, 0.52f, 0.82f) * Math.PI) * 0.85f;
-            return new ArmRigState(0.0f, 0.0f, s < 0.90f, box, latch, tube, pin, true, aperture, hookSpread);
+            return evaluateLimblessCoreRetract(clamp01(stabilizeProgress));
         }
         float deployFrac = range01(limbsProgress, 0.56f, 0.96f);
         if (deployFrac <= 0.001f) {
@@ -432,6 +521,16 @@ public final class RestraintRigKinematics {
         float tubeSlide = inertialAccelerate(range01(deployFrac, 0.68f, 0.86f));
         float pinDepth = inertialAccelerate(range01(deployFrac, 0.82f, 1.00f));
         return new ArmRigState(0.0f, 0.0f, true, boxExtend, boxLatch, tubeSlide, pinDepth, false, apertureOpen, hookSpread);
+    }
+
+    private static ArmRigState evaluateLimblessCoreRetract(float s) {
+        float pin = 1.0f - inertialDecelerate(range01(s, 0.00f, 0.28f));
+        float tube = 1.0f - inertialAccelerate(range01(s, 0.28f, 0.54f));
+        float latch = 1.0f - inertialDecelerate(range01(s, 0.52f, 0.64f));
+        float box = 1.0f - inertialAccelerate(range01(s, 0.58f, 0.86f));
+        float aperture = 1.0f - clamp01(dampedHarmonic(range01(s, 0.82f, 0.98f), 0.62f, 7.5f));
+        float hookSpread = (float) Math.sin(range01(s, 0.52f, 0.82f) * Math.PI) * 0.85f;
+        return new ArmRigState(0.0f, 0.0f, s < 0.90f, box, latch, tube, pin, true, aperture, hookSpread);
     }
 
     private static ArmRigState evaluateLockFraction(float lockFrac) {

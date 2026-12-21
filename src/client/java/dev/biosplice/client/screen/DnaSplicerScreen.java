@@ -27,8 +27,8 @@ public class DnaSplicerScreen extends AbstractContainerScreen<DnaSplicerMenu> {
         g.blit(RenderPipelines.GUI_TEXTURED, BG, x, y, 0, 0, imageWidth, imageHeight, imageWidth, imageHeight);
         g.text(font, "DNA Fusion Splicer", x + 10, y + 5, 0xFF67E8F9);
 
-        g.text(font, "Src", x + 6, y + 26, 0xFFFDE047);
-        g.text(font, "Dst", x + 6, y + 52, 0xFF4ADE80);
+        g.text(font, "Origin", x + 52, y + 22, 0xFFFDE047);
+        g.text(font, "Target", x + 52, y + 54, 0xFF4ADE80);
         g.text(font, "Splice", x + 107, y + 22, 0xFF67E8F9);
         g.text(font, "Dirty", x + 139, y + 22, 0xFF94A3B8);
 
@@ -47,7 +47,7 @@ public class DnaSplicerScreen extends AbstractContainerScreen<DnaSplicerMenu> {
             int col = purity >= 90 ? 0xFF4ADE80 : (purity >= 60 ? 0xFFFACC15 : 0xFFF87171);
             g.centeredText(font, "Splice Purity: " + purity + "%", x + imageWidth / 2, y + 72, col);
         } else {
-            g.centeredText(font, "Insert Source & Target Vials", x + imageWidth / 2, y + 72, 0xFF94A3B8);
+            g.centeredText(font, "Insert Origin & Target", x + imageWidth / 2, y + 72, 0xFF94A3B8);
         }
     }
 }

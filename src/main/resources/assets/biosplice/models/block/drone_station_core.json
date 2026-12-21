@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "biosplice:block/drone_station_core_top",
+    "bottom": "biosplice:block/lab_casing",
+    "side": "biosplice:block/drone_station_core_side"
+  }
+}

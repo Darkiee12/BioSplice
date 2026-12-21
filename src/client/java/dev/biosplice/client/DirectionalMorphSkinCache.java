@@ -3,17 +3,19 @@ package dev.biosplice.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.util.BoundedResourceCache;
+import dev.biosplice.util.CacheScope;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class DirectionalMorphSkinCache {
-    private static final Map<UUID, CachedOverlay> OVERLAYS = new HashMap<>();
+    private static final BoundedResourceCache<UUID, CachedOverlay> OVERLAYS =
+            new BoundedResourceCache<>(32, CacheScope.CLIENT_SESSION, DirectionalMorphSkinCache::dispose);
 
     private DirectionalMorphSkinCache() {}
 
@@ -73,10 +75,10 @@ public final class DirectionalMorphSkinCache {
         int qL = Math.max(0, Math.min(32, Math.round(limbsProgress * 32.0f)));
         int qT = Math.max(0, Math.min(32, Math.round(torsoProgress * 32.0f)));
         int qH = Math.max(0, Math.min(32, Math.round(headProgress * 32.0f)));
-        String stateKey = targetKey + "|" + qL + "|" + qT + "|" + qH + "|" + resolvedOrigin.ordinal() + "|" + resolvedHeadOrigin.ordinal();
+        long packedState = packStateKey(qL, qT, qH, resolvedOrigin.ordinal(), resolvedHeadOrigin.ordinal(), frontierArgb);
 
         CachedOverlay entry = OVERLAYS.computeIfAbsent(entityId, DirectionalMorphSkinCache::allocate);
-        if (!stateKey.equals(entry.lastStateKey)) {
+        if (entry.lastPackedState != packedState || !Objects.equals(targetKey, entry.lastTargetKey)) {
             int fr = (frontierArgb >>> 16) & 0xFF;
             int fg = (frontierArgb >>> 8) & 0xFF;
             int fb = frontierArgb & 0xFF;
@@ -99,25 +101,29 @@ public final class DirectionalMorphSkinCache {
                 }
             }
             entry.texture.upload();
-            entry.lastStateKey = stateKey;
+            entry.lastPackedState = packedState;
+            entry.lastTargetKey = targetKey;
         }
         return entry.id;
+    }
+
+    static long packStateKey(int qL, int qT, int qH, int torsoOriginOrd, int headOriginOrd, int frontierArgb) {
+        return ((long) (qL & 0x3F))
+                | (((long) (qT & 0x3F)) << 6)
+                | (((long) (qH & 0x3F)) << 12)
+                | (((long) (torsoOriginOrd & 0xF)) << 18)
+                | (((long) (headOriginOrd & 0xF)) << 22)
+                | (((long) (frontierArgb & 0x00FFFFFF)) << 26);
     }
 
     public static void release(UUID entityId) {
         if (entityId == null) {
             return;
         }
-        CachedOverlay removed = OVERLAYS.remove(entityId);
-        if (removed != null) {
-            dispose(removed);
-        }
+        OVERLAYS.remove(entityId);
     }
 
     public static void reset() {
-        for (CachedOverlay entry : OVERLAYS.values()) {
-            dispose(entry);
-        }
         OVERLAYS.clear();
     }
 
@@ -153,7 +159,8 @@ public final class DirectionalMorphSkinCache {
         final Identifier id;
         final DynamicTexture texture;
         final NativeImage image;
-        String lastStateKey = "";
+        long lastPackedState = Long.MIN_VALUE;
+        String lastTargetKey = null;
 
         CachedOverlay(Identifier id, DynamicTexture texture, NativeImage image) {
             this.id = id;

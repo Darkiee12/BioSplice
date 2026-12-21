@@ -401,6 +401,27 @@ public final class RestraintBoxRenderer {
             boolean glowing,
             RestraintRigKinematics.CuffAxis cuffAxis
     ) {
+        renderGrapplingHookAndCuff(pose, vc, ax, ay, az, tx, ty, tz, dims, extend, latch, hookSpread, upSign, glowArgb, glowing, RestraintRigKinematics.CuffOrientation.ofAxis(cuffAxis));
+    }
+
+    public static void renderGrapplingHookAndCuff(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax,
+            float ay,
+            float az,
+            float tx,
+            float ty,
+            float tz,
+            RestraintRigKinematics.BoxDimensions dims,
+            float extend,
+            float latch,
+            float hookSpread,
+            float upSign,
+            int glowArgb,
+            boolean glowing,
+            RestraintRigKinematics.CuffOrientation orientation
+    ) {
         if (extend <= 0.02f) {
             return;
         }
@@ -477,8 +498,38 @@ public final class RestraintBoxRenderer {
                     dims.halfY() * (0.75f + 0.25f * cuffScale),
                     dims.halfZ() * (0.75f + 0.25f * cuffScale)
             );
-            renderOpenRectangularBox(pose, vc, tx, ty, tz, scaledDims, clampedLatch, upSign, glowArgb, glowing, cuffAxis);
+            renderOpenRectangularBox(pose, vc, tx, ty, tz, scaledDims, clampedLatch, upSign, glowArgb, glowing, orientation);
         }
+    }
+
+    public static void renderOpenRectangularBox(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float tx,
+            float ty,
+            float tz,
+            RestraintRigKinematics.BoxDimensions dims,
+            float latch,
+            float upSign,
+            int glowArgb,
+            boolean glowing,
+            RestraintRigKinematics.CuffOrientation orientation
+    ) {
+        RestraintRigKinematics.CuffOrientation resolved = orientation != null
+                ? orientation
+                : RestraintRigKinematics.CuffOrientation.VERTICAL_Y;
+        if (Math.abs(resolved.pitchRad()) > 0.005f
+                || Math.abs(resolved.yawRad()) > 0.005f
+                || Math.abs(resolved.rollRad()) > 0.005f) {
+            PoseStack rotated = new PoseStack();
+            rotated.last().pose().set(pose.pose());
+            rotated.last().normal().set(pose.normal());
+            rotated.translate(tx, ty, tz);
+            ClientRenderMath.rotateZYXRad(rotated, resolved.rollRad(), resolved.yawRad(), resolved.pitchRad());
+            renderOpenRectangularBox(rotated.last(), vc, 0.0f, 0.0f, 0.0f, dims, latch, upSign, glowArgb, glowing);
+            return;
+        }
+        renderOpenRectangularBox(pose, vc, tx, ty, tz, dims, latch, upSign, glowArgb, glowing);
     }
 
     public static void renderOpenRectangularBox(
@@ -499,7 +550,7 @@ public final class RestraintBoxRenderer {
             rotated.last().pose().set(pose.pose());
             rotated.last().normal().set(pose.normal());
             rotated.translate(tx, ty, tz);
-            rotated.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(90.0f)));
+            ClientRenderMath.rotateXDeg(rotated, 90.0f);
             renderOpenRectangularBox(
                     rotated.last(),
                     vc,
@@ -709,6 +760,40 @@ public final class RestraintBoxRenderer {
             boolean horizontalLimb,
             boolean retracting
     ) {
+        renderParallelInjectorTubeAndPin(
+                pose, vc,
+                ax, ay, az,
+                j1x, j1y, j1z,
+                j2x, j2y, j2z,
+                tx, ty, tz,
+                tubeSlide, pinDepth, boxHalfX, boxHalfY, upSign, fluidArgb,
+                injecting, pulsePos, liquidPalette, pulseCycle,
+                inwardX, horizontalLimb, retracting, false
+        );
+    }
+
+    public static void renderParallelInjectorTubeAndPin(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax, float ay, float az,
+            float j1x, float j1y, float j1z,
+            float j2x, float j2y, float j2z,
+            float tx, float ty, float tz,
+            float tubeSlide,
+            float pinDepth,
+            float boxHalfX,
+            float boxHalfY,
+            float upSign,
+            int fluidArgb,
+            boolean injecting,
+            float pulsePos,
+            int[] liquidPalette,
+            int pulseCycle,
+            float inwardX,
+            boolean horizontalLimb,
+            boolean retracting,
+            boolean centerCoreTarget
+    ) {
         if (tubeSlide <= 0.01f && pinDepth <= 0.01f) {
             return;
         }
@@ -749,52 +834,69 @@ public final class RestraintBoxRenderer {
         float baseHeadY = prev[1];
         float baseHeadZ = prev[2];
 
+        float pinScale = Math.max(0.35f, Math.min(1.0f, Math.max(boxHalfX, boxHalfY) / 0.12f));
         float vx;
         float vy;
         float vz = tz;
-        if (horizontalLimb) {
+        float outX;
+        float outZ = 0.0f;
+        if (centerCoreTarget) {
+            vx = tx;
+            vy = ty;
+            float armDx = ax - tx;
+            float armDz = az - tz;
+            float armHorizLen = (float) Math.sqrt(armDx * armDx + armDz * armDz);
+            if (armHorizLen > 1e-4f) {
+                outX = armDx / armHorizLen;
+                outZ = armDz / armHorizLen;
+            } else {
+                outX = -inwardX;
+            }
+        } else if (horizontalLimb) {
             vx = tx + inwardX * RestraintRigKinematics.computeInjectionPinOffset(boxHalfX);
             vy = ty;
+            outX = -inwardX;
         } else {
             vx = tx + inwardX * (boxHalfX * 0.35f);
             vy = ty + upSign * RestraintRigKinematics.computeInjectionPinOffset(boxHalfY);
+            outX = -inwardX;
         }
 
-        float outX = -inwardX;
-        float liftY = upSign * (0.20f * strike.rearBack() + 0.06f * strike.recoil());
-        float pullBackX = outX * (0.14f * strike.rearBack() + 0.09f * strike.recoil());
+        float liftY = upSign * (0.20f * strike.rearBack() + 0.06f * strike.recoil()) * pinScale;
+        float pullBackMag = (0.14f * strike.rearBack() + 0.09f * strike.recoil()) * pinScale;
+        float pullBackX = outX * pullBackMag;
+        float pullBackZ = outZ * pullBackMag;
         float lungeFrac = strike.lunge() * 0.34f;
         float headX = baseHeadX + pullBackX + (vx - baseHeadX) * lungeFrac;
         float headY = baseHeadY + liftY + (vy - baseHeadY) * lungeFrac;
-        float headZ = baseHeadZ + (vz - baseHeadZ) * lungeFrac;
+        float headZ = baseHeadZ + pullBackZ + (vz - baseHeadZ) * lungeFrac;
 
         if (strike.rearBack() > 0.01f || strike.lunge() > 0.01f || strike.recoil() > 0.01f) {
-            float midX = (baseHeadX + headX) * 0.5f + outX * 0.04f * strike.rearBack();
-            float midY = (baseHeadY + headY) * 0.5f + upSign * 0.08f * strike.rearBack();
-            float midZ = (baseHeadZ + headZ) * 0.5f;
-            BioSpliceMorphLayer.drawBeam(pose, vc, baseHeadX, baseHeadY, baseHeadZ, midX, midY, midZ, 0.027f, 0xFF334155);
-            BioSpliceMorphLayer.drawBeam(pose, vc, midX, midY, midZ, headX, headY, headZ, 0.029f, 0xFF475569);
+            float midX = (baseHeadX + headX) * 0.5f + outX * 0.04f * strike.rearBack() * pinScale;
+            float midY = (baseHeadY + headY) * 0.5f + upSign * 0.08f * strike.rearBack() * pinScale;
+            float midZ = (baseHeadZ + headZ) * 0.5f + outZ * 0.04f * strike.rearBack() * pinScale;
+            BioSpliceMorphLayer.drawBeam(pose, vc, baseHeadX, baseHeadY, baseHeadZ, midX, midY, midZ, 0.027f * pinScale, 0xFF334155);
+            BioSpliceMorphLayer.drawBeam(pose, vc, midX, midY, midZ, headX, headY, headZ, 0.029f * pinScale, 0xFF475569);
         }
 
-        float pinScale = Math.max(0.45f, Math.min(1.0f, Math.max(boxHalfX, boxHalfY) / 0.12f));
         float headHalf = 0.038f * pinScale;
         int headCol = strike.motion() == RestraintRigKinematics.InjectorMotion.STRIKING ? 0xFF94A3B8 : 0xFF64748B;
         BioSpliceMorphLayer.drawBox(pose, vc, headX - headHalf, headY - headHalf, headZ - headHalf, headX + headHalf, headY + headHalf, headZ + headHalf, headCol);
 
-        float jawOpen = 0.024f + 0.042f * Math.max(strike.rearBack(), strike.pinExpose() * 0.5f);
+        float jawOpen = (0.024f + 0.042f * Math.max(strike.rearBack(), strike.pinExpose() * 0.5f)) * pinScale;
         float aimDx = vx - headX;
         float aimDy = vy - headY;
         float aimDz = vz - headZ;
         float aimLen = (float) Math.sqrt(aimDx * aimDx + aimDy * aimDy + aimDz * aimDz);
-        float ux = aimLen > 1e-4f ? aimDx / aimLen : inwardX;
+        float ux = aimLen > 1e-4f ? aimDx / aimLen : (centerCoreTarget ? -outX : inwardX);
         float uy = aimLen > 1e-4f ? aimDy / aimLen : -upSign;
-        float uz = aimLen > 1e-4f ? aimDz / aimLen : 0.0f;
-        float jawFwd = 0.068f;
+        float uz = aimLen > 1e-4f ? aimDz / aimLen : (centerCoreTarget ? -outZ : 0.0f);
+        float jawFwd = 0.068f * pinScale;
         for (float sign : new float[]{-1.0f, 1.0f}) {
             float jx = headX + ux * jawFwd;
             float jy = headY + uy * jawFwd;
             float jz = headZ + uz * jawFwd + sign * jawOpen;
-            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ + sign * 0.022f, jx, jy, jz, 0.014f, 0xFF1E293B);
+            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ + sign * 0.022f * pinScale, jx, jy, jz, 0.014f * pinScale, 0xFF1E293B);
         }
 
         if (strike.pinExpose() > 0.01f || strike.lunge() > 0.01f) {
@@ -806,24 +908,28 @@ public final class RestraintBoxRenderer {
             float colX = headX + (vx - headX) * collarFrac;
             float colY = headY + (vy - headY) * collarFrac;
             float colZ = headZ + (vz - headZ) * collarFrac;
-            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ, colX, colY, colZ, 0.021f, 0xFF334155);
-            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ, tipX, tipY, tipZ, 0.011f, 0xFFE2E8F0);
+            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ, colX, colY, colZ, 0.021f * pinScale, 0xFF334155);
+            BioSpliceMorphLayer.drawBeam(pose, vc, headX, headY, headZ, tipX, tipY, tipZ, 0.011f * pinScale, 0xFFE2E8F0);
             if (injecting && strike.lunge() > 0.5f) {
                 float pf0 = pulsePos;
                 float pf1 = Math.min(1.0f, pulsePos + 0.35f);
-                float p0x = headX + (tipX - headX) * pf0;
-                float p0y = headY + (tipY - headY) * pf0;
-                float p0z = headZ + (tipZ - headZ) * pf0;
-                float p1x = headX + (tipX - headX) * pf1;
-                float p1y = headY + (tipY - headY) * pf1;
-                float p1z = headZ + (tipZ - headZ) * pf1;
-                int pinPulse = (liquidPalette != null && liquidPalette.length > 0)
+                float px0 = headX + (tipX - headX) * pf0;
+                float py0 = headY + (tipY - headY) * pf0;
+                float pz0 = headZ + (tipZ - headZ) * pf0;
+                float px1 = headX + (tipX - headX) * pf1;
+                float py1 = headY + (tipY - headY) * pf1;
+                float pz1 = headZ + (tipZ - headZ) * pf1;
+                int tipPulseCol = (liquidPalette != null && liquidPalette.length > 0)
                         ? dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle)
                         : ((fluidArgb & 0x00FFFFFF) | 0xFF000000);
-                BioSpliceMorphLayer.drawBeam(pose, vc, p0x, p0y, p0z, p1x, p1y, p1z, 0.019f, pinPulse);
+                BioSpliceMorphLayer.drawBeam(pose, vc, px0, py0, pz0, px1, py1, pz1, 0.019f * pinScale, tipPulseCol);
+                dev.biosplice.morph.PodTransformationFxPlan.PulseArrivalSample arrival =
+                        dev.biosplice.morph.PodTransformationFxPlan.evaluatePulseArrival(pulsePos, headFrac, true);
+                PodEffectsRenderer.renderPulseArrivalFlash(pose, vc, tipX, tipY, tipZ, arrival.arrivalFlash(), tipPulseCol);
             }
             int tipGlow = injecting ? ((fluidArgb & 0x00FFFFFF) | 0xFF000000) : 0xFF67E8F9;
-            BioSpliceMorphLayer.drawBox(pose, vc, tipX - 0.015f, tipY - 0.015f, tipZ - 0.015f, tipX + 0.015f, tipY + 0.015f, tipZ + 0.015f, tipGlow);
+            float tipHalf = 0.015f * pinScale;
+            BioSpliceMorphLayer.drawBox(pose, vc, tipX - tipHalf, tipY - tipHalf, tipZ - tipHalf, tipX + tipHalf, tipY + tipHalf, tipZ + tipHalf, tipGlow);
         }
     }
 

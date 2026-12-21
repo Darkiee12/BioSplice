@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.chicken.ChickenSoundVariants;
 import net.minecraft.world.entity.animal.cow.CowSoundVariants;
@@ -65,6 +66,112 @@ final class MorphVisualEffects {
             double py = oy + (ty - oy) * phase;
             double pz = oz + (c.z - oz) * phase;
             BioSpliceParticles.send(level, intense ? ParticleTypes.BUBBLE_POP : ParticleTypes.GLOW, px, py, pz, 1, 0.02, 0.02, 0.02, 0.0);
+        }
+    }
+
+    enum PressurePhase {
+        PRESSURIZING,
+        HOLDING,
+        PURGING
+    }
+
+    static void emitChamberPressureEffects(
+            ServerLevel level,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            Vec3 c,
+            double lift,
+            int ticks,
+            PressurePhase pressurePhase,
+            boolean initialPurgeBurst
+    ) {
+        if (chamber == null || pressurePhase == null) {
+            return;
+        }
+        switch (pressurePhase) {
+            case PRESSURIZING -> {
+                if (ticks % 5 == 0) {
+                    double angle = (ticks * 0.45) % (Math.PI * 2.0);
+                    double ox = Math.cos(angle) * 0.68;
+                    double oz = Math.sin(angle) * 0.68;
+                    BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x + ox, c.y + 0.25, c.z + oz, 2, 0.08, 0.14, 0.08, 0.04);
+                    BioSpliceParticles.send(level, ParticleTypes.POOF, c.x - ox, c.y + 0.25, c.z - oz, 1, 0.06, 0.12, 0.06, 0.03);
+                }
+            }
+            case HOLDING -> {
+                if (ticks % 10 == 0) {
+                    BlockPos helmetPos = chamber.helmetRigPos();
+                    double hx = helmetPos != null ? helmetPos.getX() + 0.5 : c.x;
+                    double hy = helmetPos != null ? helmetPos.getY() + 0.05 : c.y + lift + 2.35;
+                    double hz = helmetPos != null ? helmetPos.getZ() + 0.5 : c.z;
+                    BioSpliceParticles.send(level, ParticleTypes.DRIPPING_WATER, hx, hy, hz, 2, 0.42, 0.04, 0.42, 0.0);
+                }
+            }
+            case PURGING -> {
+                var doors = chamber.doorBlocks();
+                if (initialPurgeBurst) {
+                    if (doors.isEmpty()) {
+                        BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x, c.y + 0.8, c.z, 28, 0.65, 0.65, 0.65, 0.07);
+                        BioSpliceParticles.send(level, ParticleTypes.SPLASH, c.x, c.y + 0.9, c.z, 18, 0.55, 0.55, 0.55, 0.05);
+                        BioSpliceParticles.send(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, c.x, c.y + 0.3, c.z, 12, 0.55, 0.25, 0.55, 0.03);
+                    } else {
+                        for (BlockPos dp : doors) {
+                            double dx = (dp.getX() + 0.5) - c.x;
+                            double dz = (dp.getZ() + 0.5) - c.z;
+                            double len = Math.max(0.01, Math.hypot(dx, dz));
+                            double nx = dx / len;
+                            double nz = dz / len;
+                            double px = dp.getX() + 0.5 + nx * 0.35;
+                            double py = dp.getY() + 0.5;
+                            double pz = dp.getZ() + 0.5 + nz * 0.35;
+                            BioSpliceParticles.send(level, ParticleTypes.CLOUD, px, py, pz, 8, Math.abs(nx) * 0.35 + 0.12, 0.22, Math.abs(nz) * 0.35 + 0.12, 0.08);
+                            BioSpliceParticles.send(level, ParticleTypes.SPLASH, px, py, pz, 5, 0.20, 0.24, 0.20, 0.05);
+                            BioSpliceParticles.send(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, px, py - 0.15, pz, 4, 0.18, 0.12, 0.18, 0.03);
+                        }
+                    }
+                } else if (ticks % 14 == 0) {
+                    if (doors.isEmpty()) {
+                        BioSpliceParticles.send(level, ParticleTypes.CLOUD, c.x, c.y + 0.85, c.z, 6, 0.45, 0.45, 0.45, 0.03);
+                    } else {
+                        BlockPos dp = doors.get((ticks / 14) % doors.size());
+                        double dx = (dp.getX() + 0.5) - c.x;
+                        double dz = (dp.getZ() + 0.5) - c.z;
+                        double len = Math.max(0.01, Math.hypot(dx, dz));
+                        double nx = dx / len;
+                        double nz = dz / len;
+                        BioSpliceParticles.send(level, ParticleTypes.CLOUD, dp.getX() + 0.5 + nx * 0.3, dp.getY() + 0.5, dp.getZ() + 0.5 + nz * 0.3, 4, 0.15, 0.18, 0.15, 0.05);
+                    }
+                }
+            }
+        }
+    }
+
+    static void playWorldAcousticCue(
+            ServerLevel level,
+            BlockPos podPos,
+            AcousticPlan.WorldCue cue,
+            SoundEvent speciesVoice,
+            SoundSource voiceSource
+    ) {
+        if (cue == null) {
+            return;
+        }
+        switch (cue.sound()) {
+            case PISTON_CONTRACT -> level.playSound(null, podPos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case IRON_TRAPDOOR_CLOSE -> level.playSound(null, podPos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BEACON_ACTIVATE -> level.playSound(null, podPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BREWING_STAND_BREW -> level.playSound(null, podPos, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BUBBLE_COLUMN -> level.playSound(null, podPos, SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BEACON_AMBIENT -> level.playSound(null, podPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case SLIME_SQUISH -> level.playSound(null, podPos, SoundEvents.SLIME_SQUISH_SMALL, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BONE_MEAL -> level.playSound(null, podPos, SoundEvents.BONE_MEAL_USE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BEACON_POWER_SELECT -> level.playSound(null, podPos, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case FIRE_EXTINGUISH -> level.playSound(null, podPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case IRON_DOOR_OPEN -> level.playSound(null, podPos, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case SPECIES_VOICE_SOFT, SPECIES_VOICE_FULL -> {
+                if (speciesVoice != null) {
+                    level.playSound(null, podPos, speciesVoice, voiceSource, cue.volume(), cue.pitch());
+                }
+            }
         }
     }
 
@@ -210,6 +317,73 @@ final class MorphVisualEffects {
                     mob.spawnAtLocation(level, new ItemStack(drop));
                 }
             }
+        }
+    }
+
+    static void emitPodAtmosphereFx(
+            ServerLevel level,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            DnaVialComponent targetDna,
+            MorphPhase phase,
+            float limbsP,
+            float torsoP,
+            float headP,
+            float prevHeadP,
+            float anatomyP,
+            Vec3 c,
+            double lift,
+            int ticks
+    ) {
+        if (chamber == null || targetDna == null) {
+            return;
+        }
+        String mobPath = targetDna.mobId().getPath();
+        PodTransformationFxPlan.ElementalReaction reaction =
+                PodTransformationFxPlan.classifyElementalReaction(phase, mobPath, anatomyP);
+        if (ticks % 5 == 0) {
+            switch (reaction) {
+                case PodTransformationFxPlan.ElementalReaction.None() -> {
+                }
+                case PodTransformationFxPlan.ElementalReaction.FrostCreep(float intensity, int _) ->
+                        BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, c.x, c.y + 0.9, c.z, Math.max(2, Math.round(intensity * 5.0f)), 0.72, 0.65, 0.72, 0.01);
+                case PodTransformationFxPlan.ElementalReaction.HeatEmbers(float intensity, int _) ->
+                        BioSpliceParticles.send(level, ParticleTypes.FLAME, c.x, c.y + 0.6, c.z, Math.max(2, Math.round(intensity * 4.0f)), 0.58, 0.55, 0.58, 0.02);
+                case PodTransformationFxPlan.ElementalReaction.StaticArcs(float intensity, int _) ->
+                        BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x, c.y + lift + 0.85, c.z, Math.max(3, Math.round(intensity * 6.0f)), 0.52, 0.55, 0.52, 0.05);
+                case PodTransformationFxPlan.ElementalReaction.EndPortalMotes(float intensity, int _) ->
+                        BioSpliceParticles.send(level, ParticleTypes.PORTAL, c.x, c.y + 0.9, c.z, Math.max(4, Math.round(intensity * 8.0f)), 0.65, 0.65, 0.65, 0.08);
+            }
+        }
+
+        PodTransformationFxPlan.MoltingMoteSample molt =
+                PodTransformationFxPlan.evaluateMoltingMotes(phase, mobPath, limbsP, torsoP);
+        if (molt.active() && ticks % 3 == 0) {
+            var particle = switch (molt.kind()) {
+                case FEATHER -> ParticleTypes.WHITE_ASH;
+                case SCALE -> ParticleTypes.WAX_OFF;
+                case FUR_TUFT -> ParticleTypes.ASH;
+                case SKIN_FLAKE -> ParticleTypes.SPORE_BLOSSOM_AIR;
+            };
+            BioSpliceParticles.send(level, particle, c.x, c.y + lift + 0.65, c.z, 3, 0.35, 0.35, 0.35, -molt.ventPullSpeed());
+        }
+
+        PodTransformationFxPlan.AcousticCalibrationSample ring =
+                PodTransformationFxPlan.evaluateAcousticRing(phase, headP, prevHeadP, ticks);
+        if (ring.triggerVocalCry()) {
+            SoundEvent cry = speciesAmbientSound(mobPath);
+            if (cry != null) {
+                level.playSound(null, c.x, c.y + lift + 1.5, c.z, cry, SoundSource.PLAYERS, 0.95f, 1.0f);
+            }
+        }
+    }
+
+    static void emitEmergencyAbortFx(ServerLevel level, Vec3 c, int ticksRemaining) {
+        if (ticksRemaining % 3 == 0) {
+            BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x, c.y + 1.0, c.z, 10, 0.55, 0.70, 0.55, 0.09);
+            BioSpliceParticles.send(level, ParticleTypes.POOF, c.x, c.y + 0.4, c.z, 6, 0.50, 0.35, 0.50, 0.05);
+        }
+        if (ticksRemaining == PodTransformationFxPlan.ABORT_DURATION_TICKS || ticksRemaining == 18 || ticksRemaining == 6) {
+            level.playSound(null, c.x, c.y + 1.0, c.z, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 1.1f, 0.55f);
         }
     }
 }

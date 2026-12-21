@@ -283,7 +283,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         drawButton(g, x + 274, y + 50, 52, 16, previewBtnLabel, 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
 
         if (activeTab == TAB_MOJANG) {
-            g.text(this.font, "Arm model auto-detected from Mojang.", x + 118, y + 74, 0xFF64748B);
+            g.text(this.font, "Arm model: Auto", x + 118, y + 74, 0xFF64748B);
         } else if (activeTab == TAB_URL) {
             g.text(this.font, "Model:", x + 118, y + 74, 0xFFCBD5E1);
             drawToggle(g, x + 158, y + 70, 80, 16, "Classic", !slimModel, mouseX, mouseY);

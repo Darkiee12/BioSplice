@@ -47,7 +47,7 @@ public class TransformationPodBlock extends Block implements EntityBlock {
     protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
         if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) return InteractionResult.SUCCESS;
         if (!(level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod)) return InteractionResult.PASS;
-        if (stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL) && pod.loadVial(serverPlayer, stack)) {
+        if (stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL) && pod.loadVial(stack)) {
             return InteractionResult.SUCCESS;
         }
         serverPlayer.openMenu(pod);

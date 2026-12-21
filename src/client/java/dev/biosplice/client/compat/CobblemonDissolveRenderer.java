@@ -156,7 +156,7 @@ public final class CobblemonDissolveRenderer {
 
             poseStack.pushPose();
             poseStack.scale(state.scale, state.scale, state.scale);
-            poseStack.mulPose(new Matrix4f().rotate(Axis.YP.rotationDegrees(180.0f - state.bodyRot)));
+            dev.biosplice.client.ClientRenderMath.rotateYDeg(poseStack, 180.0f - state.bodyRot);
 
             if (isPlayerShape && mc.player != null) {
                 float delta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
@@ -175,12 +175,12 @@ public final class CobblemonDissolveRenderer {
                 if (sourceQuad && !targetQuad) {
                     float pivotY = Math.max(0.28f, state.boundingBoxHeight * 0.55f);
                     poseStack.translate(0.0, pivotY + 0.16 * growth, 0.0);
-                    poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(74.0f * growth)));
+                    dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, 74.0f * growth);
                     poseStack.translate(0.0, -pivotY, 0.0);
                 } else if (!sourceQuad && targetQuad) {
                     float pivotY = Math.max(0.45f, state.boundingBoxHeight * 0.45f);
                     poseStack.translate(0.0, pivotY, 0.0);
-                    poseStack.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(-74.0f * growth)));
+                    dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -74.0f * growth);
                     poseStack.translate(0.0, -pivotY * (1.0f - 0.20f * growth), 0.0);
                 }
             }

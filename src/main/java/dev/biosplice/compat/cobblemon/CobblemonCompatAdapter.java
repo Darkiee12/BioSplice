@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private static final Identifier POKEMON_ID = Identifier.fromNamespaceAndPath("cobblemon", "pokemon");
@@ -94,8 +95,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Method delegateSetPrimaryAnimation;
     private final Method delegateGetCurrentEntity;
     private final Method delegateInitialize;
+    private final Method delegateGetCurrentModel;
+    private final Method delegateGetCurrentPose;
+    private final Method delegateSetPoseToFirstSuitable;
+    private final Method posableModelGetPose;
+    private final Method posableModelGetFirstSuitablePose;
+    private final Method poseGetName;
     private final Method primaryAnimGetStarted;
     private final Method primaryAnimGetDuration;
+    private final Method primaryAnimIsTransition;
+    private final Method primaryAnimGetAfterAction;
+    private final Object kotlinUnitInstance;
     private final Method delegateTick;
 
     private final Map<LivingEntity, CachedClientPokemon> clientCache = Collections.synchronizedMap(new WeakHashMap<>());
@@ -157,8 +167,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         Method setPrimaryAnimMethod = null;
         Method getCurrentEntityMethod = null;
         Method initializeDelegateMethod = null;
+        Method getCurrentModelMethod = null;
+        Method getCurrentPoseMethod = null;
+        Method setPoseToFirstSuitableMethod = null;
+        Method modelGetPoseMethod = null;
+        Method modelGetFirstSuitablePoseMethod = null;
+        Method getPoseNameMethod = null;
         Method animGetStartedMethod = null;
         Method animGetDurationMethod = null;
+        Method animIsTransitionMethod = null;
+        Method animGetAfterActionMethod = null;
+        Object unitInstanceObj = null;
         Method tickMethod = null;
         try {
             Class<?> posableStateClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableState");
@@ -168,13 +187,36 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             incrementAgeMethod = findOptionalMethod(posableStateClass, "incrementAge", Entity.class);
             getAnimationSecondsMethod = findOptionalMethod(posableStateClass, "getAnimationSeconds");
             getPrimaryAnimMethod = findOptionalMethod(posableStateClass, "getPrimaryAnimation");
+            getCurrentModelMethod = findOptionalMethod(posableStateClass, "getCurrentModel");
+            getCurrentPoseMethod = findOptionalMethod(posableStateClass, "getCurrentPose");
+            setPoseToFirstSuitableMethod = findOptionalMethod(posableStateClass, "setPoseToFirstSuitable", poseTypeClass);
+            try {
+                Class<?> posableModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableModel");
+                modelGetPoseMethod = findOptionalMethod(posableModelClass, "getPose", poseTypeClass);
+                modelGetFirstSuitablePoseMethod = findOptionalMethod(posableModelClass, "getFirstSuitablePose", posableStateClass, poseTypeClass);
+            } catch (Throwable ex) {
+                BioSpliceMod.LOGGER.debug("Cobblemon PosableModel methods not available", ex);
+            }
+            try {
+                Class<?> poseClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.pose.Pose");
+                getPoseNameMethod = findOptionalMethod(poseClass, "getPoseName");
+            } catch (Throwable ex) {
+                BioSpliceMod.LOGGER.debug("Cobblemon Pose methods not available", ex);
+            }
             try {
                 Class<?> primaryAnimClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.animation.PrimaryAnimation");
                 setPrimaryAnimMethod = findOptionalMethod(posableStateClass, "setPrimaryAnimation", primaryAnimClass);
                 animGetStartedMethod = findOptionalMethod(primaryAnimClass, "getStarted");
                 animGetDurationMethod = findOptionalMethod(primaryAnimClass, "getDuration");
+                animIsTransitionMethod = findOptionalMethod(primaryAnimClass, "isTransition");
+                animGetAfterActionMethod = findOptionalMethod(primaryAnimClass, "getAfterAction");
             } catch (Throwable ex) {
                 BioSpliceMod.LOGGER.debug("Cobblemon PrimaryAnimation methods not available", ex);
+            }
+            try {
+                unitInstanceObj = Class.forName("kotlin.Unit").getField("INSTANCE").get(null);
+            } catch (Throwable ex) {
+                BioSpliceMod.LOGGER.debug("kotlin.Unit.INSTANCE not available", ex);
             }
         } catch (Throwable ex) {
             BioSpliceMod.LOGGER.debug("Cobblemon PosableState methods not available", ex);
@@ -253,8 +295,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.delegateSetPrimaryAnimation = setPrimaryAnimMethod;
         this.delegateGetCurrentEntity = getCurrentEntityMethod;
         this.delegateInitialize = initializeDelegateMethod;
+        this.delegateGetCurrentModel = getCurrentModelMethod;
+        this.delegateGetCurrentPose = getCurrentPoseMethod;
+        this.delegateSetPoseToFirstSuitable = setPoseToFirstSuitableMethod;
+        this.posableModelGetPose = modelGetPoseMethod;
+        this.posableModelGetFirstSuitablePose = modelGetFirstSuitablePoseMethod;
+        this.poseGetName = getPoseNameMethod;
         this.primaryAnimGetStarted = animGetStartedMethod;
         this.primaryAnimGetDuration = animGetDurationMethod;
+        this.primaryAnimIsTransition = animIsTransitionMethod;
+        this.primaryAnimGetAfterAction = animGetAfterActionMethod;
+        this.kotlinUnitInstance = unitInstanceObj;
         this.delegateTick = tickMethod;
 
         java.util.ArrayList<Object> extractors = new java.util.ArrayList<>();
@@ -617,8 +668,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         syncDisplayFlags(entity);
 
         if (sourcePlayer != null) {
-            syncMotionPose(level, entity, sourcePlayer, partialTicks);
             syncClientDelegate(entity, sourcePlayer, partialTicks);
+            syncMotionPose(level, entity, sourcePlayer, partialTicks);
         }
     }
 
@@ -683,6 +734,18 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         double dz = sourcePlayer.getZ() - sourcePlayer.zo;
         boolean creativeAirborne = !sourcePlayer.onGround()
                 && (sourcePlayer instanceof Player p && p.getAbilities().flying);
+        Object delegate = null;
+        Object currentModel = null;
+        try {
+            delegate = entityGetDelegate.invoke(entity);
+            if (delegate != null && delegateGetCurrentModel != null
+                    && delegateGetCurrentModel.getDeclaringClass().isInstance(delegate)) {
+                currentModel = delegateGetCurrentModel.invoke(delegate);
+            }
+        } catch (Throwable ignored) {
+        }
+        final Object resolvedModel = currentModel;
+
         CobblemonMotionPose.Resolution resolution = CobblemonMotionPose.resolve(
                 new CobblemonMotionPose.MotionSnapshot(
                         sourcePlayer.isSleeping(),
@@ -694,7 +757,15 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                         Math.max(sourcePlayer.walkAnimation.speed(), sourcePlayer.walkAnimation.speed(pt))
                 )
         );
-        Object targetPose = toCobblemonPose(resolution.pose());
+        CobblemonMotionPose effectivePose = CobblemonMotionPose.resolveSupported(
+                resolution.pose(),
+                candidate -> isPoseSupported(entity, resolvedModel, candidate)
+        );
+        Object targetPose = toCobblemonPose(effectivePose);
+        boolean effectiveFlying = resolution.flying()
+                && (effectivePose == CobblemonMotionPose.FLY
+                || effectivePose == CobblemonMotionPose.HOVER
+                || effectivePose == CobblemonMotionPose.GLIDE);
 
         try {
             EntityDataAccessor<Boolean> movingAccessor = (EntityDataAccessor<Boolean>) entityGetMovingAccessor.invoke(null);
@@ -714,10 +785,12 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             warnOnce("sync_pose_type", "Cobblemon pose type sync failed", t);
         }
 
+        applyImmediateLocomotionPose(delegate, resolvedModel, targetPose);
+
         try {
             if (entitySetBehaviourFlag != null) {
                 if (flagFlying != null) {
-                    entitySetBehaviourFlag.invoke(entity, flagFlying, resolution.flying());
+                    entitySetBehaviourFlag.invoke(entity, flagFlying, effectiveFlying);
                 }
                 if (flagLooking != null) {
                     float headDelta = Math.abs(net.minecraft.util.Mth.wrapDegrees(sourcePlayer.yHeadRot - sourcePlayer.yBodyRot));
@@ -725,6 +798,124 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 }
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private boolean isPoseSupported(LivingEntity entity, Object currentModel, CobblemonMotionPose candidate) {
+        if (currentModel != null && posableModelGetPose != null
+                && posableModelGetPose.getDeclaringClass().isInstance(currentModel)) {
+            Object cobblePose = toCobblemonPose(candidate);
+            if (cobblePose == null) {
+                return false;
+            }
+            try {
+                return posableModelGetPose.invoke(currentModel, cobblePose) != null;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+        return switch (candidate) {
+            case FLY, HOVER, GLIDE -> canFormFly(entity);
+            case STAND, WALK, SWIM, FLOAT, SLEEP -> true;
+        };
+    }
+
+    private boolean canFormFly(LivingEntity entity) {
+        try {
+            Object pokemon = entityGetPokemon.invoke(entity);
+            if (pokemon == null) {
+                return false;
+            }
+            Object form = pokemonGetForm.invoke(pokemon);
+            if (form == null) {
+                return false;
+            }
+            Object behaviour = formGetBehaviour.invoke(form);
+            if (behaviour == null) {
+                return false;
+            }
+            Object moving = behaviourGetMoving.invoke(behaviour);
+            if (moving == null) {
+                return false;
+            }
+            Object fly = movingGetFly.invoke(moving);
+            return fly != null && Boolean.TRUE.equals(flyGetCanFly.invoke(fly));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void applyImmediateLocomotionPose(Object delegate, Object currentModel, Object targetPose) {
+        if (delegate == null || currentModel == null || targetPose == null
+                || delegateSetPoseToFirstSuitable == null
+                || !delegateSetPoseToFirstSuitable.getDeclaringClass().isInstance(delegate)) {
+            return;
+        }
+        try {
+            Object primary = (delegateGetPrimaryAnimation != null
+                    && delegateGetPrimaryAnimation.getDeclaringClass().isInstance(delegate))
+                    ? delegateGetPrimaryAnimation.invoke(delegate)
+                    : null;
+            if (primary != null && !isTransitionPrimaryAnimation(primary)) {
+                return;
+            }
+            String desiredPoseName = null;
+            if (posableModelGetFirstSuitablePose != null && poseGetName != null
+                    && posableModelGetFirstSuitablePose.getDeclaringClass().isInstance(currentModel)) {
+                Object suitable = posableModelGetFirstSuitablePose.invoke(currentModel, delegate, targetPose);
+                if (suitable != null && poseGetName.getDeclaringClass().isInstance(suitable)) {
+                    Object nameObj = poseGetName.invoke(suitable);
+                    if (nameObj instanceof String s) {
+                        desiredPoseName = s;
+                    }
+                }
+            }
+            String currentPoseName = null;
+            if (delegateGetCurrentPose != null && delegateGetCurrentPose.getDeclaringClass().isInstance(delegate)) {
+                Object curObj = delegateGetCurrentPose.invoke(delegate);
+                if (curObj instanceof String s) {
+                    currentPoseName = s;
+                }
+            }
+            if (desiredPoseName != null && !desiredPoseName.equals(currentPoseName)) {
+                if (primary != null && delegateSetPrimaryAnimation != null
+                        && delegateSetPrimaryAnimation.getDeclaringClass().isInstance(delegate)) {
+                    delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
+                }
+                delegateSetPoseToFirstSuitable.invoke(delegate, targetPose);
+            } else if (primary != null && delegateSetPrimaryAnimation != null
+                    && delegateSetPrimaryAnimation.getDeclaringClass().isInstance(delegate)) {
+                delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
+            }
+        } catch (Throwable t) {
+            warnOnce("delegate_immediate_pose", "Cobblemon immediate locomotion pose switch failed", t);
+        }
+    }
+
+    private boolean isTransitionPrimaryAnimation(Object primary) {
+        if (primaryAnimIsTransition == null || !primaryAnimIsTransition.getDeclaringClass().isInstance(primary)) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(primaryAnimIsTransition.invoke(primary));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void invokePrimaryAfterAction(Object primary) {
+        if (primary == null || primaryAnimGetAfterAction == null
+                || !primaryAnimGetAfterAction.getDeclaringClass().isInstance(primary)) {
+            return;
+        }
+        try {
+            Object consumerObj = primaryAnimGetAfterAction.invoke(primary);
+            if (consumerObj instanceof Consumer<?> rawConsumer) {
+                ((Consumer<Object>) rawConsumer).accept(kotlinUnitInstance);
+            }
+        } catch (Throwable t) {
+            warnOnce("delegate_primary_after_action", "Cobblemon primary animation afterAction failed", t);
         }
     }
 
@@ -750,12 +941,18 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             if (delegateGetCurrentEntity != null && delegateInitialize != null
                     && delegateGetCurrentEntity.getDeclaringClass().isInstance(delegate)
                     && delegateInitialize.getDeclaringClass().isInstance(delegate)) {
+                boolean needsInit;
                 try {
-                    if (delegateGetCurrentEntity.invoke(delegate) == null) {
+                    needsInit = delegateGetCurrentEntity.invoke(delegate) == null;
+                } catch (Throwable ignored) {
+                    needsInit = true;
+                }
+                if (needsInit) {
+                    try {
                         delegateInitialize.invoke(delegate, entity);
+                    } catch (Throwable t) {
+                        warnOnce("delegate_init", "Cobblemon delegate.initialize failed", t);
                     }
-                } catch (Throwable t) {
-                    warnOnce("delegate_init", "Cobblemon delegate.initialize failed", t);
                 }
             }
             float clampedPt = Math.max(0.0f, Math.min(1.0f, partialTicks));
@@ -824,8 +1021,9 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             float started = (Float) primaryAnimGetStarted.invoke(primary);
             float duration = (Float) primaryAnimGetDuration.invoke(primary);
             if (!Float.isFinite(animSeconds) || !Float.isFinite(started) || !Float.isFinite(duration)
-                    || started > animSeconds + 0.05f
+                    || started > animSeconds + 0.50f
                     || started + duration <= animSeconds) {
+                invokePrimaryAfterAction(primary);
                 delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
             }
         } catch (Throwable t) {
