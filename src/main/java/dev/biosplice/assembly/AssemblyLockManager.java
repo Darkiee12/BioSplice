@@ -11,6 +11,7 @@ import dev.biosplice.block.DissolutionBoothCoreBlock;
 import dev.biosplice.block.DnaAnalyzerBlock;
 import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.LabCasingBlock;
+import dev.biosplice.block.LockedStructureController;
 import dev.biosplice.block.TransformationPodBlock;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -29,8 +30,10 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -148,6 +151,35 @@ public final class AssemblyLockManager {
             return controllerToId.containsKey(controllerPos.asLong());
         }
 
+        Optional<LockedAssembly> getAssembly(ServerLevel level, BlockPos controllerPos) {
+            pruneMissingControllers(level);
+            String id = controllerToId.get(controllerPos.asLong());
+            return id == null ? Optional.empty() : Optional.ofNullable(assemblies.get(id));
+        }
+
+        Optional<LockedAssembly> findOwnerAssembly(ServerLevel level, BlockPos pos) {
+            pruneMissingControllers(level);
+            long key = pos.asLong();
+            String id = exclusiveOwners.get(key);
+            if (id == null) {
+                Set<String> shells = shellOwners.get(key);
+                if (shells != null && !shells.isEmpty()) {
+                    id = shells.iterator().next();
+                }
+            }
+            return id == null ? Optional.empty() : Optional.ofNullable(assemblies.get(id));
+        }
+
+        boolean isOwnedExclusivelyByOther(ServerLevel level, BlockPos pos, BlockPos controllerPos) {
+            pruneMissingControllers(level);
+            String ownerId = exclusiveOwners.get(pos.asLong());
+            if (ownerId == null) {
+                return false;
+            }
+            LockedAssembly owner = assemblies.get(ownerId);
+            return owner != null && owner.controllerPos() != controllerPos.asLong();
+        }
+
         LockResult tryLock(
                 ServerLevel level,
                 String kind,
@@ -240,6 +272,42 @@ public final class AssemblyLockManager {
 
     public static BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
         return get(level).findOwnerController(level, pos);
+    }
+
+    public static Optional<LockedStructureController.LockedStructureManifest> getManifest(ServerLevel level, BlockPos controllerPos) {
+        return get(level).getAssembly(level, controllerPos).map(AssemblyLockManager::toManifest);
+    }
+
+    public static Optional<LockedStructureController.LockedStructureManifest> findOwnerManifest(ServerLevel level, BlockPos pos) {
+        return get(level).findOwnerAssembly(level, pos).map(AssemblyLockManager::toManifest);
+    }
+
+    public static boolean isOwnedExclusivelyByOther(ServerLevel level, BlockPos pos, BlockPos controllerPos) {
+        return get(level).isOwnedExclusivelyByOther(level, pos, controllerPos);
+    }
+
+    public static LockedStructureController.LockedStructureManifest toManifest(LockedAssembly assembly) {
+        Set<BlockPos> exclusive = new LinkedHashSet<>(assembly.exclusiveBlocks().size());
+        Set<BlockPos> shell = new LinkedHashSet<>(assembly.shellBlocks().size());
+        Set<BlockPos> all = new LinkedHashSet<>(assembly.exclusiveBlocks().size() + assembly.shellBlocks().size());
+        for (long raw : assembly.exclusiveBlocks()) {
+            BlockPos p = BlockPos.of(raw);
+            exclusive.add(p);
+            all.add(p);
+        }
+        for (long raw : assembly.shellBlocks()) {
+            BlockPos p = BlockPos.of(raw);
+            shell.add(p);
+            all.add(p);
+        }
+        return new LockedStructureController.LockedStructureManifest(
+                assembly.assemblyId(),
+                LockedStructureController.AssemblyKind.fromId(assembly.kind()),
+                BlockPos.of(assembly.controllerPos()),
+                exclusive,
+                shell,
+                all
+        );
     }
 
     public static LockResult tryLock(

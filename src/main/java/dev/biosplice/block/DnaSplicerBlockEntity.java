@@ -256,7 +256,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
     public int clientProgressPercent() { return Math.min(100, (int) Math.round((clientProgress * 100.0) / TOTAL_TICKS)); }
     public boolean isSplicing() { return clientProgress > 0; }
 
-    @Override public Component getDisplayName() { return Component.literal("DNA Fusion Splicer"); }
+    @Override public Component getDisplayName() { return Component.literal("DNA Splicer"); }
     @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new DnaSplicerMenu(id, inv, this, this.data); }
     @Override public ItemStack removeItem(int slot, int amount) { ItemStack o = ContainerHelper.removeItem(items, slot, amount); if (!o.isEmpty()) { if (slot < 2) ruinIncompleteSplice(slot); setChanged(); syncUpdate(); } return o; }
     @Override public void setItem(int slot, ItemStack stack) { if (slot < 2 && stack.isEmpty() && !items.get(slot).isEmpty()) { items.set(slot, stack); ruinIncompleteSplice(slot); } else { items.set(slot, stack); } setChanged(); syncUpdate(); }

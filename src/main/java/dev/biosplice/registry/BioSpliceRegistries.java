@@ -150,6 +150,14 @@ public final class BioSpliceRegistries {
             DataComponentType.<CreativeBioSwabItem.SwabMode>builder().persistent(CreativeBioSwabItem.SwabMode.CODEC).networkSynchronized(CreativeBioSwabItem.SwabMode.STREAM_CODEC).build()
     );
 
+    public static final DataComponentType<dev.biosplice.morph.ArmorStandPlayerComponent> ARMOR_STAND_PLAYER_COMPONENT = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("armor_stand_player"),
+            DataComponentType.<dev.biosplice.morph.ArmorStandPlayerComponent>builder()
+                    .persistent(dev.biosplice.morph.ArmorStandPlayerComponent.CODEC)
+                    .networkSynchronized(dev.biosplice.morph.ArmorStandPlayerComponent.STREAM_CODEC)
+                    .build()
+    );
+
     public static final Item LAB_MANUAL = registerItem("lab_manual", p -> new LabManualItem(p.stacksTo(1)));
     public static final Item EMPTY_VIAL = registerItem("empty_vial", p -> new BioMaterialItem(p.stacksTo(16), "Sterile container for biological DNA sequencing"));
     public static final Item DIRTY_VIAL = registerItem("dirty_vial", p -> new PurifiableMaterialItem(p.stacksTo(16), "Contaminated vial — sterilize in a Vial Purifier"));

@@ -2,55 +2,129 @@
   "parent": "minecraft:block/block",
   "textures": {
     "casing": "biosplice:block/lab_casing",
-    "blood": "biosplice:block/blood_extractor",
+    "blood": "biosplice:block/perfusion_reservoir",
     "glass": "biosplice:block/containment_glass",
     "pipe": "biosplice:block/bio_pipe",
-    "particle": "biosplice:block/blood_extractor"
+    "particle": "biosplice:block/perfusion_reservoir"
   },
   "elements": [
     {
-      "from": [3, 0, 3],
-      "to": [13, 3, 13],
+      "from": [
+        3,
+        0,
+        3
+      ],
+      "to": [
+        13,
+        3,
+        13
+      ],
       "faces": {
-        "north": {"texture": "#casing"},
-        "south": {"texture": "#casing"},
-        "east": {"texture": "#casing"},
-        "west": {"texture": "#casing"},
-        "up": {"texture": "#blood"},
-        "down": {"texture": "#casing"}
+        "north": {
+          "texture": "#casing"
+        },
+        "south": {
+          "texture": "#casing"
+        },
+        "east": {
+          "texture": "#casing"
+        },
+        "west": {
+          "texture": "#casing"
+        },
+        "up": {
+          "texture": "#blood"
+        },
+        "down": {
+          "texture": "#casing"
+        }
       }
     },
     {
-      "from": [4, 3, 4],
-      "to": [12, 13, 12],
+      "from": [
+        4,
+        3,
+        4
+      ],
+      "to": [
+        12,
+        13,
+        12
+      ],
       "faces": {
-        "north": {"texture": "#glass"},
-        "south": {"texture": "#glass"},
-        "east": {"texture": "#glass"},
-        "west": {"texture": "#glass"}
+        "north": {
+          "texture": "#glass"
+        },
+        "south": {
+          "texture": "#glass"
+        },
+        "east": {
+          "texture": "#glass"
+        },
+        "west": {
+          "texture": "#glass"
+        }
       }
     },
     {
-      "from": [5, 4, 5],
-      "to": [11, 12, 11],
+      "from": [
+        5,
+        4,
+        5
+      ],
+      "to": [
+        11,
+        12,
+        11
+      ],
       "faces": {
-        "north": {"texture": "#blood"},
-        "south": {"texture": "#blood"},
-        "east": {"texture": "#blood"},
-        "west": {"texture": "#blood"},
-        "up": {"texture": "#blood"}
+        "north": {
+          "texture": "#blood"
+        },
+        "south": {
+          "texture": "#blood"
+        },
+        "east": {
+          "texture": "#blood"
+        },
+        "west": {
+          "texture": "#blood"
+        },
+        "up": {
+          "texture": "#blood"
+        }
       }
     },
     {
-      "from": [3, 13, 3],
-      "to": [13, 16, 13],
+      "from": [
+        3,
+        13,
+        3
+      ],
+      "to": [
+        13,
+        16,
+        13
+      ],
       "faces": {
-        "north": {"texture": "#pipe"},
-        "south": {"texture": "#pipe"},
-        "east": {"texture": "#pipe"},
-        "west": {"texture": "#pipe"},
-        "up": {"texture": "#casing"},
-        "down": {"texture": "#casing"}
+        "north": {
+          "texture": "#pipe"
+        },
+        "south": {
+          "texture": "#pipe"
+        },
+        "east": {
+          "texture": "#pipe"
+        },
+        "west": {
+          "texture": "#pipe"
+        },
+        "up": {
+          "texture": "#casing"
+        },
+        "down": {
+          "texture": "#casing"
+        }
       }
     }
   ]

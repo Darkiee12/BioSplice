@@ -202,5 +202,29 @@ class FusedHeadDissolveTest {
                 MorphTopology.classify("zombie", separateHead, false, false, false)
         );
         assertEquals(DirectionalSkinMath.HeadSpreadOrigin.NECK_UP, zombiePolicy.headSpreadOrigin());
+
+        MorphProportionMath.TargetProportions axolotlSeparateHorizontal = new MorphProportionMath.TargetProportions(
+                true, 3.8f, 2.4f, 2.4f, 3.8f, 2.2f, 2.5f, 0.7f, 0.7f, 0.7f, 0.7f, 0.7f, 0.7f,
+                1.5f, 0.40f, 0.0f, 1.3f, -0.35f,
+                true, true, false, true, true, true, false, true,
+                0.0f, 1.3f, 0.0f, true
+        );
+        TopologyMorphPolicy axolotlPolicy = TopologyMorphPolicy.derive(
+                MorphTopology.classify("axolotl", axolotlSeparateHorizontal, true, false, false)
+        );
+        assertEquals(DirectionalSkinMath.HeadSpreadOrigin.BACK_TO_FACE, axolotlPolicy.headSpreadOrigin());
+
+        DirectionalSkinMath.HeadSpreadOrigin backToFace = DirectionalSkinMath.HeadSpreadOrigin.BACK_TO_FACE;
+        assertEquals(0.0f, meanSpread(24, 32, 8, 16, backToFace), 1e-4f);
+        assertEquals(0.95f, meanSpread(8, 16, 8, 16, backToFace), 1e-4f);
+        assertTrue(meanSpread(0, 2, 8, 16, backToFace) < meanSpread(6, 8, 8, 16, backToFace));
+        assertTrue(meanSpread(22, 24, 8, 16, backToFace) < meanSpread(16, 18, 8, 16, backToFace));
+        assertTrue(meanSpread(8, 16, 0, 2, backToFace) < meanSpread(8, 16, 6, 8, backToFace));
+
+        assertTrue(MorphProportionMath.needsHeadOutwardGrowth(axolotlSeparateHorizontal));
+        assertEquals(1.0f, MorphProportionMath.headSkinSpreadProgress(MorphProportionMath.HEAD_PAINT_COMPLETE_FOR_GROWTH, true), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.headOutwardLayerProgress(0.30f, true), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.headOutwardLayerProgress(MorphProportionMath.SWAP_START, true), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.headScaleProgress(1.0f, MorphProportionMath.SWAP_START, true, true), 1e-4f);
     }
 }

@@ -567,12 +567,14 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     private static DroneFlightPlanner.ChamberGeometry toChamberGeometry(TransformationPodBlockEntity.ChamberLayout chamber) {
         Vec3 center = chamber.center();
-        double podFloorY = chamber.interiorBounds().minY;
-        double podRoofY = chamber.interiorBounds().maxY;
+        AABB bounds = chamber.interiorBounds();
+        double podFloorY = bounds.minY;
+        double podRoofY = bounds.maxY;
         if (chamber.doorBlocks().isEmpty()) {
             return new DroneFlightPlanner.ChamberGeometry(
                     center.x, center.z, podFloorY, podRoofY,
-                    center.x, center.z + 1.0, podFloorY, podRoofY
+                    center.x, center.z + 1.0, podFloorY, podRoofY,
+                    bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ
             );
         }
         double sumX = 0.0;
@@ -593,7 +595,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 sumX / chamber.doorBlocks().size(),
                 sumZ / chamber.doorBlocks().size(),
                 minDoorY,
-                maxDoorY + 1.0
+                maxDoorY + 1.0,
+                bounds.minX,
+                bounds.maxX,
+                bounds.minZ,
+                bounds.maxZ
         );
     }
 
@@ -601,7 +607,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             LivingEntity target,
             TransformationPodBlockEntity.ChamberLayout chamber
     ) {
-        return DroneFlightPlanner.planInitialLeg(position(), target.getY(), target.getBbHeight(), toChamberGeometry(chamber));
+        return DroneFlightPlanner.planInitialLeg(position(), target.getY(), target.getBbHeight(), target.getBbWidth(), toChamberGeometry(chamber));
     }
 
     private Vec3 computeDoorApproach(TransformationPodBlockEntity.ChamberLayout chamber, double outwardDistance) {
@@ -643,9 +649,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         DroneFlightPlanner.StepCommand cmd = DroneFlightPlanner.stepTransport(position(), collision.vertical(), leg);
         flyToward(cmd.waypoint(), cmd.speed(), cmd.obstaclePolicy(), nextProgress.lateralBias());
         if (cmd.arrivedAtPod()) {
-            Vec3 center = chamber.center();
+            Vec3 dropPoint = DroneFlightPlanner.computeFurthestDropPoint(toChamberGeometry(chamber), target.getBbWidth());
             target.setNoGravity(false);
-            positionSubject(target, center.x, podFloorY + 0.05, center.z, true);
+            positionSubject(target, dropPoint.x, dropPoint.y, dropPoint.z, true);
             missionState = new DroneMissionState.InjectingSlowness(targetId, podPos, 0);
             syncVisualState(target.getId(), resolveGripFor(target), 0.0f, 0.0f);
             return;
@@ -679,13 +685,25 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         target.fallDistance = 0.0f;
     }
 
+    private void pinSubjectToDropZone(LivingEntity target, TransformationPodBlockEntity.ChamberLayout chamber) {
+        Vec3 dropPoint = DroneFlightPlanner.computeFurthestDropPoint(toChamberGeometry(chamber), target.getBbWidth());
+        double horizDistSq = Math.pow(target.getX() - dropPoint.x, 2) + Math.pow(target.getZ() - dropPoint.z, 2);
+        if (horizDistSq > 0.16) {
+            positionSubject(target, dropPoint.x, Math.max(dropPoint.y, target.getY()), dropPoint.z, true);
+        } else {
+            Vec3 vel = target.getDeltaMovement();
+            target.setDeltaMovement(0.0, Math.min(0.0, vel.y), 0.0);
+        }
+    }
+
     private void tickInjecting(ServerLevel level, UUID targetId, BlockPos podPos, int ticks) {
         LivingEntity target = requireActiveTarget(level, targetId);
         if (target == null) {
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null) {
+        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
+        if (pod == null || chamber == null) {
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -693,6 +711,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         flyToward(hover, 0.24, DroneMissionState.ObstaclePolicy.DIRECT_PRECISION, DroneMissionState.LateralBias.NONE);
         target.setNoGravity(false);
         applyCaptureStasis(target);
+        pinSubjectToDropZone(target, chamber);
         float progress = Math.clamp(ticks / (float) INJECT_DURATION_TICKS, 0.0f, 1.0f);
         syncVisualState(target.getId(), resolveGripFor(target), progress, 0.0f);
         if (ticks == 1) {
@@ -720,6 +739,13 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             );
         }
         if (ticks >= INJECT_DURATION_TICKS) {
+            if (!target.hasEffect(MobEffects.SLOWNESS)) {
+                ItemStack retryPotion = consumeSlownessPotion(level);
+                if (!retryPotion.isEmpty()) {
+                    applyExactPotionEffects(target, retryPotion);
+                    storeInCargoHold(level, new ItemStack(Items.GLASS_BOTTLE));
+                }
+            }
             level.playSound(null, target.blockPosition(), SoundEvents.PISTON_CONTRACT, SoundSource.NEUTRAL, 0.75f, 1.2f);
             missionState = new DroneMissionState.RetractingHelmet(targetId, podPos, 0);
         } else {
@@ -742,6 +768,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         flyToward(hover, 0.24, DroneMissionState.ObstaclePolicy.DIRECT_PRECISION, DroneMissionState.LateralBias.NONE);
         target.setNoGravity(false);
         applyCaptureStasis(target);
+        pinSubjectToDropZone(target, chamber);
         float retractProgress = Math.clamp(1.0f - (ticks / (float) RETRACT_DURATION_TICKS), 0.0f, 1.0f);
         syncVisualState(target.getId(), resolveGripFor(target), retractProgress, 0.0f);
         if (ticks >= RETRACT_DURATION_TICKS) {
@@ -770,7 +797,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             double outZ,
             DroneMissionState.FlightProgress progress
     ) {
-        if (requireActiveTarget(level, targetId) == null) {
+        LivingEntity target = requireActiveTarget(level, targetId);
+        if (target == null) {
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
@@ -779,6 +807,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
+        applyCaptureStasis(target);
+        pinSubjectToDropZone(target, chamber);
         DroneFlightPlanner.CollisionState collision = currentCollision();
         DroneMissionState.FlightProgress nextProgress = progress.advance(position(), collision.any());
         if (nextProgress.isStuck(STUCK_ABORT_TICKS)) {
@@ -819,6 +849,10 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         setDeltaMovement(getDeltaMovement().scale(0.5));
         turnSmoothlyToward(chamber.center());
         syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
+        if (ticks == 0) {
+            applyCaptureStasis(target);
+            pinSubjectToDropZone(target, chamber);
+        }
         if (ticks == 1) {
             openPodDoors(level, chamber, false);
             level.playSound(null, podPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.78f);

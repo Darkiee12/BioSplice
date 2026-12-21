@@ -535,7 +535,9 @@ public final class MorphProportionMath {
             if (containsAny(seg, "leg", "foot", "feet", "hoof", "paw", "hind", "thigh", "calf")) {
                 return PartRegion.LEGS;
             }
-            if (containsAny(seg, "tail", "stinger", "tentacle")) {
+            if (containsAny(seg, "tail", "stinger", "tentacle")
+                    || isNumberedPartAtLeast(seg, "segment", 3)
+                    || "layer2".equals(seg)) {
                 return PartRegion.TAIL;
             }
             if (containsAny(seg, "beak", "bill", "snout", "muzzle", "nose", "horn", "antler", "crest", "feather", "comb", "wattle", "gill", "antenna", "mandible", "tusk", "trunk")
@@ -557,6 +559,17 @@ public final class MorphProportionMath {
             }
         }
         return PartRegion.OTHER;
+    }
+
+    private static boolean isNumberedPartAtLeast(String seg, String prefix, int minIndex) {
+        if (!isNumberedPart(seg, prefix)) {
+            return false;
+        }
+        try {
+            return Integer.parseInt(seg.substring(prefix.length())) >= minIndex;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     public static boolean isOrbitingRodSegment(String seg) {
@@ -737,18 +750,18 @@ public final class MorphProportionMath {
                 ? Math.max(effectiveWhole.sizeY(), whole.sizeY() * 0.85f)
                 : effectiveWhole.sizeY();
         float refHeight = isUpperBodyOnlyModel(hasTorso, hasArm, hasLeg) ? PLAYER_UPPER_BODY_HEIGHT : PLAYER_HEIGHT;
-        float norm = refHeight / mobH;
+        float norm = Math.max(0.10f, Math.min(4.2f, refHeight / Math.max(0.15f, mobH)));
 
         float tx = 1.0f;
         float ty = 1.0f;
         float tz = 1.0f;
         if (hasEffectiveTorso && !orbitingOnlyTorso) {
-            if (quadrupedModel) {
-                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 3.20f);
-                ty = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_H, 0.35f, 3.00f);
+            if (quadrupedModel || horizontalTorso) {
+                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 4.20f);
+                ty = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_H, 0.35f, 4.20f);
                 tz = clampScale((effectiveTorso.sizeY() * norm) / PLAYER_TORSO_D, 0.45f, 6.20f);
             } else {
-                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 3.20f);
+                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 4.20f);
                 ty = clampScale((effectiveTorso.sizeY() * norm) / PLAYER_TORSO_H, 0.35f, 2.50f);
                 tz = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_D, 0.45f, 5.80f);
             }
@@ -766,9 +779,9 @@ public final class MorphProportionMath {
                 float headToTorsoW = head.sizeX() / effectiveTorso.sizeX();
                 rawHx = Math.min(rawHx, headToTorsoW * tx);
             }
-            hx = clampScale(rawHx, 0.32f, 1.55f);
-            hy = clampScale(rawHy, 0.32f, 1.55f);
-            hz = clampScale(rawHz, 0.32f, 1.65f);
+            hx = clampScale(rawHx, 0.32f, 4.20f);
+            hy = clampScale(rawHy, 0.32f, 4.20f);
+            hz = clampScale(rawHz, 0.32f, 4.20f);
         }
 
         float ax = 1.0f;
@@ -848,11 +861,49 @@ public final class MorphProportionMath {
         return Math.min(1.0f, swapFactor / HIDE_PLAYER_PART_THRESHOLD);
     }
 
+    public static final float HEAD_OUTWARD_GROWTH_THRESHOLD = 1.12f;
+    public static final float HEAD_PAINT_COMPLETE_FOR_GROWTH = 0.52f;
+
+    public static boolean needsHeadOutwardGrowth(TargetProportions props) {
+        if (props == null || !props.valid() || !props.hasHeadParts()) {
+            return false;
+        }
+        return Math.max(props.headX(), Math.max(props.headY(), props.headZ())) > HEAD_OUTWARD_GROWTH_THRESHOLD;
+    }
+
+    public static float headSkinSpreadProgress(float headProgress, boolean needsOutwardGrowth) {
+        if (!needsOutwardGrowth) {
+            return Math.max(0.0f, Math.min(1.0f, headProgress));
+        }
+        return smoothRange(headProgress, 0.0f, HEAD_PAINT_COMPLETE_FOR_GROWTH);
+    }
+
+    public static float headOutwardLayerProgress(float headProgress, boolean needsOutwardGrowth) {
+        if (!needsOutwardGrowth) {
+            return 0.0f;
+        }
+        return smoothRange(headProgress, HEAD_PAINT_COMPLETE_FOR_GROWTH * 0.85f, SWAP_START);
+    }
+
     public static float headScaleProgress(float torsoProgress, float headProgress, boolean hasSwappableTorso) {
         if (!hasSwappableTorso) {
             return headProgress;
         }
         return Math.max(headProgress, smoothRange(torsoProgress, 0.30f, 1.0f) * 0.85f);
+    }
+
+    public static float headScaleProgress(
+            float torsoProgress,
+            float headProgress,
+            boolean hasSwappableTorso,
+            boolean needsOutwardGrowth
+    ) {
+        if (!needsOutwardGrowth) {
+            return headScaleProgress(torsoProgress, headProgress, hasSwappableTorso);
+        }
+        float prePaintHint = hasSwappableTorso ? smoothRange(torsoProgress, 0.30f, 1.0f) * 0.12f : 0.0f;
+        float outward = headOutwardLayerProgress(headProgress, true);
+        return Math.max(prePaintHint, outward);
     }
 
     public static float torsoAlignProgress(float torsoProgress, boolean hasSwappableTorso) {
@@ -1144,7 +1195,7 @@ public final class MorphProportionMath {
                  "piglin", "piglin_brute", "zombified_piglin",
                  "creeper", "enderman", "slime", "magma_cube", "sulfur_cube", "shulker", "iron_golem", "snow_golem",
                  "copper_golem", "pig", "cow", "mooshroom", "sheep", "spider", "cave_spider", "warden",
-                 "breeze", "blaze", "creaking", "silverfish", "endermite" -> false;
+                 "breeze", "blaze", "creaking" -> false;
             default -> true;
         };
     }

@@ -47,7 +47,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-public class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity {
+
+public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity implements LockedStructureController {
     public static final int TRITURATION_TICKS_TOTAL = 100;
     private static final int[] INPUT_SLOTS = new int[]{0, 2};
     private static final int[] OUTPUT_SLOTS = new int[]{1};
@@ -514,5 +515,25 @@ public class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity {
     @Override
     public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
         return index == 1;
+    }
+
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.DNA_RECONFIGURATOR;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return this.worldPosition;
+    }
+
+    @Override
+    public net.minecraft.world.level.Level structureLevel() {
+        return this.level;
+    }
+
+    @Override
+    public LockValidation validateForLock(ServerLevel level) {
+        return LockedStructureController.collectMachineNetwork(level, this.worldPosition);
     }
 }

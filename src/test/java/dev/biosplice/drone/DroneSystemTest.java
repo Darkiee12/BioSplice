@@ -417,4 +417,50 @@ final class DroneSystemTest {
         assertTrue(droneSrc.contains("tryDispatchFromStoredVial(level, true)"), "Idle tick must immediately dispatch freshly inserted vial");
         assertTrue(droneSrc.contains("tryDispatchFromStoredVial(level, false)"), "Idle tick must wake up when a matching target appears for a stored vial");
     }
+
+    @Test
+    void furthestDropPointTargetsOppositeWallWithSafeClearance() {
+        var chamber = new DroneFlightPlanner.ChamberGeometry(
+                10.5, 20.5, 65.0, 70.0,
+                10.5, 15.5, 65.0, 69.0,
+                7.0, 14.0, 16.0, 25.0
+        );
+        var drop = DroneFlightPlanner.computeFurthestDropPoint(chamber, 0.6);
+        assertEquals(10.5, drop.x(), 0.001);
+        assertEquals(65.05, drop.y(), 0.001);
+        assertTrue(drop.z() > chamber.centerZ() + 2.0, "Drop point should be pushed toward the far wall opposite the door");
+        assertTrue(drop.z() <= chamber.interiorMaxZ() - 0.65, "Drop point must keep safe wall clearance");
+
+        var diagonalChamber = new DroneFlightPlanner.ChamberGeometry(
+                10.5, 20.5, 65.0, 70.0,
+                7.5, 16.5, 65.0, 69.0,
+                7.0, 14.0, 16.0, 25.0
+        );
+        var diagDrop = DroneFlightPlanner.computeFurthestDropPoint(diagonalChamber, 0.6);
+        assertTrue(diagDrop.x() > diagonalChamber.centerX());
+        assertTrue(diagDrop.z() > diagonalChamber.centerZ());
+        assertTrue(diagDrop.x() <= diagonalChamber.interiorMaxX() - 0.65);
+        assertTrue(diagDrop.z() <= diagonalChamber.interiorMaxZ() - 0.65);
+
+        var leg = DroneFlightPlanner.planInitialLeg(new Vec3(10.5, 67.0, 13.5), 65.0, 1.8, 0.6, chamber);
+        var descending = assertInstanceOf(DroneMissionState.TransportLeg.DescendingToDoor.class, leg);
+        assertEquals(drop.x(), descending.podCenterX(), 0.001);
+        assertEquals(drop.z(), descending.podCenterZ(), 0.001);
+    }
+
+    @Test
+    void stasisLocksMovementAttributesAndPinsTargetUntilDoorCloses() throws Exception {
+        String stasisSrc = Files.readString(Path.of("src/main/java/dev/biosplice/drone/StasisParalyzeEffect.java"));
+        assertTrue(stasisSrc.contains("Attributes.MOVEMENT_SPEED"), "Stasis effect must lock movement speed attribute");
+        assertTrue(stasisSrc.contains("Attributes.JUMP_STRENGTH"), "Stasis effect must lock jump strength attribute");
+        assertTrue(stasisSrc.contains("setSprinting(false)"), "Stasis effect must cancel sprinting");
+
+        String droneSrc = Files.readString(Path.of("src/main/java/dev/biosplice/drone/LabAssistDroneEntity.java"));
+        assertTrue(droneSrc.contains("computeFurthestDropPoint(toChamberGeometry(chamber), target.getBbWidth())"), "Drone must compute furthest drop point in chamber");
+        assertTrue(droneSrc.contains("pinSubjectToDropZone(target, chamber)"), "Drone must pin subject to drop zone while injecting and exiting");
+        assertTrue(droneSrc.contains("applyExactPotionEffects(target, potion)"), "Drone must apply exact potion effects from the loaded slowness potion");
+        int closeIdx = droneSrc.indexOf("openPodDoors(level, chamber, false)");
+        int releaseIdx = droneSrc.indexOf("clearCaptureEffectsAndRestoreScale(target)", closeIdx);
+        assertTrue(closeIdx > 0 && releaseIdx > closeIdx, "Drone must close chamber doors before releasing stasis");
+    }
 }

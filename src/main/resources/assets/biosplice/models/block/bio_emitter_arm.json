@@ -1,4 +1,5 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
     "particle": "biosplice:block/bio_emitter_arm",
     "arm": "biosplice:block/bio_emitter_arm",

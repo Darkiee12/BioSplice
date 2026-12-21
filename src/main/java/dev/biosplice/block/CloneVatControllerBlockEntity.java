@@ -58,7 +58,8 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 
-public class CloneVatControllerBlockEntity extends BioContainerBlockEntity {
+
+public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity implements LockedStructureController {
     public sealed interface LysisTransferResult permits LysisTransferResult.Complete, LysisTransferResult.Partial, LysisTransferResult.Blocked {
         record Complete(int filledVials) implements LysisTransferResult {}
         record Partial(int filledVials, int remainingVials) implements LysisTransferResult {}
@@ -376,6 +377,68 @@ public class CloneVatControllerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.CLONE_VAT;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return this.worldPosition;
+    }
+
+    @Override
+    public net.minecraft.world.level.Level structureLevel() {
+        return this.level;
+    }
+
+    @Override
+    public UnlockCheck checkCanUnlock(ServerLevel serverLevel) {
+        if (this.vatState instanceof CloneVatState.Synthesizing || this.vatState instanceof CloneVatState.Lysing || this.lookupInFlight) {
+            return new UnlockCheck.Blocked("Wait for the active cycle to finish before unlocking.");
+        }
+        if (this.vatState instanceof CloneVatState.Suspended) {
+            return new UnlockCheck.Blocked("Lyse the suspended clone before unlocking.", ChatFormatting.YELLOW);
+        }
+        return new UnlockCheck.Allowed();
+    }
+
+    @Override
+    public LockValidation validateForLock(ServerLevel serverLevel) {
+        CloneVatStructureValidator.ValidationResult validation =
+                CloneVatStructureValidator.validateWorld(serverLevel, this.worldPosition, facing());
+        if (!validation.isValid()) {
+            return new LockValidation.Invalid(shortSealLabel(validation.status()), validation.errorPositions());
+        }
+        GlobalBioLinkValidator.ValidationResult uplink = GlobalBioLinkValidator.validateUplinkOnly(serverLevel, this.worldPosition);
+        if (!uplink.valid()) {
+            BlockPos errPos = uplink.dishPos() != null ? uplink.dishPos() : this.worldPosition;
+            return new LockValidation.Invalid(uplink.status().displayText(), List.of(errPos));
+        }
+        Set<BlockPos> exclusive = new HashSet<>();
+        Set<BlockPos> shell = new HashSet<>();
+        exclusive.add(this.worldPosition.immutable());
+        for (BlockPos intake : validation.intakeBlocks()) exclusive.add(intake.immutable());
+        for (BlockPos glassPos : validation.glassWallBlocks()) exclusive.add(glassPos.immutable());
+        for (BlockPos uplinkPos : validation.uplinkBlocks()) exclusive.add(uplinkPos.immutable());
+        if (uplink.routerPos() != null) exclusive.add(uplink.routerPos().immutable());
+        if (uplink.dishPos() != null) exclusive.add(uplink.dishPos().immutable());
+        for (BlockPos basePos : validation.baseBlocks()) {
+            if (!exclusive.contains(basePos)) {
+                Block b = serverLevel.getBlockState(basePos).getBlock();
+                if (AssemblyLockManager.isSharedShellBlock(b)) shell.add(basePos.immutable());
+                else exclusive.add(basePos.immutable());
+            }
+        }
+        for (BlockPos capPos : validation.capBlocks()) {
+            Block b = serverLevel.getBlockState(capPos).getBlock();
+            if (AssemblyLockManager.isSharedShellBlock(b)) shell.add(capPos.immutable());
+            else exclusive.add(capPos.immutable());
+        }
+        return new LockValidation.Ready(exclusive, shell);
+    }
+
+    @Override
     public InteractionResult toggleHammerLock(ServerLevel serverLevel, ServerPlayer player) {
         if (this.formed || AssemblyLockManager.isAssemblyLocked(serverLevel, this.worldPosition)) {
             if (this.vatState instanceof CloneVatState.Synthesizing || this.vatState instanceof CloneVatState.Lysing || this.lookupInFlight) {

@@ -7,7 +7,10 @@ import org.joml.Matrix4f;
 import dev.biosplice.block.CloneVatControllerBlockEntity;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.util.BoundedResourceCache;
+import dev.biosplice.util.CacheScope;
 import dev.biosplice.vat.CloneVatResources;
 import dev.biosplice.vat.CloneVatStage;
 import dev.biosplice.vat.CloneVatTimeline;
@@ -35,6 +38,30 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
     private static final float CYLINDER_HEIGHT = 3.0f;
     private static final int[] BLOOD_PALETTE = new int[]{0xFFEF4444, 0xFFDC2626, 0xFFF87171};
     private static final int[] DNA_PALETTE = new int[]{0xFF22D3EE, 0xFFA855F7, 0xFF38BDF8};
+    private record CachedSkinPalette(int[] sourcePixels, int[] palette) {}
+
+    private static final BoundedResourceCache<String, CachedSkinPalette> SKIN_PALETTE_CACHE =
+            new BoundedResourceCache<>(64, CacheScope.CLIENT_SESSION, ignored -> {});
+
+    private static int[] resolveActiveSkinPalette(String skinSource) {
+        if (skinSource == null || skinSource.isEmpty()) {
+            return DNA_PALETTE;
+        }
+        int[] pixels = ClientDisguiseCache.getSkinPixels(skinSource);
+        if (pixels == null || pixels.length < 64 * 64) {
+            return DNA_PALETTE;
+        }
+        CachedSkinPalette cached = SKIN_PALETTE_CACHE.get(skinSource);
+        if (cached != null && cached.sourcePixels() == pixels) {
+            return cached.palette();
+        }
+        int[] extracted = TargetPaletteExtractor.extractPalette(pixels);
+        if (extracted == null || extracted.length == 0) {
+            return DNA_PALETTE;
+        }
+        SKIN_PALETTE_CACHE.put(skinSource, new CachedSkinPalette(pixels, extracted));
+        return extracted;
+    }
 
     public CloneVatControllerRenderer(BlockEntityRendererProvider.Context context) {
     }
@@ -170,11 +197,13 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         }
         int[] pixels = ClientDisguiseCache.getSkinPixels(state.activeSkinSource);
         if (pixels != null && pixels.length >= 64 * 64) {
+            int[] skinPalette = resolveActiveSkinPalette(state.activeSkinSource);
+            int frontierColor = skinPalette.length > 0 ? skinPalette[0] : 0xFF22D3EE;
             Identifier overlay = DirectionalMorphSkinCache.getOverlayTexture(
                     state.vatUuid,
                     state.activeSkinSource,
                     pixels,
-                    0xFF22D3EE,
+                    frontierColor,
                     frame.limbsSkinProgress(),
                     frame.torsoSkinProgress(),
                     frame.headSkinProgress()
@@ -314,8 +343,10 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         }
 
         boolean injecting = bloodPulse || skinPulse;
-        int[] palette = bloodPulse ? BLOOD_PALETTE : DNA_PALETTE;
-        int fluidArgb = bloodPulse ? 0xEEEF4444 : (skinPulse ? 0xEE22D3EE : 0xCC38BDF8);
+        int[] skinPalette = skinPulse ? resolveActiveSkinPalette(state.activeSkinSource) : DNA_PALETTE;
+        int[] palette = bloodPulse ? BLOOD_PALETTE : skinPalette;
+        int skinFluidArgb = 0xEE000000 | (skinPalette[0] & 0x00FFFFFF);
+        int fluidArgb = bloodPulse ? 0xEEEF4444 : (skinPulse ? skinFluidArgb : 0xCC38BDF8);
         float pulsePos = (time * 1.15f) % 1.0f;
         int pulseCycle = (int) (time * 1.15f);
 

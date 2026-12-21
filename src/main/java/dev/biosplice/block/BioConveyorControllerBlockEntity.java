@@ -3,6 +3,7 @@ package dev.biosplice.block;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.PurityMath;
@@ -516,7 +517,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     private boolean canAcceptSubject(LivingEntity entity) {
-        if (!entity.isAlive() || entity.isRemoved()) {
+        if (!entity.isAlive() || entity.isRemoved() || !DnaEligibility.isBiologicalSubject(entity)) {
             return false;
         }
         UUID id = entity.getUUID();

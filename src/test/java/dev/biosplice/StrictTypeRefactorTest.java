@@ -1116,7 +1116,7 @@ class StrictTypeRefactorTest {
         assertFalse(slime.hasHeadFeatures());
         assertTrue(slime.limbless());
         var endermite = dev.biosplice.morph.SpeciesFeatureProfile.forSpecies("minecraft:endermite");
-        assertFalse(endermite.hasBodyFeatures());
+        assertTrue(endermite.hasBodyFeatures());
         assertFalse(endermite.hasHeadFeatures());
         assertTrue(endermite.limbless());
 

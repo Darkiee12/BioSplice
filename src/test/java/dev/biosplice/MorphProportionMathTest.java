@@ -276,12 +276,16 @@ class MorphProportionMathTest {
             assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/part" + i));
             assertEquals(MorphProportionMath.PartRegion.HEAD_APPENDAGE, MorphProportionMath.classifyPartPath("/head/spike" + i));
         }
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 3; i++) {
             assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/segment" + i));
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 3; i < 7; i++) {
+            assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("/segment" + i));
+        }
+        for (int i = 0; i < 2; i++) {
             assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/layer" + i));
         }
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("/layer2"));
         assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/lid"));
         assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/base"));
         assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/cube"));
@@ -305,8 +309,13 @@ class MorphProportionMathTest {
         assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("shulker"));
         assertFalse(MorphProportionMath.hasHeadFeaturesForSpecies("shulker"));
 
-        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("silverfish"));
-        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("endermite"));
+        assertTrue(MorphProportionMath.hasBodyFeaturesForSpecies("silverfish"));
+        assertTrue(MorphProportionMath.hasBodyFeaturesForSpecies("endermite"));
+        assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("root/segment0"));
+        assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("root/segment2"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("root/segment3"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("root/segment6"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("root/layer2"));
 
         assertTrue(MorphProportionMath.isLimblessSpecies("guardian"));
         assertTrue(MorphProportionMath.isLimblessSpecies("elder_guardian"));

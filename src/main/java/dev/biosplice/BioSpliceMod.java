@@ -11,6 +11,7 @@ import dev.biosplice.identity.LocalSkinRegistry;
 import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.item.BioSwabItem;
 import dev.biosplice.item.CreativeBioSwabItem;
+import dev.biosplice.morph.ArmorStandMorphHandler;
 import dev.biosplice.morph.MorphConversionHandler;
 import dev.biosplice.morph.MorphEcologyHandler;
 import dev.biosplice.morph.MorphInteractionManager;
@@ -52,6 +53,7 @@ public final class BioSpliceMod implements ModInitializer {
         });
         MorphManager.init();
         MorphInteractionManager.init();
+        ArmorStandMorphHandler.init();
         MorphEcologyHandler.init();
         MorphConversionHandler.init();
         AssemblyLockManager.init();

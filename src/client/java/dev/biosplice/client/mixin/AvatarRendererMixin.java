@@ -126,7 +126,7 @@ public abstract class AvatarRendererMixin {
             if (Math.abs(avatarScale - 1.0f) > 0.005f) {
                 poseStack.scale(avatarScale, avatarScale, avatarScale);
             }
-            if (!ClientMorphState.isQuadrupedTarget() || spineP <= 0.02f) {
+            if (!ClientMorphState.hasHorizontalSpineTarget() || spineP <= 0.02f) {
                 return;
             }
             poseStack.translate(0.0, 0.72 * spineP, 0.0);

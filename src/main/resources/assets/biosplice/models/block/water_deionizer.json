@@ -2,66 +2,158 @@
   "parent": "minecraft:block/block",
   "textures": {
     "casing": "biosplice:block/lab_casing",
-    "pump": "biosplice:block/fluid_pump",
+    "pump": "biosplice:block/water_deionizer",
     "glass": "biosplice:block/containment_glass",
     "pipe": "biosplice:block/bio_pipe",
-    "particle": "biosplice:block/fluid_pump"
+    "particle": "biosplice:block/water_deionizer"
   },
   "elements": [
     {
-      "from": [2, 0, 2],
-      "to": [14, 4, 14],
+      "from": [
+        2,
+        0,
+        2
+      ],
+      "to": [
+        14,
+        4,
+        14
+      ],
       "faces": {
-        "north": {"texture": "#pump"},
-        "south": {"texture": "#pump"},
-        "east": {"texture": "#pump"},
-        "west": {"texture": "#pump"},
-        "up": {"texture": "#casing"},
-        "down": {"texture": "#casing"}
+        "north": {
+          "texture": "#pump"
+        },
+        "south": {
+          "texture": "#pump"
+        },
+        "east": {
+          "texture": "#pump"
+        },
+        "west": {
+          "texture": "#pump"
+        },
+        "up": {
+          "texture": "#casing"
+        },
+        "down": {
+          "texture": "#casing"
+        }
       }
     },
     {
-      "from": [3, 4, 3],
-      "to": [7, 13, 7],
+      "from": [
+        3,
+        4,
+        3
+      ],
+      "to": [
+        7,
+        13,
+        7
+      ],
       "faces": {
-        "north": {"texture": "#glass"},
-        "south": {"texture": "#glass"},
-        "east": {"texture": "#glass"},
-        "west": {"texture": "#glass"},
-        "up": {"texture": "#pipe"}
+        "north": {
+          "texture": "#glass"
+        },
+        "south": {
+          "texture": "#glass"
+        },
+        "east": {
+          "texture": "#glass"
+        },
+        "west": {
+          "texture": "#glass"
+        },
+        "up": {
+          "texture": "#pipe"
+        }
       }
     },
     {
-      "from": [9, 4, 3],
-      "to": [13, 13, 7],
+      "from": [
+        9,
+        4,
+        3
+      ],
+      "to": [
+        13,
+        13,
+        7
+      ],
       "faces": {
-        "north": {"texture": "#glass"},
-        "south": {"texture": "#glass"},
-        "east": {"texture": "#glass"},
-        "west": {"texture": "#glass"},
-        "up": {"texture": "#pipe"}
+        "north": {
+          "texture": "#glass"
+        },
+        "south": {
+          "texture": "#glass"
+        },
+        "east": {
+          "texture": "#glass"
+        },
+        "west": {
+          "texture": "#glass"
+        },
+        "up": {
+          "texture": "#pipe"
+        }
       }
     },
     {
-      "from": [4, 4, 9],
-      "to": [12, 13, 13],
+      "from": [
+        4,
+        4,
+        9
+      ],
+      "to": [
+        12,
+        13,
+        13
+      ],
       "faces": {
-        "north": {"texture": "#pump"},
-        "south": {"texture": "#pump"},
-        "east": {"texture": "#pump"},
-        "west": {"texture": "#pump"},
-        "up": {"texture": "#casing"}
+        "north": {
+          "texture": "#pump"
+        },
+        "south": {
+          "texture": "#pump"
+        },
+        "east": {
+          "texture": "#pump"
+        },
+        "west": {
+          "texture": "#pump"
+        },
+        "up": {
+          "texture": "#casing"
+        }
       }
     },
     {
-      "from": [3, 13, 3],
-      "to": [13, 15, 13],
+      "from": [
+        3,
+        13,
+        3
+      ],
+      "to": [
+        13,
+        15,
+        13
+      ],
       "faces": {
-        "north": {"texture": "#pipe"},
-        "south": {"texture": "#pipe"},
-        "east": {"texture": "#pipe"},
-        "west": {"texture": "#pipe"},
-        "up": {"texture": "#casing"}
+        "north": {
+          "texture": "#pipe"
+        },
+        "south": {
+          "texture": "#pipe"
+        },
+        "east": {
+          "texture": "#pipe"
+        },
+        "west": {
+          "texture": "#pipe"
+        },
+        "up": {
+          "texture": "#casing"
+        }
       }
     }
   ]

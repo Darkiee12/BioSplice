@@ -64,7 +64,8 @@ final class MorphNetworkSync {
                         session.progress.headFeaturesProgress(),
                         session.progress.overallProgress()
                 ),
-                session.subjectName
+                session.subjectName,
+                session.chamber != null ? session.chamber.restraintArms() : java.util.List.of()
         );
     }
 
@@ -91,7 +92,7 @@ final class MorphNetworkSync {
                 MorphPhase.IDLE, "", "", "", "", "", "", false,
                 Purity.ZERO, 0, MorphPhase.TOTAL_DURATION_TICKS, UnitInterval.ZERO,
                 false, 0.0, 0.0, 0.0, 0.0,
-                TransformStage.IDLE, StageProgresses.ZERO, SubjectName.DEFAULT
+                TransformStage.IDLE, StageProgresses.ZERO, SubjectName.DEFAULT, java.util.List.of()
         );
     }
 
@@ -120,7 +121,8 @@ final class MorphNetworkSync {
                 session.targetDna.isBaby(),
                 session.elapsedTicks,
                 session.totalTicks,
-                helmetY
+                helmetY,
+                session.chamber.restraintArms()
         );
         for (ServerPlayer watcher : level.players()) {
             if (watcher.distanceToSqr(c.x, c.y, c.z) <= 64.0 * 64.0) {
@@ -140,7 +142,8 @@ final class MorphNetworkSync {
                 false,
                 0,
                 session.totalTicks,
-                0.0
+                0.0,
+                java.util.List.of()
         );
         for (ServerPlayer watcher : level.players()) {
             if (watcher.distanceToSqr(c.x, c.y, c.z) <= 96.0 * 96.0) {

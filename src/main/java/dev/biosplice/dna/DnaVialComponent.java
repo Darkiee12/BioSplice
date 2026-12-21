@@ -170,6 +170,9 @@ public record DnaVialComponent(
         if (mobId == null || mobId.getPath().isEmpty() || purity <= 0 || sampleUnits <= 0.0) {
             return false;
         }
+        if (!DnaEligibility.isBiologicalId(mobId)) {
+            return false;
+        }
         return isHuman() || MobDnaProfile.byId(mobId).isPresent() || BuiltInRegistries.ENTITY_TYPE.containsKey(mobId);
     }
 

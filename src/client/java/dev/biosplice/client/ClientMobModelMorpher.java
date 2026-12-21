@@ -292,20 +292,46 @@ public final class ClientMobModelMorpher {
     }
 
     public static float[] targetHeadCenterUpright(MorphProportionMath.TargetProportions props, boolean isBaby, float babyScaleProgress) {
+        return targetHeadCenterUpright(props, isBaby, babyScaleProgress, 1.0f);
+    }
+
+    public static float[] targetHeadCenterUpright(
+            MorphProportionMath.TargetProportions props,
+            boolean isBaby,
+            float babyScaleProgress,
+            float visualFitScale
+    ) {
         float babyMul = (isBaby && babyScaleProgress > 0.02f) ? Math.max(0.25f, 1.0f - 0.50f * babyScaleProgress) : 1.0f;
         MorphProportionMath.ModelNormalization norm = MorphProportionMath.resolveNormalization(props, babyMul);
-        float ux = props.headCenterX() * norm.normScale();
-        float uy = norm.mapY(props.headCenterY(), props.modelBottomY());
-        float uz = props.headCenterZ() * norm.normScale();
+        float safeVisualFit = Float.isFinite(visualFitScale) ? Math.max(0.25f, Math.min(2.5f, visualFitScale)) : 1.0f;
+        float effectiveNormScale = norm.normScale() * safeVisualFit;
+        float effectiveAnchorBottomY = MorphProportionMath.PLAYER_FLOOR_Y
+                - (MorphProportionMath.PLAYER_FLOOR_Y - norm.anchorBottomY()) * safeVisualFit;
+        float ux = props.headCenterX() * effectiveNormScale;
+        float uy = effectiveAnchorBottomY + (props.headCenterY() - props.modelBottomY()) * effectiveNormScale;
+        float uz = props.headCenterZ() * effectiveNormScale;
         return new float[]{ux, uy, uz};
     }
 
     public static float[] targetTorsoCenterUpright(MorphProportionMath.TargetProportions props, boolean isBaby, float babyScaleProgress) {
+        return targetTorsoCenterUpright(props, isBaby, babyScaleProgress, 1.0f);
+    }
+
+    public static float[] targetTorsoCenterUpright(
+            MorphProportionMath.TargetProportions props,
+            boolean isBaby,
+            float babyScaleProgress,
+            float visualFitScale
+    ) {
         float babyMul = (isBaby && babyScaleProgress > 0.02f) ? Math.max(0.25f, 1.0f - 0.50f * babyScaleProgress) : 1.0f;
         MorphProportionMath.ModelNormalization norm = MorphProportionMath.resolveNormalization(props, babyMul);
-        float ux = props.torsoCenterX() * norm.normScale();
-        float uy = norm.mapY(props.torsoCenterY(), props.modelBottomY());
-        float uz = props.torsoCenterZ() * norm.normScale();
+        float safeVisualFit = Float.isFinite(visualFitScale) ? Math.max(0.25f, Math.min(2.5f, visualFitScale)) : 1.0f;
+        float effectiveNormScale = norm.normScale() * safeVisualFit;
+        float effectiveAnchorBottomY = MorphProportionMath.PLAYER_FLOOR_Y
+                - (MorphProportionMath.PLAYER_FLOOR_Y - norm.anchorBottomY()) * safeVisualFit;
+        float ux = props.torsoCenterX() * effectiveNormScale;
+        float uy = effectiveAnchorBottomY + (props.torsoCenterY() - props.modelBottomY()) * effectiveNormScale;
+        float uz = props.torsoCenterZ() * effectiveNormScale;
         return new float[]{ux, uy, uz};
     }
 

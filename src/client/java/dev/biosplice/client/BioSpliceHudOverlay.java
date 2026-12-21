@@ -402,7 +402,7 @@ public final class BioSpliceHudOverlay implements HudElement {
             lines.add(grinder.isGrinding() ? "Hydraulic Press: Active" : "Shift-Click to Load/Take Stack");
             if (grinder.isGrinding()) border = 0xFF4ADE80;
         } else if (be instanceof DnaSplicerBlockEntity splicer) {
-            lines.add("DNA Fusion Splicer");
+            lines.add("DNA Splicer");
             if (splicer.isSplicing()) {
                 lines.add("Splicing: " + splicer.clientProgressPercent() + "%");
                 border = 0xFF4ADE80;

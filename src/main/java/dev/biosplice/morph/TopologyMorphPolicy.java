@@ -87,7 +87,10 @@ public record TopologyMorphPolicy(
 
     public DirectionalSkinMath.HeadSpreadOrigin headSpreadOrigin() {
         return switch (topology.headCoupling()) {
-            case SEPARATE_HEAD -> DirectionalSkinMath.HeadSpreadOrigin.NECK_UP;
+            case SEPARATE_HEAD -> switch (topology.bodyAxis()) {
+                case VERTICAL_Y -> DirectionalSkinMath.HeadSpreadOrigin.NECK_UP;
+                case HORIZONTAL_Z -> DirectionalSkinMath.HeadSpreadOrigin.BACK_TO_FACE;
+            };
             case FUSED_INTO_TORSO -> switch (topology.bodyAxis()) {
                 case VERTICAL_Y -> DirectionalSkinMath.HeadSpreadOrigin.CROWN_DOWN;
                 case HORIZONTAL_Z -> DirectionalSkinMath.HeadSpreadOrigin.FACE_TO_BACK;

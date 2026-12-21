@@ -6,72 +6,179 @@
     "roof": "biosplice:block/pod_roof",
     "glass": "biosplice:block/containment_glass",
     "pipe": "biosplice:block/bio_pipe",
-    "particle": "biosplice:block/lab_casing"
+    "particle": "biosplice:block/sample_extractor",
+    "accent": "biosplice:block/sample_extractor"
   },
   "elements": [
     {
-      "from": [1, 0, 1],
-      "to": [15, 3, 15],
+      "from": [
+        1,
+        0,
+        1
+      ],
+      "to": [
+        15,
+        3,
+        15
+      ],
       "faces": {
-        "north": {"texture": "#casing"},
-        "south": {"texture": "#casing"},
-        "east": {"texture": "#casing"},
-        "west": {"texture": "#casing"},
-        "up": {"texture": "#roof"},
-        "down": {"texture": "#casing"}
+        "north": {
+          "texture": "#accent"
+        },
+        "south": {
+          "texture": "#casing"
+        },
+        "east": {
+          "texture": "#casing"
+        },
+        "west": {
+          "texture": "#casing"
+        },
+        "up": {
+          "texture": "#roof"
+        },
+        "down": {
+          "texture": "#casing"
+        }
       }
     },
     {
-      "from": [2, 3, 11],
-      "to": [14, 15, 14],
+      "from": [
+        2,
+        3,
+        11
+      ],
+      "to": [
+        14,
+        15,
+        14
+      ],
       "faces": {
-        "north": {"texture": "#pillar"},
-        "south": {"texture": "#casing"},
-        "east": {"texture": "#casing"},
-        "west": {"texture": "#casing"},
-        "up": {"texture": "#roof"}
+        "north": {
+          "texture": "#pillar"
+        },
+        "south": {
+          "texture": "#casing"
+        },
+        "east": {
+          "texture": "#casing"
+        },
+        "west": {
+          "texture": "#casing"
+        },
+        "up": {
+          "texture": "#accent"
+        }
       }
     },
     {
-      "from": [5, 6, 14],
-      "to": [11, 12, 15],
+      "from": [
+        5,
+        6,
+        14
+      ],
+      "to": [
+        11,
+        12,
+        15
+      ],
       "faces": {
-        "south": {"texture": "#pipe"},
-        "east": {"texture": "#pipe"},
-        "west": {"texture": "#pipe"},
-        "up": {"texture": "#pipe"},
-        "down": {"texture": "#pipe"}
+        "south": {
+          "texture": "#pipe"
+        },
+        "east": {
+          "texture": "#pipe"
+        },
+        "west": {
+          "texture": "#pipe"
+        },
+        "up": {
+          "texture": "#pipe"
+        },
+        "down": {
+          "texture": "#pipe"
+        }
       }
     },
     {
-      "from": [2, 12, 2],
-      "to": [14, 15, 11],
+      "from": [
+        2,
+        12,
+        2
+      ],
+      "to": [
+        14,
+        15,
+        11
+      ],
       "faces": {
-        "north": {"texture": "#casing"},
-        "east": {"texture": "#casing"},
-        "west": {"texture": "#casing"},
-        "up": {"texture": "#roof"},
-        "down": {"texture": "#pillar"}
+        "north": {
+          "texture": "#accent"
+        },
+        "east": {
+          "texture": "#casing"
+        },
+        "west": {
+          "texture": "#casing"
+        },
+        "up": {
+          "texture": "#accent"
+        },
+        "down": {
+          "texture": "#pillar"
+        }
       }
     },
     {
-      "from": [4, 11, 3],
-      "to": [12, 12, 10],
+      "from": [
+        4,
+        11,
+        3
+      ],
+      "to": [
+        12,
+        12,
+        10
+      ],
       "faces": {
-        "north": {"texture": "#pipe"},
-        "south": {"texture": "#pipe"},
-        "east": {"texture": "#pipe"},
-        "west": {"texture": "#pipe"},
-        "down": {"texture": "#pipe"}
+        "north": {
+          "texture": "#pipe"
+        },
+        "south": {
+          "texture": "#pipe"
+        },
+        "east": {
+          "texture": "#pipe"
+        },
+        "west": {
+          "texture": "#pipe"
+        },
+        "down": {
+          "texture": "#pipe"
+        }
       }
     },
     {
-      "from": [2, 3, 2],
-      "to": [14, 12, 11],
+      "from": [
+        2,
+        3,
+        2
+      ],
+      "to": [
+        14,
+        12,
+        11
+      ],
       "faces": {
-        "north": {"texture": "#glass"},
-        "east": {"texture": "#glass"},
-        "west": {"texture": "#glass"}
+        "north": {
+          "texture": "#glass"
+        },
+        "east": {
+          "texture": "#glass"
+        },
+        "west": {
+          "texture": "#glass"
+        }
       }
     }
   ]

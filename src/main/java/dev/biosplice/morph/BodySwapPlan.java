@@ -279,7 +279,12 @@ public record BodySwapPlan(
 
         float headScaleP = fusedBody
                 ? 0.0f
-                : MorphProportionMath.headScaleProgress(torsoP, headP, safeProps.hasSwappableTorso());
+                : MorphProportionMath.headScaleProgress(
+                        torsoP,
+                        headP,
+                        safeProps.hasSwappableTorso(),
+                        MorphProportionMath.needsHeadOutwardGrowth(safeProps)
+                );
         float bodyFeatP = progresses.bodyFeatures().value();
         float headFeatP = progresses.headFeatures().value();
         UnitInterval wingG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));

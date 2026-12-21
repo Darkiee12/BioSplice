@@ -30,7 +30,7 @@ public record MobInteractionProfile(
             "creeper", "zombie", "husk", "drowned", "zombie_villager",
             "skeleton", "stray", "bogged", "wither_skeleton", "spider", "cave_spider",
             "enderman", "slime", "magma_cube", "sulfur_cube", "piglin", "piglin_brute",
-            "zombified_piglin", "hoglin", "zoglin", "creaking"
+            "zombified_piglin", "hoglin", "zoglin", "creaking", "armor_stand"
     );
 
     private static final Set<String> JOCKEY_UNDEAD = Set.of(

@@ -1251,6 +1251,9 @@ public final class MorphManager {
         if ("copper_golem".equals(session.targetDna.mobId().getPath())) {
             CopperGolemMorphHandler.tickOxidation(level, player, session);
         }
+        if ("armor_stand".equals(session.targetDna.mobId().getPath())) {
+            ArmorStandMorphHandler.tickArmorStand(level, player, session);
+        }
         if (session.morphedTicks % 40 == 0 || (player.tickCount <= 25 && player.tickCount % 5 == 0)) {
             MorphNetworkSync.sync(player, session);
         }

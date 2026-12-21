@@ -25,7 +25,7 @@ public class DnaSplicerScreen extends AbstractContainerScreen<DnaSplicerMenu> {
         int x = leftPos;
         int y = topPos;
         g.blit(RenderPipelines.GUI_TEXTURED, BG, x, y, 0, 0, imageWidth, imageHeight, imageWidth, imageHeight);
-        g.text(font, "DNA Fusion Splicer", x + 10, y + 5, 0xFF67E8F9);
+        g.text(font, "DNA Splicer", x + 10, y + 5, 0xFF67E8F9);
 
         g.text(font, "Origin", x + 52, y + 22, 0xFFFDE047);
         g.text(font, "Target", x + 52, y + 54, 0xFF4ADE80);

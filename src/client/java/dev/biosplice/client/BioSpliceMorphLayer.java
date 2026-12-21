@@ -104,12 +104,15 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 DirectionalSkinMath.TorsoSpreadOrigin torsoOrigin = swapPlan.anatomy().isLimbless()
                         ? DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE
                         : DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS;
-                DirectionalSkinMath.HeadSpreadOrigin headOrigin = swapPlan.isFusedBody()
-                        ? morphPolicy.headSpreadOrigin()
-                        : DirectionalSkinMath.HeadSpreadOrigin.NECK_UP;
+                DirectionalSkinMath.HeadSpreadOrigin headOrigin = morphPolicy.headSpreadOrigin();
+                boolean headOutwardGrowth = !swapPlan.isFusedBody()
+                        && MorphProportionMath.needsHeadOutwardGrowth(targetProps);
                 float headSkinP = swapPlan.isFusedBody()
                         ? MorphProportionMath.fusedHeadSkinSpreadProgress(headP)
-                        : headP;
+                        : MorphProportionMath.headSkinSpreadProgress(headP, headOutwardGrowth);
+                float headOutwardLayerP = headOutwardGrowth
+                        ? MorphProportionMath.headOutwardLayerProgress(headP, true)
+                        : 0.0f;
                 boolean wipingTorso = swapPlan.torso() instanceof BodySwapPlan.RegionState.DissolvingToOrbit;
                 float torsoSkinP = targetProps.isOrbitingOnlyTorso()
                         ? MorphProportionMath.orbitingTorsoSkinSpreadProgress(torsoP)
@@ -144,6 +147,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     }
                     if (headSkinP > 0.005f && !wipingHead && !swapPlan.hidePlayerHead()) {
                         submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.head, 1.06f, 0.0f, -0.25f);
+                        if (headOutwardLayerP > 0.01f) {
+                            submitOutwardHeadGrowthLayers(
+                                    collector, poseStack, directionalTex, packedLight, pm.head,
+                                    targetProps, headOutwardLayerP
+                            );
+                        }
                     }
                 } else {
                     Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
@@ -242,7 +251,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float baseBabyScale = hasBabyScale ? (1.0f - 0.50f * babyP) : 1.0f;
             float combinedAvatarScale = baseBabyScale * visualFitScale;
             boolean hasAvatarScale = Math.abs(combinedAvatarScale - 1.0f) > 0.005f;
-            boolean hasSpineTilt = curQuadruped && spineP > 0.02f;
+            boolean hasSpineTilt = (curQuadruped || morphPolicy.topology().isHorizontal()) && spineP > 0.02f;
             Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, combinedAvatarScale);
             PlayerModel pm = getParentModel();
             float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.56f, swapPlan.arms().absorbVisibleFraction()) : 0.56f;
@@ -300,7 +309,9 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         pm.body.xScale, pm.body.yScale, pm.body.zScale, babyCuffScale, torsoCuffAxis
                 );
             }
-            float headPartScale = Math.max(0.45f, Math.min(1.35f, (Math.abs(pm.head.xScale) + Math.abs(pm.head.yScale) + Math.abs(pm.head.zScale)) / 3.0f));
+            float headScaleX = Math.max(0.40f, Math.min(4.50f, Math.abs(pm.head.xScale)));
+            float headScaleY = Math.max(0.40f, Math.min(4.50f, Math.abs(pm.head.yScale)));
+            float headScaleZ = Math.max(0.40f, Math.min(4.50f, Math.abs(pm.head.zScale)));
 
             poseStack.pushPose();
             if (hasSpineTilt || hasAvatarScale) {
@@ -362,12 +373,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             ? (float) (curHelmetY - subjectPlayer.getY())
                             : 2.8f;
                     float ceilingY = Math.min(-0.95f, 1.501f - (Math.max(1.2f, Math.min(6.5f, relHelmet)) + 0.35f) / (pehkuiH * 0.9375f));
-                    float effHeadScale = headPartScale * babyScale;
                     float hx = headPos[0];
                     float hy = headPos[1];
                     float hz = headPos[2];
-                    float halfW = Math.max(0.09f, 0.30f * effHeadScale);
-                    float halfH = Math.max(0.09f, 0.28f * effHeadScale);
+                    float halfW = Math.max(0.09f, 0.30f * headScaleX * babyScale);
+                    float halfH = Math.max(0.09f, 0.28f * headScaleY * babyScale);
+                    float halfD = Math.max(0.09f, 0.30f * headScaleZ * babyScale);
                     float dropSpan = Math.max(0.75f, (hy - halfH) - ceilingY);
                     float dropOffset = (1.0f - effectiveHelmetP) * dropSpan;
                     float topY = hy - halfH - dropOffset;
@@ -379,11 +390,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         hx = hb.hx();
                         hz = hb.hz();
                         halfW = hb.halfW();
+                        halfD = hb.halfW();
                         topY = hb.topY();
                         botY = hb.botY();
                     }
                     RestraintBoxRenderer.renderStasisHelmetAssembly(
-                            pose, vc, ceilingY, hx, topY, botY, hz, halfW, halfW,
+                            pose, vc, ceilingY, hx, topY, botY, hz, halfW, halfD,
                             effectiveHelmetP, injecting, pulsesEnabled, pulsePos, liquidPalette, ticks / 20,
                             rig.pinDepth(), rig.retracting()
                     );
@@ -477,6 +489,61 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 0xFFFFFFFF
         );
         poseStack.popPose();
+    }
+
+    private static void submitOutwardHeadGrowthLayers(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            Identifier tex,
+            int packedLight,
+            net.minecraft.client.model.geom.ModelPart headPart,
+            MorphProportionMath.TargetProportions targetProps,
+            float outwardProgress
+    ) {
+        if (!headPart.visible || outwardProgress <= 0.01f) {
+            return;
+        }
+        float curX = Math.max(0.20f, Math.abs(headPart.xScale));
+        float curY = Math.max(0.20f, Math.abs(headPart.yScale));
+        float curZ = Math.max(0.20f, Math.abs(headPart.zScale));
+        float ratioX = Math.max(1.06f, targetProps.headX() / curX);
+        float ratioY = Math.max(1.06f, targetProps.headY() / curY);
+        float ratioZ = Math.max(1.06f, targetProps.headZ() / curZ);
+        Vector3f localCenter = SCRATCH_LOCAL_CENTER.set(0.0f, -0.25f * headPart.yScale, 0.0f);
+        localCenter.rotate(SCRATCH_PART_ROT.rotationZYX(headPart.zRot, headPart.yRot, headPart.xRot));
+        float cx = headPart.x / 16.0f + localCenter.x;
+        float cy = headPart.y / 16.0f + localCenter.y;
+        float cz = headPart.z / 16.0f + localCenter.z;
+        int layerCount = 3;
+        for (int i = 0; i < layerCount; i++) {
+            float layerStart = i / (float) layerCount;
+            float layerEnd = (i + 1) / (float) layerCount;
+            float layerP = MorphProportionMath.smoothRange(outwardProgress, layerStart * 0.82f, layerEnd);
+            if (layerP <= 0.02f) {
+                continue;
+            }
+            float tierFrac = (i + 1) / (float) layerCount;
+            float sx = 1.06f + (ratioX - 1.06f) * tierFrac * layerP;
+            float sy = 1.06f + (ratioY - 1.06f) * tierFrac * layerP;
+            float sz = 1.06f + (ratioZ - 1.06f) * tierFrac * layerP;
+            float fadeOut = 1.0f - 0.45f * MorphProportionMath.smoothRange(outwardProgress, 0.72f, 1.0f);
+            int alpha = Math.max(36, Math.min(200, Math.round((0.55f - 0.12f * i) * layerP * fadeOut * 255.0f)));
+            int tint = (alpha << 24) | 0xFFFFFF;
+            poseStack.pushPose();
+            poseStack.translate(cx, cy, cz);
+            poseStack.scale(sx, sy, sz);
+            poseStack.translate(-cx, -cy, -cz);
+            collector.submitModelPart(
+                    headPart,
+                    poseStack,
+                    RenderTypes.entityTranslucent(tex),
+                    packedLight,
+                    OverlayTexture.NO_OVERLAY,
+                    null,
+                    tint
+            );
+            poseStack.popPose();
+        }
     }
 
     private static void submitWavePart(
@@ -792,10 +859,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
 
     private record CachedArmAnchor(BlockPos blockPos, double x, double y, double z, Direction facing) {}
 
-    private static net.minecraft.world.level.Level cachedArmScanLevel;
-    private static BlockPos cachedArmScanCenter;
-    private static long cachedArmScanTick = Long.MIN_VALUE;
-    private static List<CachedArmAnchor> cachedArmAnchors = List.of();
     private static final java.util.Map<Integer, BlockPos> LATCHED_TORSO_ARM_BY_ENTITY = new java.util.HashMap<>();
     private static final Vector3f SCRATCH_LOCAL_CENTER = new Vector3f();
     private static final Quaternionf SCRATCH_PART_ROT = new Quaternionf();
@@ -805,53 +868,54 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
     }
 
     public static void resetCaches() {
-        cachedArmScanLevel = null;
-        cachedArmScanCenter = null;
-        cachedArmScanTick = Long.MIN_VALUE;
-        cachedArmAnchors = List.of();
         LATCHED_TORSO_ARM_BY_ENTITY.clear();
     }
 
-    private static List<CachedArmAnchor> getCachedArmAnchors(net.minecraft.world.level.Level level, BlockPos center) {
-        long gameTime = level.getGameTime();
-        if (level == cachedArmScanLevel
-                && cachedArmScanCenter != null
-                && center.distManhattan(cachedArmScanCenter) <= 2
-                && gameTime >= cachedArmScanTick
-                && (gameTime - cachedArmScanTick) < 20L) {
-            return cachedArmAnchors;
+    private static List<CachedArmAnchor> getScopedArmAnchors(net.minecraft.world.level.Level level, Entity subject) {
+        if (level == null || subject == null) {
+            return List.of();
         }
-        List<CachedArmAnchor> found = new ArrayList<>();
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int cx = center.getX();
-        int cy = center.getY();
-        int cz = center.getZ();
-        for (int dx = -10; dx <= 10; dx++) {
-            for (int dy = -3; dy <= 8; dy++) {
-                for (int dz = -10; dz <= 10; dz++) {
-                    cursor.set(cx + dx, cy + dy, cz + dz);
-                    BlockState st = level.getBlockState(cursor);
-                    if (!(st.getBlock() instanceof RestraintArmBlock)) {
-                        continue;
-                    }
-                    Direction facing = st.hasProperty(RestraintArmBlock.FACING)
-                            ? st.getValue(RestraintArmBlock.FACING)
-                            : Direction.NORTH;
-                    found.add(new CachedArmAnchor(
-                            cursor.immutable(),
-                            cursor.getX() + 0.5 + facing.getStepX() * 0.505,
-                            cursor.getY() + 0.5 + facing.getStepY() * 0.505,
-                            cursor.getZ() + 0.5 + facing.getStepZ() * 0.505,
-                            facing
-                    ));
+        List<BlockPos> scopedPositions = ClientMorphState.restraintArmsForEntity(subject.getId());
+        if (scopedPositions.isEmpty()) {
+            return List.of();
+        }
+        double sx = subject.getX();
+        double sy = subject.getY() + subject.getBbHeight() * 0.5;
+        double sz = subject.getZ();
+        List<CachedArmAnchor> found = new ArrayList<>(scopedPositions.size());
+        for (BlockPos pos : scopedPositions) {
+            if (pos == null || !level.isLoaded(pos)) {
+                continue;
+            }
+            BlockState st = level.getBlockState(pos);
+            if (!(st.getBlock() instanceof RestraintArmBlock)) {
+                continue;
+            }
+            Direction facing = st.hasProperty(RestraintArmBlock.FACING)
+                    ? st.getValue(RestraintArmBlock.FACING)
+                    : Direction.NORTH;
+            double bx = pos.getX() + 0.5;
+            double by = pos.getY() + 0.5;
+            double bz = pos.getZ() + 0.5;
+            double dx = sx - bx;
+            double dy = sy - by;
+            double dz = sz - bz;
+            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 0.1) {
+                double dot = (facing.getStepX() * dx + facing.getStepY() * dy + facing.getStepZ() * dz) / dist;
+                if (dot < -0.25 && level.getBlockState(pos.relative(facing.getOpposite())).isAir()) {
+                    facing = facing.getOpposite();
                 }
             }
+            found.add(new CachedArmAnchor(
+                    pos.immutable(),
+                    bx + facing.getStepX() * 0.505,
+                    by + facing.getStepY() * 0.505,
+                    bz + facing.getStepZ() * 0.505,
+                    facing
+            ));
         }
-        cachedArmScanLevel = level;
-        cachedArmScanCenter = center.immutable();
-        cachedArmScanTick = gameTime;
-        cachedArmAnchors = List.copyOf(found);
-        return cachedArmAnchors;
+        return found;
     }
 
     static void renderConnectedArms(
@@ -970,7 +1034,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             return null;
         }
         RestraintRigKinematics.ArmRigState resolvedRig = rigState != null ? rigState : RestraintRigKinematics.ArmRigState.IDLE;
-        List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale);
+        List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale, pose);
         if (armAnchors.isEmpty()) {
             return null;
         }
@@ -1067,8 +1131,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             LATCHED_TORSO_ARM_BY_ENTITY.remove(subject.getId());
             return;
         }
-        List<CachedArmAnchor> cached = getCachedArmAnchors(mc.level, subject.blockPosition());
-        List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale);
+        List<CachedArmAnchor> cached = getScopedArmAnchors(mc.level, subject);
+        List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale, pose);
         if (armAnchors.isEmpty() || cached.size() != armAnchors.size()) {
             return;
         }
@@ -1105,8 +1169,45 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
-            float modelScale
+            float modelScale,
+            PoseStack.Pose pose
     ) {
+        List<CachedArmAnchor> cached = getScopedArmAnchors(mc.level, subject);
+        if (cached.isEmpty()) {
+            return List.of();
+        }
+        if (pose != null && mc.gameRenderer != null && mc.gameRenderer.mainCamera() != null) {
+            Matrix4f poseMat = pose.pose();
+            if (Math.abs(poseMat.determinant()) > 1.0e-6f) {
+                Matrix4f inv = new Matrix4f(poseMat).invert();
+                net.minecraft.world.phys.Vec3 cam = mc.gameRenderer.mainCamera().position();
+                List<float[]> armAnchors = new ArrayList<>(cached.size());
+                for (CachedArmAnchor anchor : cached) {
+                    Vector4f localPos = new Vector4f(
+                            (float) (anchor.x() - cam.x),
+                            (float) (anchor.y() - cam.y),
+                            (float) (anchor.z() - cam.z),
+                            1.0f
+                    );
+                    inv.transform(localPos);
+                    Vector4f localDir = new Vector4f(
+                            anchor.facing().getStepX(),
+                            anchor.facing().getStepY(),
+                            anchor.facing().getStepZ(),
+                            0.0f
+                    );
+                    inv.transform(localDir);
+                    float dirLen = (float) Math.sqrt(
+                            localDir.x * localDir.x + localDir.y * localDir.y + localDir.z * localDir.z
+                    );
+                    float lfx = dirLen > 1.0e-5f ? localDir.x / dirLen : 0.0f;
+                    float lfy = dirLen > 1.0e-5f ? localDir.y / dirLen : 0.0f;
+                    float lfz = dirLen > 1.0e-5f ? localDir.z / dirLen : 1.0f;
+                    armAnchors.add(new float[]{localPos.x, localPos.y, localPos.z, lfx, lfy, lfz});
+                }
+                return armAnchors;
+            }
+        }
         double px = subject.getX();
         double py = subject.getY();
         double pz = subject.getZ();
@@ -1116,10 +1217,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         float cos = (float) Math.cos(rad);
         float sin = (float) Math.sin(rad);
 
-        List<CachedArmAnchor> cached = getCachedArmAnchors(mc.level, subject.blockPosition());
-        if (cached.isEmpty()) {
-            return List.of();
-        }
         List<float[]> armAnchors = new ArrayList<>(cached.size());
         for (CachedArmAnchor anchor : cached) {
             float wx = (float) (anchor.x() - px);
@@ -1129,10 +1226,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float ly = 1.501f - (wy / pehkuiH);
             float lz = (wx * sin - wz * cos) / pehkuiW;
             float fnx = anchor.facing().getStepX();
+            float fny = -anchor.facing().getStepY();
             float fnz = anchor.facing().getStepZ();
             float lfx = fnx * cos + fnz * sin;
             float lfz = fnx * sin - fnz * cos;
-            armAnchors.add(new float[]{lx, ly, lz, lfx, 0.0f, lfz});
+            armAnchors.add(new float[]{lx, ly, lz, lfx, fny, lfz});
         }
         return armAnchors;
     }

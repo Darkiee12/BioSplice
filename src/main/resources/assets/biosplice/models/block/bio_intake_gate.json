@@ -1,4 +1,5 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
     "particle": "biosplice:block/bio_intake_gate",
     "gate": "biosplice:block/bio_intake_gate",

@@ -29,7 +29,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-public final class DroneStationCoreBlockEntity extends BlockEntity {
+
+public final class DroneStationCoreBlockEntity extends BlockEntity implements LockedStructureController {
     private UUID boundDroneUuid;
     private BlockPos boundPodPos;
     private BlockPos lastKnownDronePos;
@@ -38,44 +39,47 @@ public final class DroneStationCoreBlockEntity extends BlockEntity {
         super(BioSpliceRegistries.DRONE_STATION_CORE_BE, pos, state);
     }
 
-    public InteractionResult toggleHammerLock(ServerLevel level, ServerPlayer player) {
-        if (AssemblyLockManager.isAssemblyLocked(level, worldPosition)) {
-            if (lookupBoundDrone(level) instanceof DroneLookup.Found(LabAssistDroneEntity activeDrone)
-                    && activeDrone.hasActiveMission()) {
-                player.sendOverlayMessage(Component.literal("Cannot unlock Drone Station while drone mission is active").withStyle(ChatFormatting.RED));
-                level.playSound(null, worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.9f);
-                return InteractionResult.FAIL;
-            }
-            AssemblyLockManager.unlock(level, worldPosition);
-            level.playSound(null, worldPosition, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 0.8f, 1.1f);
-            player.sendOverlayMessage(Component.literal("Drone Station assembly unlocked").withStyle(ChatFormatting.YELLOW));
-            return InteractionResult.SUCCESS;
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.DRONE_STATION;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return this.worldPosition;
+    }
+
+    @Override
+    public net.minecraft.world.level.Level structureLevel() {
+        return this.level;
+    }
+
+    @Override
+    public UnlockCheck checkCanUnlock(ServerLevel level) {
+        if (lookupBoundDrone(level) instanceof DroneLookup.Found(LabAssistDroneEntity activeDrone)
+                && activeDrone.hasActiveMission()) {
+            return new UnlockCheck.Blocked("Cannot unlock Drone Station while drone mission is active");
         }
+        return new UnlockCheck.Allowed();
+    }
+
+    @Override
+    public LockValidation validateForLock(ServerLevel level) {
         var validation = validateStructure(level);
         if (validation instanceof DroneStationStructureValidator.ValidationResult.Invalid(String reason)) {
-            player.sendOverlayMessage(Component.literal("Cannot form Drone Station: " + reason).withStyle(ChatFormatting.RED));
-            level.playSound(null, worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.8f);
-            return InteractionResult.FAIL;
+            return new LockValidation.Invalid(reason);
         }
         var valid = (DroneStationStructureValidator.ValidationResult.Valid) validation;
         Set<BlockPos> exclusive = new HashSet<>();
         Set<BlockPos> shared = new HashSet<>();
-        exclusive.add(worldPosition);
+        exclusive.add(worldPosition.immutable());
         exclusive.addAll(valid.supplyBays());
         for (BlockPos p : valid.structureBlocks()) {
             if (!exclusive.contains(p)) {
-                shared.add(p);
+                shared.add(p.immutable());
             }
         }
-        AssemblyLockManager.LockResult lockResult = AssemblyLockManager.tryLock(level, "drone_station", worldPosition, exclusive, shared);
-        if (!lockResult.locked()) {
-            player.sendOverlayMessage(Component.literal("Cannot form Drone Station: " + lockResult.message()).withStyle(ChatFormatting.RED));
-            level.playSound(null, worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.8f);
-            return InteractionResult.FAIL;
-        }
-        level.playSound(null, worldPosition, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.7f, 1.35f);
-        player.sendOverlayMessage(Component.literal("Drone Station assembly locked").withStyle(ChatFormatting.GREEN));
-        return InteractionResult.SUCCESS;
+        return new LockValidation.Ready(exclusive, shared);
     }
 
     public DroneStationStructureValidator.ValidationResult validateStructure(ServerLevel level) {

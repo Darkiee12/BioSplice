@@ -6,6 +6,7 @@ import dev.biosplice.chimera.ChimeraArchetype;
 import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.chimera.ChimeraData;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.MorphManager;
 import dev.biosplice.morph.TargetPaletteExtractor;
@@ -50,7 +51,9 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 
-public class BioFusionControllerBlockEntity extends BlockEntity {
+import dev.biosplice.assembly.AssemblyLockManager;
+
+public final class BioFusionControllerBlockEntity extends BlockEntity implements LockedStructureController {
     public static final int BASE_LOCK_TICKS = 70;
     public static final int BASE_DISSOLUTION_TICKS = 130;
     public static final int BASE_TRANSFER_TICKS = 120;
@@ -487,6 +490,7 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
         );
         return sl.getEntitiesOfClass(LivingEntity.class, box, e -> e.isAlive()
                 && !e.isSpectator()
+                && DnaEligibility.isBiologicalSubject(e)
                 && !isBusyInOtherMachine(e));
     }
 
@@ -1066,5 +1070,64 @@ public class BioFusionControllerBlockEntity extends BlockEntity {
     @Override
     public Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.BIO_FUSION;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return this.worldPosition;
+    }
+
+    @Override
+    public net.minecraft.world.level.Level structureLevel() {
+        return this.level;
+    }
+
+    @Override
+    public UnlockCheck checkCanUnlock(ServerLevel level) {
+        if (this.isActive()) {
+            return new UnlockCheck.Blocked("Cannot unlock Bio-Fusion Chamber while fusion is active");
+        }
+        return new UnlockCheck.Allowed();
+    }
+
+    @Override
+    public void onLockValidationFailed(ServerLevel level, net.minecraft.server.level.ServerPlayer player, LockValidation.Invalid invalid) {
+        this.emitAirGapParticles(level);
+    }
+
+    @Override
+    public LockValidation validateForLock(ServerLevel level) {
+        this.revalidateStructure();
+        if (!this.isStructureValid()) {
+            return new LockValidation.Invalid(this.getStatusSummary());
+        }
+        BioFusionStructureValidator.LayoutMatch layout = this.getOrComputeLayout();
+        Set<BlockPos> exclusive = new HashSet<>();
+        Set<BlockPos> shell = new HashSet<>();
+        exclusive.add(this.worldPosition.immutable());
+        exclusive.addAll(layout.airlockDoors());
+        exclusive.addAll(layout.leftArms());
+        exclusive.addAll(layout.rightArms());
+        exclusive.addAll(layout.conduitBridge());
+        if (layout.leftHelmetPos() != null) {
+            exclusive.add(layout.leftHelmetPos().immutable());
+        }
+        if (layout.rightHelmetPos() != null) {
+            exclusive.add(layout.rightHelmetPos().immutable());
+        }
+        for (BlockPos member : this.collectShellBlocks()) {
+            net.minecraft.world.level.block.Block b = level.getBlockState(member).getBlock();
+            if (AssemblyLockManager.isSharedShellBlock(b)) {
+                shell.add(member.immutable());
+            } else {
+                exclusive.add(member.immutable());
+            }
+        }
+        return new LockValidation.Ready(exclusive, shell);
     }
 }

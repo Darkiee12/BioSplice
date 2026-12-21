@@ -2,6 +2,7 @@ package dev.biosplice.item;
 
 import com.mojang.serialization.Codec;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -147,6 +148,13 @@ public class CreativeBioSwabItem extends Item {
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity entity, InteractionHand hand) {
         if (entity instanceof Player) {
             return InteractionResult.PASS;
+        }
+        if (DnaEligibility.evaluate(entity) instanceof DnaEligibility.Verdict.Rejected(DnaEligibility.RejectionReason reason)) {
+            if (!player.level().isClientSide()) {
+                player.sendOverlayMessage(Component.literal(reason.feedbackMessage()).withStyle(ChatFormatting.RED));
+                player.level().playSound(null, entity.blockPosition(), SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.PLAYERS, 0.6f, 0.55f);
+            }
+            return InteractionResult.FAIL;
         }
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         if (mobId == null || mobId.getPath().isEmpty()) {

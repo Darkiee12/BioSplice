@@ -1,9 +1,11 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
     "particle": "biosplice:block/dna_analyzer",
     "casing": "biosplice:block/lab_casing",
     "front": "biosplice:block/dna_analyzer",
-    "pipe": "biosplice:block/bio_pipe"
+    "pipe": "biosplice:block/bio_pipe",
+    "top": "biosplice:block/dna_analyzer_top"
   },
   "elements": [
     {
@@ -54,7 +56,7 @@
           "texture": "#casing"
         },
         "up": {
-          "texture": "#casing"
+          "texture": "#top"
         },
         "north": {
           "texture": "#front"
@@ -86,7 +88,7 @@
           "texture": "#casing"
         },
         "up": {
-          "texture": "#pipe"
+          "texture": "#top"
         },
         "north": {
           "texture": "#casing"
@@ -118,7 +120,7 @@
           "texture": "#casing"
         },
         "up": {
-          "texture": "#casing"
+          "texture": "#top"
         },
         "north": {
           "texture": "#casing"

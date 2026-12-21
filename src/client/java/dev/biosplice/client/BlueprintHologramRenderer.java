@@ -617,7 +617,7 @@ public final class BlueprintHologramRenderer {
             case 'U' -> "Bio-Fluid Pump";
             case 'E' -> "DNA Extractor";
             case 'B' -> "Bio-Grinder Press";
-            case 'S' -> "DNA Fusion Splicer";
+            case 'S' -> "DNA Splicer";
             case 'V' -> "Vial Purifier";
             case 'X' -> "Blood Extractor Station";
             case 'F' -> "Cryo-Freezer";

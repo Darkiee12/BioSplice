@@ -1,4 +1,5 @@
 {
+  "parent": "minecraft:block/block",
   "textures": {
     "particle": "biosplice:block/bio_conveyor_belt_top",
     "top": "biosplice:block/bio_conveyor_belt_top",

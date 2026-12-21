@@ -17,7 +17,8 @@ public final class DirectionalSkinMath {
     public enum HeadSpreadOrigin {
         NECK_UP,
         CROWN_DOWN,
-        FACE_TO_BACK
+        FACE_TO_BACK,
+        BACK_TO_FACE
     }
 
     public record PixelMapping(BodyRegion region, float spreadCoord) {}
@@ -27,6 +28,7 @@ public final class DirectionalSkinMath {
     private static final PixelMapping[][] CENTER_LUT = new PixelMapping[64][64];
     private static final PixelMapping[][] CROWN_DOWN_HEAD_LUT = new PixelMapping[HEAD_ROWS][64];
     private static final PixelMapping[][] FACE_TO_BACK_HEAD_LUT = new PixelMapping[HEAD_ROWS][64];
+    private static final PixelMapping[][] BACK_TO_FACE_HEAD_LUT = new PixelMapping[HEAD_ROWS][64];
 
     static {
         for (int y = 0; y < 64; y++) {
@@ -40,6 +42,7 @@ public final class DirectionalSkinMath {
                 int ox = x < 32 ? 0 : 32;
                 CROWN_DOWN_HEAD_LUT[y][x] = mapHeadBoxCrownDown(x - ox, y);
                 FACE_TO_BACK_HEAD_LUT[y][x] = mapHeadBoxFaceToBack(x - ox, y);
+                BACK_TO_FACE_HEAD_LUT[y][x] = mapHeadBoxBackToFace(x - ox, y);
             }
         }
     }
@@ -63,6 +66,7 @@ public final class DirectionalSkinMath {
                 case NECK_UP -> torsoOrigin == TorsoSpreadOrigin.CENTER_SPINE ? CENTER_LUT[y][x] : LUT[y][x];
                 case CROWN_DOWN -> CROWN_DOWN_HEAD_LUT[y][x];
                 case FACE_TO_BACK -> FACE_TO_BACK_HEAD_LUT[y][x];
+                case BACK_TO_FACE -> BACK_TO_FACE_HEAD_LUT[y][x];
             };
         }
         return torsoOrigin == TorsoSpreadOrigin.CENTER_SPINE ? CENTER_LUT[y][x] : LUT[y][x];
@@ -294,6 +298,28 @@ public final class DirectionalSkinMath {
         }
         float frontToBack = (lx - 16) / 7.0f;
         return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + frontToBack * 0.85f));
+    }
+
+    private static PixelMapping mapHeadBoxBackToFace(int lx, int ly) {
+        if (ly < 8) {
+            if ((lx >= 8 && lx < 16) || (lx >= 16 && lx < 24)) {
+                float backToFront = ly / 7.0f;
+                return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + backToFront * 0.85f));
+            }
+            return new PixelMapping(BodyRegion.HEAD, 0.5f);
+        }
+        if (lx >= 24 && lx < 32) {
+            return new PixelMapping(BodyRegion.HEAD, 0.0f);
+        }
+        if (lx >= 8 && lx < 16) {
+            return new PixelMapping(BodyRegion.HEAD, 0.95f);
+        }
+        if (lx < 8) {
+            float backToFront = lx / 7.0f;
+            return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + backToFront * 0.85f));
+        }
+        float backToFront = (23 - lx) / 7.0f;
+        return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + backToFront * 0.85f));
     }
 
     private static float clamp01(float v) {

@@ -118,16 +118,16 @@ public final class RestraintBoxRenderer {
             ry = 0.0f;
             rz = 0.0f;
         }
-        vx = uz * rx - ux * rz;
-        vy = ux * ry - uy * rx;
-        vz = uy * rz - uz * ry;
+        vx = uy * rz - uz * ry;
+        vy = uz * rx - ux * rz;
+        vz = ux * ry - uy * rx;
         float vLen = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
         if (vLen > 1e-4f) {
             vx /= vLen;
             vy /= vLen;
             vz /= vLen;
         }
-        if ((vy > 0.0f) != (upSign >= 0.0f)) {
+        if (Math.abs(vy) > 1e-4f && (vy > 0.0f) != (upSign >= 0.0f)) {
             vx = -vx;
             vy = -vy;
             vz = -vz;

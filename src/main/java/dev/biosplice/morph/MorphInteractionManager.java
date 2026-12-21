@@ -97,6 +97,15 @@ public final class MorphInteractionManager {
             if (morphId == null) {
                 return InteractionResult.PASS;
             }
+            if ("armor_stand".equals(morphId.getPath())) {
+                return ArmorStandMorphHandler.handlePlayerInteract(
+                        (ServerLevel) world,
+                        actor,
+                        target,
+                        actor.getItemInHand(hand),
+                        hitResult != null ? hitResult.getLocation() : null
+                );
+            }
             return handleInteraction((ServerLevel) world, actor, target, morphId.getPath(), actor.getItemInHand(hand));
         });
 
@@ -801,6 +810,7 @@ public final class MorphInteractionManager {
         if (player == null) {
             return;
         }
+        ArmorStandMorphHandler.onPlayerUnmorphed(player);
         UUID id = player.getUUID();
         MILK_COOLDOWNS.remove(id);
         BRUSH_COOLDOWNS.remove(id);

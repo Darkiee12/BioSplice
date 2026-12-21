@@ -81,6 +81,7 @@ public final class ClientMorphState {
         float headFeaturesProgress = 0.0f;
         float overallProgress = 0.0f;
         SubjectName subjectName = SubjectName.DEFAULT;
+        java.util.List<BlockPos> restraintArms = java.util.List.of();
 
         void reset() {
             phase = MorphPhase.IDLE;
@@ -110,6 +111,7 @@ public final class ClientMorphState {
             headFeaturesProgress = 0.0f;
             overallProgress = 0.0f;
             subjectName = SubjectName.DEFAULT;
+            restraintArms = java.util.List.of();
         }
     }
 
@@ -194,6 +196,7 @@ public final class ClientMorphState {
         target.headFeaturesProgress = payload.progresses().headFeatures().value();
         target.overallProgress = payload.progresses().overall().value();
         target.subjectName = payload.subjectName();
+        target.restraintArms = payload.restraintArms();
 
         String path = mobPathFor(target.mobId);
         if (target.phase == MorphPhase.MORPHED || target.phase == MorphPhase.NEURAL_LOCK || target.phase == MorphPhase.STABILIZING) {
@@ -421,7 +424,8 @@ public final class ClientMorphState {
                 payload.targetBaby(),
                 payload.elapsedTicks(),
                 Math.max(200, payload.totalTicks()),
-                payload.helmetY()
+                payload.helmetY(),
+                payload.restraintArms()
         ));
     }
 
@@ -589,7 +593,8 @@ public final class ClientMorphState {
             boolean targetBaby,
             int elapsedTicks,
             int totalTicks,
-            double helmetY
+            double helmetY,
+            java.util.List<BlockPos> restraintArms
     ) {
         public boolean isRestrained() {
             return phase.isRestrained();
@@ -1028,6 +1033,23 @@ public final class ClientMorphState {
     public static double chamberY() { return current().chamberY; }
     public static double chamberZ() { return current().chamberZ; }
     public static double helmetY() { return current().helmetY; }
+    public static java.util.List<BlockPos> restraintArms() { return current().restraintArms; }
+    public static java.util.List<BlockPos> restraintArmsForEntity(int entityId) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && mc.player.getId() == entityId && !LOCAL_STATE.restraintArms.isEmpty()) {
+            return LOCAL_STATE.restraintArms;
+        }
+        PlayerMorphState remote = REMOTE_PLAYER_STATES.get(entityId);
+        if (remote != null && !remote.restraintArms.isEmpty()) {
+            return remote.restraintArms;
+        }
+        for (MobMorphVisual visual : ACTIVE_MOB_MORPHS.values()) {
+            if (visual.entityId() == entityId && !visual.restraintArms().isEmpty()) {
+                return visual.restraintArms();
+            }
+        }
+        return current().restraintArms;
+    }
     public static TransformStage stage() { return current().stage; }
     public static float scaleProgress() { return current().scaleProgress; }
     public static float limbsProgress() { return current().limbsProgress; }
@@ -1076,6 +1098,10 @@ public final class ClientMorphState {
     public static boolean isQuadrupedTarget() {
         PlayerMorphState st = current();
         return isQuadrupedMobId(st.mobId, st.targetBaby, st.targetVariant);
+    }
+
+    public static boolean hasHorizontalSpineTarget() {
+        return isQuadrupedTarget() || targetMorphPolicy().topology().isHorizontal();
     }
 
     public static boolean isQuadrupedSource() {

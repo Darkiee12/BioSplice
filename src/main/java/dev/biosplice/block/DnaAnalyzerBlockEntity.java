@@ -45,7 +45,8 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 
-public class DnaAnalyzerBlockEntity extends BioContainerBlockEntity {
+
+public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implements LockedStructureController {
     private static final int[] VIAL_SLOT = {1};
     private static final int[] SIDE_SLOTS = {0, 1};
     private static final List<Identifier> MOB_CODES = buildMobCodes();
@@ -530,5 +531,25 @@ public class DnaAnalyzerBlockEntity extends BioContainerBlockEntity {
         if (this.hasVial) {
             rebuildVialSlotItem();
         }
+    }
+
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.DNA_ANALYZER;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return this.worldPosition;
+    }
+
+    @Override
+    public net.minecraft.world.level.Level structureLevel() {
+        return this.level;
+    }
+
+    @Override
+    public LockValidation validateForLock(net.minecraft.server.level.ServerLevel level) {
+        return LockedStructureController.collectMachineNetwork(level, this.worldPosition);
     }
 }

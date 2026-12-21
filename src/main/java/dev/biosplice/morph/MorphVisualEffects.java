@@ -203,6 +203,9 @@ final class MorphVisualEffects {
                 default -> 0xD97757;
             };
         }
+        if ("armor_stand".equals(mob)) {
+            return 0xC29D62;
+        }
         return MobCompatRegistry.resolveAccentColor(targetDna.mobId(), targetDna.variant(), targetDna.extraData()) & 0xFFFFFF;
     }
 
@@ -233,6 +236,16 @@ final class MorphVisualEffects {
             case "blaze" -> BioSpliceParticles.send(level, ParticleTypes.FLAME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
             case "snow_golem", "polar_bear" -> BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
             case "copper_golem" -> BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "armor_stand" -> {
+                var wood = new net.minecraft.core.particles.BlockParticleOption(
+                        ParticleTypes.BLOCK,
+                        net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState()
+                );
+                BioSpliceParticles.send(level, wood, c.x + rx, c.y + lift + ry, c.z + rz, 4, 0.14, 0.14, 0.14, 0.06);
+                if (t % 18 == 0) {
+                    level.playSound(null, net.minecraft.core.BlockPos.containing(c), SoundEvents.ARMOR_STAND_HIT, SoundSource.BLOCKS, 0.7f, 0.85f + (t % 3) * 0.12f);
+                }
+            }
             case "chicken", "parrot", "allay", "vex" -> BioSpliceParticles.send(level, ParticleTypes.END_ROD, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.06, 0.06, 0.06, 0.01);
             default -> BioSpliceParticles.send(level, ParticleTypes.WHITE_ASH, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
         }
@@ -270,6 +283,7 @@ final class MorphVisualEffects {
             case "rabbit" -> SoundEvents.RABBIT_AMBIENT;
             case "llama" -> SoundEvents.LLAMA_AMBIENT;
             case "copper_golem" -> SoundEvents.COPPER_GOLEM_SPIN;
+            case "armor_stand" -> SoundEvents.ARMOR_STAND_PLACE;
             case "snow_golem" -> SoundEvents.SNOW_GOLEM_AMBIENT;
             case "blaze" -> SoundEvents.BLAZE_AMBIENT;
             case "guardian" -> SoundEvents.GUARDIAN_AMBIENT;

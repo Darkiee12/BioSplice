@@ -119,7 +119,7 @@ public abstract class PlayerModelMixin {
         float r = ClientMorphState.restraintProgress();
         float g = ClientMorphState.anatomyGrowthProgress();
         float spineP = ClientMorphState.spineTiltProgress();
-        float quad = ClientMorphState.isQuadrupedTarget() ? spineP : 0.0f;
+        float quad = ClientMorphState.hasHorizontalSpineTarget() ? spineP : 0.0f;
         int ticks = ClientMorphState.elapsedTicks();
         float shakeScale = BioSpliceConfig.get().bodyShakeIntensity / 100.0f;
         float stageShakeMul = switch (ClientMorphState.stage()) {
@@ -403,39 +403,39 @@ public abstract class PlayerModelMixin {
         self.hat.zScale = self.head.zScale;
 
         if ("dolphin".equals(mob) && spineP > 0.02f) {
-            float swimWave = (float) Math.sin(ticks * 0.32f) * 0.28f * spineP;
-            self.body.xRot = 1.25f * spineP;
+            float swimWave = (float) Math.sin(ticks * 0.32f) * 0.24f * spineP;
+            self.body.xRot = 0.22f * spineP;
             self.jacket.xRot = self.body.xRot;
-            self.head.xRot = -0.85f * spineP;
+            self.head.xRot = -(float) Math.toRadians(76.0) * spineP;
             self.head.yRot = 0.0f;
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = 0.0f;
             self.rightArm.zRot = 0.65f * spineP + 1.48f * r * (1.0f - spineP);
             self.leftArm.zRot = -0.65f * spineP - 1.48f * r * (1.0f - spineP);
-            self.rightArm.xRot = 0.45f * spineP;
-            self.leftArm.xRot = 0.45f * spineP;
+            self.rightArm.xRot = 0.35f * spineP;
+            self.leftArm.xRot = 0.35f * spineP;
             self.rightLeg.zRot = -0.06f * spineP;
             self.leftLeg.zRot = 0.06f * spineP;
-            self.rightLeg.xRot = 1.15f * spineP + swimWave;
-            self.leftLeg.xRot = 1.15f * spineP + swimWave;
+            self.rightLeg.xRot = 0.14f * spineP + swimWave;
+            self.leftLeg.xRot = 0.14f * spineP + swimWave;
         } else if ("salmon".equals(mob) && spineP > 0.02f) {
-            float sideWave = (float) Math.sin(ticks * 0.42f) * 0.32f * spineP;
-            self.body.xRot = 1.28f * spineP;
-            self.body.zRot = sideWave * 0.22f;
+            float sideWave = (float) Math.sin(ticks * 0.42f) * 0.24f * spineP;
+            self.body.xRot = 0.22f * spineP;
+            self.body.zRot = sideWave * 0.18f;
             self.jacket.xRot = self.body.xRot;
             self.jacket.zRot = self.body.zRot;
-            self.head.xRot = -0.92f * spineP;
-            self.head.yRot = -sideWave * 0.35f;
+            self.head.xRot = -(float) Math.toRadians(76.0) * spineP;
+            self.head.yRot = -sideWave * 0.25f;
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = self.head.yRot;
             self.rightArm.zRot = 0.55f * spineP + 1.48f * r * (1.0f - spineP);
             self.leftArm.zRot = -0.55f * spineP - 1.48f * r * (1.0f - spineP);
-            self.rightArm.xRot = 0.55f * spineP;
-            self.leftArm.xRot = 0.55f * spineP;
-            self.rightLeg.zRot = -0.10f * spineP + sideWave;
-            self.leftLeg.zRot = 0.10f * spineP + sideWave;
-            self.rightLeg.xRot = 1.25f * spineP;
-            self.leftLeg.xRot = 1.25f * spineP;
+            self.rightArm.xRot = 0.35f * spineP;
+            self.leftArm.xRot = 0.35f * spineP;
+            self.rightLeg.zRot = -0.08f * spineP + sideWave;
+            self.leftLeg.zRot = 0.08f * spineP + sideWave;
+            self.rightLeg.xRot = 0.12f * spineP;
+            self.leftLeg.xRot = 0.12f * spineP;
         } else if (quad > 0.02f) {
             float gait = (float) Math.sin(ticks * 0.35f) * 0.38f * quad;
             float spinePitch = ("spider".equals(mob) || "cave_spider".equals(mob)) ? 0.35f * quad : 0.22f * quad;
@@ -527,8 +527,10 @@ public abstract class PlayerModelMixin {
                 boolean hasSpineTilt = quad > 0.02f;
                 boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
                 float babyP = ClientMorphState.babyScaleProgress();
-                Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
-                float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP);
+                float visualFit = ClientMorphState.visualHitboxFitScale();
+                float combinedAvatarScale = (hasBabyScale ? (1.0f - 0.50f * babyP) : 1.0f) * visualFit;
+                Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, combinedAvatarScale);
+                float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP, visualFit);
                 Vector4f desiredModel = BIOSPLICE$SCRATCH_DESIRED.set(targetTorso[0], targetTorso[1], targetTorso[2], 1.0f);
                 modelToUpright.invert(BIOSPLICE$SCRATCH_INV).transform(desiredModel);
                 Vector3f localOffset = BIOSPLICE$SCRATCH_LOCAL.set(0.0f, 0.375f * self.body.yScale, 0.0f);
@@ -565,8 +567,10 @@ public abstract class PlayerModelMixin {
             if (align > 0.005f) {
                 boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
                 float babyP = ClientMorphState.babyScaleProgress();
-                Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
-                float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP);
+                float visualFit = ClientMorphState.visualHitboxFitScale();
+                float combinedAvatarScale = (hasBabyScale ? (1.0f - 0.50f * babyP) : 1.0f) * visualFit;
+                Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, combinedAvatarScale);
+                float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP, visualFit);
                 Vector4f desiredModel = BIOSPLICE$SCRATCH_DESIRED.set(targetHead[0], targetHead[1], targetHead[2], 1.0f);
                 modelToUpright.invert(BIOSPLICE$SCRATCH_INV).transform(desiredModel);
                 Vector3f localOffset = BIOSPLICE$SCRATCH_LOCAL.set(0.0f, -0.25f * self.head.yScale, 0.0f);

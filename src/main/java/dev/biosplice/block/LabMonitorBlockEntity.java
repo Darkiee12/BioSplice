@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.morph.LabMonitorTelemetry;
@@ -12,14 +13,17 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 
@@ -296,6 +300,24 @@ public class LabMonitorBlockEntity extends BlockEntity {
         if (!linkMode().supportsAssemblyCameras()) {
             return List.of();
         }
+        if (this.level instanceof ServerLevel sl) {
+            Optional<LockedStructureController.LockedStructureManifest> manifestOpt =
+                    LockedStructureController.findOwningManifest(sl, this.worldPosition);
+            if (manifestOpt.isPresent()) {
+                List<BlockPos> camPositions = manifestOpt.get().findBlocks(sl, LabCameraBlock.class);
+                List<LabCameraMath.CameraEntry> scoped = new ArrayList<>();
+                for (BlockPos camPos : camPositions) {
+                    if (scoped.size() >= LabCameraMath.MAX_MONITOR_CAMERAS) {
+                        break;
+                    }
+                    BlockState st = sl.getBlockState(camPos);
+                    if (st.getBlock() instanceof LabCameraBlock && st.hasProperty(LabCameraBlock.FACING)) {
+                        scoped.add(new LabCameraMath.CameraEntry(camPos, st.getValue(LabCameraBlock.FACING), scoped.size() + 1));
+                    }
+                }
+                return List.copyOf(scoped);
+            }
+        }
         return LabCameraMath.discoverConnectedCameras(
                 this.worldPosition,
                 LabCameraMath.DEFAULT_DISCOVERY_RADIUS,
@@ -362,6 +384,22 @@ public class LabMonitorBlockEntity extends BlockEntity {
         if (this.level == null) {
             return null;
         }
+        if (this.level instanceof ServerLevel sl) {
+            Optional<TransformationPodBlockEntity> ownedSelf =
+                    LockedStructureController.findOwningController(sl, this.worldPosition, TransformationPodBlockEntity.class);
+            if (ownedSelf.isPresent()) {
+                TransformationPodBlockEntity pod = ownedSelf.get();
+                this.cachedLinkedPodPos = pod.getBlockPos().immutable();
+                return pod.ownsBlock(origin) ? pod : null;
+            }
+            Optional<TransformationPodBlockEntity> ownedOrigin =
+                    LockedStructureController.findOwningController(sl, origin, TransformationPodBlockEntity.class);
+            if (ownedOrigin.isPresent()) {
+                TransformationPodBlockEntity pod = ownedOrigin.get();
+                this.cachedLinkedPodPos = pod.getBlockPos().immutable();
+                return pod;
+            }
+        }
         long now = this.level.getGameTime();
         if (this.cachedLinkedPodPos != null && this.level.isLoaded(this.cachedLinkedPodPos)) {
             if (this.level.getBlockEntity(this.cachedLinkedPodPos) instanceof TransformationPodBlockEntity cachedPod) {
@@ -387,6 +425,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 if (!visited.add(next)) {
                     continue;
                 }
+                if (this.level instanceof ServerLevel sl && AssemblyLockManager.isProtected(sl, next)) {
+                    continue;
+                }
                 BlockEntity be = this.level.getBlockEntity(next);
                 if (be instanceof TransformationPodBlockEntity pod) {
                     this.cachedLinkedPodPos = next.immutable();
@@ -407,24 +448,26 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 }
             }
         }
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        for (int dx = -8; dx <= 8; dx++) {
-            for (int dy = -5; dy <= 5; dy++) {
-                for (int dz = -8; dz <= 8; dz++) {
-                    cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-                    if (this.level.getBlockEntity(cursor) instanceof TransformationPodBlockEntity pod) {
-                        this.cachedLinkedPodPos = cursor.immutable();
-                        return pod;
-                    }
-                }
-            }
-        }
         return null;
     }
 
     private BlockEntity findLinkedMachine() {
         if (this.level == null) {
             return null;
+        }
+        if (this.level instanceof ServerLevel sl) {
+            Optional<LockedStructureController> owned =
+                    LockedStructureController.findOwningController(sl, this.worldPosition);
+            if (owned.isPresent()) {
+                BlockEntity ownerBe = (BlockEntity) owned.get();
+                if (ownerBe instanceof DnaReconfiguratorBlockEntity
+                        || ownerBe instanceof TransformationPodBlockEntity
+                        || ownerBe instanceof DnaAnalyzerBlockEntity) {
+                    this.cachedLinkedMachinePos = ownerBe.getBlockPos().immutable();
+                    return ownerBe;
+                }
+                return null;
+            }
         }
         long now = this.level.getGameTime();
         if (this.cachedLinkedMachinePos != null && this.level.isLoaded(this.cachedLinkedMachinePos)) {
@@ -443,12 +486,15 @@ public class LabMonitorBlockEntity extends BlockEntity {
         queue.add(this.worldPosition);
         visited.add(this.worldPosition);
         int steps = 0;
-        while (!queue.isEmpty() && steps < 48) {
+        while (!queue.isEmpty() && steps < 192) {
             BlockPos cur = queue.poll();
             steps++;
             for (Direction dir : Direction.values()) {
                 BlockPos next = cur.relative(dir);
                 if (!visited.add(next)) {
+                    continue;
+                }
+                if (this.level instanceof ServerLevel sl && AssemblyLockManager.isProtected(sl, next)) {
                     continue;
                 }
                 BlockEntity be = this.level.getBlockEntity(next);
@@ -462,7 +508,11 @@ public class LabMonitorBlockEntity extends BlockEntity {
                         || st.getBlock() instanceof LabCameraBlock
                         || st.getBlock() instanceof BioLinkRouterBlock
                         || st.getBlock() instanceof ContainmentGlassBlock
-                        || st.getBlock() instanceof ContainmentGlassCubeBlock) {
+                        || st.getBlock() instanceof ContainmentGlassCubeBlock
+                        || st.getBlock() instanceof AirlockDoorBlock
+                        || st.getBlock() instanceof RestraintArmBlock
+                        || st.getBlock() instanceof StasisHelmetRigBlock
+                        || st.getBlock() instanceof LabMonitorBlock) {
                     queue.add(next);
                 }
             }

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
@@ -57,7 +58,9 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class TransformationPodBlockEntity extends BlockEntity implements Container, MenuProvider {
+import dev.biosplice.assembly.AssemblyLockManager;
+
+public final class TransformationPodBlockEntity extends BlockEntity implements Container, MenuProvider, LockedStructureController {
     private static final Set<BlockPos> ACTIVE_FLUID_PODS = ConcurrentHashMap.newKeySet();
 
     private final NonNullList<ItemStack> slots = NonNullList.withSize(1, ItemStack.EMPTY);
@@ -218,6 +221,11 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         }
         if (this.splicedVial == null) {
             failStart("NEED SPLICED VIAL", PodStatus.NEED_SPLICED_VIAL, 0.6f);
+            return false;
+        }
+        if (!DnaEligibility.isBiologicalId(this.splicedVial.source().mobId())
+                || !DnaEligibility.isBiologicalId(this.splicedVial.target().mobId())) {
+            failStart("NON-BIOLOGICAL DNA", PodStatus.DNA_MISMATCH, 0.45f);
             return false;
         }
         ValidationResult validation = validateChamberDetailed();
@@ -393,7 +401,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         return level.getEntitiesOfClass(
                 LivingEntity.class,
                 chamber.interiorBounds(),
-                e -> e.isAlive() && !e.isSpectator()
+                e -> e.isAlive() && !e.isSpectator() && DnaEligibility.isBiologicalSubject(e)
         ).size();
     }
 
@@ -406,7 +414,7 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         List<LivingEntity> inside = level.getEntitiesOfClass(
                 LivingEntity.class,
                 chamber.interiorBounds(),
-                e -> !(e instanceof Player) && e.isAlive() && !MorphManager.isMobSubjectActive(e.getUUID())
+                e -> !(e instanceof Player) && e.isAlive() && DnaEligibility.isBiologicalSubject(e) && !MorphManager.isMobSubjectActive(e.getUUID())
         );
         return inside.isEmpty() ? null : inside.get(0);
     }
@@ -556,6 +564,9 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
         BlockPos helmetPos = null;
         boolean foundController = false;
 
+        LockedStructureManifest locked = this.lockedManifest().orElse(null);
+        ServerLevel serverLevel = this.level instanceof ServerLevel sl ? sl : null;
+
         for (int x = minX - 1; x <= maxX + 1; x++) {
             for (int y = minY - 1; y <= maxY + 1; y++) {
                 for (int z = minZ - 1; z <= maxZ + 1; z++) {
@@ -563,22 +574,32 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                     BlockPos p = new BlockPos(x, y, z);
                     BlockState st = this.level.getBlockState(p);
                     Block b = st.getBlock();
+                    boolean foreignExclusive = serverLevel != null
+                            && !AssemblyLockManager.isSharedShellBlock(b)
+                            && AssemblyLockManager.isOwnedExclusivelyByOther(serverLevel, p, this.worldPosition);
+                    boolean allowedMember = !foreignExclusive && (locked == null || locked.contains(p));
                     if (inside) {
                         if (b instanceof RestraintArmBlock) {
-                            arms.add(p);
-                            structure.add(p);
+                            if (allowedMember) {
+                                arms.add(p);
+                                structure.add(p);
+                            }
                         } else if (b instanceof StasisHelmetRigBlock) {
-                            helmetPos = p;
-                            structure.add(p);
+                            if (allowedMember) {
+                                helmetPos = p;
+                                structure.add(p);
+                            }
                         } else if (!st.isAir()) {
                             return new ValidationResult(null, "Need Air Chamber", PodStatus.NEED_AIR_CHAMBER);
                         }
                     } else {
                         if (!isValidChamberBlock(b)) return new ValidationResult(null, "Wall Gap Detected", PodStatus.WALL_GAP_DETECTED);
                         structure.add(p);
-                        if (b instanceof AirlockDoorBlock) doors.add(p);
-                        if (b instanceof RestraintArmBlock) arms.add(p);
-                        if (b instanceof StasisHelmetRigBlock) helmetPos = p;
+                        if (allowedMember) {
+                            if (b instanceof AirlockDoorBlock) doors.add(p);
+                            if (b instanceof RestraintArmBlock) arms.add(p);
+                            if (b instanceof StasisHelmetRigBlock) helmetPos = p;
+                        }
                         if (p.equals(this.worldPosition)) foundController = true;
                     }
                 }
@@ -1019,5 +1040,48 @@ public class TransformationPodBlockEntity extends BlockEntity implements Contain
                 in.getStringOr(p + "owner", "")
         );
         return comp.isValid() ? comp : null;
+    }
+
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.TRANSFORMATION_POD;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return this.worldPosition;
+    }
+
+    @Override
+    public net.minecraft.world.level.Level structureLevel() {
+        return this.level;
+    }
+
+    @Override
+    public UnlockCheck checkCanUnlock(ServerLevel level) {
+        if (this.isRunning()) {
+            return new UnlockCheck.Blocked("Cannot unlock pod while transformation is active");
+        }
+        return new UnlockCheck.Allowed();
+    }
+
+    @Override
+    public LockValidation validateForLock(ServerLevel level) {
+        ValidationResult validation = validateChamberDetailed();
+        if (validation.layout() == null) {
+            return new LockValidation.Invalid(validation.errorText());
+        }
+        Set<BlockPos> exclusive = new HashSet<>();
+        Set<BlockPos> shell = new HashSet<>();
+        exclusive.add(this.worldPosition.immutable());
+        for (BlockPos member : validation.layout().structureBlocks()) {
+            Block b = level.getBlockState(member).getBlock();
+            if (AssemblyLockManager.isSharedShellBlock(b)) {
+                shell.add(member.immutable());
+            } else {
+                exclusive.add(member.immutable());
+            }
+        }
+        return new LockValidation.Ready(exclusive, shell);
     }
 }

@@ -27,8 +27,37 @@ public final class DroneFlightPlanner {
             double doorCenterX,
             double doorCenterZ,
             double doorFloorY,
-            double doorClearTopY
+            double doorClearTopY,
+            double interiorMinX,
+            double interiorMaxX,
+            double interiorMinZ,
+            double interiorMaxZ
     ) {
+        public ChamberGeometry(
+                double centerX,
+                double centerZ,
+                double podFloorY,
+                double podRoofY,
+                double doorCenterX,
+                double doorCenterZ,
+                double doorFloorY,
+                double doorClearTopY
+        ) {
+            this(
+                    centerX,
+                    centerZ,
+                    podFloorY,
+                    podRoofY,
+                    doorCenterX,
+                    doorCenterZ,
+                    doorFloorY,
+                    doorClearTopY,
+                    centerX - 1.5,
+                    centerX + 1.5,
+                    centerZ - 1.5,
+                    centerZ + 1.5
+            );
+        }
     }
 
     public record StepCommand(
@@ -57,6 +86,49 @@ public final class DroneFlightPlanner {
         return Math.max(podFloorY + 0.08, droneY - carryOffset);
     }
 
+    public static Vec3 computeFurthestDropPoint(ChamberGeometry chamber, double subjectWidth) {
+        double dropY = chamber.podFloorY() + 0.05;
+        double awayX = chamber.centerX() - chamber.doorCenterX();
+        double awayZ = chamber.centerZ() - chamber.doorCenterZ();
+        double len = Math.hypot(awayX, awayZ);
+        if (len < 1e-3) {
+            return new Vec3(chamber.centerX(), dropY, chamber.centerZ());
+        }
+        double ux = awayX / len;
+        double uz = awayZ / len;
+        double safeWidth = Double.isFinite(subjectWidth) && subjectWidth > 0.0 ? subjectWidth : 0.6;
+        double margin = Math.max(0.65, safeWidth * 0.5 + 0.30);
+        double safeMinX = chamber.interiorMinX() + margin;
+        double safeMaxX = chamber.interiorMaxX() - margin;
+        if (safeMinX > safeMaxX) {
+            safeMinX = chamber.centerX();
+            safeMaxX = chamber.centerX();
+        }
+        double safeMinZ = chamber.interiorMinZ() + margin;
+        double safeMaxZ = chamber.interiorMaxZ() - margin;
+        if (safeMinZ > safeMaxZ) {
+            safeMinZ = chamber.centerZ();
+            safeMaxZ = chamber.centerZ();
+        }
+        double cx = Math.clamp(chamber.centerX(), safeMinX, safeMaxX);
+        double cz = Math.clamp(chamber.centerZ(), safeMinZ, safeMaxZ);
+        double tMax = Double.POSITIVE_INFINITY;
+        if (ux > 1e-6) {
+            tMax = Math.min(tMax, (safeMaxX - cx) / ux);
+        } else if (ux < -1e-6) {
+            tMax = Math.min(tMax, (safeMinX - cx) / ux);
+        }
+        if (uz > 1e-6) {
+            tMax = Math.min(tMax, (safeMaxZ - cz) / uz);
+        } else if (uz < -1e-6) {
+            tMax = Math.min(tMax, (safeMinZ - cz) / uz);
+        }
+        double t = Double.isFinite(tMax) ? Math.max(0.0, tMax) : 0.0;
+        double dropX = Math.clamp(cx + ux * t, safeMinX, safeMaxX);
+        double dropZ = Math.clamp(cz + uz * t, safeMinZ, safeMaxZ);
+        return new Vec3(dropX, dropY, dropZ);
+    }
+
     public static Vec3 computeDoorApproach(ChamberGeometry chamber, double outwardDistance) {
         double dx = chamber.doorCenterX() - chamber.centerX();
         double dz = chamber.doorCenterZ() - chamber.centerZ();
@@ -79,8 +151,19 @@ public final class DroneFlightPlanner {
             double targetHeight,
             ChamberGeometry chamber
     ) {
+        return planInitialLeg(dronePos, targetY, targetHeight, 0.6, chamber);
+    }
+
+    public static DroneMissionState.TransportLeg planInitialLeg(
+            Vec3 dronePos,
+            double targetY,
+            double targetHeight,
+            double targetWidth,
+            ChamberGeometry chamber
+    ) {
         double carryOffset = computeCarryOffset(targetHeight);
         Vec3 doorApproach = computeDoorApproach(chamber, DOOR_APPROACH_OUTWARD);
+        Vec3 dropPoint = computeFurthestDropPoint(chamber, targetWidth);
         double maxDroneYInside = Math.min(
                 chamber.podRoofY() - (DRONE_HITBOX_HEIGHT + HITBOX_CLEARANCE_MARGIN),
                 chamber.doorClearTopY() - (DRONE_HITBOX_HEIGHT + HITBOX_CLEARANCE_MARGIN)
@@ -92,14 +175,14 @@ public final class DroneFlightPlanner {
         double horizDistSq = Math.pow(doorApproach.x - dronePos.x, 2) + Math.pow(doorApproach.z - dronePos.z, 2);
         if (horizDistSq <= 4.0) {
             return new DroneMissionState.TransportLeg.DescendingToDoor(
-                    doorApproach.x, entryDroneY, doorApproach.z, chamber.centerX(), chamber.centerZ()
+                    doorApproach.x, entryDroneY, doorApproach.z, dropPoint.x, dropPoint.z
             );
         }
         double startY = Math.max(dronePos.y, targetY + carryOffset);
         double roofClearY = chamber.podRoofY() + 2.2 + carryOffset;
         double cruiseY = Math.max(roofClearY, Math.max(doorApproach.y + carryOffset + 1.8, startY + 1.5));
         return new DroneMissionState.TransportLeg.ClimbingToCruise(
-                cruiseY, doorApproach.x, doorApproach.z, entryDroneY, chamber.centerX(), chamber.centerZ()
+                cruiseY, doorApproach.x, doorApproach.z, entryDroneY, dropPoint.x, dropPoint.z
         );
     }
 
