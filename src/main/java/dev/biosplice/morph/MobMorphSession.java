@@ -40,14 +40,14 @@ final class MobMorphSession {
             boolean wasNoGravity,
             SubjectName subjectName
     ) {
-        this.dimension = dimension;
-        this.entityId = entityId;
-        this.podPos = podPos;
-        this.chamber = chamber;
-        this.sourceDna = sourceDna;
-        this.targetDna = targetDna;
+        this.dimension = Objects.requireNonNull(dimension, "dimension");
+        this.entityId = Objects.requireNonNull(entityId, "entityId");
+        this.podPos = Objects.requireNonNull(podPos, "podPos");
+        this.chamber = Objects.requireNonNull(chamber, "chamber");
+        this.sourceDna = Objects.requireNonNull(sourceDna, "sourceDna");
+        this.targetDna = Objects.requireNonNull(targetDna, "targetDna");
         this.purity = Objects.requireNonNull(purity, "purity");
-        this.subjectName = subjectName != null ? subjectName : SubjectName.DEFAULT;
+        this.subjectName = Objects.requireNonNull(subjectName, "subjectName");
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.wasNoAi = wasNoAi;
         this.wasNoGravity = wasNoGravity;

@@ -155,8 +155,8 @@ public final class MorphManager {
                     ServerPlayer activePlayer = server.getPlayerList().getPlayer(playerId);
                     if (activePlayer != null) {
                         rollbackPlayerSession(activePlayer, session);
-                    } else if (session.podPos != null) {
-                        rollbackOrphanedPod(server, session.podPos, session.chamber, session.totalTicks);
+                    } else if (session.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, var chamber)) {
+                        rollbackOrphanedPod(server, podPos, chamber, session.totalTicks);
                     }
                 }
             }
@@ -211,13 +211,10 @@ public final class MorphManager {
                     }
                     SESSIONS.remove(player.getUUID(), existing);
                     if (existing.phase.isTransforming()) {
-                        if (player.level() instanceof ServerLevel sl) {
-                            if (existing.chamber != null) {
-                                openChamberDoors(sl, existing.chamber, true);
-                            }
-                            if (existing.podPos != null) {
-                                updatePod(sl, existing.podPos, MorphPhase.IDLE, 0, existing.totalTicks, false);
-                            }
+                        if (player.level() instanceof ServerLevel sl
+                                && existing.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, var chamber)) {
+                            openChamberDoors(sl, chamber, true);
+                            updatePod(sl, podPos, MorphPhase.IDLE, 0, existing.totalTicks, false);
                         }
                         player.setNoGravity(false);
                         MorphShapeApplier.resetPehkui(player);
@@ -248,16 +245,14 @@ public final class MorphManager {
             }
             for (var entry : List.copyOf(SESSIONS.entrySet())) {
                 MorphSession active = entry.getValue();
-                if (!active.phase.isTransforming() || active.chamber == null || active.podPos == null) {
+                if (!active.phase.isTransforming() || !active.podBinding.containsStructureOrPod(pos)) {
                     continue;
                 }
-                if (active.chamber.structureBlocks().contains(pos) || active.podPos.equals(pos)) {
-                    ServerPlayer victim = serverLevel.getServer().getPlayerList().getPlayer(entry.getKey());
-                    if (victim != null && !victim.getUUID().equals(player.getUUID())) {
-                        triggerContainmentBreach(serverLevel, victim, active);
-                    }
-                    break;
+                ServerPlayer victim = serverLevel.getServer().getPlayerList().getPlayer(entry.getKey());
+                if (victim != null && !victim.getUUID().equals(player.getUUID())) {
+                    triggerContainmentBreach(serverLevel, victim, active);
                 }
+                break;
             }
             for (var entry : new HashMap<>(MOB_SESSIONS).entrySet()) {
                 MobMorphSession active = entry.getValue();
@@ -278,13 +273,12 @@ public final class MorphManager {
             return false;
         }
         for (MorphSession session : SESSIONS.values()) {
-            if (session.phase.isTransforming()
-                    && session.chamber != null && session.chamber.doorBlocks().contains(doorPos)) {
+            if (session.phase.isTransforming() && session.podBinding.locksDoor(doorPos)) {
                 return true;
             }
         }
         for (MobMorphSession session : MOB_SESSIONS.values()) {
-            if (session.chamber != null && session.chamber.doorBlocks().contains(doorPos)) {
+            if (session.chamber.doorBlocks().contains(doorPos)) {
                 return true;
             }
         }
@@ -325,7 +319,7 @@ public final class MorphManager {
             return true;
         }
         for (MorphSession session : SESSIONS.values()) {
-            if (session.phase.isTransforming() && podPos.equals(session.podPos)) {
+            if (session.phase.isTransforming() && session.podBinding.isBoundToPod(podPos)) {
                 return true;
             }
         }
@@ -338,13 +332,13 @@ public final class MorphManager {
         }
         for (var entry : List.copyOf(SESSIONS.entrySet())) {
             MorphSession session = entry.getValue();
-            if (session.phase.isTransforming() && podPos.equals(session.podPos)) {
+            if (session.phase.isTransforming() && session.podBinding.isBoundToPod(podPos)) {
                 SESSIONS.remove(entry.getKey(), session);
                 ServerPlayer player = level.getServer().getPlayerList().getPlayer(entry.getKey());
                 if (player != null) {
                     rollbackPlayerSession(player, session);
-                } else if (session.chamber != null) {
-                    openChamberDoors(level, session.chamber, true);
+                } else if (session.podBinding instanceof MorphSession.PodBinding.Bound(_, var chamber)) {
+                    openChamberDoors(level, chamber, true);
                 }
             }
         }
@@ -356,13 +350,11 @@ public final class MorphManager {
 
     private static void rollbackPlayerSession(ServerPlayer player, MorphSession session) {
         player.setNoGravity(false);
-        if (session.phase.isTransforming() && player.level() instanceof ServerLevel sl) {
-            if (session.chamber != null) {
-                openChamberDoors(sl, session.chamber, true);
-            }
-            if (session.podPos != null) {
-                updatePod(sl, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
-            }
+        if (session.phase.isTransforming()
+                && player.level() instanceof ServerLevel sl
+                && session.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, var chamber)) {
+            openChamberDoors(sl, chamber, true);
+            updatePod(sl, podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
         }
         MorphShapeApplier.resetPehkui(player);
         updateShapeInternal(player, null);
@@ -390,12 +382,8 @@ public final class MorphManager {
             restoreMobControls(subject, session);
             MorphShapeApplier.resetPehkui(subject);
         }
-        if (session.chamber != null) {
-            openChamberDoors(level, session.chamber, true);
-        }
-        if (session.podPos != null) {
-            updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
-        }
+        openChamberDoors(level, session.chamber, true);
+        updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
         MorphNetworkSync.syncMobIdle(level, session);
     }
 
@@ -407,9 +395,7 @@ public final class MorphManager {
     ) {
         for (ServerLevel sl : server.getAllLevels()) {
             if (sl.getBlockEntity(podPos) instanceof TransformationPodBlockEntity) {
-                if (chamber != null) {
-                    openChamberDoors(sl, chamber, true);
-                }
+                openChamberDoors(sl, chamber, true);
                 updatePod(sl, podPos, MorphPhase.IDLE, 0, totalTicks, false);
                 return;
             }
@@ -496,8 +482,8 @@ public final class MorphManager {
         session.abortTicksRemaining = PodTransformationFxPlan.ABORT_DURATION_TICKS;
         session.phase = MorphPhase.FAILED;
         ServerLevel level = (ServerLevel) player.level();
-        if (session.chamber != null) {
-            MorphVisualEffects.emitEmergencyAbortFx(level, session.chamber.center(), session.abortTicksRemaining);
+        if (session.podBinding instanceof MorphSession.PodBinding.Bound(_, var chamber)) {
+            MorphVisualEffects.emitEmergencyAbortFx(level, chamber.center(), session.abortTicksRemaining);
         }
         MorphNetworkSync.sync(player, session);
         return true;
@@ -710,10 +696,12 @@ public final class MorphManager {
         MorphShapeApplier.resetPehkui(victim);
         updateShapeInternal(victim, null);
         MorphInteractionManager.onPlayerUnmorphed(victim);
-        updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
+        if (session.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, _)) {
+            updatePod(level, podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
+        }
         MorphNetworkSync.syncIdle(victim);
 
-        Vec3 c = session.chamber.center();
+        Vec3 c = session.podBinding.centerOr(victim.position());
         level.explode(null, c.x, c.y + 1.0, c.z, 3.0f, Level.ExplosionInteraction.NONE);
         BioSpliceParticles.send(level, ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 1.0, c.z, 2, 0.4, 0.4, 0.4, 0.05);
 
@@ -959,15 +947,17 @@ public final class MorphManager {
         if (session.phase == MorphPhase.MORPHED) {
             return tickMorphedState(level, player, session);
         }
+        if (!(session.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, var chamber))) {
+            return false;
+        }
         if (session.abortTicksRemaining > 0) {
-            Vec3 center = session.chamber != null ? session.chamber.center() : player.position();
-            MorphVisualEffects.emitEmergencyAbortFx(level, center, session.abortTicksRemaining);
+            MorphVisualEffects.emitEmergencyAbortFx(level, chamber.center(), session.abortTicksRemaining);
             session.abortTicksRemaining--;
             if (session.abortTicksRemaining <= 0) {
                 player.setNoGravity(false);
                 MorphShapeApplier.resetPehkui(player);
-                openChamberDoors(level, session.chamber, true);
-                updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
+                openChamberDoors(level, chamber, true);
+                updatePod(level, podPos, MorphPhase.IDLE, 0, session.totalTicks, false);
                 Vec3 look = player.getLookAngle();
                 Vec3 back = new Vec3(-look.x, 0.22, -look.z);
                 if (back.horizontalDistanceSqr() > 1e-4) {
@@ -979,7 +969,7 @@ public final class MorphManager {
             }
             return true;
         }
-        if (session.podPos != null && !(level.getBlockEntity(session.podPos) instanceof TransformationPodBlockEntity)) {
+        if (!(level.getBlockEntity(podPos) instanceof TransformationPodBlockEntity)) {
             session.abortTicksRemaining = PodTransformationFxPlan.ABORT_DURATION_TICKS;
             session.phase = MorphPhase.FAILED;
             MorphNetworkSync.sync(player, session);
@@ -994,7 +984,7 @@ public final class MorphManager {
         session.phase = session.progress.toMorphPhase();
         TransformStage stage = session.progress.stage();
         int t = session.elapsedTicks;
-        Vec3 c = session.chamber.center();
+        Vec3 c = chamber.center();
         boolean preRelease = session.phase != MorphPhase.STABILIZING;
         PodTransformationFxPlan.ZeroGSuspensionSample zeroG = PodTransformationFxPlan.evaluateZeroGSuspension(
                 session.phase,
@@ -1009,7 +999,7 @@ public final class MorphManager {
         double lift = zeroG.totalOffsetBlocks();
         MorphVisualEffects.emitPodAtmosphereFx(
                 level,
-                session.chamber,
+                chamber,
                 session.targetDna,
                 session.phase,
                 session.progress.limbsProgress(),
@@ -1028,7 +1018,7 @@ public final class MorphManager {
             player.teleportTo(c.x, c.y + lift, c.z);
             player.setDeltaMovement(Vec3.ZERO);
             if (t % 4 == 0) {
-                ejectIntruders(level, session.chamber, player.getUUID());
+                ejectIntruders(level, chamber, player.getUUID());
             }
         } else {
             player.setNoGravity(false);
@@ -1048,18 +1038,18 @@ public final class MorphManager {
             if (t % 5 == 0) {
                 BioSpliceParticles.send(level, ParticleTypes.BUBBLE_POP, c.x, c.y + 0.5, c.z, 6, 0.45, 0.6, 0.45, 0.02);
             }
-            MorphVisualEffects.emitChamberPressureEffects(level, session.chamber, c, lift, t, MorphVisualEffects.PressurePhase.PRESSURIZING, false);
+            MorphVisualEffects.emitChamberPressureEffects(level, chamber, c, lift, t, MorphVisualEffects.PressurePhase.PRESSURIZING, false);
             if (t >= 26 && t % 4 == 0) {
-                MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, false);
+                MorphVisualEffects.emitConduitFluidParticles(level, chamber, c, lift, t, false);
             }
         } else if (stage == TransformStage.SCALE) {
             if (session.milestones.triggerOnce(SequenceMilestones.Milestone.SCALE_APPLIED)) {
                 applyTargetPehkuiScale(level, player, session, session.progress.estimatedScaleDurationTicks(cfg));
                 scaleJustApplied = true;
             }
-            MorphVisualEffects.emitChamberPressureEffects(level, session.chamber, c, lift, t, MorphVisualEffects.PressurePhase.HOLDING, false);
+            MorphVisualEffects.emitChamberPressureEffects(level, chamber, c, lift, t, MorphVisualEffects.PressurePhase.HOLDING, false);
             if (t % 2 == 0) {
-                MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, true);
+                MorphVisualEffects.emitConduitFluidParticles(level, chamber, c, lift, t, true);
                 MorphVisualEffects.emitChamberMist(level, session.targetDna, c, lift);
             }
             if (t % 4 == 0) {
@@ -1079,9 +1069,9 @@ public final class MorphManager {
             if (stage == TransformStage.HEAD && session.milestones.triggerOnce(SequenceMilestones.Milestone.VOICE_PLAYED)) {
                 voiceTriggerReady = true;
             }
-            MorphVisualEffects.emitChamberPressureEffects(level, session.chamber, c, lift, t, MorphVisualEffects.PressurePhase.HOLDING, false);
+            MorphVisualEffects.emitChamberPressureEffects(level, chamber, c, lift, t, MorphVisualEffects.PressurePhase.HOLDING, false);
             if (t % 2 == 0) {
-                MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, true);
+                MorphVisualEffects.emitConduitFluidParticles(level, chamber, c, lift, t, true);
                 MorphVisualEffects.emitChamberMist(level, session.targetDna, c, lift);
             }
             if (t % 3 == 0) {
@@ -1108,14 +1098,14 @@ public final class MorphManager {
                 BioSpliceParticles.send(level, ParticleTypes.END_ROD, c.x, c.y + lift + 1.0, c.z, 24, 0.45, 0.55, 0.45, 0.08);
             }
             if (session.phase == MorphPhase.NEURAL_LOCK && t % 4 == 0) {
-                MorphVisualEffects.emitConduitFluidParticles(level, session.chamber, c, lift, t, false);
+                MorphVisualEffects.emitConduitFluidParticles(level, chamber, c, lift, t, false);
             } else if (session.phase == MorphPhase.STABILIZING) {
                 if (session.milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED)) {
                     player.setNoGravity(false);
                     stabilizeJustEntered = true;
-                    MorphVisualEffects.emitChamberPressureEffects(level, session.chamber, c, lift, t, MorphVisualEffects.PressurePhase.PURGING, true);
+                    MorphVisualEffects.emitChamberPressureEffects(level, chamber, c, lift, t, MorphVisualEffects.PressurePhase.PURGING, true);
                 } else {
-                    MorphVisualEffects.emitChamberPressureEffects(level, session.chamber, c, lift, t, MorphVisualEffects.PressurePhase.PURGING, false);
+                    MorphVisualEffects.emitChamberPressureEffects(level, chamber, c, lift, t, MorphVisualEffects.PressurePhase.PURGING, false);
                 }
             }
             if (session.progress.isCompleted()) {
@@ -1128,12 +1118,12 @@ public final class MorphManager {
                 stage, prevStage, session.phase, t,
                 scaleJustApplied, voiceTriggerReady, shapeJustSwapped, stabilizeJustEntered, completedNow
         )) {
-            MorphVisualEffects.playWorldAcousticCue(level, session.podPos, cue, playerSpeciesVoice, SoundSource.PLAYERS);
+            MorphVisualEffects.playWorldAcousticCue(level, podPos, cue, playerSpeciesVoice, SoundSource.PLAYERS);
         }
 
         if (completedNow) {
-            openChamberDoors(level, session.chamber, true);
-            updatePod(level, session.podPos, MorphPhase.IDLE, 0, 1000, true);
+            openChamberDoors(level, chamber, true);
+            updatePod(level, podPos, MorphPhase.IDLE, 0, 1000, true);
             if (session.targetDna.isHuman()) {
                 ChimeraAttachments.clear(player);
                 String targetUuid = session.targetDna.variant();
@@ -1168,7 +1158,7 @@ public final class MorphManager {
                     ? customName
                     : player.getName().getString();
             float scaleRatio = computePlayerTargetScaleRatio(level, player, session);
-            updatePodProgress(level, session.podPos, session.phase, session.progress, subjectLabel, scaleRatio);
+            updatePodProgress(level, podPos, session.phase, session.progress, subjectLabel, scaleRatio);
             MorphNetworkSync.sync(player, session);
         }
         return true;
@@ -1266,12 +1256,14 @@ public final class MorphManager {
         MorphShapeApplier.resetPehkui(player);
         updateShapeInternal(player, null);
         MorphInteractionManager.onPlayerUnmorphed(player);
-        openChamberDoors(level, session.chamber, true);
-        updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
+        if (session.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, var chamber)) {
+            openChamberDoors(level, chamber, true);
+            updatePod(level, podPos, MorphPhase.IDLE, 0, session.totalTicks, true);
+            level.playSound(null, podPos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 1.0f, 0.8f);
+        }
         MorphNetworkSync.sync(player, session);
 
         BioSpliceParticles.send(level, ParticleTypes.EXPLOSION, player.getX(), player.getY() + 1.0, player.getZ(), 4, 0.3, 0.4, 0.3, 0.05);
-        level.playSound(null, session.podPos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 1.0f, 0.8f);
 
         Optional<Holder.Reference<DamageType>> holder = level.registryAccess()
                 .lookupOrThrow(Registries.DAMAGE_TYPE)

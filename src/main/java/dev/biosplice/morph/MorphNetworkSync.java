@@ -16,12 +16,12 @@ final class MorphNetworkSync {
     private MorphNetworkSync() {}
 
     static void sync(ServerPlayer player, MorphSession session) {
-        Vec3 c = session.chamber != null ? session.chamber.center() : player.position();
+        Vec3 c = session.podBinding.centerOr(player.position());
         broadcastPlayerMorph(player, c, buildPayload(player, session, c));
     }
 
     static void syncToWatcher(ServerPlayer watcher, ServerPlayer subject, MorphSession session) {
-        Vec3 c = session.chamber != null ? session.chamber.center() : subject.position();
+        Vec3 c = session.podBinding.centerOr(subject.position());
         ServerPlayNetworking.send(watcher, buildPayload(subject, session, c));
     }
 
@@ -32,9 +32,7 @@ final class MorphNetworkSync {
                 : ("copper_golem".equals(session.targetDna.mobId().getPath())
                         ? MobDnaProfile.formatCopperVariant(session.copperOxidation.weatherState(), session.copperOxidation.isWaxed())
                         : session.targetDna.variant());
-        double helmetY = (session.chamber != null && session.chamber.helmetRigPos() != null)
-                ? session.chamber.helmetRigPos().getY() + 0.2
-                : c.y + 2.8;
+        double helmetY = session.podBinding.helmetRigYOr(c.y + 2.8);
         return new MorphSyncPayload(
                 player.getId(),
                 session.phase,
@@ -65,7 +63,7 @@ final class MorphNetworkSync {
                         session.progress.overallProgress()
                 ),
                 session.subjectName,
-                session.chamber != null ? session.chamber.restraintArms() : java.util.List.of()
+                session.podBinding.restraintArms()
         );
     }
 
