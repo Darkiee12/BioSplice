@@ -243,8 +243,10 @@ public final class ClientMobModelMorpher {
             MorphProportionMath.PartBounds repLeg = pickLargestPart(legParts);
             dev.biosplice.morph.ArmPoseArchetype armPose = dev.biosplice.morph.ArmPoseArchetype.classify(armParts);
             LIMB_LAYOUT_CACHE.put(cacheKey, dev.biosplice.morph.RestraintAnchorMapper.measureFromParts(armParts, legParts, armPose));
+            boolean hasExplicitMiddleLeg = legParts.keySet().stream().anyMatch(dev.biosplice.morph.ExtraLimbGrowthPlan::isExplicitMiddleLeg);
+            int effectiveLegCount = hasExplicitMiddleLeg ? Math.max(legParts.size(), 6) : legParts.size();
             MorphProportionMath.TargetProportions baseProps = MorphProportionMath.computeProportions(
-                    whole[0], repHead, torso[0], repArm, repLeg, tail[0], headAppendages[0], wings[0], legParts.size(),
+                    whole[0], repHead, torso[0], repArm, repLeg, tail[0], headAppendages[0], wings[0], effectiveLegCount,
                     coreWhole[0], coreTorso[0]
             ).withArmPoseArchetype(armPose);
             float rendererScale = resolved.measureRendererScale(living);
@@ -426,41 +428,60 @@ public final class ClientMobModelMorpher {
                         ? orbitP.value()
                         : (swapPlan.torso() instanceof BodySwapPlan.RegionState.Replaced ? 1.0f : 0.0f))
                 : 0.0f;
-        float smoothTorsoBlend = (torsoSmoothEligible && props.hasSwappableTorso())
-                ? MorphProportionMath.preSwapTorsoBlend(torsoProgress, horizontalTorso)
-                : 0.0f;
+        dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase torsoInfusionPhase =
+                dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
+                        torsoProgress,
+                        props.hasSwappableTorso(),
+                        props.hasCoreTorso(),
+                        torsoSmoothEligible
+                );
+        float smoothTorsoBlend = torsoSmoothEligible ? torsoInfusionPhase.mobTorsoAlpha() : 0.0f;
         float torsoAlpha = orbitingOnly
                 ? (orbitRodProgress > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f)
                 : Math.max(MorphProportionMath.swapVisualAlpha(torsoSwap), smoothTorsoBlend);
         float torsoScale = (!orbitingOnly && torsoSmoothEligible && props.hasSwappableTorso() && torsoSwap < 0.99f)
-                ? MorphProportionMath.preSwapTorsoScale(torsoProgress, horizontalTorso)
+                ? torsoInfusionPhase.mobTorsoShellScale()
                 : 1.0f;
         float headAlpha = MorphProportionMath.swapVisualAlpha(headSwap);
         float wingAlpha = wingGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
         float tailAlpha = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
         float headAppAlpha = headAppendageGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
+        int totalLegCount = props.legPartCount();
+        dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage extraLimbStage = swapPlan.extraLimbGrowthStage(props.hasExtraLimbs());
         Identifier bfsWingTex = (wingGrowth > RenderOpacity.HIDDEN_THRESHOLD && wingGrowth < 0.995f)
                 ? resolveBfsWingTexture(mobTex, mobIdStr + "|" + isBaby + "|" + variant, resolvedModel, wingGrowth)
                 : null;
+        Identifier bfsExtraLimbTex = (extraLimbStage instanceof dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.GrowingBfs(dev.biosplice.type.UnitInterval extraP))
+                ? resolveBfsExtraLimbTexture(mobTex, mobIdStr + "|" + isBaby + "|" + variant, resolvedModel, totalLegCount, extraP.value())
+                : null;
         boolean skipWingsInBasePass = bfsWingTex != null;
+        boolean skipSupernumeraryInBasePass = bfsExtraLimbTex != null;
+        float extraLimbAlpha = switch (extraLimbStage) {
+            case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.Hidden _ -> 0.0f;
+            case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.GrowingBfs _ -> skipSupernumeraryInBasePass ? 0.0f : 1.0f;
+            case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.Complete _ -> props.hasExtraLimbs() ? 1.0f : 0.0f;
+        };
         RenderOpacity.DrawBucket limbsBucket = RenderOpacity.DrawBucket.classify(limbsAlpha);
         RenderOpacity.DrawBucket torsoBucket = RenderOpacity.DrawBucket.classify(torsoAlpha);
         RenderOpacity.DrawBucket headBucket = RenderOpacity.DrawBucket.classify(headAlpha);
         RenderOpacity.DrawBucket wingBucket = RenderOpacity.DrawBucket.classify(skipWingsInBasePass ? 0.0f : wingAlpha);
         RenderOpacity.DrawBucket tailBucket = RenderOpacity.DrawBucket.classify(tailAlpha);
         RenderOpacity.DrawBucket headAppBucket = RenderOpacity.DrawBucket.classify(headAppAlpha);
+        RenderOpacity.DrawBucket extraLimbBucket = RenderOpacity.DrawBucket.classify(extraLimbAlpha);
         boolean hasCutout = limbsBucket == RenderOpacity.DrawBucket.CUTOUT
                 || torsoBucket == RenderOpacity.DrawBucket.CUTOUT
                 || headBucket == RenderOpacity.DrawBucket.CUTOUT
                 || wingBucket == RenderOpacity.DrawBucket.CUTOUT
                 || tailBucket == RenderOpacity.DrawBucket.CUTOUT
-                || headAppBucket == RenderOpacity.DrawBucket.CUTOUT;
+                || headAppBucket == RenderOpacity.DrawBucket.CUTOUT
+                || extraLimbBucket == RenderOpacity.DrawBucket.CUTOUT;
         boolean hasTranslucent = limbsBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || torsoBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || headBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || wingBucket == RenderOpacity.DrawBucket.TRANSLUCENT
                 || tailBucket == RenderOpacity.DrawBucket.TRANSLUCENT
-                || headAppBucket == RenderOpacity.DrawBucket.TRANSLUCENT;
+                || headAppBucket == RenderOpacity.DrawBucket.TRANSLUCENT
+                || extraLimbBucket == RenderOpacity.DrawBucket.TRANSLUCENT;
 
         float safeVisualFit = Float.isFinite(visualFitScale) ? Math.max(0.25f, Math.min(2.5f, visualFitScale)) : 1.0f;
         float effectiveNormScale = normScale * safeVisualFit;
@@ -474,15 +495,19 @@ public final class ClientMobModelMorpher {
 
         if (hasCutout) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsAlpha, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
+                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
         }
         if (hasTranslucent) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsAlpha, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
+                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
         }
         if (bfsWingTex != null) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(bfsWingTex), (basePose, vc) ->
                     emitBfsWingPass(basePose, vc, resolvedModel, packedLight, torsoScale));
+        }
+        if (bfsExtraLimbTex != null) {
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(bfsExtraLimbTex), (basePose, vc) ->
+                    emitBfsExtraLimbPass(basePose, vc, resolvedModel, packedLight, torsoScale, totalLegCount));
         }
 
         poseStack.popPose();
@@ -564,12 +589,91 @@ public final class ClientMobModelMorpher {
         }
     }
 
+    private static Identifier resolveBfsExtraLimbTexture(
+            Identifier mobTex,
+            String cacheKey,
+            ResolvedMobModel resolvedModel,
+            int totalLegCount,
+            float extraLimbGrowth
+    ) {
+        ModelPart root = resolvedModel.resetAndPose();
+        if (root == null) {
+            return null;
+        }
+        java.util.List<BfsFeatureTextureCache.WingPolygonInput> inputs = new java.util.ArrayList<>();
+        root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
+            if (cachedRegion(partPath) != MorphProportionMath.PartRegion.LEGS) {
+                return;
+            }
+            if (!(dev.biosplice.morph.ExtraLimbGrowthPlan.classifyLegPart(partPath, totalLegCount) instanceof dev.biosplice.morph.ExtraLimbGrowthPlan.LimbSlotRole.SupernumeraryLimb superLimb)) {
+                return;
+            }
+            MorphProportionMath.ClipDirection dir = dev.biosplice.morph.ExtraLimbGrowthPlan.pickOutwardLegDirection(
+                    partPath,
+                    cube.minX, cube.minY, cube.minZ,
+                    cube.maxX, cube.maxY, cube.maxZ
+            );
+            dev.biosplice.morph.ExtraLimbGrowthPlan.PairWindow window = superLimb.window();
+            for (ModelPart.Polygon poly : cube.polygons) {
+                inputs.add(new BfsFeatureTextureCache.WingPolygonInput(poly, dir, window.start(), window.end()));
+            }
+        });
+        if (inputs.isEmpty()) {
+            return null;
+        }
+        return BfsFeatureTextureCache.getMaskedTexture(mobTex, cacheKey + "|extra_limbs", inputs, extraLimbGrowth);
+    }
+
+    private static void emitBfsExtraLimbPass(
+            PoseStack.Pose basePose,
+            VertexConsumer vc,
+            ResolvedMobModel resolvedModel,
+            int packedLight,
+            float torsoScale,
+            int totalLegCount
+    ) {
+        try {
+            ModelPart root = resolvedModel.resetAndPose();
+            if (root == null) {
+                return;
+            }
+            PoseStack visitStack = new PoseStack();
+            visitStack.last().pose().set(basePose.pose());
+            visitStack.last().normal().set(basePose.normal());
+            Vector4f torsoPivotWorld = null;
+            if (torsoScale < 0.999f) {
+                float[] pivotModel = computeTorsoPivotModelSpace(root);
+                if (pivotModel != null) {
+                    torsoPivotWorld = new Vector4f(pivotModel[0], pivotModel[1], pivotModel[2], 1.0f).mul(basePose.pose());
+                }
+            }
+            final Vector4f legPivotWorld = torsoPivotWorld;
+            root.visit(visitStack, (partPose, partPath, idx, cube) -> {
+                if (cachedRegion(partPath) != MorphProportionMath.PartRegion.LEGS) {
+                    return;
+                }
+                if (!(dev.biosplice.morph.ExtraLimbGrowthPlan.classifyLegPart(partPath, totalLegCount) instanceof dev.biosplice.morph.ExtraLimbGrowthPlan.LimbSlotRole.SupernumeraryLimb)) {
+                    return;
+                }
+                PoseStack.Pose effectivePose = (torsoScale < 0.999f && legPivotWorld != null)
+                        ? scalePoseAroundWorldPivot(partPose, legPivotWorld, torsoScale)
+                        : partPose;
+                cube.compile(effectivePose, vc, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void emitSwappedMobPass(
             PoseStack.Pose basePose,
             VertexConsumer vc,
             ResolvedMobModel resolvedModel,
             int packedLight,
+            float limbsSwap,
             float limbsAlpha,
+            int totalLegCount,
+            dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage extraLimbStage,
+            boolean skipSupernumeraryInBasePass,
             float torsoAlpha,
             float torsoScale,
             boolean orbitingOnly,
@@ -752,6 +856,59 @@ public final class ClientMobModelMorpher {
                             int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
                             int color = (a << 24) | 0xFFFFFF;
                             compileClippedCube(partPose, vc, cube, headAppendageGrowth, bakedDir, packedLight, color);
+                            return;
+                        }
+                    }
+                }
+                if (region == MorphProportionMath.PartRegion.LEGS) {
+                    dev.biosplice.morph.ExtraLimbGrowthPlan.LimbSlotRole slotRole =
+                            dev.biosplice.morph.ExtraLimbGrowthPlan.classifyLegPart(partPath, totalLegCount);
+                    switch (slotRole) {
+                        case dev.biosplice.morph.ExtraLimbGrowthPlan.LimbSlotRole.SupernumeraryLimb superLimb -> {
+                            switch (extraLimbStage) {
+                                case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.Hidden _ -> {
+                                    return;
+                                }
+                                case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.GrowingBfs(dev.biosplice.type.UnitInterval progress) -> {
+                                    if (skipSupernumeraryInBasePass || pass != RenderOpacity.DrawBucket.CUTOUT) {
+                                        return;
+                                    }
+                                    float localP = superLimb.window().localProgress(progress.value());
+                                    if (localP <= RenderOpacity.HIDDEN_THRESHOLD) {
+                                        return;
+                                    }
+                                    MorphProportionMath.ClipDirection dir = dev.biosplice.morph.ExtraLimbGrowthPlan.pickOutwardLegDirection(
+                                            partPath, cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
+                                    );
+                                    compileClippedCube(effectivePose, vc, cube, localP, dir, packedLight, 0xFFFFFFFF);
+                                    return;
+                                }
+                                case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.Complete _ -> {
+                                    if (pass != RenderOpacity.DrawBucket.CUTOUT) {
+                                        return;
+                                    }
+                                    cube.compile(effectivePose, vc, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+                                    return;
+                                }
+                            }
+                        }
+                        case dev.biosplice.morph.ExtraLimbGrowthPlan.LimbSlotRole.PrimaryLimb _ -> {
+                            if (RenderOpacity.DrawBucket.classify(limbsAlpha) != pass) {
+                                return;
+                            }
+                            int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(12, Math.min(254, Math.round(limbsAlpha * 255.0f)));
+                            int color = (a << 24) | 0xFFFFFF;
+                            dev.biosplice.morph.ExtraLimbGrowthPlan.PrimaryLimbReveal reveal =
+                                    dev.biosplice.morph.ExtraLimbGrowthPlan.evaluatePrimaryLimbReveal(
+                                            partPath, totalLegCount, limbsSwap,
+                                            cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
+                                    );
+                            switch (reveal) {
+                                case dev.biosplice.morph.ExtraLimbGrowthPlan.PrimaryLimbReveal.NormalSwap _ ->
+                                        cube.compile(effectivePose, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
+                                case dev.biosplice.morph.ExtraLimbGrowthPlan.PrimaryLimbReveal.OutwardClip(dev.biosplice.type.UnitInterval clipP, MorphProportionMath.ClipDirection dir) ->
+                                        compileClippedCube(effectivePose, vc, cube, clipP.value(), dir, packedLight, color);
+                            }
                             return;
                         }
                     }

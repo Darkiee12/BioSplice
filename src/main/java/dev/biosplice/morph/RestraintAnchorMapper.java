@@ -139,7 +139,14 @@ public interface RestraintAnchorMapper {
     ) {
         ArmPoseArchetype resolvedPose = armPose != null ? armPose : ArmPoseArchetype.classify(armParts);
         MorphProportionMath.PartBounds[] upperPair = pickLeftRightPair(armParts);
-        MorphProportionMath.PartBounds[] lowerPair = pickLeftRightPair(legParts);
+        MorphProportionMath.PartBounds[] lowerPair;
+        if (upperPair[0] == null && upperPair[1] == null && legParts != null && legParts.size() >= 4) {
+            MorphProportionMath.PartBounds[][] split = splitFrontAndHindPairs(legParts);
+            upperPair = split[0];
+            lowerPair = split[1];
+        } else {
+            lowerPair = pickLeftRightPair(legParts);
+        }
         AnchorPose rightUpper = toRawAnchor(upperPair[0], true, resolvedPose);
         AnchorPose leftUpper = toRawAnchor(upperPair[1], true, resolvedPose);
         AnchorPose rightLower = toRawAnchor(lowerPair[0], false, resolvedPose);
@@ -205,9 +212,79 @@ public interface RestraintAnchorMapper {
         return new MorphProportionMath.PartBounds[]{right, left};
     }
 
+    private static MorphProportionMath.PartBounds[][] splitFrontAndHindPairs(Map<String, MorphProportionMath.PartBounds> legParts) {
+        Map<String, MorphProportionMath.PartBounds> front = new java.util.HashMap<>();
+        Map<String, MorphProportionMath.PartBounds> hind = new java.util.HashMap<>();
+        for (Map.Entry<String, MorphProportionMath.PartBounds> entry : legParts.entrySet()) {
+            MorphProportionMath.PartBounds b = entry.getValue();
+            if (b == null || !b.isValid()) {
+                continue;
+            }
+            String key = entry.getKey() == null ? "" : entry.getKey().toLowerCase(Locale.ROOT);
+            if (ExtraLimbGrowthPlan.isExplicitMiddleLeg(key)) {
+                continue;
+            }
+            if (key.contains("front") || key.contains("fore")) {
+                front.put(entry.getKey(), b);
+            } else if (key.contains("hind") || key.contains("back") || key.contains("rear")) {
+                hind.put(entry.getKey(), b);
+            }
+        }
+        MorphProportionMath.PartBounds[] frontPair = pickLeftRightPair(front);
+        MorphProportionMath.PartBounds[] hindPair = pickLeftRightPair(hind);
+        if (frontPair[0] == null || frontPair[1] == null || hindPair[0] == null || hindPair[1] == null) {
+            MorphProportionMath.PartBounds rFront = frontPair[0];
+            MorphProportionMath.PartBounds lFront = frontPair[1];
+            MorphProportionMath.PartBounds rHind = hindPair[0];
+            MorphProportionMath.PartBounds lHind = hindPair[1];
+            for (Map.Entry<String, MorphProportionMath.PartBounds> entry : legParts.entrySet()) {
+                MorphProportionMath.PartBounds b = entry.getValue();
+                if (b == null || !b.isValid()) {
+                    continue;
+                }
+                String key = entry.getKey() == null ? "" : entry.getKey().toLowerCase(Locale.ROOT);
+                if (ExtraLimbGrowthPlan.isExplicitMiddleLeg(key)) {
+                    continue;
+                }
+                boolean isRight = key.contains("right") || (!key.contains("left") && b.centerX() < 0.0f);
+                if (isRight) {
+                    if (rFront == null || b.centerZ() < rFront.centerZ()) {
+                        rFront = b;
+                    }
+                    if (rHind == null || b.centerZ() > rHind.centerZ()) {
+                        rHind = b;
+                    }
+                } else {
+                    if (lFront == null || b.centerZ() < lFront.centerZ()) {
+                        lFront = b;
+                    }
+                    if (lHind == null || b.centerZ() > lHind.centerZ()) {
+                        lHind = b;
+                    }
+                }
+            }
+            frontPair = new MorphProportionMath.PartBounds[]{rFront, lFront};
+            hindPair = new MorphProportionMath.PartBounds[]{rHind, lHind};
+        }
+        return new MorphProportionMath.PartBounds[][]{frontPair, hindPair};
+    }
+
     private static AnchorPose toRawAnchor(MorphProportionMath.PartBounds b, boolean upperSlot, ArmPoseArchetype armPose) {
         if (b == null || !b.isValid()) {
             return null;
+        }
+        if (b.sizeX() > Math.max(b.sizeY(), b.sizeZ()) * 1.35f) {
+            float cross = Math.max(b.sizeY(), b.sizeZ());
+            float lateralHalf = Math.max(0.022f, cross * 0.54f + 0.008f);
+            float inset = Math.min(b.sizeX() * 0.28f, Math.max(cross * 0.65f, 0.05f));
+            float cx = b.centerX() < 0.0f ? (b.minX() + inset) : (b.maxX() - inset);
+            return new AnchorPose(
+                    cx,
+                    b.centerY(),
+                    b.centerZ(),
+                    lateralHalf,
+                    RestraintRigKinematics.CuffOrientation.HORIZONTAL_X
+            );
         }
         float minXZ = Math.min(b.sizeX(), b.sizeZ());
         float maxXZ = Math.max(b.sizeX(), b.sizeZ());

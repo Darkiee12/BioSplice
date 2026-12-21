@@ -356,15 +356,43 @@ public final class ClientMorphState {
         }
     }
 
+    public static dev.biosplice.morph.VisionRemapSequence.VisionPhase currentVisionRemap(Minecraft mc) {
+        boolean firstPerson = mc != null && mc.options != null && mc.options.getCameraType().isFirstPerson();
+        BioSpliceConfig cfg = BioSpliceConfig.get();
+        return dev.biosplice.morph.VisionRemapSequence.evaluate(
+                LOCAL_STATE.phase,
+                LOCAL_STATE.stage,
+                LOCAL_STATE.headProgress,
+                mobPath(),
+                LOCAL_STATE.mobId,
+                firstPerson,
+                cfg.enableVisionTransitions,
+                cfg.preset == BioSpliceConfig.Preset.COMFORT
+        );
+    }
+
+    public static boolean shouldApplyTargetMobVision(Minecraft mc) {
+        return currentVisionRemap(mc).shaderSource() == dev.biosplice.morph.VisionRemapSequence.VisionShaderSource.TARGET_MOB;
+    }
+
     private static void syncMobEyesight(Minecraft mc) {
         if (mc == null || mc.gameRenderer == null || mc.options == null) {
             return;
         }
-        boolean firstPerson = mc.options.getCameraType().isFirstPerson();
+        boolean useTargetVision = shouldApplyTargetMobVision(mc);
         LivingEntity shape = mc.player != null ? dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) : null;
-        String key = (LOCAL_STATE.phase == MorphPhase.MORPHED && firstPerson && mc.player != null && shape != null)
-                ? LOCAL_STATE.mobId + ":fp:" + mc.player.getId() + ":" + System.identityHashCode(shape)
-                : "none";
+        String key;
+        if (useTargetVision && mc.player != null) {
+            if (shape != null) {
+                key = LOCAL_STATE.mobId + ":fp:shape:" + mc.player.getId() + ":" + System.identityHashCode(shape);
+            } else if (LOCAL_STATE.mobId != null && !LOCAL_STATE.mobId.isBlank()) {
+                key = LOCAL_STATE.mobId + ":fp:remap:" + mc.player.getId();
+            } else {
+                key = "none";
+            }
+        } else {
+            key = "none";
+        }
         if (!key.equals(lastVisionKey)) {
             lastVisionKey = key;
             mc.gameRenderer.checkEntityPostEffect(mc.getCameraEntity());

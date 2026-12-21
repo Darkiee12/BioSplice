@@ -165,7 +165,22 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
         if (tailChange) {
             return tailCue(s.sourceHasTail(), s.targetHasTail(), subject);
         }
+        boolean srcExtraLimbs = s.sourceProps().hasExtraLimbs();
+        boolean dstExtraLimbs = s.targetProps().hasExtraLimbs();
+        if (srcExtraLimbs || dstExtraLimbs) {
+            return extraLimbsCue(srcExtraLimbs, dstExtraLimbs, subject);
+        }
         return line("BODY_FEATURES:GENERIC", "Forming body features on " + subject);
+    }
+
+    private static StageCommentary extraLimbsCue(boolean src, boolean dst, String subject) {
+        if (!src && dst) {
+            return line("BODY_FEATURES:GROW_EXTRA_LIMBS", "Growing extra limbs on " + subject);
+        }
+        if (src && !dst) {
+            return line("BODY_FEATURES:RETRACT_EXTRA_LIMBS", "Retracting extra limbs of " + subject);
+        }
+        return line("BODY_FEATURES:RESHAPE_EXTRA_LIMBS", "Reshaping extra limbs of " + subject);
     }
 
     private static StageCommentary wingCue(boolean src, boolean dst, String subject) {

@@ -153,6 +153,7 @@ public final class BioSpliceHudOverlay implements HudElement {
                     cfg.preset == BioSpliceConfig.Preset.COMFORT
             );
             renderCraniumVisionOverlay(graphics, visionCue, w, h, ticks);
+            renderVisionRemapOverlay(graphics, ClientMorphState.currentVisionRemap(mc), w, h, ticks);
         } else if (phase == MorphPhase.NEURAL_LOCK) {
             float p = Math.min(1.0f, Math.max(0.0f, (overall - 0.90f) / 0.045f));
             int flashAlpha = (int) ((1.0f - p) * 0x50);
@@ -199,6 +200,129 @@ public final class BioSpliceHudOverlay implements HudElement {
                 ? String.format(Locale.ROOT, "%s  %d%%", stageLabel, pct)
                 : String.format(Locale.ROOT, "%d%%", pct);
         graphics.centeredText(font, label, w / 2, barY - 11, 0xFFE0F2FE);
+    }
+
+    private static void renderVisionRemapOverlay(
+            GuiGraphicsExtractor graphics,
+            dev.biosplice.morph.VisionRemapSequence.VisionPhase visionPhase,
+            int w,
+            int h,
+            int ticks
+    ) {
+        switch (visionPhase) {
+            case dev.biosplice.morph.VisionRemapSequence.VisionPhase.Inactive _,
+                 dev.biosplice.morph.VisionRemapSequence.VisionPhase.TargetVisionActive _ -> {
+            }
+            case dev.biosplice.morph.VisionRemapSequence.VisionPhase.ClosingEyes(
+                    float eyelidClosure,
+                    float darkness,
+                    float blurIntensity,
+                    int blinkIndex
+            ) -> {
+                renderBlurAndDarknessVeil(graphics, w, h, 0x050810, darkness, blurIntensity, ticks);
+                renderFeatheredEyelids(graphics, w, h, 0x03050A, eyelidClosure, blurIntensity);
+            }
+            case dev.biosplice.morph.VisionRemapSequence.VisionPhase.NoVision(_, float neuralPulse) -> {
+                graphics.fill(0, 0, w, h, 0xFF020408);
+                int pulseAlpha = Math.max(0, Math.min(20, Math.round(neuralPulse * 18.0f)));
+                if (pulseAlpha > 0) {
+                    int rim = Math.max(6, h / 14);
+                    int pulseCol = (pulseAlpha << 24) | 0x0E7490;
+                    graphics.fill(0, 0, w, rim, pulseCol);
+                    graphics.fill(0, h - rim, w, h, pulseCol);
+                }
+            }
+            case dev.biosplice.morph.VisionRemapSequence.VisionPhase.ReopeningTargetVision(
+                    float eyelidClosure,
+                    float darkness,
+                    float blurIntensity,
+                    int blinkIndex,
+                    dev.biosplice.morph.VisionRemapSequence.TargetTint targetTint
+            ) -> {
+                renderBlurAndDarknessVeil(graphics, w, h, targetTint.rgb(), darkness, blurIntensity, ticks);
+                renderFeatheredEyelids(graphics, w, h, targetTint.rgb(), eyelidClosure, blurIntensity);
+            }
+        }
+    }
+
+    private static void renderBlurAndDarknessVeil(
+            GuiGraphicsExtractor graphics,
+            int w,
+            int h,
+            int tintRgb,
+            float darkness,
+            float blurIntensity,
+            int ticks
+    ) {
+        int darkAlpha = Math.max(0, Math.min(238, Math.round(darkness * 224.0f)));
+        if (darkAlpha > 2) {
+            graphics.fill(0, 0, w, h, (darkAlpha << 24) | (tintRgb & 0x00FFFFFF));
+        }
+        if (blurIntensity <= 0.02f) {
+            return;
+        }
+        int hazeAlpha = Math.max(0, Math.min(96, Math.round(blurIntensity * 72.0f)));
+        int hazeCol = (hazeAlpha << 24) | (tintRgb & 0x00FFFFFF);
+        int ringSteps = 5;
+        int maxBandX = Math.max(12, Math.round(w * 0.24f * blurIntensity));
+        int maxBandY = Math.max(10, Math.round(h * 0.22f * blurIntensity));
+        for (int i = 0; i < ringSteps; i++) {
+            float frac = 1.0f - (i / (float) ringSteps);
+            int a = Math.max(4, Math.round(hazeAlpha * frac * 0.55f));
+            int col = (a << 24) | (tintRgb & 0x00FFFFFF);
+            int bx = Math.max(2, Math.round(maxBandX * frac));
+            int by = Math.max(2, Math.round(maxBandY * frac));
+            graphics.fill(0, 0, w, by, col);
+            graphics.fill(0, h - by, w, h, col);
+            graphics.fill(0, by, bx, h - by, col);
+            graphics.fill(w - bx, by, w, h - by, col);
+        }
+        int shimmerAlpha = Math.max(0, Math.min(34, Math.round(blurIntensity * 28.0f)));
+        if (shimmerAlpha > 2) {
+            int drift = (ticks * 2) % 10;
+            int shimmerCol = (shimmerAlpha << 24) | (tintRgb & 0x00FFFFFF);
+            for (int y = drift; y < h; y += 10) {
+                graphics.fill(0, y, w, y + 3, shimmerCol);
+            }
+            graphics.fill(0, 0, w, h, hazeCol & 0x33FFFFFF | (Math.min(36, hazeAlpha / 2) << 24) | (tintRgb & 0x00FFFFFF));
+        }
+    }
+
+    private static void renderFeatheredEyelids(
+            GuiGraphicsExtractor graphics,
+            int w,
+            int h,
+            int lidRgb,
+            float eyelidClosure,
+            float blurIntensity
+    ) {
+        if (eyelidClosure <= 0.01f) {
+            return;
+        }
+        int halfH = (h + 1) / 2;
+        int solidLid = Math.min(halfH, Math.round(halfH * eyelidClosure * 0.94f));
+        int solidAlpha = Math.min(255, Math.max(180, Math.round(205.0f + 50.0f * eyelidClosure)));
+        int solidCol = (solidAlpha << 24) | (lidRgb & 0x00FFFFFF);
+        if (solidLid > 0) {
+            graphics.fill(0, 0, w, solidLid, solidCol);
+            graphics.fill(0, h - solidLid, w, h, solidCol);
+        }
+        int featherDepth = Math.max(6, Math.round((14.0f + 26.0f * blurIntensity) * Math.min(1.0f, eyelidClosure * 1.4f)));
+        int steps = 8;
+        int stepH = Math.max(1, featherDepth / steps);
+        for (int i = 0; i < steps; i++) {
+            float t = 1.0f - ((i + 1) / (float) (steps + 1));
+            int a = Math.max(6, Math.round(solidAlpha * t * t));
+            int col = (a << 24) | (lidRgb & 0x00FFFFFF);
+            int topY = solidLid + i * stepH;
+            int botY = h - solidLid - (i + 1) * stepH;
+            if (topY < halfH) {
+                graphics.fill(0, topY, w, Math.min(halfH, topY + stepH), col);
+            }
+            if (botY + stepH > halfH) {
+                graphics.fill(0, Math.max(halfH, botY), w, botY + stepH, col);
+            }
+        }
     }
 
     private static void renderCraniumVisionOverlay(

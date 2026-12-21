@@ -1,10 +1,11 @@
 package dev.biosplice.client.mixin;
 
+import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.client.ClientMorphState;
-import dev.biosplice.morph.MorphPhase;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -19,12 +20,24 @@ public abstract class GameRendererMixin {
         Minecraft mc = Minecraft.getInstance();
         if (entity instanceof Player player
                 && player == mc.player
-                && ClientMorphState.phase() == MorphPhase.MORPHED
-                && mc.options != null
-                && mc.options.getCameraType().isFirstPerson()) {
+                && ClientMorphState.shouldApplyTargetMobVision(mc)) {
             LivingEntity shape = PlayerShape.getCurrentShape(player);
             if (shape != null) {
                 return shape;
+            }
+            String mobId = ClientMorphState.mobId();
+            if (mobId != null && !mobId.isBlank()) {
+                Identifier parsed = Identifier.tryParse(mobId);
+                if (parsed != null) {
+                    LivingEntity preview = ClientMobTextureCache.getPreviewEntity(
+                            parsed,
+                            ClientMorphState.targetBaby(),
+                            ClientMorphState.targetVariant()
+                    );
+                    if (preview != null) {
+                        return preview;
+                    }
+                }
             }
         }
         return entity;

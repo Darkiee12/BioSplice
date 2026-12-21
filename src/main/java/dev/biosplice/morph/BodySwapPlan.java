@@ -63,6 +63,11 @@ public record BodySwapPlan(
     public UnitInterval wingGrowth() { return features.wings(); }
     public UnitInterval tailGrowth() { return features.tail(); }
     public UnitInterval headAppendageGrowth() { return features.headAppendages(); }
+    public UnitInterval extraLimbsGrowth() { return features.extraLimbs(); }
+
+    public ExtraLimbGrowthPlan.GrowthStage extraLimbGrowthStage(boolean hasExtraLimbs) {
+        return ExtraLimbGrowthPlan.GrowthStage.evaluate(features.extraLimbs(), hasExtraLimbs);
+    }
 
     public static final float ABSORB_START_THRESHOLD = 0.48f;
 
@@ -212,7 +217,8 @@ public record BodySwapPlan(
                 || head.targetSwapFactor() > RenderOpacity.HIDDEN_THRESHOLD
                 || features.wings().value() > RenderOpacity.HIDDEN_THRESHOLD
                 || features.tail().value() > RenderOpacity.HIDDEN_THRESHOLD
-                || features.headAppendages().value() > RenderOpacity.HIDDEN_THRESHOLD;
+                || features.headAppendages().value() > RenderOpacity.HIDDEN_THRESHOLD
+                || features.extraLimbs().value() > RenderOpacity.HIDDEN_THRESHOLD;
     }
 
     public static BodySwapPlan evaluate(
@@ -290,6 +296,7 @@ public record BodySwapPlan(
         UnitInterval wingG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));
         UnitInterval tailG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));
         UnitInterval headAppG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(headFeatP));
+        UnitInterval extraLimbsG = UnitInterval.ofClamped(MorphProportionMath.featureStageGrowthVisibleFrac(bodyFeatP));
 
         return new BodySwapPlan(
                 anatomy,
@@ -299,7 +306,7 @@ public record BodySwapPlan(
                 headState,
                 UnitInterval.ofClamped(effLimbP),
                 UnitInterval.ofClamped(headScaleP),
-                new FeatureGrowth(wingG, tailG, headAppG),
+                new FeatureGrowth(wingG, tailG, headAppG, extraLimbsG),
                 fusedBody ? BodyFusionMode.FUSED_BODY : BodyFusionMode.SEPARATE_HEAD
         );
     }

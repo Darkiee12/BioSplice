@@ -230,12 +230,59 @@ public final class MorphProportionMath {
             boolean horizontalTorso,
             boolean hasCoreTorso,
             float visualHitboxRatio,
-            ArmPoseArchetype armPoseArchetype
+            ArmPoseArchetype armPoseArchetype,
+            int legPartCount
     ) {
         public TargetProportions {
             if (armPoseArchetype == null) {
                 throw new IllegalArgumentException("armPoseArchetype must not be null");
             }
+            if (legPartCount < 0) {
+                throw new IllegalArgumentException("legPartCount must be >= 0");
+            }
+        }
+
+        public TargetProportions(
+                boolean valid,
+                float headX, float headY, float headZ,
+                float torsoX, float torsoY, float torsoZ,
+                float armX, float armY, float armZ,
+                float legX, float legY, float legZ,
+                float modelBottomY,
+                float modelHeight,
+                float headCenterX,
+                float headCenterY,
+                float headCenterZ,
+                boolean hasHeadParts,
+                boolean hasTorsoParts,
+                boolean hasArmOrWingParts,
+                boolean hasLegParts,
+                boolean hasTailParts,
+                boolean hasHeadAppendages,
+                boolean hasWingParts,
+                boolean quadrupedModel,
+                float torsoCenterX,
+                float torsoCenterY,
+                float torsoCenterZ,
+                boolean horizontalTorso,
+                boolean hasCoreTorso,
+                float visualHitboxRatio,
+                ArmPoseArchetype armPoseArchetype
+        ) {
+            this(
+                    valid,
+                    headX, headY, headZ,
+                    torsoX, torsoY, torsoZ,
+                    armX, armY, armZ,
+                    legX, legY, legZ,
+                    modelBottomY,
+                    modelHeight,
+                    headCenterX, headCenterY, headCenterZ,
+                    hasHeadParts, hasTorsoParts, hasArmOrWingParts, hasLegParts,
+                    hasTailParts, hasHeadAppendages, hasWingParts, quadrupedModel,
+                    torsoCenterX, torsoCenterY, torsoCenterZ, horizontalTorso,
+                    hasCoreTorso, visualHitboxRatio, armPoseArchetype, 0
+            );
         }
 
         public TargetProportions(
@@ -441,7 +488,7 @@ public final class MorphProportionMath {
                 1.50f, 2.0f,
                 0.0f, 0.0f, 0.0f,
                 false, false, false, false, false, false, false, false,
-                0.0f, 0.375f, 0.0f, false, false, 1.0f, ArmPoseArchetype.HANGING_VERTICAL
+                0.0f, 0.375f, 0.0f, false, false, 1.0f, ArmPoseArchetype.HANGING_VERTICAL, 0
         );
 
         public TargetProportions withVisualHitboxRatio(float ratio) {
@@ -457,7 +504,7 @@ public final class MorphProportionMath {
                     hasHeadParts, hasTorsoParts, hasArmOrWingParts, hasLegParts,
                     hasTailParts, hasHeadAppendages, hasWingParts, quadrupedModel,
                     torsoCenterX, torsoCenterY, torsoCenterZ, horizontalTorso,
-                    hasCoreTorso, safe, armPoseArchetype
+                    hasCoreTorso, safe, armPoseArchetype, legPartCount
             );
         }
 
@@ -476,7 +523,7 @@ public final class MorphProportionMath {
                     hasHeadParts, hasTorsoParts, hasArmOrWingParts, hasLegParts,
                     hasTailParts, hasHeadAppendages, hasWingParts, quadrupedModel,
                     torsoCenterX, torsoCenterY, torsoCenterZ, horizontalTorso,
-                    hasCoreTorso, visualHitboxRatio, pose
+                    hasCoreTorso, visualHitboxRatio, pose, legPartCount
             );
         }
 
@@ -484,8 +531,12 @@ public final class MorphProportionMath {
             return hasTorsoParts && !hasCoreTorso;
         }
 
+        public boolean hasExtraLimbs() {
+            return valid && legPartCount > ExtraLimbGrowthPlan.BASE_QUADRUPED_LEG_COUNT;
+        }
+
         public boolean hasBodyFeatures() {
-            return valid && (hasWingParts || hasTailParts);
+            return valid && (hasWingParts || hasTailParts || hasExtraLimbs());
         }
 
         public boolean hasSwappableLimbs() {
@@ -756,15 +807,14 @@ public final class MorphProportionMath {
         float ty = 1.0f;
         float tz = 1.0f;
         if (hasEffectiveTorso && !orbitingOnlyTorso) {
-            if (quadrupedModel || horizontalTorso) {
-                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 4.20f);
-                ty = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_H, 0.35f, 4.20f);
-                tz = clampScale((effectiveTorso.sizeY() * norm) / PLAYER_TORSO_D, 0.45f, 6.20f);
-            } else {
-                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 4.20f);
-                ty = clampScale((effectiveTorso.sizeY() * norm) / PLAYER_TORSO_H, 0.35f, 2.50f);
-                tz = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_D, 0.45f, 5.80f);
-            }
+            TorsoEnvelopePlan.EnvelopeScaleTarget envelope = TorsoEnvelopePlan.EnvelopeScaleTarget.matchMobTorso(
+                    effectiveTorso,
+                    norm,
+                    quadrupedModel || horizontalTorso
+            );
+            tx = envelope.xScale();
+            ty = envelope.yScale();
+            tz = envelope.zScale();
         }
 
         float hx = 1.0f;
@@ -833,7 +883,10 @@ public final class MorphProportionMath {
                 quadrupedModel,
                 tcx, tcy, tcz,
                 horizontalTorso,
-                hasCoreTorso
+                hasCoreTorso,
+                1.0f,
+                ArmPoseArchetype.HANGING_VERTICAL,
+                Math.max(0, legPartCount)
         );
     }
 
@@ -922,6 +975,18 @@ public final class MorphProportionMath {
         }
         float drive = hasSwappableTorso ? Math.max(headProgress, torsoProgress) : headProgress;
         return smoothRange(drive, 0.0f, 0.85f);
+    }
+
+    public static float headSocketAlignProgress(
+            float torsoProgress,
+            float headProgress,
+            boolean hasSwappableTorso
+    ) {
+        if (!hasSwappableTorso) {
+            return smoothRange(headProgress, 0.0f, 0.85f);
+        }
+        float postTorsoSwap = smoothRange(torsoProgress, 0.80f, 1.0f);
+        return smoothRange(Math.max(headProgress, postTorsoSwap), 0.0f, 0.85f);
     }
 
     public static boolean shouldHidePlayerRegion(float stageProgress, boolean regionSwappable) {
@@ -1194,7 +1259,7 @@ public final class MorphProportionMath {
                  "villager", "wandering_trader", "pillager", "vindicator", "evoker", "illusioner", "witch",
                  "piglin", "piglin_brute", "zombified_piglin",
                  "creeper", "enderman", "slime", "magma_cube", "sulfur_cube", "shulker", "iron_golem", "snow_golem",
-                 "copper_golem", "pig", "cow", "mooshroom", "sheep", "spider", "cave_spider", "warden",
+                 "copper_golem", "pig", "cow", "mooshroom", "sheep", "warden",
                  "breeze", "blaze", "creaking" -> false;
             default -> true;
         };

@@ -197,8 +197,15 @@ public abstract class PlayerModelMixin {
                     self.leftLeg.zScale = lz;
                 }
             }
-            if (torsoP > 0.01f && targetProps.hasTorsoParts() && targetProps.hasCoreTorso()) {
-                float torsoGeomP = MorphProportionMath.torsoGeometryProgress(torsoP, targetProps.horizontalTorso() || isQuadTarget);
+            dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase torsoPhase =
+                    dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
+                            torsoP,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            swapPlan.allowsPreHeadTorsoBlend()
+                    );
+            float torsoGeomP = torsoPhase.playerScaleProgress();
+            if (torsoGeomP > 0.005f) {
                 self.body.xScale = MorphProportionMath.lerpScale(targetProps.torsoX(), torsoGeomP);
                 self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoGeomP);
                 self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoGeomP);
@@ -525,7 +532,14 @@ public abstract class PlayerModelMixin {
         self.leftPants.xRot = self.leftLeg.xRot;
 
         if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
-            float torsoAlign = MorphProportionMath.torsoAlignProgress(ClientMorphState.torsoProgress(), true);
+            dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
+                    dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
+                            ClientMorphState.torsoProgress(),
+                            true,
+                            true,
+                            swapPlan.allowsPreHeadTorsoBlend()
+                    );
+            float torsoAlign = alignPhase.playerAlignProgress();
             if (torsoAlign > 0.005f) {
                 boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
                 boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
@@ -547,22 +561,18 @@ public abstract class PlayerModelMixin {
                 self.jacket.x = self.body.x;
                 self.jacket.y = self.body.y;
                 self.jacket.z = self.body.z;
-                if (!targetProps.hasSwappableHead()) {
-                    self.head.x += dx;
-                    self.head.y += dy;
-                    self.head.z += dz;
-                    self.hat.x = self.head.x;
-                    self.hat.y = self.head.y;
-                    self.hat.z = self.head.z;
-                }
+                self.head.x += dx;
+                self.head.y += dy;
+                self.head.z += dz;
+                self.hat.x = self.head.x;
+                self.hat.y = self.head.y;
+                self.hat.z = self.head.z;
             }
         }
 
         if (targetProps.hasSwappableHead()) {
             boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
-            float align = MorphProportionMath.headAlignProgress(
-                    hasSpineTilt,
-                    spineP,
+            float align = MorphProportionMath.headSocketAlignProgress(
                     ClientMorphState.torsoProgress(),
                     ClientMorphState.headProgress(),
                     targetProps.hasSwappableTorso()
