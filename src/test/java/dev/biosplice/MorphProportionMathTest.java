@@ -415,11 +415,22 @@ class MorphProportionMathTest {
                 java.util.Map.of("right_arm", rightArm, "left_arm", leftArm),
                 java.util.Map.of()
         );
-        var uprightLayout = rawLayout.scaledToUpright(vexProps.modelBottomY(), adultNorm);
-        assertTrue(uprightLayout.rightUpper().x() < rightArm.centerX() * adultNorm.normScale());
-        assertTrue(uprightLayout.leftUpper().x() > leftArm.centerX() * adultNorm.normScale());
-        assertTrue(uprightLayout.rightUpper().cuffHalf() < 0.18f);
-        assertTrue(uprightLayout.leftUpper().cuffHalf() < 0.18f);
+        var uprightLayout = org.junit.jupiter.api.Assertions.assertInstanceOf(
+                dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.Measured.class,
+                rawLayout.scaledToUpright(vexProps.modelBottomY(), adultNorm)
+        );
+        var uprightRu = org.junit.jupiter.api.Assertions.assertInstanceOf(
+                dev.biosplice.morph.RestraintAnchorMapper.AnchorSlot.Anchored.class,
+                uprightLayout.rightUpper()
+        ).pose();
+        var uprightLu = org.junit.jupiter.api.Assertions.assertInstanceOf(
+                dev.biosplice.morph.RestraintAnchorMapper.AnchorSlot.Anchored.class,
+                uprightLayout.leftUpper()
+        ).pose();
+        assertTrue(uprightRu.x() < rightArm.centerX() * adultNorm.normScale());
+        assertTrue(uprightLu.x() > leftArm.centerX() * adultNorm.normScale());
+        assertTrue(uprightRu.cuffHalf() < 0.18f);
+        assertTrue(uprightLu.cuffHalf() < 0.18f);
 
         var playerAnchors = new dev.biosplice.morph.RestraintAnchorMapper.AnchorSet(
                 new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(-0.35f, 0.52f, 0.0f, 0.15f, true),
@@ -454,8 +465,8 @@ class MorphProportionMathTest {
                 )
         );
         var doneResolved = dev.biosplice.morph.RestraintAnchorMapper.resolveFor("vex", playerAnchors, uprightLayout, vexSwapDone);
-        assertEquals(uprightLayout.rightUpper().x(), doneResolved.rightUpper().x(), 1e-5f);
-        assertEquals(uprightLayout.rightUpper().y(), doneResolved.rightUpper().y(), 1e-5f);
+        assertEquals(uprightRu.x(), doneResolved.rightUpper().x(), 1e-5f);
+        assertEquals(uprightRu.y(), doneResolved.rightUpper().y(), 1e-5f);
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> new MorphProportionMath.ModelNormalization(0.0f, 1.50f, 1.0f));

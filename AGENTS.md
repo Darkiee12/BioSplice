@@ -18,7 +18,7 @@ $env:GRADLE_USER_HOME='<path-to-gradle-home>'
 ## Non-Negotiable Rules
 
 - **Zero code comments**: Never write `//`, `/* */`, or Javadoc comments in Java files. Express intent through domain types, named constants, and cohesive methods.
-- **Strict type-driven Java 25**: Use `enum`, `record`, `sealed interface`, and exhaustive `switch` expressions; keep pure math/validation testable in JUnit 5 (`src/test/java/dev/biosplice/`).
+- **Strict type-driven Java 25 & boundary-only nulls**: Use `enum`, `record`, `sealed interface`, and exhaustive `switch` expressions; keep pure math/validation testable in JUnit 5 (`src/test/java/dev/biosplice/`). Restrict `null` checks strictly to external boundaries (Minecraft/Fabric/Walkers/Cobblemon APIs, NBT/Codecs, reflection). Convert nullable external values once at the boundary into domain-named `sealed interface` ADTs (preferred over generic `Optional<T>` so type names carry domain context), and enforce non-null invariants in internal constructors.
 - **Player-friendly UI copy**: Keep screen labels, tooltips, and chat messages free of technical/dev jargon; prefer 16×16 item icons + tooltips over cramped text.
 - **Keep docs/UI in sync on every machine or block change**: Update `en_us.json`, `docs/blocks.md`, `LabManualScreen.java`, `BlueprintHologramRenderer.java`, block entity display names, and feedback messages together.
 

@@ -253,15 +253,19 @@ class CubeAndLimblessMorphTest {
                         "back_legs", new MorphProportionMath.PartBounds(-0.21875f, 1.375f, 0.125f, 0.21875f, 1.50f, 0.125f)
                 )
         );
-        assertTrue(layout.valid());
-        assertTrue(layout.rightUpper().x() < 0.0f);
-        assertTrue(layout.leftUpper().x() > 0.0f);
-        assertTrue(layout.rightLower().x() < 0.0f);
-        assertTrue(layout.leftLower().x() > 0.0f);
-        assertTrue(layout.rightUpper().cuffHalf() < 0.16f);
-        assertTrue(layout.leftUpper().cuffHalf() < 0.16f);
-        assertTrue(layout.rightLower().cuffHalf() < 0.16f);
-        assertTrue(layout.leftLower().cuffHalf() < 0.16f);
+        var measured = assertInstanceOf(RestraintAnchorMapper.TargetLimbLayout.Measured.class, layout);
+        var ru = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.rightUpper()).pose();
+        var lu = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.leftUpper()).pose();
+        var rl = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.rightLower()).pose();
+        var ll = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.leftLower()).pose();
+        assertTrue(ru.x() < 0.0f);
+        assertTrue(lu.x() > 0.0f);
+        assertTrue(rl.x() < 0.0f);
+        assertTrue(ll.x() > 0.0f);
+        assertTrue(ru.cuffHalf() < 0.16f);
+        assertTrue(lu.cuffHalf() < 0.16f);
+        assertTrue(rl.cuffHalf() < 0.16f);
+        assertTrue(ll.cuffHalf() < 0.16f);
 
         RestraintRigKinematics.BoxDimensions adultVert = RestraintRigKinematics.computeLimblessTorsoCuffDimensions(
                 1.2f, 0.9f, 1.6f, 1.0f, RestraintRigKinematics.CuffAxis.VERTICAL_Y

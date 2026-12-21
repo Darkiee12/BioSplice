@@ -1367,9 +1367,16 @@ class StrictTypeRefactorTest {
         );
         var rawLayout = dev.biosplice.morph.RestraintAnchorMapper.measureFromParts(armParts, legParts);
         assertTrue(rawLayout.valid());
-        var uprightLayout = rawLayout.scaledToUpright(1.50f, 1.625f, 1.0f);
-        assertTrue(uprightLayout.rightUpper().y() > 1.25f);
-        assertFalse(uprightLayout.rightUpper().verticalCuff());
+        var uprightLayout = assertInstanceOf(
+                dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.Measured.class,
+                rawLayout.scaledToUpright(1.50f, 1.625f, 1.0f)
+        );
+        var uprightRu = assertInstanceOf(
+                dev.biosplice.morph.RestraintAnchorMapper.AnchorSlot.Anchored.class,
+                uprightLayout.rightUpper()
+        ).pose();
+        assertTrue(uprightRu.y() > 1.25f);
+        assertFalse(uprightRu.verticalCuff());
 
         var playerAnchors = new dev.biosplice.morph.RestraintAnchorMapper.AnchorSet(
                 new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(-0.35f, 0.52f, 0.0f, 0.16f, true),

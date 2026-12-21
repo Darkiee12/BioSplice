@@ -1,17 +1,17 @@
 package dev.biosplice.morph;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public interface RestraintAnchorMapper {
 
     record AnchorPose(float x, float y, float z, float cuffHalf, RestraintRigKinematics.CuffOrientation orientation) {
         public AnchorPose {
-            if (orientation == null) {
-                throw new IllegalArgumentException("orientation must not be null");
-            }
+            Objects.requireNonNull(orientation, "orientation must not be null");
         }
 
         public AnchorPose(float x, float y, float z, float cuffHalf, boolean verticalCuff) {
@@ -25,7 +25,8 @@ public interface RestraintAnchorMapper {
         }
 
         public AnchorPose lerpTo(AnchorPose target, float t) {
-            if (target == null || t <= 0.0f) {
+            Objects.requireNonNull(target, "target must not be null");
+            if (t <= 0.0f) {
                 return this;
             }
             if (t >= 1.0f) {
@@ -39,6 +40,16 @@ public interface RestraintAnchorMapper {
                     orientation.lerpTo(target.orientation, t)
             );
         }
+
+        public AnchorPose scaled(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
+            Objects.requireNonNull(norm, "norm must not be null");
+            float normScale = norm.normScale();
+            float ux = x * normScale;
+            float uy = norm.mapY(y, modelBottomY);
+            float uz = z * normScale;
+            float cuff = Math.max(0.022f, Math.min(0.26f, cuffHalf * normScale));
+            return new AnchorPose(ux, uy, uz, cuff, orientation);
+        }
     }
 
     record AnchorSet(
@@ -46,44 +57,163 @@ public interface RestraintAnchorMapper {
             AnchorPose leftUpper,
             AnchorPose rightLower,
             AnchorPose leftLower
-    ) {}
-
-    record TargetLimbLayout(
-            boolean valid,
-            AnchorPose rightUpper,
-            AnchorPose leftUpper,
-            AnchorPose rightLower,
-            AnchorPose leftLower
     ) {
-        public static final TargetLimbLayout EMPTY = new TargetLimbLayout(false, null, null, null, null);
+        public AnchorSet {
+            Objects.requireNonNull(rightUpper, "rightUpper must not be null");
+            Objects.requireNonNull(leftUpper, "leftUpper must not be null");
+            Objects.requireNonNull(rightLower, "rightLower must not be null");
+            Objects.requireNonNull(leftLower, "leftLower must not be null");
+        }
+    }
 
-        public TargetLimbLayout scaledToUpright(float modelBottomY, float modelHeight, float babyMul) {
+    sealed interface AnchorSlot permits AnchorSlot.Absent, AnchorSlot.Anchored {
+        Absent ABSENT = new Absent();
+
+        record Absent() implements AnchorSlot {}
+
+        record Anchored(AnchorPose pose) implements AnchorSlot {
+            public Anchored {
+                Objects.requireNonNull(pose, "pose must not be null");
+            }
+        }
+
+        default boolean isAnchored() {
+            return this instanceof Anchored;
+        }
+
+        default AnchorSlot scaled(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
+            return switch (this) {
+                case Absent _ -> ABSENT;
+                case Anchored(var pose) -> new Anchored(pose.scaled(modelBottomY, norm));
+            };
+        }
+
+        default AnchorPose trackFrom(AnchorPose playerPose, boolean trackEnabled, float trackT) {
+            return switch (this) {
+                case Absent _ -> playerPose;
+                case Anchored(var target) -> trackEnabled ? playerPose.lerpTo(target, trackT) : playerPose;
+            };
+        }
+    }
+
+    sealed interface TargetLimbLayout permits TargetLimbLayout.Unmeasured, TargetLimbLayout.Measured {
+        Unmeasured EMPTY = new Unmeasured();
+
+        record Unmeasured() implements TargetLimbLayout {}
+
+        record Measured(
+                AnchorSlot rightUpper,
+                AnchorSlot leftUpper,
+                AnchorSlot rightLower,
+                AnchorSlot leftLower
+        ) implements TargetLimbLayout {
+            public Measured {
+                Objects.requireNonNull(rightUpper, "rightUpper must not be null");
+                Objects.requireNonNull(leftUpper, "leftUpper must not be null");
+                Objects.requireNonNull(rightLower, "rightLower must not be null");
+                Objects.requireNonNull(leftLower, "leftLower must not be null");
+                if (!rightUpper.isAnchored() && !leftUpper.isAnchored() && !rightLower.isAnchored() && !leftLower.isAnchored()) {
+                    throw new IllegalArgumentException("Measured TargetLimbLayout requires at least one anchored slot");
+                }
+            }
+        }
+
+        default boolean valid() {
+            return this instanceof Measured;
+        }
+
+        default TargetLimbLayout scaledToUpright(float modelBottomY, float modelHeight, float babyMul) {
             return scaledToUpright(modelBottomY, MorphProportionMath.ModelNormalization.forStanding(modelHeight, babyMul));
         }
 
-        public TargetLimbLayout scaledToUpright(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
-            if (!valid || norm == null) {
-                return EMPTY;
+        default TargetLimbLayout scaledToUpright(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
+            Objects.requireNonNull(norm, "norm must not be null");
+            return switch (this) {
+                case Unmeasured _ -> EMPTY;
+                case Measured(var ru, var lu, var rl, var ll) -> new Measured(
+                        ru.scaled(modelBottomY, norm),
+                        lu.scaled(modelBottomY, norm),
+                        rl.scaled(modelBottomY, norm),
+                        ll.scaled(modelBottomY, norm)
+                );
+            };
+        }
+    }
+
+    sealed interface LimbBoundsSlot permits LimbBoundsSlot.Missing, LimbBoundsSlot.Found {
+        Missing MISSING = new Missing();
+
+        record Missing() implements LimbBoundsSlot {}
+
+        record Found(MorphProportionMath.PartBounds bounds) implements LimbBoundsSlot {
+            public Found {
+                if (bounds == null || !bounds.isValid()) {
+                    throw new IllegalArgumentException("Found LimbBoundsSlot requires valid PartBounds");
+                }
             }
-            return new TargetLimbLayout(
-                    true,
-                    scalePose(rightUpper, modelBottomY, norm),
-                    scalePose(leftUpper, modelBottomY, norm),
-                    scalePose(rightLower, modelBottomY, norm),
-                    scalePose(leftLower, modelBottomY, norm)
-            );
         }
 
-        private static AnchorPose scalePose(AnchorPose raw, float modelBottomY, MorphProportionMath.ModelNormalization norm) {
-            if (raw == null) {
-                return null;
-            }
-            float normScale = norm.normScale();
-            float ux = raw.x() * normScale;
-            float uy = norm.mapY(raw.y(), modelBottomY);
-            float uz = raw.z() * normScale;
-            float cuff = Math.max(0.022f, Math.min(0.26f, raw.cuffHalf() * normScale));
-            return new AnchorPose(ux, uy, uz, cuff, raw.orientation());
+        default boolean isFound() {
+            return this instanceof Found;
+        }
+
+        default LimbBoundsSlot pickLargerVolume(MorphProportionMath.PartBounds candidate) {
+            return switch (this) {
+                case Missing _ -> new Found(candidate);
+                case Found(var current) -> candidate.volume() > current.volume() ? new Found(candidate) : this;
+            };
+        }
+
+        default LimbBoundsSlot pickMoreNegativeX(MorphProportionMath.PartBounds candidate) {
+            return switch (this) {
+                case Missing _ -> new Found(candidate);
+                case Found(var current) -> candidate.centerX() < current.centerX() ? new Found(candidate) : this;
+            };
+        }
+
+        default LimbBoundsSlot pickMorePositiveX(MorphProportionMath.PartBounds candidate) {
+            return switch (this) {
+                case Missing _ -> new Found(candidate);
+                case Found(var current) -> candidate.centerX() > current.centerX() ? new Found(candidate) : this;
+            };
+        }
+
+        default LimbBoundsSlot pickMoreFrontZ(MorphProportionMath.PartBounds candidate) {
+            return switch (this) {
+                case Missing _ -> new Found(candidate);
+                case Found(var current) -> candidate.centerZ() < current.centerZ() ? new Found(candidate) : this;
+            };
+        }
+
+        default LimbBoundsSlot pickMoreHindZ(MorphProportionMath.PartBounds candidate) {
+            return switch (this) {
+                case Missing _ -> new Found(candidate);
+                case Found(var current) -> candidate.centerZ() > current.centerZ() ? new Found(candidate) : this;
+            };
+        }
+    }
+
+    record LimbPair(LimbBoundsSlot right, LimbBoundsSlot left) {
+        public static final LimbPair EMPTY = new LimbPair(LimbBoundsSlot.MISSING, LimbBoundsSlot.MISSING);
+
+        public LimbPair {
+            Objects.requireNonNull(right, "right must not be null");
+            Objects.requireNonNull(left, "left must not be null");
+        }
+
+        public boolean isEmpty() {
+            return !right.isFound() && !left.isFound();
+        }
+
+        public boolean isComplete() {
+            return right.isFound() && left.isFound();
+        }
+    }
+
+    record QuadrupedPairs(LimbPair front, LimbPair hind) {
+        public QuadrupedPairs {
+            Objects.requireNonNull(front, "front must not be null");
+            Objects.requireNonNull(hind, "hind must not be null");
         }
     }
 
@@ -96,15 +226,15 @@ public interface RestraintAnchorMapper {
     List<RestraintAnchorMapper> CUSTOM_MAPPERS = new CopyOnWriteArrayList<>();
 
     static void register(RestraintAnchorMapper mapper) {
-        if (mapper != null && !CUSTOM_MAPPERS.contains(mapper)) {
+        Objects.requireNonNull(mapper, "mapper must not be null");
+        if (!CUSTOM_MAPPERS.contains(mapper)) {
             CUSTOM_MAPPERS.add(mapper);
         }
     }
 
     static void unregister(RestraintAnchorMapper mapper) {
-        if (mapper != null) {
-            CUSTOM_MAPPERS.remove(mapper);
-        }
+        Objects.requireNonNull(mapper, "mapper must not be null");
+        CUSTOM_MAPPERS.remove(mapper);
     }
 
     static AnchorSet resolveFor(
@@ -113,9 +243,9 @@ public interface RestraintAnchorMapper {
             TargetLimbLayout targetLayout,
             BodySwapPlan swapPlan
     ) {
-        if (playerAnchors == null || swapPlan == null) {
-            return playerAnchors;
-        }
+        Objects.requireNonNull(playerAnchors, "playerAnchors must not be null");
+        Objects.requireNonNull(targetLayout, "targetLayout must not be null");
+        Objects.requireNonNull(swapPlan, "swapPlan must not be null");
         String normPath = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
         for (RestraintAnchorMapper custom : CUSTOM_MAPPERS) {
             if (custom.supports(normPath, swapPlan.anatomy())) {
@@ -137,33 +267,34 @@ public interface RestraintAnchorMapper {
             Map<String, MorphProportionMath.PartBounds> legParts,
             ArmPoseArchetype armPose
     ) {
-        ArmPoseArchetype resolvedPose = armPose != null ? armPose : ArmPoseArchetype.classify(armParts);
-        MorphProportionMath.PartBounds[] upperPair = pickLeftRightPair(armParts);
-        MorphProportionMath.PartBounds[] lowerPair;
-        if (upperPair[0] == null && upperPair[1] == null && legParts != null && legParts.size() >= 4) {
-            MorphProportionMath.PartBounds[][] split = splitFrontAndHindPairs(legParts);
-            upperPair = split[0];
-            lowerPair = split[1];
+        Map<String, MorphProportionMath.PartBounds> safeArms = armParts != null ? armParts : Map.of();
+        Map<String, MorphProportionMath.PartBounds> safeLegs = legParts != null ? legParts : Map.of();
+        ArmPoseArchetype resolvedPose = armPose != null ? armPose : ArmPoseArchetype.classify(safeArms);
+        LimbPair upperPair = pickLeftRightPair(safeArms);
+        LimbPair lowerPair;
+        if (upperPair.isEmpty() && safeLegs.size() >= 4) {
+            QuadrupedPairs split = splitFrontAndHindPairs(safeLegs);
+            upperPair = split.front();
+            lowerPair = split.hind();
         } else {
-            lowerPair = pickLeftRightPair(legParts);
+            lowerPair = pickLeftRightPair(safeLegs);
         }
-        AnchorPose rightUpper = toRawAnchor(upperPair[0], true, resolvedPose);
-        AnchorPose leftUpper = toRawAnchor(upperPair[1], true, resolvedPose);
-        AnchorPose rightLower = toRawAnchor(lowerPair[0], false, resolvedPose);
-        AnchorPose leftLower = toRawAnchor(lowerPair[1], false, resolvedPose);
-        boolean any = rightUpper != null || leftUpper != null || rightLower != null || leftLower != null;
-        if (!any) {
+        AnchorSlot rightUpper = toRawAnchorSlot(upperPair.right(), true, resolvedPose);
+        AnchorSlot leftUpper = toRawAnchorSlot(upperPair.left(), true, resolvedPose);
+        AnchorSlot rightLower = toRawAnchorSlot(lowerPair.right(), false, resolvedPose);
+        AnchorSlot leftLower = toRawAnchorSlot(lowerPair.left(), false, resolvedPose);
+        if (!rightUpper.isAnchored() && !leftUpper.isAnchored() && !rightLower.isAnchored() && !leftLower.isAnchored()) {
             return TargetLimbLayout.EMPTY;
         }
-        return new TargetLimbLayout(true, rightUpper, leftUpper, rightLower, leftLower);
+        return new TargetLimbLayout.Measured(rightUpper, leftUpper, rightLower, leftLower);
     }
 
-    private static MorphProportionMath.PartBounds[] pickLeftRightPair(Map<String, MorphProportionMath.PartBounds> parts) {
-        MorphProportionMath.PartBounds right = null;
-        MorphProportionMath.PartBounds left = null;
-        if (parts == null || parts.isEmpty()) {
-            return new MorphProportionMath.PartBounds[]{null, null};
+    private static LimbPair pickLeftRightPair(Map<String, MorphProportionMath.PartBounds> parts) {
+        if (parts.isEmpty()) {
+            return LimbPair.EMPTY;
         }
+        LimbBoundsSlot right = LimbBoundsSlot.MISSING;
+        LimbBoundsSlot left = LimbBoundsSlot.MISSING;
         for (Map.Entry<String, MorphProportionMath.PartBounds> entry : parts.entrySet()) {
             MorphProportionMath.PartBounds b = entry.getValue();
             if (b == null || !b.isValid()) {
@@ -173,48 +304,46 @@ public interface RestraintAnchorMapper {
             boolean namedRight = key.contains("right");
             boolean namedLeft = key.contains("left");
             if (namedRight && !namedLeft) {
-                right = right == null || b.volume() > right.volume() ? b : right;
+                right = right.pickLargerVolume(b);
             } else if (namedLeft && !namedRight) {
-                left = left == null || b.volume() > left.volume() ? b : left;
+                left = left.pickLargerVolume(b);
             }
         }
-        if (right == null || left == null) {
+        if (!right.isFound() || !left.isFound()) {
             for (MorphProportionMath.PartBounds b : parts.values()) {
                 if (b == null || !b.isValid()) {
                     continue;
                 }
-                float cx = b.centerX();
-                if (cx < 0.0f) {
-                    if (right == null || cx < right.centerX()) {
-                        right = b;
-                    }
+                if (b.centerX() < 0.0f) {
+                    right = right.pickMoreNegativeX(b);
                 } else {
-                    if (left == null || cx > left.centerX()) {
-                        left = b;
-                    }
+                    left = left.pickMorePositiveX(b);
                 }
             }
         }
-        if ((right == null) != (left == null)) {
-            MorphProportionMath.PartBounds single = right != null ? right : left;
+        if (right.isFound() != left.isFound()) {
+            MorphProportionMath.PartBounds single = switch (right) {
+                case LimbBoundsSlot.Found(var b) -> b;
+                case LimbBoundsSlot.Missing _ -> ((LimbBoundsSlot.Found) left).bounds();
+            };
             if (single.minX() < -0.04f && single.maxX() > 0.04f && Math.abs(single.centerX()) < single.sizeX() * 0.20f) {
                 float slice = Math.max(0.03f, single.sizeX() * 0.30f);
-                right = new MorphProportionMath.PartBounds(
+                right = new LimbBoundsSlot.Found(new MorphProportionMath.PartBounds(
                         single.minX(), single.minY(), single.minZ(),
                         Math.min(-0.01f, single.minX() + slice), single.maxY(), single.maxZ()
-                );
-                left = new MorphProportionMath.PartBounds(
+                ));
+                left = new LimbBoundsSlot.Found(new MorphProportionMath.PartBounds(
                         Math.max(0.01f, single.maxX() - slice), single.minY(), single.minZ(),
                         single.maxX(), single.maxY(), single.maxZ()
-                );
+                ));
             }
         }
-        return new MorphProportionMath.PartBounds[]{right, left};
+        return new LimbPair(right, left);
     }
 
-    private static MorphProportionMath.PartBounds[][] splitFrontAndHindPairs(Map<String, MorphProportionMath.PartBounds> legParts) {
-        Map<String, MorphProportionMath.PartBounds> front = new java.util.HashMap<>();
-        Map<String, MorphProportionMath.PartBounds> hind = new java.util.HashMap<>();
+    private static QuadrupedPairs splitFrontAndHindPairs(Map<String, MorphProportionMath.PartBounds> legParts) {
+        Map<String, MorphProportionMath.PartBounds> front = new HashMap<>();
+        Map<String, MorphProportionMath.PartBounds> hind = new HashMap<>();
         for (Map.Entry<String, MorphProportionMath.PartBounds> entry : legParts.entrySet()) {
             MorphProportionMath.PartBounds b = entry.getValue();
             if (b == null || !b.isValid()) {
@@ -230,13 +359,13 @@ public interface RestraintAnchorMapper {
                 hind.put(entry.getKey(), b);
             }
         }
-        MorphProportionMath.PartBounds[] frontPair = pickLeftRightPair(front);
-        MorphProportionMath.PartBounds[] hindPair = pickLeftRightPair(hind);
-        if (frontPair[0] == null || frontPair[1] == null || hindPair[0] == null || hindPair[1] == null) {
-            MorphProportionMath.PartBounds rFront = frontPair[0];
-            MorphProportionMath.PartBounds lFront = frontPair[1];
-            MorphProportionMath.PartBounds rHind = hindPair[0];
-            MorphProportionMath.PartBounds lHind = hindPair[1];
+        LimbPair frontPair = pickLeftRightPair(front);
+        LimbPair hindPair = pickLeftRightPair(hind);
+        if (!frontPair.isComplete() || !hindPair.isComplete()) {
+            LimbBoundsSlot rFront = frontPair.right();
+            LimbBoundsSlot lFront = frontPair.left();
+            LimbBoundsSlot rHind = hindPair.right();
+            LimbBoundsSlot lHind = hindPair.left();
             for (Map.Entry<String, MorphProportionMath.PartBounds> entry : legParts.entrySet()) {
                 MorphProportionMath.PartBounds b = entry.getValue();
                 if (b == null || !b.isValid()) {
@@ -248,31 +377,27 @@ public interface RestraintAnchorMapper {
                 }
                 boolean isRight = key.contains("right") || (!key.contains("left") && b.centerX() < 0.0f);
                 if (isRight) {
-                    if (rFront == null || b.centerZ() < rFront.centerZ()) {
-                        rFront = b;
-                    }
-                    if (rHind == null || b.centerZ() > rHind.centerZ()) {
-                        rHind = b;
-                    }
+                    rFront = rFront.pickMoreFrontZ(b);
+                    rHind = rHind.pickMoreHindZ(b);
                 } else {
-                    if (lFront == null || b.centerZ() < lFront.centerZ()) {
-                        lFront = b;
-                    }
-                    if (lHind == null || b.centerZ() > lHind.centerZ()) {
-                        lHind = b;
-                    }
+                    lFront = lFront.pickMoreFrontZ(b);
+                    lHind = lHind.pickMoreHindZ(b);
                 }
             }
-            frontPair = new MorphProportionMath.PartBounds[]{rFront, lFront};
-            hindPair = new MorphProportionMath.PartBounds[]{rHind, lHind};
+            frontPair = new LimbPair(rFront, lFront);
+            hindPair = new LimbPair(rHind, lHind);
         }
-        return new MorphProportionMath.PartBounds[][]{frontPair, hindPair};
+        return new QuadrupedPairs(frontPair, hindPair);
+    }
+
+    private static AnchorSlot toRawAnchorSlot(LimbBoundsSlot slot, boolean upperSlot, ArmPoseArchetype armPose) {
+        return switch (slot) {
+            case LimbBoundsSlot.Missing _ -> AnchorSlot.ABSENT;
+            case LimbBoundsSlot.Found(var b) -> new AnchorSlot.Anchored(toRawAnchor(b, upperSlot, armPose));
+        };
     }
 
     private static AnchorPose toRawAnchor(MorphProportionMath.PartBounds b, boolean upperSlot, ArmPoseArchetype armPose) {
-        if (b == null || !b.isValid()) {
-            return null;
-        }
         if (b.sizeX() > Math.max(b.sizeY(), b.sizeZ()) * 1.35f) {
             float cross = Math.max(b.sizeY(), b.sizeZ());
             float lateralHalf = Math.max(0.022f, cross * 0.54f + 0.008f);
@@ -362,34 +487,28 @@ public interface RestraintAnchorMapper {
 
         @Override
         public AnchorSet resolve(AnchorSet playerAnchors, TargetLimbLayout targetLayout, BodySwapPlan swapPlan) {
-            if (targetLayout == null || !targetLayout.valid()) {
-                return playerAnchors;
-            }
-            float rawP = swapPlan.effectiveLimbSwap().value();
-            float trackT = MorphProportionMath.limbAnchorTrackProgress(rawP);
-            if (trackT <= 0.001f) {
-                return playerAnchors;
-            }
-            boolean trackUpper = !swapPlan.anatomy().isArmless()
-                    && !(swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing)
-                    && !(swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbed);
-            boolean trackLower = !swapPlan.anatomy().isLegless()
-                    && !(swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbing)
-                    && !(swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbed);
-
-            AnchorPose ru = trackUpper && targetLayout.rightUpper() != null
-                    ? playerAnchors.rightUpper().lerpTo(targetLayout.rightUpper(), trackT)
-                    : playerAnchors.rightUpper();
-            AnchorPose lu = trackUpper && targetLayout.leftUpper() != null
-                    ? playerAnchors.leftUpper().lerpTo(targetLayout.leftUpper(), trackT)
-                    : playerAnchors.leftUpper();
-            AnchorPose rl = trackLower && targetLayout.rightLower() != null
-                    ? playerAnchors.rightLower().lerpTo(targetLayout.rightLower(), trackT)
-                    : playerAnchors.rightLower();
-            AnchorPose ll = trackLower && targetLayout.leftLower() != null
-                    ? playerAnchors.leftLower().lerpTo(targetLayout.leftLower(), trackT)
-                    : playerAnchors.leftLower();
-            return new AnchorSet(ru, lu, rl, ll);
+            return switch (targetLayout) {
+                case TargetLimbLayout.Unmeasured _ -> playerAnchors;
+                case TargetLimbLayout.Measured(var ruSlot, var luSlot, var rlSlot, var llSlot) -> {
+                    float rawP = swapPlan.effectiveLimbSwap().value();
+                    float trackT = MorphProportionMath.limbAnchorTrackProgress(rawP);
+                    if (trackT <= 0.001f) {
+                        yield playerAnchors;
+                    }
+                    boolean trackUpper = !swapPlan.anatomy().isArmless()
+                            && !(swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing)
+                            && !(swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbed);
+                    boolean trackLower = !swapPlan.anatomy().isLegless()
+                            && !(swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbing)
+                            && !(swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbed);
+                    yield new AnchorSet(
+                            ruSlot.trackFrom(playerAnchors.rightUpper(), trackUpper, trackT),
+                            luSlot.trackFrom(playerAnchors.leftUpper(), trackUpper, trackT),
+                            rlSlot.trackFrom(playerAnchors.rightLower(), trackLower, trackT),
+                            llSlot.trackFrom(playerAnchors.leftLower(), trackLower, trackT)
+                    );
+                }
+            };
         }
     }
 }

@@ -233,16 +233,16 @@ class ExtraLimbAndVisionRemapTest {
                 "left_hind_leg", new MorphProportionMath.PartBounds(0.10f, 1.30f, 0.40f, 0.35f, 1.48f, 0.65f)
         );
         RestraintAnchorMapper.TargetLimbLayout layout = RestraintAnchorMapper.measureFromParts(Map.of(), legParts);
-        assertTrue(layout.valid());
-        assertNotNull(layout.rightUpper());
-        assertNotNull(layout.leftUpper());
-        assertNotNull(layout.rightLower());
-        assertNotNull(layout.leftLower());
-        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_X, layout.rightUpper().orientation().axis());
-        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_X, layout.leftUpper().orientation().axis());
-        assertEquals(1.335f, layout.rightUpper().y(), 0.01f);
-        assertTrue(layout.rightUpper().x() < -0.60f);
-        assertTrue(layout.leftUpper().x() > 0.60f);
+        var measured = assertInstanceOf(RestraintAnchorMapper.TargetLimbLayout.Measured.class, layout);
+        var ru = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.rightUpper()).pose();
+        var lu = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.leftUpper()).pose();
+        assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.rightLower());
+        assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.leftLower());
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_X, ru.orientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_X, lu.orientation().axis());
+        assertEquals(1.335f, ru.y(), 0.01f);
+        assertTrue(ru.x() < -0.60f);
+        assertTrue(lu.x() > 0.60f);
     }
 
     @Test

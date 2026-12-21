@@ -76,19 +76,28 @@ class ArmPoseRotationTest {
                 "right_arm", new MorphProportionMath.PartBounds(-0.50f, 0.00f, -0.75f, -0.25f, 0.25f, 0.00f),
                 "left_arm", new MorphProportionMath.PartBounds(0.25f, 0.00f, -0.75f, 0.50f, 0.25f, 0.00f)
         );
-        var zombieLayout = RestraintAnchorMapper.measureFromParts(zombieArms, Map.of());
-        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_Z, zombieLayout.rightUpper().orientation().axis());
-        assertTrue(zombieLayout.rightUpper().z() < -0.375f);
-        assertEquals(0.125f, zombieLayout.rightUpper().y(), 1e-4f);
+        var zombieLayout = assertInstanceOf(
+                RestraintAnchorMapper.TargetLimbLayout.Measured.class,
+                RestraintAnchorMapper.measureFromParts(zombieArms, Map.of())
+        );
+        var zombieRu = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, zombieLayout.rightUpper()).pose();
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_Z, zombieRu.orientation().axis());
+        assertTrue(zombieRu.z() < -0.375f);
+        assertEquals(0.125f, zombieRu.y(), 1e-4f);
 
         var villagerArms = Map.of(
                 "arms", new MorphProportionMath.PartBounds(-0.50f, 0.00f, -0.35f, 0.50f, 0.55f, 0.15f)
         );
-        var villagerLayout = RestraintAnchorMapper.measureFromParts(villagerArms, Map.of());
-        assertTrue(villagerLayout.rightUpper().x() < 0.0f);
-        assertTrue(villagerLayout.leftUpper().x() > 0.0f);
-        assertTrue(villagerLayout.rightUpper().orientation().pitchRad() < -0.5f);
-        assertTrue(villagerLayout.leftUpper().orientation().pitchRad() < -0.5f);
+        var villagerLayout = assertInstanceOf(
+                RestraintAnchorMapper.TargetLimbLayout.Measured.class,
+                RestraintAnchorMapper.measureFromParts(villagerArms, Map.of())
+        );
+        var villagerRu = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, villagerLayout.rightUpper()).pose();
+        var villagerLu = assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, villagerLayout.leftUpper()).pose();
+        assertTrue(villagerRu.x() < 0.0f);
+        assertTrue(villagerLu.x() > 0.0f);
+        assertTrue(villagerRu.orientation().pitchRad() < -0.5f);
+        assertTrue(villagerLu.orientation().pitchRad() < -0.5f);
     }
 
     @Test
