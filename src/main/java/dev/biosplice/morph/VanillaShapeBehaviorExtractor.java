@@ -21,6 +21,8 @@ import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
 import net.minecraft.world.entity.monster.zombie.ZombifiedPiglin;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -30,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Predicate;
 
 public final class VanillaShapeBehaviorExtractor {
@@ -37,17 +40,37 @@ public final class VanillaShapeBehaviorExtractor {
 
     private VanillaShapeBehaviorExtractor() {}
 
-    public static Item requiredSteerLure(LivingEntity shape, String mobPath) {
+    public sealed interface SteerLure permits SteerLure.None, SteerLure.Required {
+        enum None implements SteerLure {
+            INSTANCE
+        }
+
+        record Required(Item item) implements SteerLure {
+            public Required {
+                Objects.requireNonNull(item, "item");
+            }
+
+            public int boostDurabilityCost() {
+                return item == Items.WARPED_FUNGUS_ON_A_STICK ? 1 : 7;
+            }
+
+            public SoundEvent boostSound() {
+                return item == Items.WARPED_FUNGUS_ON_A_STICK ? SoundEvents.STRIDER_HAPPY : SoundEvents.PIG_SADDLE.value();
+            }
+        }
+    }
+
+    public static SteerLure requiredSteerLure(LivingEntity shape, String mobPath) {
         if (shape instanceof Pig || "pig".equals(mobPath)) {
-            return Items.CARROT_ON_A_STICK;
+            return new SteerLure.Required(Items.CARROT_ON_A_STICK);
         }
         if (shape instanceof Strider || "strider".equals(mobPath)) {
-            return Items.WARPED_FUNGUS_ON_A_STICK;
+            return new SteerLure.Required(Items.WARPED_FUNGUS_ON_A_STICK);
         }
         if (shape instanceof ItemSteerable) {
-            return Items.CARROT_ON_A_STICK;
+            return new SteerLure.Required(Items.CARROT_ON_A_STICK);
         }
-        return null;
+        return SteerLure.None.INSTANCE;
     }
 
     public static List<PhobiaRule.ThreatPoint> collectAvoidThreats(

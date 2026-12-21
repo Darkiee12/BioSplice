@@ -47,15 +47,14 @@ public final class MorphConversionHandler {
             if (!(entity instanceof ServerPlayer victim) || !(victim.level() instanceof ServerLevel level)) {
                 return;
             }
-            Identifier victimMorph = MorphManager.activeMorphId(victim.getUUID());
-            if (victimMorph == null) {
+            if (!(MorphManager.activeMorph(victim.getUUID()) instanceof MorphManager.ActiveMorph.Morphed victimMorph)) {
                 return;
             }
             String killerPath = resolveAttackerSpeciesPath(source.getEntity());
-            if (killerPath == null) {
+            if (killerPath.isEmpty()) {
                 killerPath = resolveAttackerSpeciesPath(source.getDirectEntity());
             }
-            MorphConversion.ConversionOutcome outcome = MorphConversion.resolveZombieInfection(victimMorph.getPath(), killerPath);
+            MorphConversion.ConversionOutcome outcome = MorphConversion.resolveZombieInfection(victimMorph.mobPath(), killerPath);
             if (outcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
                 MorphManager.convertMorphedSpecies(
                         level,
@@ -72,11 +71,10 @@ public final class MorphConversionHandler {
         if (level == null || player == null || !player.isAlive() || player.isSpectator()) {
             return;
         }
-        Identifier morphId = MorphManager.activeMorphId(player.getUUID());
-        if (morphId == null) {
+        if (!(MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed morphed)) {
             return;
         }
-        MorphConversion.ConversionOutcome outcome = MorphConversion.resolveLightning(morphId.getPath());
+        MorphConversion.ConversionOutcome outcome = MorphConversion.resolveLightning(morphed.mobPath());
         switch (outcome) {
             case MorphConversion.ConversionOutcome.None _ -> {}
             case MorphConversion.ConversionOutcome.ChargeCreeper _ -> {
@@ -109,13 +107,13 @@ public final class MorphConversionHandler {
                 ZOMBIFY_TICKS.remove(id);
                 continue;
             }
-            Identifier morphId = MorphManager.activeMorphId(id);
-            if (morphId == null || !(player.level() instanceof ServerLevel level)) {
+            if (!(MorphManager.activeMorph(id) instanceof MorphManager.ActiveMorph.Morphed morphed)
+                    || !(player.level() instanceof ServerLevel level)) {
                 POWDER_SNOW_TICKS.remove(id);
                 ZOMBIFY_TICKS.remove(id);
                 continue;
             }
-            String mobPath = morphId.getPath();
+            String mobPath = morphed.mobPath();
 
             if ("skeleton".equals(mobPath) && player.isInPowderSnow && player.isFullyFrozen()) {
                 int ticks = POWDER_SNOW_TICKS.getOrDefault(id, 0) + 1;
@@ -169,11 +167,10 @@ public final class MorphConversionHandler {
 
     private static String resolveAttackerSpeciesPath(Entity attacker) {
         if (attacker == null) {
-            return null;
+            return "";
         }
         if (attacker instanceof ServerPlayer otherPlayer) {
-            Identifier otherMorph = MorphManager.activeMorphId(otherPlayer.getUUID());
-            return otherMorph != null ? otherMorph.getPath() : null;
+            return MorphManager.activeMorph(otherPlayer.getUUID()).mobPathOrEmpty();
         }
         return BuiltInRegistries.ENTITY_TYPE.getKey(attacker.getType()).getPath();
     }

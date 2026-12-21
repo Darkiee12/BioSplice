@@ -99,15 +99,14 @@ public final class MorphEcologyHandler {
         });
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
             if (entity instanceof ServerPlayer victim && victim.isAlive() && victim.level() instanceof ServerLevel sl) {
-                Identifier morphId = MorphManager.activeMorphId(victim.getUUID());
-                if (morphId != null) {
-                    MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(morphId.getPath());
+                if (MorphManager.activeMorph(victim.getUUID()) instanceof MorphManager.ActiveMorph.Morphed morphed) {
+                    MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(morphed.mobPath());
                     if (profile.hasWeakness(MorphSpeciesTraits.Weakness.SNOWBALL_VULNERABLE)
                             && source.getDirectEntity() instanceof Snowball) {
                         victim.hurtServer(sl, sl.damageSources().freeze(), 3.0f);
                     }
                     if (source.getEntity() instanceof Frog frog
-                            && dropsFroglightOnFrogAttack(morphId.getPath(), MorphManager.isActiveMorphBaby(victim.getUUID()))) {
+                            && dropsFroglightOnFrogAttack(morphed.mobPath(), morphed.baby())) {
                         long now = sl.getGameTime();
                         long until = FROGLIGHT_COOLDOWNS.getOrDefault(victim.getUUID(), 0L);
                         if (now >= until) {
@@ -142,14 +141,14 @@ public final class MorphEcologyHandler {
                 DRY_TICKS.remove(player.getUUID());
                 continue;
             }
-            Identifier morphId = MorphManager.activeMorphId(player.getUUID());
-            if (morphId == null) {
+            if (!(MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed morphed)) {
                 DRY_TICKS.remove(player.getUUID());
                 continue;
             }
-            MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(morphId.getPath());
+            String mobPath = morphed.mobPath();
+            MorphSpeciesTraits.SpeciesProfile profile = MorphSpeciesTraits.forSpecies(mobPath);
             ServerLevel level = (ServerLevel) player.level();
-            tickVanillaAiInfluences(level, player, morphId.getPath());
+            tickVanillaAiInfluences(level, player, mobPath);
             if (profile == MorphSpeciesTraits.SpeciesProfile.EMPTY) {
                 DRY_TICKS.remove(player.getUUID());
                 continue;
@@ -158,7 +157,7 @@ public final class MorphEcologyHandler {
             if (gameTime % 5 == 0) {
                 tickPeriodicTraits(level, player, profile, gameTime);
                 tickMobEcology(level, player, profile);
-                tickFrogPredation(level, player, morphId.getPath());
+                tickFrogPredation(level, player, mobPath);
             }
         }
     }
@@ -363,8 +362,7 @@ public final class MorphEcologyHandler {
             boolean nearArmadillo = !level.getEntitiesOfClass(Armadillo.class, near, Armadillo::isAlive).isEmpty();
             if (!nearArmadillo) {
                 for (ServerPlayer other : level.getEntitiesOfClass(ServerPlayer.class, near, p -> p != player && p.isAlive())) {
-                    Identifier otherMorph = MorphManager.activeMorphId(other.getUUID());
-                    if (otherMorph != null && "armadillo".equals(otherMorph.getPath())) {
+                    if (MorphManager.activeMorph(other.getUUID()).isSpecies("armadillo")) {
                         nearArmadillo = true;
                         break;
                     }

@@ -416,17 +416,47 @@ public final class MorphManager {
         return false;
     }
 
-    public static Identifier activeMorphId(UUID playerId) {
+    public sealed interface ActiveMorph permits ActiveMorph.Unmorphed, ActiveMorph.Morphed {
+        enum Unmorphed implements ActiveMorph {
+            INSTANCE
+        }
+
+        record Morphed(Identifier mobId, boolean baby) implements ActiveMorph {
+            public Morphed {
+                java.util.Objects.requireNonNull(mobId, "mobId");
+            }
+
+            public String mobPath() {
+                return mobId.getPath();
+            }
+        }
+
+        default boolean isMorphed() {
+            return this instanceof Morphed;
+        }
+
+        default boolean isSpecies(String path) {
+            return this instanceof Morphed morphed && morphed.mobPath().equals(path);
+        }
+
+        default String mobPathOrEmpty() {
+            return switch (this) {
+                case Unmorphed ignored -> "";
+                case Morphed morphed -> morphed.mobPath();
+            };
+        }
+    }
+
+    public static ActiveMorph activeMorph(UUID playerId) {
         MorphSession session = SESSIONS.get(playerId);
         if (session == null || session.phase != MorphPhase.MORPHED || session.targetDna.isHuman()) {
-            return null;
+            return ActiveMorph.Unmorphed.INSTANCE;
         }
-        return session.targetDna.mobId();
+        return new ActiveMorph.Morphed(session.targetDna.mobId(), session.isCurrentlyBaby);
     }
 
     public static boolean isActiveMorphBaby(UUID playerId) {
-        MorphSession session = SESSIONS.get(playerId);
-        return session != null && session.phase == MorphPhase.MORPHED && session.isCurrentlyBaby;
+        return activeMorph(playerId) instanceof ActiveMorph.Morphed morphed && morphed.baby();
     }
 
     public static boolean startPodSequence(

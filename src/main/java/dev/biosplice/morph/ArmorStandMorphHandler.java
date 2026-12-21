@@ -143,8 +143,7 @@ public final class ArmorStandMorphHandler {
         if (player == null) {
             return false;
         }
-        Identifier morphId = MorphManager.activeMorphId(player.getUUID());
-        return morphId != null && "armor_stand".equals(morphId.getPath());
+        return MorphManager.activeMorph(player.getUUID()).isSpecies("armor_stand");
     }
 
     public static boolean isItemized(UUID playerId) {

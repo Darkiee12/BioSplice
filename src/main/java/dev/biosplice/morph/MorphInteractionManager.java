@@ -19,7 +19,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -42,7 +41,6 @@ import net.minecraft.world.entity.animal.cow.CowSoundVariants;
 import net.minecraft.world.entity.animal.equine.AbstractChestedHorse;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -54,6 +52,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class MorphInteractionManager {
@@ -65,6 +64,68 @@ public final class MorphInteractionManager {
     private static final Map<UUID, ItemStack> EQUIPPED_BODY_ARMOR = new HashMap<>();
     private static final Map<UUID, Long> ACTIVE_STEER_TICKS = new HashMap<>();
     private static final Map<UUID, Long> LURE_BOOST_UNTIL = new HashMap<>();
+
+    private sealed interface LeashState permits LeashState.Unleashed, LeashState.Leashed {
+        enum Unleashed implements LeashState {
+            INSTANCE
+        }
+
+        record Leashed(LeashTarget target) implements LeashState {
+            public Leashed {
+                Objects.requireNonNull(target, "target");
+            }
+        }
+    }
+
+    private sealed interface SaddlebagSlot permits SaddlebagSlot.Absent, SaddlebagSlot.Present {
+        enum Absent implements SaddlebagSlot {
+            INSTANCE
+        }
+
+        record Present(SimpleContainer bag) implements SaddlebagSlot {
+            public Present {
+                Objects.requireNonNull(bag, "bag");
+            }
+        }
+    }
+
+    private static LeashState leashOf(UUID playerId) {
+        LeashTarget target = LEASHES.get(playerId);
+        return target == null ? LeashState.Unleashed.INSTANCE : new LeashState.Leashed(target);
+    }
+
+    private static LeashState takeLeash(UUID playerId) {
+        LeashTarget target = LEASHES.remove(playerId);
+        return target == null ? LeashState.Unleashed.INSTANCE : new LeashState.Leashed(target);
+    }
+
+    private static SaddlebagSlot saddlebagOf(UUID playerId) {
+        SimpleContainer bag = SADDLEBAGS.get(playerId);
+        return bag == null ? SaddlebagSlot.Absent.INSTANCE : new SaddlebagSlot.Present(bag);
+    }
+
+    private static SaddlebagSlot takeSaddlebag(UUID playerId) {
+        SimpleContainer bag = SADDLEBAGS.remove(playerId);
+        return bag == null ? SaddlebagSlot.Absent.INSTANCE : new SaddlebagSlot.Present(bag);
+    }
+
+    private static ItemStack equippedSaddle(UUID playerId) {
+        return EQUIPPED_SADDLES.getOrDefault(playerId, ItemStack.EMPTY);
+    }
+
+    private static ItemStack takeEquippedSaddle(UUID playerId) {
+        ItemStack removed = EQUIPPED_SADDLES.remove(playerId);
+        return removed == null ? ItemStack.EMPTY : removed;
+    }
+
+    private static ItemStack equippedBodyArmor(UUID playerId) {
+        return EQUIPPED_BODY_ARMOR.getOrDefault(playerId, ItemStack.EMPTY);
+    }
+
+    private static ItemStack takeEquippedBodyArmor(UUID playerId) {
+        ItemStack removed = EQUIPPED_BODY_ARMOR.remove(playerId);
+        return removed == null ? ItemStack.EMPTY : removed;
+    }
 
     private MorphInteractionManager() {}
 
@@ -78,12 +139,8 @@ public final class MorphInteractionManager {
             }
             if (entity instanceof Chicken chicken) {
                 if (!actor.isShiftKeyDown() && chicken.isAlive() && chicken.getPassengers().isEmpty()) {
-                    Identifier actorMorph = MorphManager.activeMorphId(actor.getUUID());
-                    if (actorMorph != null && MobInteractionProfile.canRideAsJockey(
-                            actorMorph.getPath(),
-                            MorphManager.isActiveMorphBaby(actor.getUUID()),
-                            "chicken"
-                    )) {
+                    if (MorphManager.activeMorph(actor.getUUID()) instanceof MorphManager.ActiveMorph.Morphed actorMorph
+                            && MobInteractionProfile.canRideAsJockey(actorMorph.mobPath(), actorMorph.baby(), "chicken")) {
                         actor.startRiding(chicken, true, true);
                         return InteractionResult.SUCCESS;
                     }
@@ -93,11 +150,10 @@ public final class MorphInteractionManager {
             if (!(entity instanceof ServerPlayer target) || actor == target || target.isSpectator() || !target.isAlive()) {
                 return InteractionResult.PASS;
             }
-            Identifier morphId = MorphManager.activeMorphId(target.getUUID());
-            if (morphId == null) {
+            if (!(MorphManager.activeMorph(target.getUUID()) instanceof MorphManager.ActiveMorph.Morphed targetMorph)) {
                 return InteractionResult.PASS;
             }
-            if ("armor_stand".equals(morphId.getPath())) {
+            if ("armor_stand".equals(targetMorph.mobPath())) {
                 return ArmorStandMorphHandler.handlePlayerInteract(
                         (ServerLevel) world,
                         actor,
@@ -106,7 +162,7 @@ public final class MorphInteractionManager {
                         hitResult != null ? hitResult.getLocation() : null
                 );
             }
-            return handleInteraction((ServerLevel) world, actor, target, morphId.getPath(), actor.getItemInHand(hand));
+            return handleInteraction((ServerLevel) world, actor, target, targetMorph.mobPath(), actor.getItemInHand(hand));
         });
 
         UseItemCallback.EVENT.register((player, world, hand) -> {
@@ -119,12 +175,11 @@ public final class MorphInteractionManager {
             if (hand != InteractionHand.MAIN_HAND) {
                 return InteractionResult.PASS;
             }
-            Identifier morphId = MorphManager.activeMorphId(sp.getUUID());
-            if (morphId == null) {
+            if (!(MorphManager.activeMorph(sp.getUUID()) instanceof MorphManager.ActiveMorph.Morphed spMorph)) {
                 return InteractionResult.PASS;
             }
             ItemStack held = sp.getItemInHand(hand);
-            if ("copper_golem".equals(morphId.getPath())) {
+            if ("copper_golem".equals(spMorph.mobPath())) {
                 if (held.is(Items.HONEYCOMB) && MorphManager.tryWaxCopperGolem((ServerLevel) world, sp, sp, held)) {
                     return InteractionResult.SUCCESS;
                 }
@@ -132,7 +187,7 @@ public final class MorphInteractionManager {
                     return InteractionResult.SUCCESS;
                 }
             }
-            if (tryToggleMobGear((ServerLevel) world, sp, sp, morphId.getPath(), held)) {
+            if (tryToggleMobGear((ServerLevel) world, sp, sp, spMorph.mobPath(), held)) {
                 return InteractionResult.SUCCESS;
             }
             return InteractionResult.PASS;
@@ -188,14 +243,14 @@ public final class MorphInteractionManager {
             ItemStack held
     ) {
         MobInteractionProfile profile = MobInteractionProfile.forMobPath(mob);
-        LeashTarget existingLeash = LEASHES.get(target.getUUID());
-        if (existingLeash != null && (held.isEmpty() || held.is(Items.LEAD))) {
+        LeashState leashState = leashOf(target.getUUID());
+        if (leashState instanceof LeashState.Leashed(var existingLeash) && (held.isEmpty() || held.is(Items.LEAD))) {
             boolean canUntie = switch (existingLeash) {
                 case LeashTarget.HeldByPlayer heldTarget -> actor.getUUID().equals(heldTarget.holderPlayerId());
                 case LeashTarget.TiedToFence ignored -> true;
             };
             if (canUntie) {
-                releaseLeash(level, target, actor, true);
+                releaseLeash(level, target, actor);
                 target.sendOverlayMessage(Component.literal("Leash released").withStyle(ChatFormatting.AQUA));
                 return InteractionResult.SUCCESS;
             }
@@ -205,7 +260,7 @@ public final class MorphInteractionManager {
                 actor.sendOverlayMessage(Component.literal("Cannot leash this form").withStyle(ChatFormatting.YELLOW));
                 return InteractionResult.SUCCESS;
             }
-            if (existingLeash != null) {
+            if (leashState instanceof LeashState.Leashed) {
                 actor.sendOverlayMessage(Component.literal("Already leashed").withStyle(ChatFormatting.YELLOW));
                 return InteractionResult.SUCCESS;
             }
@@ -318,8 +373,7 @@ public final class MorphInteractionManager {
                 return InteractionResult.SUCCESS;
             }
             if (!target.getPassengers().contains(actor) && target.getPassengers().size() < profile.maxRiders()) {
-                LeashTarget existingTarget = LEASHES.get(target.getUUID());
-                if (existingTarget != null) {
+                if (leashOf(target.getUUID()) instanceof LeashState.Leashed(var existingTarget)) {
                     releaseLeashTarget(level.getServer(), level, target, existingTarget);
                 }
                 actor.startRiding(target, true, true);
@@ -345,12 +399,8 @@ public final class MorphInteractionManager {
         }
 
         if ("chicken".equals(mob) && !actor.isShiftKeyDown() && target.getPassengers().isEmpty()) {
-            Identifier actorMorph = MorphManager.activeMorphId(actor.getUUID());
-            if (actorMorph != null && MobInteractionProfile.canRideAsJockey(
-                    actorMorph.getPath(),
-                    MorphManager.isActiveMorphBaby(actor.getUUID()),
-                    "chicken"
-            )) {
+            if (MorphManager.activeMorph(actor.getUUID()) instanceof MorphManager.ActiveMorph.Morphed actorMorph
+                    && MobInteractionProfile.canRideAsJockey(actorMorph.mobPath(), actorMorph.baby(), "chicken")) {
                 actor.startRiding(target, true, true);
                 return InteractionResult.SUCCESS;
             }
@@ -430,44 +480,34 @@ public final class MorphInteractionManager {
                 || !hasEquippedSaddle(mount.getUUID())) {
             return false;
         }
-        Identifier mountMorphId = MorphManager.activeMorphId(mount.getUUID());
-        String mountMob = mountMorphId != null ? mountMorphId.getPath() : "";
-        Item requiredLure = VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob);
-        if (requiredLure == null) {
+        String mountMob = MorphManager.activeMorph(mount.getUUID()).mobPathOrEmpty();
+        if (!(VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob)
+                instanceof VanillaShapeBehaviorExtractor.SteerLure.Required lure)) {
             return false;
         }
         ItemStack held = rider.getItemInHand(hand);
-        if (!held.is(requiredLure)) {
+        if (!held.is(lure.item())) {
             return false;
         }
         long now = level.getGameTime();
-        Long until = LURE_BOOST_UNTIL.get(mount.getUUID());
-        if (until != null && now < until) {
+        if (now < LURE_BOOST_UNTIL.getOrDefault(mount.getUUID(), 0L)) {
             return false;
         }
         LURE_BOOST_UNTIL.put(mount.getUUID(), now + 60L);
         mount.addEffect(new MobEffectInstance(MobEffects.SPEED, 60, 1, true, false));
         if (!rider.isCreative()) {
-            int cost = requiredLure == Items.WARPED_FUNGUS_ON_A_STICK ? 1 : 7;
             EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
-            held.hurtAndBreak(cost, rider, slot);
+            held.hurtAndBreak(lure.boostDurabilityCost(), rider, slot);
             if (held.isEmpty()) {
                 rider.setItemInHand(hand, new ItemStack(Items.FISHING_ROD));
             }
         }
-        level.playSound(
-                null,
-                mount.blockPosition(),
-                requiredLure == Items.WARPED_FUNGUS_ON_A_STICK ? SoundEvents.STRIDER_HAPPY : SoundEvents.PIG_SADDLE.value(),
-                SoundSource.PLAYERS,
-                0.85f,
-                1.2f
-        );
+        level.playSound(null, mount.blockPosition(), lure.boostSound(), SoundSource.PLAYERS, 0.85f, 1.2f);
         return true;
     }
 
     public static void handleMountSteerInput(ServerPlayer rider, MountSteerInputPayload payload) {
-        if (rider == null || payload == null || !rider.isAlive() || rider.isSpectator()
+        if (!rider.isAlive() || rider.isSpectator()
                 || !(rider.getVehicle() instanceof ServerPlayer mount)
                 || !mount.isAlive() || mount.isSpectator()) {
             return;
@@ -475,12 +515,11 @@ public final class MorphInteractionManager {
         if (mount.getFirstPassenger() != rider || !hasEquippedSaddle(mount.getUUID())) {
             return;
         }
-        Identifier mountMorphId = MorphManager.activeMorphId(mount.getUUID());
-        String mountMob = mountMorphId != null ? mountMorphId.getPath() : "";
-        Item requiredLure = VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob);
+        String mountMob = MorphManager.activeMorph(mount.getUUID()).mobPathOrEmpty();
         long now = mount.level().getGameTime();
-        if (requiredLure != null) {
-            boolean holdingLure = rider.getMainHandItem().is(requiredLure) || rider.getOffhandItem().is(requiredLure);
+        if (VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob)
+                instanceof VanillaShapeBehaviorExtractor.SteerLure.Required lure) {
+            boolean holdingLure = rider.getMainHandItem().is(lure.item()) || rider.getOffhandItem().is(lure.item());
             if (!holdingLure) {
                 ACTIVE_STEER_TICKS.remove(mount.getUUID());
                 ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
@@ -497,14 +536,10 @@ public final class MorphInteractionManager {
     }
 
     private static void onPlayerDisconnect(MinecraftServer server, ServerPlayer disconnecting) {
-        if (disconnecting == null) {
-            return;
-        }
         UUID id = disconnecting.getUUID();
         boolean leashChanged = false;
 
-        LeashTarget ownLeash = LEASHES.remove(id);
-        if (ownLeash != null) {
+        if (takeLeash(id) instanceof LeashState.Leashed(var ownLeash)) {
             switch (ownLeash) {
                 case LeashTarget.TiedToFence fence -> {
                     ServerLevel fenceLevel = server.getLevel(fence.dimension());
@@ -610,7 +645,7 @@ public final class MorphInteractionManager {
             ServerPlayer leashed = server.getPlayerList().getPlayer(entry.getKey());
             LeashTarget target = entry.getValue();
             if (leashed == null || !leashed.isAlive() || leashed.isSpectator()
-                    || MorphManager.activeMorphId(leashed.getUUID()) == null
+                    || !MorphManager.activeMorph(leashed.getUUID()).isMorphed()
                     || leashed.isVehicle() || leashed.isPassenger()) {
                 switch (target) {
                     case LeashTarget.TiedToFence fence -> {
@@ -788,11 +823,9 @@ public final class MorphInteractionManager {
         }
     }
 
-    private static void releaseLeash(ServerLevel level, ServerPlayer target, ServerPlayer holder, boolean returnItem) {
+    private static void releaseLeash(ServerLevel level, ServerPlayer target, ServerPlayer holder) {
         LEASHES.remove(target.getUUID());
-        if (returnItem && holder != null) {
-            returnLead(level, holder);
-        }
+        returnLead(level, holder);
         level.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
         broadcastLeashes(level);
     }
@@ -807,9 +840,7 @@ public final class MorphInteractionManager {
     }
 
     public static void onPlayerUnmorphed(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
+        Objects.requireNonNull(player, "player");
         ArmorStandMorphHandler.onPlayerUnmorphed(player);
         UUID id = player.getUUID();
         MILK_COOLDOWNS.remove(id);
@@ -817,8 +848,7 @@ public final class MorphInteractionManager {
         ACTIVE_STEER_TICKS.remove(id);
         LURE_BOOST_UNTIL.remove(id);
         ServerPlayNetworking.send(player, MountSteerApplyPayload.INACTIVE);
-        LeashTarget leashTarget = LEASHES.remove(id);
-        if (leashTarget != null && player.level() instanceof ServerLevel sl) {
+        if (takeLeash(id) instanceof LeashState.Leashed(var leashTarget) && player.level() instanceof ServerLevel sl) {
             switch (leashTarget) {
                 case LeashTarget.TiedToFence fence -> {
                     ServerLevel fenceLevel = sl.getServer().getLevel(fence.dimension());
@@ -835,16 +865,15 @@ public final class MorphInteractionManager {
             }
             broadcastLeashes(sl);
         }
-        SimpleContainer bag = SADDLEBAGS.remove(id);
-        if (bag != null && player.level() instanceof ServerLevel sl) {
+        if (takeSaddlebag(id) instanceof SaddlebagSlot.Present(var bag) && player.level() instanceof ServerLevel sl) {
             flushSaddlebag(sl, player, bag);
         }
-        ItemStack saddle = EQUIPPED_SADDLES.remove(id);
-        if (saddle != null && !saddle.isEmpty() && player.level() instanceof ServerLevel sl) {
+        ItemStack saddle = takeEquippedSaddle(id);
+        if (!saddle.isEmpty() && player.level() instanceof ServerLevel sl) {
             returnItem(sl, player, saddle);
         }
-        ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
-        if (armor != null && !armor.isEmpty() && player.level() instanceof ServerLevel sl) {
+        ItemStack armor = takeEquippedBodyArmor(id);
+        if (!armor.isEmpty() && player.level() instanceof ServerLevel sl) {
             returnItem(sl, player, armor);
         }
         for (Entity passenger : List.copyOf(player.getPassengers())) {
@@ -858,8 +887,7 @@ public final class MorphInteractionManager {
     public static List<ItemStack> extractEquippedGearForDrone(ServerPlayer player) {
         UUID id = player.getUUID();
         List<ItemStack> extracted = new ArrayList<>();
-        SimpleContainer bag = SADDLEBAGS.remove(id);
-        if (bag != null) {
+        if (takeSaddlebag(id) instanceof SaddlebagSlot.Present(var bag)) {
             for (int i = 0; i < bag.getContainerSize(); i++) {
                 ItemStack s = bag.getItem(i);
                 if (!s.isEmpty()) {
@@ -868,12 +896,12 @@ public final class MorphInteractionManager {
                 }
             }
         }
-        ItemStack saddle = EQUIPPED_SADDLES.remove(id);
-        if (saddle != null && !saddle.isEmpty()) {
+        ItemStack saddle = takeEquippedSaddle(id);
+        if (!saddle.isEmpty()) {
             extracted.add(saddle.copy());
         }
-        ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
-        if (armor != null && !armor.isEmpty()) {
+        ItemStack armor = takeEquippedBodyArmor(id);
+        if (!armor.isEmpty()) {
             extracted.add(armor.copy());
         }
         for (Entity passenger : List.copyOf(player.getPassengers())) {
@@ -915,23 +943,20 @@ public final class MorphInteractionManager {
     }
 
     public static boolean hasEquippedSaddle(UUID playerId) {
-        ItemStack stack = EQUIPPED_SADDLES.get(playerId);
-        return stack != null && !stack.isEmpty();
+        return !equippedSaddle(playerId).isEmpty();
     }
 
     public static boolean hasEquippedBodyArmor(UUID playerId) {
-        ItemStack stack = EQUIPPED_BODY_ARMOR.get(playerId);
-        return stack != null && !stack.isEmpty();
+        return !equippedBodyArmor(playerId).isEmpty();
     }
 
     public static boolean hasWolfArmor(UUID playerId) {
-        ItemStack stack = EQUIPPED_BODY_ARMOR.get(playerId);
-        return stack != null && !stack.isEmpty() && stack.is(Items.WOLF_ARMOR);
+        ItemStack stack = equippedBodyArmor(playerId);
+        return !stack.isEmpty() && stack.is(Items.WOLF_ARMOR);
     }
 
     public static boolean hasNonEmptySaddlebag(UUID playerId) {
-        SimpleContainer bag = SADDLEBAGS.get(playerId);
-        if (bag == null) {
+        if (!(saddlebagOf(playerId) instanceof SaddlebagSlot.Present(var bag))) {
             return false;
         }
         for (int i = 0; i < bag.getContainerSize(); i++) {
@@ -947,10 +972,7 @@ public final class MorphInteractionManager {
     }
 
     public static boolean isLeashedToFence(UUID playerId, ResourceKey<Level> dimension, BlockPos pos) {
-        if (playerId == null || dimension == null || pos == null) {
-            return false;
-        }
-        return LEASHES.get(playerId) instanceof LeashTarget.TiedToFence fence
+        return leashOf(playerId) instanceof LeashState.Leashed(LeashTarget.TiedToFence fence)
                 && dimension.equals(fence.dimension())
                 && pos.equals(fence.fencePos());
     }
@@ -1010,16 +1032,16 @@ public final class MorphInteractionManager {
                 && (held.is(Items.SHEARS) || (held.isEmpty() && actor != target
                 && (profile.bodyArmorKind() != MobInteractionProfile.BodyArmorKind.NONE || profile.saddleKind() == MobInteractionProfile.SaddleKind.STEERABLE)));
         if (unequipAction) {
-            ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
-            if (armor != null && !armor.isEmpty()) {
+            ItemStack armor = takeEquippedBodyArmor(id);
+            if (!armor.isEmpty()) {
                 syncShapeEquipment(target);
                 returnItem(level, actor, armor);
                 level.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
                 target.sendOverlayMessage(Component.literal("Mob armor removed").withStyle(ChatFormatting.YELLOW));
                 return true;
             }
-            ItemStack saddle = EQUIPPED_SADDLES.remove(id);
-            if (saddle != null && !saddle.isEmpty()) {
+            ItemStack saddle = takeEquippedSaddle(id);
+            if (!saddle.isEmpty()) {
                 ACTIVE_STEER_TICKS.remove(id);
                 LURE_BOOST_UNTIL.remove(id);
                 ServerPlayNetworking.send(target, MountSteerApplyPayload.INACTIVE);
@@ -1039,18 +1061,17 @@ public final class MorphInteractionManager {
     }
 
     public static int stripMobGear(ServerLevel level, ServerPlayer target) {
-        if (level == null || target == null) {
-            return 0;
-        }
+        Objects.requireNonNull(level, "level");
+        Objects.requireNonNull(target, "target");
         UUID id = target.getUUID();
         int removed = 0;
-        ItemStack armor = EQUIPPED_BODY_ARMOR.remove(id);
-        if (armor != null && !armor.isEmpty()) {
+        ItemStack armor = takeEquippedBodyArmor(id);
+        if (!armor.isEmpty()) {
             returnItem(level, target, armor);
             removed++;
         }
-        ItemStack saddle = EQUIPPED_SADDLES.remove(id);
-        if (saddle != null && !saddle.isEmpty()) {
+        ItemStack saddle = takeEquippedSaddle(id);
+        if (!saddle.isEmpty()) {
             ACTIVE_STEER_TICKS.remove(id);
             LURE_BOOST_UNTIL.remove(id);
             ServerPlayNetworking.send(target, MountSteerApplyPayload.INACTIVE);
@@ -1060,8 +1081,7 @@ public final class MorphInteractionManager {
             returnItem(level, target, saddle);
             removed++;
         }
-        SimpleContainer bag = SADDLEBAGS.remove(id);
-        if (bag != null && !bag.isEmpty()) {
+        if (takeSaddlebag(id) instanceof SaddlebagSlot.Present(var bag) && !bag.isEmpty()) {
             flushSaddlebag(level, target, bag);
             removed++;
         }
@@ -1087,13 +1107,13 @@ public final class MorphInteractionManager {
         if (shape == null) {
             return;
         }
-        ItemStack saddle = EQUIPPED_SADDLES.getOrDefault(player.getUUID(), ItemStack.EMPTY);
-        ItemStack armor = EQUIPPED_BODY_ARMOR.getOrDefault(player.getUUID(), ItemStack.EMPTY);
+        ItemStack saddle = equippedSaddle(player.getUUID());
+        ItemStack armor = equippedBodyArmor(player.getUUID());
         shape.setItemSlot(EquipmentSlot.SADDLE, saddle.isEmpty() ? ItemStack.EMPTY : saddle.copy());
         shape.setItemSlot(EquipmentSlot.BODY, armor.isEmpty() ? ItemStack.EMPTY : armor.copy());
         if (shape instanceof AbstractChestedHorse chested) {
-            SimpleContainer bag = SADDLEBAGS.get(player.getUUID());
-            chested.setChest(bag != null && !bag.isEmpty());
+            boolean hasBagItems = saddlebagOf(player.getUUID()) instanceof SaddlebagSlot.Present(var bag) && !bag.isEmpty();
+            chested.setChest(hasBagItems);
         }
         MorphManager.updateShapeInternal(player, shape);
     }
