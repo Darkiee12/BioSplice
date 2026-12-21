@@ -36,5 +36,11 @@ $env:GRADLE_USER_HOME='<path-to-gradle-home>'
 Load the matching skill before non-trivial work in that area:
 
 - `.agents/skills/biosplice-multiblock-and-manual/SKILL.md` — Multiblock contracts (especially merged **Bio-Replicator**), hopper I/O, GUI icon patterns, and the Lab Manual / Hologram / Lang sync checklist.
-- `.agents/skills/biosplice-morph-and-compat/SKILL.md` — Smooth Transformation Pod transitions, quadruped spine tilt, Cobblemon compat, and `/biosplice stripgear` gear handling.
+- `.agents/skills/biosplice-morph-and-compat/SKILL.md` — Smooth Transformation Pod transitions, `TorsoEnvelopePlan`, `ExtraLimbGrowthPlan`, `VisionRemapSequence`, `RestraintAnchorMapper`, quadruped/horizontal spine & head welding, Cobblemon compat, and `/biosplice stripgear` gear handling.
 - `.agents/skills/biosplice-mc26-build-and-verify/SKILL.md` — Windows JDK 25 Gradle workflow, MC 26.3 unobfuscated API gotchas, and verification boundaries.
+
+## Key Reference Docs (`docs/`)
+
+- `docs/morph-invariants-and-bugfixes.md` — Type-driven morph state machines (`TorsoEnvelopePlan`, `ExtraLimbGrowthPlan`, `VisionRemapSequence`, `RestraintAnchorMapper`, `headSocketAlignProgress`) and regression invariants.
+- `docs/architecture-and-conventions.md` — System map, assemblies, and Java 25 type-driven standards.
+- `docs/blocks.md` & `docs/ui-guidelines.md` — Multiblock contracts and player-facing UI copy rules.
