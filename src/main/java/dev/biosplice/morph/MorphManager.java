@@ -416,16 +416,13 @@ public final class MorphManager {
         return false;
     }
 
+    @org.jspecify.annotations.NullMarked
     public sealed interface ActiveMorph permits ActiveMorph.Unmorphed, ActiveMorph.Morphed {
         enum Unmorphed implements ActiveMorph {
             INSTANCE
         }
 
         record Morphed(Identifier mobId, boolean baby) implements ActiveMorph {
-            public Morphed {
-                java.util.Objects.requireNonNull(mobId, "mobId");
-            }
-
             public String mobPath() {
                 return mobId.getPath();
             }

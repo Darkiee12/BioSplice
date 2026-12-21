@@ -7,6 +7,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public interface RestraintAnchorMapper {
 
     record AnchorPose(float x, float y, float z, float cuffHalf, RestraintRigKinematics.CuffOrientation orientation) {

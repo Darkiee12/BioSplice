@@ -32,7 +32,6 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.Predicate;
 
 public final class VanillaShapeBehaviorExtractor {
@@ -40,16 +39,13 @@ public final class VanillaShapeBehaviorExtractor {
 
     private VanillaShapeBehaviorExtractor() {}
 
+    @org.jspecify.annotations.NullMarked
     public sealed interface SteerLure permits SteerLure.None, SteerLure.Required {
         enum None implements SteerLure {
             INSTANCE
         }
 
         record Required(Item item) implements SteerLure {
-            public Required {
-                Objects.requireNonNull(item, "item");
-            }
-
             public int boostDurabilityCost() {
                 return item == Items.WARPED_FUNGUS_ON_A_STICK ? 1 : 7;
             }

@@ -7,10 +7,11 @@ import dev.biosplice.type.SubjectName;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import org.jspecify.annotations.NullMarked;
 
-import java.util.Objects;
 import java.util.UUID;
 
+@NullMarked
 final class MobMorphSession {
     final ResourceKey<Level> dimension;
     UUID entityId;
@@ -40,14 +41,14 @@ final class MobMorphSession {
             boolean wasNoGravity,
             SubjectName subjectName
     ) {
-        this.dimension = Objects.requireNonNull(dimension, "dimension");
-        this.entityId = Objects.requireNonNull(entityId, "entityId");
-        this.podPos = Objects.requireNonNull(podPos, "podPos");
-        this.chamber = Objects.requireNonNull(chamber, "chamber");
-        this.sourceDna = Objects.requireNonNull(sourceDna, "sourceDna");
-        this.targetDna = Objects.requireNonNull(targetDna, "targetDna");
-        this.purity = Objects.requireNonNull(purity, "purity");
-        this.subjectName = Objects.requireNonNull(subjectName, "subjectName");
+        this.dimension = dimension;
+        this.entityId = entityId;
+        this.podPos = podPos;
+        this.chamber = chamber;
+        this.sourceDna = sourceDna;
+        this.targetDna = targetDna;
+        this.purity = purity;
+        this.subjectName = subjectName;
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.wasNoAi = wasNoAi;
         this.wasNoGravity = wasNoGravity;

@@ -8,22 +8,18 @@ import dev.biosplice.type.SubjectName;
 import dev.biosplice.type.UnitInterval;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.List;
-import java.util.Objects;
 
+@NullMarked
 final class MorphSession {
     sealed interface PodBinding permits PodBinding.Detached, PodBinding.Bound {
         Detached DETACHED = new Detached();
 
         record Detached() implements PodBinding {}
 
-        record Bound(BlockPos podPos, TransformationPodBlockEntity.ChamberLayout chamber) implements PodBinding {
-            public Bound {
-                Objects.requireNonNull(podPos, "podPos must not be null");
-                Objects.requireNonNull(chamber, "chamber must not be null");
-            }
-        }
+        record Bound(BlockPos podPos, TransformationPodBlockEntity.ChamberLayout chamber) implements PodBinding {}
 
         default Vec3 centerOr(Vec3 fallback) {
             return switch (this) {
@@ -117,11 +113,11 @@ final class MorphSession {
             Purity purity,
             SubjectName subjectName
     ) {
-        this.podBinding = Objects.requireNonNull(podBinding, "podBinding");
-        this.sourceDna = Objects.requireNonNull(sourceDna, "sourceDna");
-        this.targetDna = Objects.requireNonNull(targetDna, "targetDna");
-        this.purity = Objects.requireNonNull(purity, "purity");
-        this.subjectName = Objects.requireNonNull(subjectName, "subjectName");
+        this.podBinding = podBinding;
+        this.sourceDna = sourceDna;
+        this.targetDna = targetDna;
+        this.purity = purity;
+        this.subjectName = subjectName;
         this.totalTicks = MorphPhase.totalTicksFor(targetDna.mobId());
         this.imperfect = purity.value() < 90;
         this.isCurrentlyBaby = targetDna.isBaby();

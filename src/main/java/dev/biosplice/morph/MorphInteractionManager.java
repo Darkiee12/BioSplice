@@ -46,15 +46,16 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
+@NullMarked
 public final class MorphInteractionManager {
     private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> BRUSH_COOLDOWNS = new HashMap<>();
@@ -70,11 +71,7 @@ public final class MorphInteractionManager {
             INSTANCE
         }
 
-        record Leashed(LeashTarget target) implements LeashState {
-            public Leashed {
-                Objects.requireNonNull(target, "target");
-            }
-        }
+        record Leashed(LeashTarget target) implements LeashState {}
     }
 
     private sealed interface SaddlebagSlot permits SaddlebagSlot.Absent, SaddlebagSlot.Present {
@@ -82,11 +79,7 @@ public final class MorphInteractionManager {
             INSTANCE
         }
 
-        record Present(SimpleContainer bag) implements SaddlebagSlot {
-            public Present {
-                Objects.requireNonNull(bag, "bag");
-            }
-        }
+        record Present(SimpleContainer bag) implements SaddlebagSlot {}
     }
 
     private static LeashState leashOf(UUID playerId) {
@@ -329,7 +322,10 @@ public final class MorphInteractionManager {
                 actor.spawnAtLocation(level, milk);
             }
             level.playSound(null, target.blockPosition(), SoundEvents.COW_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
-            level.playSound(null, target.blockPosition(), SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC).ambientSound().value(), SoundSource.PLAYERS, 0.7f, 1.0f);
+            var cowSound = SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC);
+            if (cowSound != null) {
+                level.playSound(null, target.blockPosition(), cowSound.ambientSound().value(), SoundSource.PLAYERS, 0.7f, 1.0f);
+            }
             return InteractionResult.SUCCESS;
         }
 
@@ -840,7 +836,6 @@ public final class MorphInteractionManager {
     }
 
     public static void onPlayerUnmorphed(ServerPlayer player) {
-        Objects.requireNonNull(player, "player");
         ArmorStandMorphHandler.onPlayerUnmorphed(player);
         UUID id = player.getUUID();
         MILK_COOLDOWNS.remove(id);
@@ -1061,8 +1056,6 @@ public final class MorphInteractionManager {
     }
 
     public static int stripMobGear(ServerLevel level, ServerPlayer target) {
-        Objects.requireNonNull(level, "level");
-        Objects.requireNonNull(target, "target");
         UUID id = target.getUUID();
         int removed = 0;
         ItemStack armor = takeEquippedBodyArmor(id);
