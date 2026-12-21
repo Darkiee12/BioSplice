@@ -96,4 +96,22 @@ class BoundedResourceCacheTest {
         assertEquals(new BlockPos(10, 64, -20), key.pos());
         assertEquals(new WorldBlockKey(overworld, new BlockPos(10, 64, -20)), key);
     }
+
+    @Test
+    void doesNotDisposeWhenReplacingWithEqualDistinctInstance() {
+        List<Identifier> disposed = new ArrayList<>();
+        BoundedResourceCache<String, Identifier> cache = new BoundedResourceCache<>(
+                4,
+                CacheScope.CLIENT_SESSION,
+                disposed::add
+        );
+
+        Identifier first = Identifier.fromNamespaceAndPath("biosplice", "dynamic/disguise_abc");
+        Identifier second = Identifier.fromNamespaceAndPath("biosplice", "dynamic/disguise_abc");
+        cache.put("url", first);
+        cache.put("url", second);
+
+        assertTrue(disposed.isEmpty());
+        assertEquals(second, cache.get("url"));
+    }
 }

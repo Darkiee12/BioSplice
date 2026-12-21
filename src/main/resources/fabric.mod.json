@@ -8,6 +8,7 @@
     "BioSplice"
   ],
   "license": "MIT",
+  "icon": "assets/biosplice/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [

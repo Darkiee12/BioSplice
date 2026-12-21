@@ -72,7 +72,7 @@ public final class BoundedResourceCache<K, V> {
                 }
             }
         }
-        if (previous != null && previous != value) {
+        if (previous != null && !Objects.equals(previous, value)) {
             safeDispose(previous);
         }
         if (evicted != null) {

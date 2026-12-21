@@ -259,12 +259,17 @@ public final class ClientDisguiseCache {
         if (mc == null || mc.getTextureManager() == null) {
             return;
         }
-        mc.execute(() -> {
+        Runnable releaseTask = () -> {
             try {
                 mc.getTextureManager().release(id);
             } catch (Throwable ignored) {
             }
-        });
+        };
+        if (mc.isSameThread()) {
+            releaseTask.run();
+        } else {
+            mc.execute(releaseTask);
+        }
     }
 
     private static void ensureSkinDownloaded(String skinUrl) {
