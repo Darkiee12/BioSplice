@@ -2,6 +2,8 @@ package dev.biosplice.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import org.joml.Matrix4f;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.TargetPaletteExtractor;
 
@@ -273,8 +275,8 @@ public final class RestraintBoxRenderer {
             BioSpliceMorphLayer.drawBox(pose, vc, (hatchHalf - frameTh) - leafSpan, ceilingY - 0.01f, -(hatchHalf - frameTh), hatchHalf - frameTh, ceilingY + 0.03f, hatchHalf - frameTh, 0xFF334155);
         }
 
-        float rim = Math.max(0.042f, Math.min(0.095f, (botY - topY) * 0.16f));
-        float corner = Math.max(0.022f, Math.min(0.044f, Math.min(halfW, halfD) * 0.16f));
+        float rim = Math.max(0.022f, Math.min(0.095f, (botY - topY) * 0.16f));
+        float corner = Math.max(0.014f, Math.min(0.044f, Math.min(halfW, halfD) * 0.16f));
         BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, topY, hz - halfD, hx + halfW, topY + rim, hz + halfD, blackFrame);
         BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, botY - rim, hz - halfD, hx + halfW, botY, hz + halfD, blackFrame);
 
@@ -378,6 +380,27 @@ public final class RestraintBoxRenderer {
             int glowArgb,
             boolean glowing
     ) {
+        renderGrapplingHookAndCuff(pose, vc, ax, ay, az, tx, ty, tz, dims, extend, latch, hookSpread, upSign, glowArgb, glowing, RestraintRigKinematics.CuffAxis.VERTICAL_Y);
+    }
+
+    public static void renderGrapplingHookAndCuff(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ax,
+            float ay,
+            float az,
+            float tx,
+            float ty,
+            float tz,
+            RestraintRigKinematics.BoxDimensions dims,
+            float extend,
+            float latch,
+            float hookSpread,
+            float upSign,
+            int glowArgb,
+            boolean glowing,
+            RestraintRigKinematics.CuffAxis cuffAxis
+    ) {
         if (extend <= 0.02f) {
             return;
         }
@@ -454,8 +477,42 @@ public final class RestraintBoxRenderer {
                     dims.halfY() * (0.75f + 0.25f * cuffScale),
                     dims.halfZ() * (0.75f + 0.25f * cuffScale)
             );
-            renderOpenRectangularBox(pose, vc, tx, ty, tz, scaledDims, clampedLatch, upSign, glowArgb, glowing);
+            renderOpenRectangularBox(pose, vc, tx, ty, tz, scaledDims, clampedLatch, upSign, glowArgb, glowing, cuffAxis);
         }
+    }
+
+    public static void renderOpenRectangularBox(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float tx,
+            float ty,
+            float tz,
+            RestraintRigKinematics.BoxDimensions dims,
+            float latch,
+            float upSign,
+            int glowArgb,
+            boolean glowing,
+            RestraintRigKinematics.CuffAxis cuffAxis
+    ) {
+        if (cuffAxis == RestraintRigKinematics.CuffAxis.HORIZONTAL_Z) {
+            PoseStack rotated = new PoseStack();
+            rotated.last().pose().set(pose.pose());
+            rotated.last().normal().set(pose.normal());
+            rotated.translate(tx, ty, tz);
+            rotated.mulPose(new Matrix4f().rotate(Axis.XP.rotationDegrees(90.0f)));
+            renderOpenRectangularBox(
+                    rotated.last(),
+                    vc,
+                    0.0f, 0.0f, 0.0f,
+                    new RestraintRigKinematics.BoxDimensions(dims.halfX(), dims.halfZ(), dims.halfY()),
+                    latch,
+                    upSign,
+                    glowArgb,
+                    glowing
+            );
+            return;
+        }
+        renderOpenRectangularBox(pose, vc, tx, ty, tz, dims, latch, upSign, glowArgb, glowing);
     }
 
     public static void renderOpenRectangularBox(

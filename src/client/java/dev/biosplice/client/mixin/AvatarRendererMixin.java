@@ -223,7 +223,7 @@ public abstract class AvatarRendererMixin {
             case "frog" -> {
                 poseStack.scale(1.0f + 0.22f * t, 1.0f - 0.38f * t, 1.0f + 0.18f * t);
             }
-            case "slime", "magma_cube" -> {
+            case "slime", "magma_cube", "sulfur_cube" -> {
                 float wobble = 1.0f + (float) Math.sin(ticks * 0.45) * 0.14f * t;
                 float melt = Math.max(0.28f, 1.0f - 0.65f * t);
                 poseStack.scale(wobble * (1.0f + 0.22f * t), melt / wobble, wobble * (1.0f + 0.22f * t));

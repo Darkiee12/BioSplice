@@ -14,6 +14,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityReference;
@@ -23,7 +25,11 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.armadillo.Armadillo;
+import net.minecraft.world.entity.animal.frog.Frog;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -36,16 +42,61 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class MorphEcologyHandler {
+    public enum FroglightDropKind {
+        TEMPERATE,
+        COLD,
+        WARM;
+
+        public static FroglightDropKind fromVariantPath(String variantPath) {
+            if (variantPath == null || variantPath.isBlank()) {
+                return TEMPERATE;
+            }
+            return switch (variantPath.toLowerCase(java.util.Locale.ROOT)) {
+                case "cold" -> COLD;
+                case "warm" -> WARM;
+                default -> TEMPERATE;
+            };
+        }
+
+        public Item item() {
+            return switch (this) {
+                case TEMPERATE -> Items.OCHRE_FROGLIGHT;
+                case COLD -> Items.VERDANT_FROGLIGHT;
+                case WARM -> Items.PEARLESCENT_FROGLIGHT;
+            };
+        }
+    }
+
     private static final int SHORT_DEHYDRATION_GRACE_TICKS = 300;
     private static final int LONG_DEHYDRATION_GRACE_TICKS = 2400;
+    private static final long FROGLIGHT_DROP_COOLDOWN_TICKS = 200L;
     private static final Map<UUID, Integer> DRY_TICKS = new HashMap<>();
+    private static final Map<UUID, Long> FROGLIGHT_COOLDOWNS = new HashMap<>();
 
     private MorphEcologyHandler() {}
 
+    public static boolean shouldCrumbleInDaylight(boolean brightOutside, boolean canSeeSky, boolean creative) {
+        return brightOutside && canSeeSky && !creative;
+    }
+
+    public static boolean isSmallFrogPrey(String mobPath, boolean isBaby) {
+        return isBaby && ("magma_cube".equals(mobPath) || "slime".equals(mobPath));
+    }
+
+    public static boolean dropsFroglightOnFrogAttack(String mobPath, boolean isBaby) {
+        return isBaby && "magma_cube".equals(mobPath);
+    }
+
     public static void init() {
         ServerTickEvents.END_SERVER_TICK.register(MorphEcologyHandler::tickAll);
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> DRY_TICKS.clear());
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> DRY_TICKS.remove(handler.player.getUUID()));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            DRY_TICKS.clear();
+            FROGLIGHT_COOLDOWNS.clear();
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            DRY_TICKS.remove(handler.player.getUUID());
+            FROGLIGHT_COOLDOWNS.remove(handler.player.getUUID());
+        });
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
             if (entity instanceof ServerPlayer victim && victim.isAlive() && victim.level() instanceof ServerLevel sl) {
                 Identifier morphId = MorphManager.activeMorphId(victim.getUUID());
@@ -54,6 +105,20 @@ public final class MorphEcologyHandler {
                     if (profile.hasWeakness(MorphSpeciesTraits.Weakness.SNOWBALL_VULNERABLE)
                             && source.getDirectEntity() instanceof Snowball) {
                         victim.hurtServer(sl, sl.damageSources().freeze(), 3.0f);
+                    }
+                    if (source.getEntity() instanceof Frog frog
+                            && dropsFroglightOnFrogAttack(morphId.getPath(), MorphManager.isActiveMorphBaby(victim.getUUID()))) {
+                        long now = sl.getGameTime();
+                        long until = FROGLIGHT_COOLDOWNS.getOrDefault(victim.getUUID(), 0L);
+                        if (now >= until) {
+                            FROGLIGHT_COOLDOWNS.put(victim.getUUID(), now + FROGLIGHT_DROP_COOLDOWN_TICKS);
+                            String variantPath = frog.getVariant().unwrapKey()
+                                    .map(k -> k.identifier().getPath())
+                                    .orElse("temperate");
+                            ItemStack drop = new ItemStack(FroglightDropKind.fromVariantPath(variantPath).item());
+                            victim.spawnAtLocation(sl, drop);
+                            frog.playEatingSound();
+                        }
                     }
                     if (source.getEntity() instanceof LivingEntity attacker && attacker != victim) {
                         alertNeutralMobPack(sl, victim, attacker);
@@ -93,6 +158,7 @@ public final class MorphEcologyHandler {
             if (gameTime % 5 == 0) {
                 tickPeriodicTraits(level, player, profile, gameTime);
                 tickMobEcology(level, player, profile);
+                tickFrogPredation(level, player, morphId.getPath());
             }
         }
     }
@@ -264,6 +330,16 @@ public final class MorphEcologyHandler {
             }
         }
 
+        if (profile.hasWeakness(MorphSpeciesTraits.Weakness.DAYLIGHT_CRUMBLE)) {
+            BlockPos head = BlockPos.containing(player.getX(), player.getEyeY(), player.getZ());
+            if (shouldCrumbleInDaylight(level.isBrightOutside(), level.canSeeSky(head), player.isCreative())
+                    && gameTime % 20 == 0) {
+                player.hurtServer(level, level.damageSources().dryOut(), 2.0f);
+                BioSpliceParticles.send(level, ParticleTypes.WHITE_ASH, player.getX(), player.getY() + 0.9, player.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
+                level.playSound(null, player.blockPosition(), SoundEvents.CREAKING_SWAY, SoundSource.PLAYERS, 0.85f, 1.0f);
+            }
+        }
+
         boolean shortDry = profile.hasWeakness(MorphSpeciesTraits.Weakness.LAND_DEHYDRATION_SHORT);
         boolean longDry = profile.hasWeakness(MorphSpeciesTraits.Weakness.LAND_DEHYDRATION_LONG);
         if (shortDry || longDry) {
@@ -337,6 +413,18 @@ public final class MorphEcologyHandler {
                     continue;
                 }
                 mob.setTarget(player);
+            }
+        }
+    }
+
+    private static void tickFrogPredation(ServerLevel level, ServerPlayer player, String mobPath) {
+        if (player.isCreative() || !isSmallFrogPrey(mobPath, MorphManager.isActiveMorphBaby(player.getUUID()))) {
+            return;
+        }
+        AABB scan = player.getBoundingBox().inflate(10.0);
+        for (Frog frog : level.getEntitiesOfClass(Frog.class, scan, Frog::isAlive)) {
+            if (!frog.isNoAi() && frog.getTarget() == null) {
+                frog.setTarget(player);
             }
         }
     }

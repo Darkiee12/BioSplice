@@ -5,7 +5,9 @@ import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.MorphTopology;
 import dev.biosplice.morph.RestraintRigKinematics;
+import dev.biosplice.morph.TopologyMorphPolicy;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -76,19 +78,24 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         boolean targetIsLimbless = false;
         float stabilizeP = 0.0f;
         dev.biosplice.morph.BodySwapPlan swapPlan = dev.biosplice.morph.BodySwapPlan.INTACT;
+        TopologyMorphPolicy morphPolicy = TopologyMorphPolicy.DEFAULT;
+        boolean matchedLocalOrRemotePlayer = false;
         RestraintRigKinematics.ArmRigState rigState = RestraintRigKinematics.ArmRigState.IDLE;
 
         ClientMorphState.PlayerShapeMatch matchedPlayer = ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc);
         if (matchedPlayer != null && ClientMorphState.pushRenderSubject(matchedPlayer.player().getId())) {
             try {
+                matchedLocalOrRemotePlayer = true;
                 subjectEntity = matchedPlayer.player();
                 renderedShape = matchedPlayer.shape();
                 markPlayerRigRendered(matchedPlayer.player().getId());
                 phase = ClientMorphState.phase();
                 swapPlan = ClientMorphState.bodySwapPlan();
+                morphPolicy = ClientMorphState.targetMorphPolicy();
                 targetIsLimbless = swapPlan.anatomy().isLimbless();
+                targetMobId = ClientMorphState.mobId();
                 stabilizeP = ClientMorphState.stabilizeProgress();
-                helmetP = ClientMorphState.helmetProgress();
+                helmetP = morphPolicy.resolveHelmetExtend(ClientMorphState.helmetProgress(), swapPlan);
                 wristP = RestraintRigKinematics.resolveLimbArmExtend(ClientMorphState.wristRestraintProgress(), swapPlan.arms());
                 ankleP = RestraintRigKinematics.resolveLimbArmExtend(ClientMorphState.ankleRestraintProgress(), swapPlan.legs());
                 ticks = ClientMorphState.elapsedTicks();
@@ -100,7 +107,6 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 torsoP = ClientMorphState.torsoProgress();
                 headP = ClientMorphState.headProgress();
                 spineP = ClientMorphState.spineTiltProgress();
-                targetMobId = ClientMorphState.mobId();
                 targetBaby = ClientMorphState.targetBaby();
                 targetVariant = ClientMorphState.targetVariant();
                 targetIsQuad = ClientMorphState.isQuadrupedTarget();
@@ -189,6 +195,8 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         float[] bodyBounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
                 Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        float[] anyBounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         float[] tailBounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
                 Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         float[] headAppBounds = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
@@ -202,11 +210,22 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             limbBounds[i][4] = Float.NEGATIVE_INFINITY;
             limbBounds[i][5] = Float.NEGATIVE_INFINITY;
         }
+        float[][] centerPairBounds = new float[2][6];
+        for (int i = 0; i < 2; i++) {
+            centerPairBounds[i][0] = Float.POSITIVE_INFINITY;
+            centerPairBounds[i][1] = Float.POSITIVE_INFINITY;
+            centerPairBounds[i][2] = Float.POSITIVE_INFINITY;
+            centerPairBounds[i][3] = Float.NEGATIVE_INFINITY;
+            centerPairBounds[i][4] = Float.NEGATIVE_INFINITY;
+            centerPairBounds[i][5] = Float.NEGATIVE_INFINITY;
+        }
         boolean[] foundHead = {false};
         boolean[] foundBody = {false};
+        boolean[] foundAny = {false};
         boolean[] foundTail = {false};
         boolean[] foundHeadApp = {false};
         boolean[] foundLimb = {false, false, false, false};
+        boolean[] foundCenterPair = {false, false};
 
         getParentModel().root().visit(new PoseStack(), (pose, path, index, cube) -> {
             String low = path.toLowerCase(Locale.ROOT);
@@ -218,7 +237,8 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                     && !low.contains("hat");
             boolean isTail = region == MorphProportionMath.PartRegion.TAIL;
             boolean isHeadApp = region == MorphProportionMath.PartRegion.HEAD_APPENDAGE;
-            int limbIdx = classifyLimbPart(low);
+            boolean isCoreBodyCube = MorphProportionMath.isCoreAnatomyPart(low, region);
+            java.util.Optional<RestraintRigKinematics.LimbSlot> limbSlotOpt = RestraintRigKinematics.classifyRigLimbSlot(low, region);
             Matrix4f mat = pose.pose();
             float[] xs = {cube.minX / 16.0f, cube.maxX / 16.0f};
             float[] ys = {cube.minY / 16.0f, cube.maxY / 16.0f};
@@ -228,13 +248,22 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 for (float cy : ys) {
                     for (float cz : zs) {
                         v.set(cx, cy, cz, 1.0f).mul(mat);
-                        foundBody[0] = true;
-                        if (v.x < bodyBounds[0]) bodyBounds[0] = v.x;
-                        if (v.y < bodyBounds[1]) bodyBounds[1] = v.y;
-                        if (v.z < bodyBounds[2]) bodyBounds[2] = v.z;
-                        if (v.x > bodyBounds[3]) bodyBounds[3] = v.x;
-                        if (v.y > bodyBounds[4]) bodyBounds[4] = v.y;
-                        if (v.z > bodyBounds[5]) bodyBounds[5] = v.z;
+                        foundAny[0] = true;
+                        if (v.x < anyBounds[0]) anyBounds[0] = v.x;
+                        if (v.y < anyBounds[1]) anyBounds[1] = v.y;
+                        if (v.z < anyBounds[2]) anyBounds[2] = v.z;
+                        if (v.x > anyBounds[3]) anyBounds[3] = v.x;
+                        if (v.y > anyBounds[4]) anyBounds[4] = v.y;
+                        if (v.z > anyBounds[5]) anyBounds[5] = v.z;
+                        if (isCoreBodyCube) {
+                            foundBody[0] = true;
+                            if (v.x < bodyBounds[0]) bodyBounds[0] = v.x;
+                            if (v.y < bodyBounds[1]) bodyBounds[1] = v.y;
+                            if (v.z < bodyBounds[2]) bodyBounds[2] = v.z;
+                            if (v.x > bodyBounds[3]) bodyBounds[3] = v.x;
+                            if (v.y > bodyBounds[4]) bodyBounds[4] = v.y;
+                            if (v.z > bodyBounds[5]) bodyBounds[5] = v.z;
+                        }
                         if (isHead) {
                             foundHead[0] = true;
                             if (v.x < headBounds[0]) headBounds[0] = v.x;
@@ -262,20 +291,30 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             if (v.y > headAppBounds[4]) headAppBounds[4] = v.y;
                             if (v.z > headAppBounds[5]) headAppBounds[5] = v.z;
                         }
-                        if (limbIdx >= 0) {
-                            foundLimb[limbIdx] = true;
-                            float[] lb = limbBounds[limbIdx];
-                            if (v.x < lb[0]) lb[0] = v.x;
-                            if (v.y < lb[1]) lb[1] = v.y;
-                            if (v.z < lb[2]) lb[2] = v.z;
-                            if (v.x > lb[3]) lb[3] = v.x;
-                            if (v.y > lb[4]) lb[4] = v.y;
-                            if (v.z > lb[5]) lb[5] = v.z;
+                        if (limbSlotOpt.isPresent()) {
+                            switch (limbSlotOpt.get()) {
+                                case FRONT_LEFT -> expandBounds(limbBounds[0], foundLimb, 0, v);
+                                case FRONT_RIGHT -> expandBounds(limbBounds[1], foundLimb, 1, v);
+                                case HIND_LEFT -> expandBounds(limbBounds[2], foundLimb, 2, v);
+                                case HIND_RIGHT -> expandBounds(limbBounds[3], foundLimb, 3, v);
+                                case CENTER_FRONT_PAIR -> expandBounds(centerPairBounds[0], foundCenterPair, 0, v);
+                                case CENTER_HIND_PAIR -> expandBounds(centerPairBounds[1], foundCenterPair, 1, v);
+                            }
                         }
                     }
                 }
             }
         });
+        if (!foundBody[0] && foundAny[0]) {
+            System.arraycopy(anyBounds, 0, bodyBounds, 0, 6);
+            foundBody[0] = true;
+        }
+        if (!foundLimb[0] && !foundLimb[1] && foundCenterPair[0]) {
+            splitCenterPairBounds(centerPairBounds[0], limbBounds[0], limbBounds[1], foundLimb, 0, 1);
+        }
+        if (!foundLimb[2] && !foundLimb[3] && foundCenterPair[1]) {
+            splitCenterPairBounds(centerPairBounds[1], limbBounds[2], limbBounds[3], foundLimb, 2, 3);
+        }
 
         float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subjectEntity).getScale());
         float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subjectEntity).getScale());
@@ -447,11 +486,20 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         final boolean finalTargetLimbless = targetIsLimbless;
         final float finalLimbsP = limbsP;
         final float finalStabilizeP = stabilizeP;
+        String resolvedTargetPath = targetMobId != null && targetMobId.contains(":")
+                ? targetMobId.substring(targetMobId.indexOf(':') + 1)
+                : (targetMobId == null ? "" : targetMobId);
+        TopologyMorphPolicy activePolicy = matchedLocalOrRemotePlayer
+                ? morphPolicy
+                : TopologyMorphPolicy.derive(MorphTopology.classify(
+                        resolvedTargetPath, targetProps, targetIsQuad, targetIsLimbless, MorphProportionMath.isFusedBodySpecies(resolvedTargetPath)
+                ));
+        final RestraintRigKinematics.CuffAxis finalTorsoCuffAxis = activePolicy.resolveTorsoCuffAxis(finalQuadruped, 1.0f);
         final float finalBodyCenterX = foundBody[0] ? (bodyBounds[0] + bodyBounds[3]) * 0.5f : 0.0f;
         final float finalBodyCenterY = foundBody[0] ? (bodyBounds[1] + bodyBounds[4]) * 0.5f : (1.50f - bbH * 0.5f);
-        final float finalBodyHalfX = Math.max(0.11f, Math.min(0.42f, bodyWidth * 0.5f + 0.03f));
-        final float finalBodyHalfY = Math.max(0.09f, Math.min(0.32f, bodyHeight * 0.45f + 0.02f));
-        final float finalBodyHalfZ = Math.max(0.09f, Math.min(0.38f, bodyDepth * 0.5f + 0.03f));
+        final float finalBodyHalfX = Math.max(0.055f, Math.min(0.46f, bodyWidth * 0.5f + 0.025f));
+        final float finalBodyHalfY = Math.max(0.042f, Math.min(0.26f, bodyHeight * 0.30f + 0.015f));
+        final float finalBodyHalfZ = Math.max(0.050f, Math.min(0.42f, bodyDepth * 0.5f + 0.025f));
         final int[] finalLiquidPalette = ClientMobTextureCache.resolveTargetPalette(targetMobId, targetBaby, targetVariant, "");
         final int finalPulseCycle = ticks / 20;
         final boolean finalPulsesEnabled = dev.biosplice.config.BioSpliceConfig.get().enableLiquidPulses;
@@ -604,48 +652,58 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             finalLiquidPalette,
                             finalPulseCycle,
                             pose,
-                            vc
+                            vc,
+                            finalTorsoCuffAxis
                     );
                 }
             }
         });
     }
 
-    private static int classifyLimbPart(String low) {
-        if (low.contains("head") || low.contains("body") || low.contains("tail") || low.contains("ear") || low.contains("tongue") || low.contains("eye")) {
-            return -1;
+    private static void expandBounds(float[] dst, boolean[] found, int idx, Vector4f v) {
+        found[idx] = true;
+        if (v.x < dst[0]) dst[0] = v.x;
+        if (v.y < dst[1]) dst[1] = v.y;
+        if (v.z < dst[2]) dst[2] = v.z;
+        if (v.x > dst[3]) dst[3] = v.x;
+        if (v.y > dst[4]) dst[4] = v.y;
+        if (v.z > dst[5]) dst[5] = v.z;
+    }
+
+    private static void splitCenterPairBounds(float[] src, float[] leftDst, float[] rightDst, boolean[] found, int leftIdx, int rightIdx) {
+        if (src[0] >= -0.04f || src[3] <= 0.04f) {
+            return;
         }
-        boolean left = low.contains("left");
-        boolean right = low.contains("right");
-        boolean front = low.contains("front") || low.contains("fore") || low.contains("arm") || low.contains("wing");
-        boolean hind = low.contains("hind") || low.contains("back") || low.contains("rear") || low.contains("leg") || low.contains("foot");
-        if (left && front) {
-            return 0;
-        }
-        if (right && front) {
-            return 1;
-        }
-        if (left && hind) {
-            return 2;
-        }
-        if (right && hind) {
-            return 3;
-        }
-        if (low.contains("leg1") || low.contains("leg2")) {
-            return low.contains("leg2") ? 0 : 1;
-        }
-        if (low.contains("leg0") || low.contains("leg3")) {
-            return low.contains("leg3") ? 2 : 3;
-        }
-        return -1;
+        float slice = Math.max(0.03f, (src[3] - src[0]) * 0.30f);
+        rightDst[0] = src[0];
+        rightDst[1] = src[1];
+        rightDst[2] = src[2];
+        rightDst[3] = Math.min(-0.01f, src[0] + slice);
+        rightDst[4] = src[4];
+        rightDst[5] = src[5];
+        leftDst[0] = Math.max(0.01f, src[3] - slice);
+        leftDst[1] = src[1];
+        leftDst[2] = src[2];
+        leftDst[3] = src[3];
+        leftDst[4] = src[4];
+        leftDst[5] = src[5];
+        found[leftIdx] = true;
+        found[rightIdx] = true;
     }
 
     private static float[] limbAnchorFromBounds(float[] b, float pehkuiW) {
         float cx = (b[0] + b[3]) * 0.5f;
         float cy = b[1] + (b[4] - b[1]) * 0.68f;
         float cz = (b[2] + b[5]) * 0.5f;
-        float span = Math.max(b[3] - b[0], b[5] - b[2]);
-        float cuffHalf = Math.max(0.055f, Math.min(0.65f, span * 0.5f + 0.025f));
+        float dx = Math.max(0.01f, b[3] - b[0]);
+        float dy = Math.max(0.01f, b[4] - b[1]);
+        float dz = Math.max(0.01f, b[5] - b[2]);
+        float minXZ = Math.min(dx, dz);
+        float maxXZ = Math.max(dx, dz);
+        float limbThick = minXZ > 0.03f
+                ? Math.min(maxXZ, minXZ * 1.25f)
+                : Math.min(maxXZ, Math.max(dy * 0.75f, 0.06f));
+        float cuffHalf = Math.max(0.040f, Math.min(0.26f, limbThick * 0.54f + 0.012f));
         return new float[]{cx, cy, cz, cuffHalf};
     }
 }

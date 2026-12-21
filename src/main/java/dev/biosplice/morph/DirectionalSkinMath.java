@@ -14,16 +14,29 @@ public final class DirectionalSkinMath {
         CENTER_SPINE
     }
 
+    public enum HeadSpreadOrigin {
+        NECK_UP,
+        CROWN_DOWN
+    }
+
     public record PixelMapping(BodyRegion region, float spreadCoord) {}
 
+    private static final int HEAD_ROWS = 16;
     private static final PixelMapping[][] LUT = new PixelMapping[64][64];
     private static final PixelMapping[][] CENTER_LUT = new PixelMapping[64][64];
+    private static final PixelMapping[][] CROWN_DOWN_HEAD_LUT = new PixelMapping[HEAD_ROWS][64];
 
     static {
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
                 LUT[y][x] = computeMapping(x, y, TorsoSpreadOrigin.LIMB_SOCKETS);
                 CENTER_LUT[y][x] = computeMapping(x, y, TorsoSpreadOrigin.CENTER_SPINE);
+            }
+        }
+        for (int y = 0; y < HEAD_ROWS; y++) {
+            for (int x = 0; x < 64; x++) {
+                int ox = x < 32 ? 0 : 32;
+                CROWN_DOWN_HEAD_LUT[y][x] = mapHeadBoxCrownDown(x - ox, y);
             }
         }
     }
@@ -35,8 +48,15 @@ public final class DirectionalSkinMath {
     }
 
     public static PixelMapping lookup(int x, int y, TorsoSpreadOrigin torsoOrigin) {
+        return lookup(x, y, torsoOrigin, HeadSpreadOrigin.NECK_UP);
+    }
+
+    public static PixelMapping lookup(int x, int y, TorsoSpreadOrigin torsoOrigin, HeadSpreadOrigin headOrigin) {
         if (x < 0 || x >= 64 || y < 0 || y >= 64) {
             return new PixelMapping(BodyRegion.NONE, 1.0f);
+        }
+        if (y < HEAD_ROWS && headOrigin == HeadSpreadOrigin.CROWN_DOWN) {
+            return CROWN_DOWN_HEAD_LUT[y][x];
         }
         return torsoOrigin == TorsoSpreadOrigin.CENTER_SPINE ? CENTER_LUT[y][x] : LUT[y][x];
     }
@@ -53,7 +73,19 @@ public final class DirectionalSkinMath {
             float headProgress,
             TorsoSpreadOrigin torsoOrigin
     ) {
-        PixelMapping m = lookup(x, y, torsoOrigin);
+        return isPixelConverted(x, y, limbsProgress, torsoProgress, headProgress, torsoOrigin, HeadSpreadOrigin.NECK_UP);
+    }
+
+    public static boolean isPixelConverted(
+            int x,
+            int y,
+            float limbsProgress,
+            float torsoProgress,
+            float headProgress,
+            TorsoSpreadOrigin torsoOrigin,
+            HeadSpreadOrigin headOrigin
+    ) {
+        PixelMapping m = lookup(x, y, torsoOrigin, headOrigin);
         if (m.region() == BodyRegion.NONE) {
             return false;
         }
@@ -86,7 +118,19 @@ public final class DirectionalSkinMath {
             float headProgress,
             TorsoSpreadOrigin torsoOrigin
     ) {
-        PixelMapping m = lookup(x, y, torsoOrigin);
+        return isFrontierPixel(x, y, limbsProgress, torsoProgress, headProgress, torsoOrigin, HeadSpreadOrigin.NECK_UP);
+    }
+
+    public static boolean isFrontierPixel(
+            int x,
+            int y,
+            float limbsProgress,
+            float torsoProgress,
+            float headProgress,
+            TorsoSpreadOrigin torsoOrigin,
+            HeadSpreadOrigin headOrigin
+    ) {
+        PixelMapping m = lookup(x, y, torsoOrigin, headOrigin);
         if (m.region() == BodyRegion.NONE) {
             return false;
         }
@@ -207,6 +251,20 @@ public final class DirectionalSkinMath {
         }
         float neckUp = (15 - ly) / 7.0f;
         return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + neckUp * 0.80f));
+    }
+
+    private static PixelMapping mapHeadBoxCrownDown(int lx, int ly) {
+        if (ly < 8) {
+            if (lx >= 8 && lx < 16) {
+                return new PixelMapping(BodyRegion.HEAD, 0.0f);
+            }
+            if (lx >= 16 && lx < 24) {
+                return new PixelMapping(BodyRegion.HEAD, 0.95f);
+            }
+            return new PixelMapping(BodyRegion.HEAD, 0.5f);
+        }
+        float crownDown = (ly - 8) / 7.0f;
+        return new PixelMapping(BodyRegion.HEAD, clamp01(0.05f + crownDown * 0.85f));
     }
 
     private static float clamp01(float v) {

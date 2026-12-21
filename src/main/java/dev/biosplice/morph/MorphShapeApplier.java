@@ -15,7 +15,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.cubemob.Slime;
+import net.minecraft.world.entity.monster.cubemob.AbstractCubeMob;
 import net.minecraft.world.phys.Vec3;
 import virtuoel.pehkui.api.ScaleData;
 import virtuoel.pehkui.api.ScaleType;
@@ -80,8 +80,8 @@ final class MorphShapeApplier {
         if (asBaby && living instanceof AgeableMob ageable) {
             ageable.setBaby(true);
         }
-        if (living instanceof Slime slime) {
-            slime.setSize(asBaby ? 1 : 2, true);
+        if (living instanceof AbstractCubeMob cubeMob) {
+            cubeMob.setSize(asBaby ? 1 : 2, true);
         }
         MobCompatRegistry.applyToEntity(level, living, session.targetDna.variant(), session.targetDna.extraData());
         living.setNoGravity(true);
@@ -118,8 +118,8 @@ final class MorphShapeApplier {
             if (asBaby && living instanceof AgeableMob ageable) {
                 ageable.setBaby(true);
             }
-            if (living instanceof Slime slime) {
-                slime.setSize(asBaby ? 1 : 2, true);
+            if (living instanceof AbstractCubeMob cubeMob) {
+                cubeMob.setSize(asBaby ? 1 : 2, true);
             }
             String variant = "copper_golem".equals(session.targetDna.mobId().getPath())
                     ? MobDnaProfile.formatCopperVariant(session.copperOxidation.weatherState(), session.copperOxidation.isWaxed())

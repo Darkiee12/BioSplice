@@ -29,6 +29,7 @@ $env:GRADLE_USER_HOME='<path-to-gradle-home>'
 - **Unobfuscated Mojang mappings**: Fabric Loom `1.20.2` uses non-remapping mode (`net.fabricmc.fabric-loom`). Do not use Yarn or Intermediary names.
 - **Split environment source sets**: `loom { splitEnvironmentSourceSets() }` separates `src/main` (common/server) from `src/client` (client-only renderers, screens, client mixins). Never import client classes from `src/main`.
 - **26.3 Rendering / GUI APIs**:
+  - `PoseStack.mulPose(...)` takes `Matrix4fc` (not raw `Quaternionf`): wrap rotations in `new Matrix4f().rotate(Axis.XP.rotationDegrees(...))` or `new Matrix4f().rotationZ(...)`.
   - Screens override `extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick)` and `mouseClicked(MouseButtonEvent event, boolean doubleClick)`.
   - World-level render hooks use `LevelRenderEvents.COLLECT_SUBMITS`.
   - Block entity / screen updates must compile against both `:compileJava` and `:compileClientJava`.

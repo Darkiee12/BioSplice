@@ -24,7 +24,7 @@ public enum MorphPhase {
             ByteBufCodecs.VAR_INT.map(MorphPhase::fromWireId, MorphPhase::wireId);
 
     private static final Set<String> SMALL_MOBS = Set.of(
-            "chicken", "parrot", "rabbit", "bat", "bee", "allay", "cat", "fox", "axolotl", "silverfish", "endermite", "frog", "slime",
+            "chicken", "parrot", "rabbit", "bat", "bee", "allay", "cat", "fox", "axolotl", "silverfish", "endermite", "frog", "slime", "magma_cube", "sulfur_cube",
             "salmon", "pufferfish", "vex", "armadillo"
     );
     private static final Set<String> LARGE_MOBS = Set.of(

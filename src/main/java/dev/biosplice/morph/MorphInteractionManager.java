@@ -37,6 +37,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.cow.CowSoundVariants;
 import net.minecraft.world.entity.animal.equine.AbstractChestedHorse;
 import net.minecraft.world.entity.player.Player;
@@ -69,10 +70,27 @@ public final class MorphInteractionManager {
 
     public static void init() {
         UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (hand != InteractionHand.MAIN_HAND || !(entity instanceof ServerPlayer target) || !(player instanceof ServerPlayer actor)) {
+            if (hand != InteractionHand.MAIN_HAND || !(player instanceof ServerPlayer actor)) {
                 return InteractionResult.PASS;
             }
-            if (world.isClientSide() || actor == target || actor.isSpectator() || target.isSpectator() || !target.isAlive()) {
+            if (world.isClientSide() || actor.isSpectator() || !actor.isAlive()) {
+                return InteractionResult.PASS;
+            }
+            if (entity instanceof Chicken chicken) {
+                if (!actor.isShiftKeyDown() && chicken.isAlive() && chicken.getPassengers().isEmpty()) {
+                    Identifier actorMorph = MorphManager.activeMorphId(actor.getUUID());
+                    if (actorMorph != null && MobInteractionProfile.canRideAsJockey(
+                            actorMorph.getPath(),
+                            MorphManager.isActiveMorphBaby(actor.getUUID()),
+                            "chicken"
+                    )) {
+                        actor.startRiding(chicken, true, true);
+                        return InteractionResult.SUCCESS;
+                    }
+                }
+                return InteractionResult.PASS;
+            }
+            if (!(entity instanceof ServerPlayer target) || actor == target || target.isSpectator() || !target.isAlive()) {
                 return InteractionResult.PASS;
             }
             Identifier morphId = MorphManager.activeMorphId(target.getUUID());
@@ -313,6 +331,18 @@ public final class MorphInteractionManager {
             if (!actor.getPassengers().contains(target) && actor.getPassengers().isEmpty()) {
                 target.startRiding(actor, true, true);
                 level.playSound(null, target.blockPosition(), SoundEvents.PARROT_AMBIENT, SoundSource.PLAYERS, 0.8f, 1.2f);
+                return InteractionResult.SUCCESS;
+            }
+        }
+
+        if ("chicken".equals(mob) && !actor.isShiftKeyDown() && target.getPassengers().isEmpty()) {
+            Identifier actorMorph = MorphManager.activeMorphId(actor.getUUID());
+            if (actorMorph != null && MobInteractionProfile.canRideAsJockey(
+                    actorMorph.getPath(),
+                    MorphManager.isActiveMorphBaby(actor.getUUID()),
+                    "chicken"
+            )) {
+                actor.startRiding(target, true, true);
                 return InteractionResult.SUCCESS;
             }
         }

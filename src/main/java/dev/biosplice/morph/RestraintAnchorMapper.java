@@ -42,25 +42,29 @@ public interface RestraintAnchorMapper {
         public static final TargetLimbLayout EMPTY = new TargetLimbLayout(false, null, null, null, null);
 
         public TargetLimbLayout scaledToUpright(float modelBottomY, float modelHeight, float babyMul) {
-            if (!valid) {
+            return scaledToUpright(modelBottomY, MorphProportionMath.ModelNormalization.forStanding(modelHeight, babyMul));
+        }
+
+        public TargetLimbLayout scaledToUpright(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
+            if (!valid || norm == null) {
                 return EMPTY;
             }
-            float normScale = Math.max(0.35f, Math.min(4.2f, MorphProportionMath.PLAYER_HEIGHT / Math.max(0.15f, modelHeight))) * babyMul;
             return new TargetLimbLayout(
                     true,
-                    scalePose(rightUpper, modelBottomY, normScale),
-                    scalePose(leftUpper, modelBottomY, normScale),
-                    scalePose(rightLower, modelBottomY, normScale),
-                    scalePose(leftLower, modelBottomY, normScale)
+                    scalePose(rightUpper, modelBottomY, norm),
+                    scalePose(leftUpper, modelBottomY, norm),
+                    scalePose(rightLower, modelBottomY, norm),
+                    scalePose(leftLower, modelBottomY, norm)
             );
         }
 
-        private static AnchorPose scalePose(AnchorPose raw, float modelBottomY, float normScale) {
+        private static AnchorPose scalePose(AnchorPose raw, float modelBottomY, MorphProportionMath.ModelNormalization norm) {
             if (raw == null) {
                 return null;
             }
+            float normScale = norm.normScale();
             float ux = raw.x() * normScale;
-            float uy = 1.50f + (raw.y() - modelBottomY) * normScale;
+            float uy = norm.mapY(raw.y(), modelBottomY);
             float uz = raw.z() * normScale;
             float cuff = Math.max(0.022f, Math.min(0.26f, raw.cuffHalf() * normScale));
             return new AnchorPose(ux, uy, uz, cuff, raw.verticalCuff());
@@ -159,6 +163,20 @@ public interface RestraintAnchorMapper {
                 }
             }
         }
+        if ((right == null) != (left == null)) {
+            MorphProportionMath.PartBounds single = right != null ? right : left;
+            if (single.minX() < -0.04f && single.maxX() > 0.04f && Math.abs(single.centerX()) < single.sizeX() * 0.20f) {
+                float slice = Math.max(0.03f, single.sizeX() * 0.30f);
+                right = new MorphProportionMath.PartBounds(
+                        single.minX(), single.minY(), single.minZ(),
+                        Math.min(-0.01f, single.minX() + slice), single.maxY(), single.maxZ()
+                );
+                left = new MorphProportionMath.PartBounds(
+                        Math.max(0.01f, single.maxX() - slice), single.minY(), single.minZ(),
+                        single.maxX(), single.maxY(), single.maxZ()
+                );
+            }
+        }
         return new MorphProportionMath.PartBounds[]{right, left};
     }
 
@@ -166,10 +184,24 @@ public interface RestraintAnchorMapper {
         if (b == null || !b.isValid()) {
             return null;
         }
-        float cx = b.centerX();
-        float cy = b.minY() + b.sizeY() * 0.95f;
+        float minXZ = Math.min(b.sizeX(), b.sizeZ());
+        float maxXZ = Math.max(b.sizeX(), b.sizeZ());
+        float limbThick = minXZ > 0.03f
+                ? Math.min(maxXZ, minXZ * 1.25f)
+                : Math.min(maxXZ, Math.max(b.sizeY() * 0.75f, 0.06f));
+        float halfSpan = Math.max(0.022f, limbThick * 0.54f + 0.008f);
+        boolean angledOutwardArm = upperSlot && b.sizeX() > limbThick * 1.35f && b.sizeY() > 0.04f;
+        float cx;
+        float cy;
+        if (angledOutwardArm) {
+            float inset = Math.min(b.sizeX() * 0.35f, limbThick * 0.45f);
+            cx = b.centerX() < 0.0f ? (b.minX() + inset) : (b.maxX() - inset);
+            cy = b.minY() + b.sizeY() * 0.80f;
+        } else {
+            cx = b.centerX();
+            cy = b.minY() + b.sizeY() * 0.95f;
+        }
         float cz = b.centerZ();
-        float halfSpan = Math.max(0.022f, Math.max(b.sizeX(), b.sizeZ()) * 0.52f + 0.010f);
         boolean horizontalLimb = b.sizeX() > b.sizeY() * 1.15f;
         boolean groundAnchored = b.maxY() >= 1.20f;
         boolean verticalCuff = upperSlot && !groundAnchored && horizontalLimb;
@@ -188,7 +220,7 @@ public interface RestraintAnchorMapper {
                 return playerAnchors;
             }
             float rawP = swapPlan.effectiveLimbSwap().value();
-            float trackT = MorphProportionMath.smoothRange(rawP, 0.22f, 0.86f);
+            float trackT = MorphProportionMath.limbAnchorTrackProgress(rawP);
             if (trackT <= 0.001f) {
                 return playerAnchors;
             }

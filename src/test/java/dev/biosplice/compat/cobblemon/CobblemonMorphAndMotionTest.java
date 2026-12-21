@@ -1,5 +1,6 @@
 package dev.biosplice.compat.cobblemon;
 
+import dev.biosplice.compat.WalkAnimationSync;
 import dev.biosplice.morph.MorphProportionMath;
 import org.junit.jupiter.api.Test;
 
@@ -106,5 +107,47 @@ final class CobblemonMorphAndMotionTest {
 
         assertEquals(MorphProportionMath.PartRegion.WINGS, MorphProportionMath.classifyPartPath("vaporeon/body/torso/head/fin"));
         assertEquals(MorphProportionMath.PartRegion.WINGS, MorphProportionMath.classifyPartPath("charizard/body/torso/wing_left"));
+    }
+
+    @Test
+    void walkAnimationSyncCopiesRawStateWithoutDoubleInterpolation() {
+        var source = new WalkAnimationSync.RawState(0.45f, 0.72f, 5.25f, 1.0f);
+        var action = WalkAnimationSync.plan(source, 0.04, false, false);
+        assertEquals(new WalkAnimationSync.SyncAction.CopyRaw(source), action);
+
+        var copied = ((WalkAnimationSync.SyncAction.CopyRaw) action).state();
+        for (float pt : new float[]{0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+            float vanillaPos = (source.position() - source.speed() * (1.0f - pt)) * source.positionScale();
+            float syncedPos = (copied.position() - copied.speed() * (1.0f - pt)) * copied.positionScale();
+            assertEquals(vanillaPos, syncedPos, 0.00001f);
+        }
+
+        var babyAction = WalkAnimationSync.plan(source, 0.0, true, true);
+        assertEquals(new WalkAnimationSync.SyncAction.CopyRaw(new WalkAnimationSync.RawState(0.45f, 0.72f, 5.25f, 3.0f)), babyAction);
+    }
+
+    @Test
+    void walkAnimationSyncHandlesFallbackTickGatingAndIdleState() {
+        var stalled = new WalkAnimationSync.RawState(0.0f, 0.0f, 2.5f, 1.0f);
+        assertEquals(
+                new WalkAnimationSync.SyncAction.AdvanceFallback(0.8f, 1.0f),
+                WalkAnimationSync.plan(stalled, 0.04, true, false)
+        );
+        assertEquals(
+                new WalkAnimationSync.SyncAction.KeepCurrent(),
+                WalkAnimationSync.plan(stalled, 0.04, false, false)
+        );
+        assertEquals(
+                new WalkAnimationSync.SyncAction.AdvanceFallback(0.8f, 3.0f),
+                WalkAnimationSync.plan(stalled, 0.04, true, true)
+        );
+        assertEquals(
+                new WalkAnimationSync.SyncAction.CopyRaw(new WalkAnimationSync.RawState(0.0f, 0.0f, 2.5f, 1.0f)),
+                WalkAnimationSync.plan(stalled, 0.0, true, false)
+        );
+        assertEquals(
+                new WalkAnimationSync.SyncAction.CopyRaw(new WalkAnimationSync.RawState(0.0f, 0.0f, 0.0f, 3.0f)),
+                WalkAnimationSync.plan(new WalkAnimationSync.RawState(Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, 0.0f), Double.NaN, false, true)
+        );
     }
 }

@@ -11,10 +11,30 @@ public record BodySwapPlan(
         RegionState head,
         UnitInterval effectiveLimbSwap,
         UnitInterval headScaleProgress,
-        FeatureGrowth features
+        FeatureGrowth features,
+        BodyFusionMode fusionMode
 ) {
+    public enum BodyFusionMode {
+        SEPARATE_HEAD,
+        FUSED_BODY
+    }
+
     public BodySwapPlan {
         features = features == null ? FeatureGrowth.NONE : features;
+        fusionMode = fusionMode == null ? BodyFusionMode.SEPARATE_HEAD : fusionMode;
+    }
+
+    public BodySwapPlan(
+            RigAnatomy anatomy,
+            LimbState arms,
+            LimbState legs,
+            RegionState torso,
+            RegionState head,
+            UnitInterval effectiveLimbSwap,
+            UnitInterval headScaleProgress,
+            FeatureGrowth features
+    ) {
+        this(anatomy, arms, legs, torso, head, effectiveLimbSwap, headScaleProgress, features, BodyFusionMode.SEPARATE_HEAD);
     }
 
     public BodySwapPlan(
@@ -29,7 +49,15 @@ public record BodySwapPlan(
             UnitInterval headAppendageGrowth
     ) {
         this(anatomy, arms, legs, torso, head, effectiveLimbSwap, headScaleProgress,
-                new FeatureGrowth(tailGrowth, tailGrowth, headAppendageGrowth));
+                new FeatureGrowth(tailGrowth, tailGrowth, headAppendageGrowth), BodyFusionMode.SEPARATE_HEAD);
+    }
+
+    public boolean isFusedBody() {
+        return fusionMode == BodyFusionMode.FUSED_BODY;
+    }
+
+    public boolean allowsPreHeadTorsoBlend() {
+        return fusionMode == BodyFusionMode.SEPARATE_HEAD;
     }
 
     public UnitInterval wingGrowth() { return features.wings(); }
@@ -129,7 +157,7 @@ public record BodySwapPlan(
         default boolean hidePlayerPart() {
             return switch (this) {
                 case PlayerIntact _ -> false;
-                case MergingIntoCore m -> m.visibleFraction().value() <= 0.05f;
+                case MergingIntoCore _ -> true;
                 case Merged _ -> true;
                 case Swapping s -> s.hidePlayerPart();
                 case Replaced _ -> true;
@@ -214,11 +242,11 @@ public record BodySwapPlan(
         RegionState torsoState;
         RegionState headState;
         if (fusedBody) {
-            if (headP <= 0.02f) {
+            if (headP <= MorphProportionMath.FUSED_HEAD_DISSOLVE_START) {
                 headState = RegionState.PLAYER_INTACT;
                 torsoState = RegionState.PLAYER_INTACT;
-            } else if (headP < 0.50f) {
-                float visible = 1.0f - (headP / 0.50f);
+            } else if (headP < MorphProportionMath.FUSED_HEAD_DISSOLVE_END) {
+                float visible = MorphProportionMath.fusedHeadDissolveVisibleFrac(headP);
                 headState = new RegionState.MergingIntoCore(UnitInterval.ofClamped(visible));
                 torsoState = RegionState.PLAYER_INTACT;
             } else {
@@ -226,7 +254,7 @@ public record BodySwapPlan(
                 if (!safeProps.hasSwappableTorso()) {
                     torsoState = RegionState.PLAYER_INTACT;
                 } else {
-                    float swap = MorphProportionMath.smoothRange(headP, 0.50f, 0.98f);
+                    float swap = MorphProportionMath.smoothRange(headP, MorphProportionMath.FUSED_HEAD_DISSOLVE_END, 0.98f);
                     if (swap <= RenderOpacity.HIDDEN_THRESHOLD) {
                         torsoState = RegionState.PLAYER_INTACT;
                     } else if (swap >= RenderOpacity.OPAQUE_THRESHOLD) {
@@ -259,7 +287,8 @@ public record BodySwapPlan(
                 headState,
                 UnitInterval.ofClamped(effLimbP),
                 UnitInterval.ofClamped(headScaleP),
-                new FeatureGrowth(wingG, tailG, headAppG)
+                new FeatureGrowth(wingG, tailG, headAppG),
+                fusedBody ? BodyFusionMode.FUSED_BODY : BodyFusionMode.SEPARATE_HEAD
         );
     }
 

@@ -119,6 +119,9 @@ final class MorphVisualEffects {
         switch (mob) {
             case "enderman", "endermite" -> BioSpliceParticles.send(level, ParticleTypes.PORTAL, c.x + rx, c.y + lift + ry, c.z + rz, 3, 0.12, 0.18, 0.12, 0.04);
             case "slime" -> BioSpliceParticles.send(level, ParticleTypes.ITEM_SLIME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "magma_cube" -> BioSpliceParticles.send(level, ParticleTypes.FLAME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "sulfur_cube" -> BioSpliceParticles.send(level, ParticleTypes.SULFUR_BUBBLES, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
+            case "breeze" -> BioSpliceParticles.send(level, ParticleTypes.SMALL_GUST, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
             case "dolphin", "frog", "squid", "salmon", "pufferfish", "guardian", "elder_guardian", "axolotl" -> BioSpliceParticles.send(level, ParticleTypes.SPLASH, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.1, 0.1, 0.1, 0.02);
             case "blaze" -> BioSpliceParticles.send(level, ParticleTypes.FLAME, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.02);
             case "snow_golem", "polar_bear" -> BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.08, 0.08, 0.08, 0.01);
@@ -146,6 +149,12 @@ final class MorphVisualEffects {
             case "bat" -> SoundEvents.BAT_AMBIENT;
             case "allay" -> SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM;
             case "slime" -> SoundEvents.SLIME_SQUISH;
+            case "magma_cube" -> SoundEvents.MAGMA_CUBE_SQUISH;
+            case "sulfur_cube" -> SoundEvents.SULFUR_CUBE_SQUISH;
+            case "shulker" -> SoundEvents.SHULKER_AMBIENT;
+            case "breeze" -> SoundEvents.BREEZE_IDLE_GROUND;
+            case "bee" -> SoundEvents.BEE_LOOP;
+            case "creaking" -> SoundEvents.CREAKING_AMBIENT;
             case "squid" -> SoundEvents.SQUID_AMBIENT;
             case "salmon" -> SoundEvents.SALMON_AMBIENT;
             case "pufferfish" -> SoundEvents.PUFFER_FISH_BLOW_UP;

@@ -10,9 +10,68 @@ public final class MorphProportionMath {
     public static final float PLAYER_TORSO_W = 0.50f;
     public static final float PLAYER_TORSO_H = 0.75f;
     public static final float PLAYER_TORSO_D = 0.25f;
+    public static final float PLAYER_UPPER_BODY_HEIGHT = PLAYER_HEAD_H + PLAYER_TORSO_H;
+    public static final float PLAYER_FLOOR_Y = 1.50f;
+    public static final float PLAYER_WAIST_Y = 0.75f;
     public static final float PLAYER_LIMB_W = 0.25f;
     public static final float PLAYER_LIMB_H = 0.75f;
     public static final float PLAYER_LIMB_D = 0.25f;
+
+    public record ModelNormalization(float referenceHeight, float anchorBottomY, float normScale) {
+        public ModelNormalization {
+            if (!Float.isFinite(referenceHeight) || referenceHeight <= 0.0f) {
+                throw new IllegalArgumentException("referenceHeight must be finite and positive: " + referenceHeight);
+            }
+            if (!Float.isFinite(anchorBottomY)) {
+                throw new IllegalArgumentException("anchorBottomY must be finite: " + anchorBottomY);
+            }
+            if (!Float.isFinite(normScale) || normScale <= 0.0f) {
+                throw new IllegalArgumentException("normScale must be finite and positive: " + normScale);
+            }
+        }
+
+        public float mapY(float modelY, float modelBottomY) {
+            return anchorBottomY + (modelY - modelBottomY) * normScale;
+        }
+
+        public static ModelNormalization forStanding(float modelHeight, float babyMul) {
+            return resolveNormalization(false, false, true, modelHeight, babyMul);
+        }
+    }
+
+    public static boolean isUpperBodyOnlyModel(boolean hasTorsoParts, boolean hasArmOrWingParts, boolean hasLegParts) {
+        return hasTorsoParts && hasArmOrWingParts && !hasLegParts;
+    }
+
+    public static ModelNormalization resolveNormalization(
+            boolean hasTorsoParts,
+            boolean hasArmOrWingParts,
+            boolean hasLegParts,
+            float modelHeight,
+            float babyMul
+    ) {
+        float safeBaby = Float.isFinite(babyMul) ? Math.max(0.25f, Math.min(1.0f, babyMul)) : 1.0f;
+        float safeHeight = Math.max(0.15f, Float.isFinite(modelHeight) ? modelHeight : PLAYER_HEIGHT);
+        boolean upperOnly = isUpperBodyOnlyModel(hasTorsoParts, hasArmOrWingParts, hasLegParts);
+        float refH = upperOnly ? PLAYER_UPPER_BODY_HEIGHT : PLAYER_HEIGHT;
+        float adultBottomY = upperOnly ? PLAYER_WAIST_Y : PLAYER_FLOOR_Y;
+        float anchorBottomY = PLAYER_FLOOR_Y - (PLAYER_FLOOR_Y - adultBottomY) * safeBaby;
+        float normScale = Math.max(0.35f, Math.min(4.2f, refH / safeHeight)) * safeBaby;
+        return new ModelNormalization(refH, anchorBottomY, normScale);
+    }
+
+    public static ModelNormalization resolveNormalization(TargetProportions props, float babyMul) {
+        if (props == null || !props.valid()) {
+            return ModelNormalization.forStanding(PLAYER_HEIGHT, babyMul);
+        }
+        return resolveNormalization(
+                props.hasTorsoParts(),
+                props.hasArmOrWingParts(),
+                props.hasLegParts(),
+                props.modelHeight(),
+                babyMul
+        );
+    }
 
     public static final float SWAP_START = 0.84f;
     public static final float SWAP_END = 0.98f;
@@ -162,8 +221,47 @@ public final class MorphProportionMath {
             boolean hasTailParts,
             boolean hasHeadAppendages,
             boolean hasWingParts,
-            boolean quadrupedModel
+            boolean quadrupedModel,
+            float torsoCenterX,
+            float torsoCenterY,
+            float torsoCenterZ,
+            boolean horizontalTorso
     ) {
+        public TargetProportions(
+                boolean valid,
+                float headX, float headY, float headZ,
+                float torsoX, float torsoY, float torsoZ,
+                float armX, float armY, float armZ,
+                float legX, float legY, float legZ,
+                float modelBottomY,
+                float modelHeight,
+                float headCenterX,
+                float headCenterY,
+                float headCenterZ,
+                boolean hasHeadParts,
+                boolean hasTorsoParts,
+                boolean hasArmOrWingParts,
+                boolean hasLegParts,
+                boolean hasTailParts,
+                boolean hasHeadAppendages,
+                boolean hasWingParts,
+                boolean quadrupedModel
+        ) {
+            this(
+                    valid,
+                    headX, headY, headZ,
+                    torsoX, torsoY, torsoZ,
+                    armX, armY, armZ,
+                    legX, legY, legZ,
+                    modelBottomY,
+                    modelHeight,
+                    headCenterX, headCenterY, headCenterZ,
+                    hasHeadParts, hasTorsoParts, hasArmOrWingParts, hasLegParts,
+                    hasTailParts, hasHeadAppendages, hasWingParts, quadrupedModel,
+                    0.0f, 0.375f, 0.0f, false
+            );
+        }
+
         public TargetProportions(
                 boolean valid,
                 float headX, float headY, float headZ,
@@ -193,7 +291,8 @@ public final class MorphProportionMath {
                     modelHeight,
                     headCenterX, headCenterY, headCenterZ,
                     hasHeadParts, hasTorsoParts, hasArmOrWingParts, hasLegParts,
-                    hasTailParts, hasHeadAppendages, false, quadrupedModel
+                    hasTailParts, hasHeadAppendages, false, quadrupedModel,
+                    0.0f, 0.375f, 0.0f, false
             );
         }
 
@@ -205,7 +304,8 @@ public final class MorphProportionMath {
                 1.0f, 1.0f, 1.0f,
                 1.50f, 2.0f,
                 0.0f, 0.0f, 0.0f,
-                false, false, false, false, false, false, false, false
+                false, false, false, false, false, false, false, false,
+                0.0f, 0.375f, 0.0f, false
         );
 
         public boolean hasBodyFeatures() {
@@ -263,17 +363,44 @@ public final class MorphProportionMath {
                 return PartRegion.TAIL;
             }
             if (containsAny(seg, "beak", "bill", "snout", "muzzle", "nose", "horn", "antler", "crest", "feather", "comb", "wattle", "gill", "antenna", "mandible", "tusk", "trunk")
-                    || containsEarToken(seg)) {
+                    || containsEarToken(seg)
+                    || isNumberedPart(seg, "spike")) {
                 return PartRegion.HEAD_APPENDAGE;
             }
-            if (containsAny(seg, "head", "jaw", "mouth", "neck", "mane", "hat", "eye", "tongue")) {
+            if (containsAny(seg, "head", "jaw", "mouth", "neck", "mane", "hat", "eye", "tongue", "face", "skull", "cranium")) {
                 return PartRegion.HEAD;
             }
-            if (containsAny(seg, "body", "torso", "chest", "abdomen", "shell", "back", "belly", "saddle", "udder", "hump", "jacket", "coat", "wool")) {
+            if (containsAny(seg, "body", "torso", "chest", "abdomen", "shell", "back", "belly", "saddle", "udder", "hump", "jacket", "coat", "wool", "pelvis", "waist", "mantle", "thorax", "carapace")
+                    || isNumberedPart(seg, "part")
+                    || isNumberedPart(seg, "segment")
+                    || isNumberedPart(seg, "layer")
+                    || "lid".equals(seg)
+                    || "base".equals(seg)
+                    || "cube".equals(seg)) {
                 return PartRegion.TORSO;
             }
         }
         return PartRegion.OTHER;
+    }
+
+    public static boolean isOrbitingRodSegment(String seg) {
+        return isNumberedPart(seg, "part") || "rods".equals(seg) || seg.startsWith("rod_") || isNumberedPart(seg, "rod");
+    }
+
+    public static boolean isCoreAnatomyPart(String partPath, PartRegion region) {
+        if (region == PartRegion.WINGS || region == PartRegion.TAIL || region == PartRegion.HEAD_APPENDAGE) {
+            return false;
+        }
+        if (partPath != null && !partPath.isBlank()) {
+            String[] segments = partPath.toLowerCase(Locale.ROOT).split("/");
+            for (String rawSeg : segments) {
+                String seg = rawSeg.trim();
+                if (!seg.isEmpty() && isOrbitingRodSegment(seg)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     public static boolean isNeckPartPath(String rawPath) {
@@ -309,6 +436,19 @@ public final class MorphProportionMath {
             }
         }
         return false;
+    }
+
+    private static boolean isNumberedPart(String seg, String prefix) {
+        if (!seg.startsWith(prefix) || seg.length() <= prefix.length()) {
+            return false;
+        }
+        for (int i = prefix.length(); i < seg.length(); i++) {
+            char c = seg.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean containsAny(String s, String... tokens) {
@@ -377,20 +517,60 @@ public final class MorphProportionMath {
             PartBounds wings,
             int legPartCount
     ) {
+        return computeProportions(whole, head, torso, singleArmOrWing, singleLeg, tail, headAppendages, wings, legPartCount, whole, torso);
+    }
+
+    public static TargetProportions computeProportions(
+            PartBounds whole,
+            PartBounds head,
+            PartBounds torso,
+            PartBounds singleArmOrWing,
+            PartBounds singleLeg,
+            PartBounds tail,
+            PartBounds headAppendages,
+            PartBounds wings,
+            int legPartCount,
+            PartBounds coreWhole,
+            PartBounds coreTorso
+    ) {
         if (whole == null || !whole.isValid() || whole.sizeY() < 0.05f) {
             return TargetProportions.IDENTITY;
         }
-        float mobH = whole.sizeY();
-        float norm = PLAYER_HEIGHT / mobH;
+        PartBounds effectiveWhole = (coreWhole != null && coreWhole.isValid() && coreWhole.sizeY() >= 0.05f)
+                ? coreWhole
+                : whole;
+        PartBounds effectiveTorso = (coreTorso != null && coreTorso.isValid())
+                ? coreTorso
+                : torso;
+        boolean hasTorso = torso != null && torso.isValid();
+        boolean hasEffectiveTorso = effectiveTorso != null && effectiveTorso.isValid();
+        boolean hasArm = singleArmOrWing != null && singleArmOrWing.isValid();
+        boolean hasLeg = singleLeg != null && singleLeg.isValid();
+        boolean horizontalTorso = hasEffectiveTorso
+                ? (effectiveTorso.sizeZ() > effectiveTorso.sizeY() * 1.05f)
+                : (effectiveWhole.sizeZ() > effectiveWhole.sizeY() * 1.25f);
+        boolean quadrupedModel = legPartCount >= 4 || (hasLeg && horizontalTorso);
+        boolean hasHangingAppendages = whole.maxY() > effectiveWhole.maxY() + effectiveWhole.sizeY() * 0.25f;
+        float resolvedBottomY = hasHangingAppendages ? whole.maxY() : effectiveWhole.maxY();
+        float mobH = hasHangingAppendages
+                ? Math.max(effectiveWhole.sizeY(), whole.sizeY() * 0.85f)
+                : effectiveWhole.sizeY();
+        float refHeight = isUpperBodyOnlyModel(hasTorso, hasArm, hasLeg) ? PLAYER_UPPER_BODY_HEIGHT : PLAYER_HEIGHT;
+        float norm = refHeight / mobH;
 
         float tx = 1.0f;
         float ty = 1.0f;
         float tz = 1.0f;
-        boolean hasTorso = torso != null && torso.isValid();
-        if (hasTorso) {
-            tx = clampScale((torso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 1.75f);
-            ty = clampScale((torso.sizeY() * norm) / PLAYER_TORSO_H, 0.35f, 1.65f);
-            tz = clampScale((torso.sizeZ() * norm) / PLAYER_TORSO_D, 0.45f, 1.85f);
+        if (hasEffectiveTorso) {
+            if (quadrupedModel) {
+                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 3.20f);
+                ty = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_H, 0.35f, 3.00f);
+                tz = clampScale((effectiveTorso.sizeY() * norm) / PLAYER_TORSO_D, 0.45f, 6.20f);
+            } else {
+                tx = clampScale((effectiveTorso.sizeX() * norm) / PLAYER_TORSO_W, 0.35f, 1.75f);
+                ty = clampScale((effectiveTorso.sizeY() * norm) / PLAYER_TORSO_H, 0.35f, 1.65f);
+                tz = clampScale((effectiveTorso.sizeZ() * norm) / PLAYER_TORSO_D, 0.45f, 1.85f);
+            }
         }
 
         float hx = 1.0f;
@@ -401,8 +581,8 @@ public final class MorphProportionMath {
             float rawHx = (head.sizeX() * norm) / PLAYER_HEAD_W;
             float rawHy = (head.sizeY() * norm) / PLAYER_HEAD_H;
             float rawHz = (head.sizeZ() * norm) / PLAYER_HEAD_D;
-            if (hasTorso && torso.sizeX() > 0.02f) {
-                float headToTorsoW = head.sizeX() / torso.sizeX();
+            if (hasEffectiveTorso && effectiveTorso.sizeX() > 0.02f) {
+                float headToTorsoW = head.sizeX() / effectiveTorso.sizeX();
                 rawHx = Math.min(rawHx, headToTorsoW * tx);
             }
             hx = clampScale(rawHx, 0.32f, 1.55f);
@@ -413,9 +593,11 @@ public final class MorphProportionMath {
         float ax = 1.0f;
         float ay = 1.0f;
         float az = 1.0f;
-        boolean hasArm = singleArmOrWing != null && singleArmOrWing.isValid();
         if (hasArm) {
-            ax = clampScale((singleArmOrWing.sizeX() * norm) / PLAYER_LIMB_W, 0.22f, 1.60f);
+            float armCrossX = singleArmOrWing.sizeZ() > 0.03f
+                    ? Math.min(singleArmOrWing.sizeX(), singleArmOrWing.sizeZ())
+                    : singleArmOrWing.sizeX();
+            ax = clampScale((armCrossX * norm) / PLAYER_LIMB_W, 0.22f, 1.60f);
             ay = clampScale((singleArmOrWing.sizeY() * norm) / PLAYER_LIMB_H, 0.28f, 1.75f);
             az = clampScale((singleArmOrWing.sizeZ() * norm) / PLAYER_LIMB_D, 0.25f, 1.75f);
         }
@@ -423,7 +605,6 @@ public final class MorphProportionMath {
         float lx = 1.0f;
         float ly = 1.0f;
         float lz = 1.0f;
-        boolean hasLeg = singleLeg != null && singleLeg.isValid();
         if (hasLeg) {
             lx = clampScale((singleLeg.sizeX() * norm) / PLAYER_LIMB_W, 0.25f, 1.60f);
             ly = clampScale((singleLeg.sizeY() * norm) / PLAYER_LIMB_H, 0.25f, 1.75f);
@@ -433,18 +614,19 @@ public final class MorphProportionMath {
         boolean hasTail = tail != null && tail.isValid();
         boolean hasHeadApp = headAppendages != null && headAppendages.isValid();
         boolean hasWings = wings != null && wings.isValid();
-        boolean horizontalTorso = hasTorso && torso.sizeZ() > torso.sizeY() * 1.05f;
-        boolean quadrupedModel = legPartCount >= 4 || (hasLeg && horizontalTorso);
         float hcx = hasHead ? (head.minX() + head.maxX()) * 0.5f : 0.0f;
-        float hcy = hasHead ? (head.minY() + head.maxY()) * 0.5f : whole.minY();
+        float hcy = hasHead ? (head.minY() + head.maxY()) * 0.5f : effectiveWhole.minY();
         float hcz = hasHead ? (head.minZ() + head.maxZ()) * 0.5f : 0.0f;
+        float tcx = hasEffectiveTorso ? effectiveTorso.centerX() : 0.0f;
+        float tcy = hasEffectiveTorso ? effectiveTorso.centerY() : effectiveWhole.centerY();
+        float tcz = hasEffectiveTorso ? effectiveTorso.centerZ() : 0.0f;
         return new TargetProportions(
                 true,
                 hx, hy, hz,
                 tx, ty, tz,
                 ax, ay, az,
                 lx, ly, lz,
-                whole.maxY(),
+                resolvedBottomY,
                 mobH,
                 hcx, hcy, hcz,
                 hasHead,
@@ -454,7 +636,9 @@ public final class MorphProportionMath {
                 hasTail,
                 hasHeadApp,
                 hasWings,
-                quadrupedModel
+                quadrupedModel,
+                tcx, tcy, tcz,
+                horizontalTorso
         );
     }
 
@@ -489,6 +673,10 @@ public final class MorphProportionMath {
         return Math.max(headProgress, smoothRange(torsoProgress, 0.30f, 1.0f) * 0.85f);
     }
 
+    public static float torsoAlignProgress(float torsoProgress, boolean hasSwappableTorso) {
+        return hasSwappableTorso ? smoothRange(torsoProgress, 0.05f, 0.85f) : 0.0f;
+    }
+
     public static float headAlignProgress(
             boolean hasSpineTilt,
             float spineProgress,
@@ -512,7 +700,11 @@ public final class MorphProportionMath {
     }
 
     public static float limbGeometryProgress(float limbsProgress, float torsoProgress, boolean hasSwappableTorso) {
-        return hasSwappableTorso ? Math.min(limbsProgress, torsoProgress) : limbsProgress;
+        return smoothRange(limbsProgress, 0.15f, 0.95f);
+    }
+
+    public static float limbAnchorTrackProgress(float effectiveLimbSwap) {
+        return smoothRange(effectiveLimbSwap, 0.72f, 0.96f);
     }
 
     public static float spineTiltProgress(float limbsProgress, float torsoProgress) {
@@ -534,6 +726,26 @@ public final class MorphProportionMath {
 
     public static float limbAbsorbCuffRetract(float limbsProgress) {
         return 1.0f - smoothRange(limbsProgress, 0.86f, 0.98f);
+    }
+
+    public static final float FUSED_HEAD_DISSOLVE_START = 0.24f;
+    public static final float FUSED_HEAD_DISSOLVE_END = 0.58f;
+    public static final float FUSED_HEAD_SKIN_COMPLETE = 0.48f;
+    public static final float FUSED_HEAD_HELMET_RETRACT_WINDOW = 0.25f;
+
+    public static float fusedHeadSkinSpreadProgress(float headProgress) {
+        if (!Float.isFinite(headProgress)) {
+            return 0.0f;
+        }
+        return Math.max(0.0f, Math.min(1.0f, headProgress / FUSED_HEAD_SKIN_COMPLETE));
+    }
+
+    public static float fusedHeadDissolveVisibleFrac(float headProgress) {
+        return 1.0f - smoothRange(headProgress, FUSED_HEAD_DISSOLVE_START, FUSED_HEAD_DISSOLVE_END);
+    }
+
+    public static float fusedHeadHelmetRetract(float headVisibleFraction) {
+        return smoothRange(headVisibleFraction, 0.0f, FUSED_HEAD_HELMET_RETRACT_WINDOW);
     }
 
     public static float limbBudVisibleFrac(float limbsProgress) {
@@ -567,14 +779,14 @@ public final class MorphProportionMath {
             return ClipDirection.POS_Z;
         }
         if (ax > 1e-3f) {
+            if (Math.abs(centerX) > ax * 0.25f) {
+                return centerX < 0.0f ? ClipDirection.NEG_X : ClipDirection.POS_X;
+            }
             if (low.contains("left")) {
                 return ClipDirection.POS_X;
             }
             if (low.contains("right")) {
                 return ClipDirection.NEG_X;
-            }
-            if (Math.abs(centerX) > 0.01f) {
-                return centerX < 0.0f ? ClipDirection.NEG_X : ClipDirection.POS_X;
             }
             return ClipDirection.POS_X;
         }
@@ -617,13 +829,27 @@ public final class MorphProportionMath {
         return Math.max(0.0f, Math.min(1.0f, (totalGrowth - start) / (end - start)));
     }
 
+    public static boolean couplesWithTorsoScale(PartRegion region) {
+        if (region == null) {
+            return false;
+        }
+        return switch (region) {
+            case TORSO, OTHER, WINGS, TAIL -> true;
+            case HEAD, HEAD_APPENDAGE, ARMS_WINGS, LEGS -> false;
+        };
+    }
+
+    public static float scaleCoordinateAroundPivot(float coord, float pivot, float scale) {
+        return pivot + (coord - pivot) * scale;
+    }
+
     public static boolean isLimblessSpecies(String mobPath) {
         if (mobPath == null || mobPath.isBlank()) {
             return false;
         }
         String p = mobPath.toLowerCase(Locale.ROOT);
         return switch (p) {
-            case "endermite", "silverfish", "slime", "magma_cube", "shulker",
+            case "endermite", "silverfish", "slime", "magma_cube", "sulfur_cube", "shulker",
                  "ghast", "blaze", "breeze", "cod", "salmon", "tropical_fish",
                  "pufferfish", "tadpole", "phantom", "squid", "glow_squid",
                  "guardian", "elder_guardian" -> true;
@@ -637,8 +863,8 @@ public final class MorphProportionMath {
         }
         String p = mobPath.toLowerCase(Locale.ROOT);
         return switch (p) {
-            case "squid", "glow_squid", "ghast", "slime", "magma_cube",
-                 "bee", "endermite", "silverfish", "pufferfish", "tadpole" -> true;
+            case "squid", "glow_squid", "ghast", "slime", "magma_cube", "sulfur_cube",
+                 "shulker", "bee", "endermite", "silverfish", "pufferfish", "tadpole" -> true;
             default -> false;
         };
     }
@@ -653,9 +879,9 @@ public final class MorphProportionMath {
                  "skeleton", "stray", "bogged", "wither_skeleton", "parched",
                  "villager", "wandering_trader", "pillager", "vindicator", "evoker", "illusioner", "witch",
                  "piglin", "piglin_brute", "zombified_piglin",
-                 "creeper", "enderman", "slime", "magma_cube", "shulker", "iron_golem", "snow_golem",
+                 "creeper", "enderman", "slime", "magma_cube", "sulfur_cube", "shulker", "iron_golem", "snow_golem",
                  "copper_golem", "pig", "cow", "mooshroom", "sheep", "spider", "cave_spider", "warden",
-                 "breeze", "blaze", "creaking" -> false;
+                 "breeze", "blaze", "creaking", "silverfish", "endermite" -> false;
             default -> true;
         };
     }
@@ -668,7 +894,7 @@ public final class MorphProportionMath {
         return switch (p) {
             case "human", "player", "zombie", "husk", "drowned",
                  "skeleton", "stray", "bogged", "wither_skeleton", "parched",
-                 "creeper", "enderman", "slime", "magma_cube", "shulker", "snow_golem",
+                 "creeper", "enderman", "slime", "magma_cube", "sulfur_cube", "shulker", "snow_golem",
                  "allay", "vex", "spider", "cave_spider", "silverfish", "endermite",
                  "cod", "salmon", "tropical_fish", "pufferfish", "squid", "glow_squid",
                  "blaze", "ghast", "phantom", "breeze", "creaking", "tadpole", "frog" -> false;

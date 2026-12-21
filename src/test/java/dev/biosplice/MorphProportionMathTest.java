@@ -90,9 +90,16 @@ class MorphProportionMathTest {
         assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, true), 1e-4f);
         assertEquals(0.80f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.80f, true), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, false), 1e-4f);
-        assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(1.0f, 0.0f, true), 1e-4f);
-        assertEquals(0.65f, MorphProportionMath.limbGeometryProgress(1.0f, 0.65f, true), 1e-4f);
-        assertEquals(0.50f, MorphProportionMath.limbGeometryProgress(0.50f, 0.80f, false), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(0.0f, 0.0f, true), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(0.15f, 0.0f, true), 1e-4f);
+        float midLimbGeom = MorphProportionMath.limbGeometryProgress(0.55f, 0.0f, true);
+        assertTrue(midLimbGeom > 0.0f && midLimbGeom < 1.0f);
+        assertEquals(1.0f, MorphProportionMath.limbGeometryProgress(1.0f, 0.0f, true), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.limbGeometryProgress(0.95f, 0.0f, false), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.limbAnchorTrackProgress(0.60f), 1e-4f);
+        float midTrack = MorphProportionMath.limbAnchorTrackProgress(0.84f);
+        assertTrue(midTrack > 0.0f && midTrack < 1.0f);
+        assertEquals(1.0f, MorphProportionMath.limbAnchorTrackProgress(0.98f), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.swapFactor(1.0f), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.lerpScale(0.5f, 0.0f), 1e-4f);
         assertEquals(0.5f, MorphProportionMath.lerpScale(0.5f, 1.0f), 1e-4f);
@@ -261,5 +268,217 @@ class MorphProportionMathTest {
         assertEquals(1.0f, MorphProportionMath.headAlignProgress(false, 0.0f, 0.90f, 0.0f, true), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.headAlignProgress(false, 0.0f, 0.90f, 0.0f, false), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.headAlignProgress(true, 0.90f, 0.0f, 0.0f, true), 1e-4f);
+    }
+
+    @Test
+    void classifiesSegmentedCubeShellAndSpikePartsWithoutHijackingWingsOrTails() {
+        for (int i = 0; i < 12; i++) {
+            assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/part" + i));
+            assertEquals(MorphProportionMath.PartRegion.HEAD_APPENDAGE, MorphProportionMath.classifyPartPath("/head/spike" + i));
+        }
+        for (int i = 0; i < 7; i++) {
+            assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/segment" + i));
+        }
+        for (int i = 0; i < 3; i++) {
+            assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/layer" + i));
+        }
+        assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/lid"));
+        assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/base"));
+        assertEquals(MorphProportionMath.PartRegion.TORSO, MorphProportionMath.classifyPartPath("/cube"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("/body/tail_base"));
+        assertEquals(MorphProportionMath.PartRegion.WINGS, MorphProportionMath.classifyPartPath("/body/left_wing_base"));
+        assertEquals(MorphProportionMath.PartRegion.OTHER, MorphProportionMath.classifyPartPath("/part_extra"));
+        assertEquals(MorphProportionMath.PartRegion.OTHER, MorphProportionMath.classifyPartPath("/segment"));
+        assertEquals(MorphProportionMath.PartRegion.OTHER, MorphProportionMath.classifyPartPath("/layer"));
+        assertEquals(MorphProportionMath.PartRegion.OTHER, MorphProportionMath.classifyPartPath("/spikes"));
+    }
+
+    @Test
+    void speciesFlagsCoverSulfurCubeShulkerSilverfishEndermiteAndGuardians() {
+        assertTrue(MorphProportionMath.isLimblessSpecies("sulfur_cube"));
+        assertTrue(MorphProportionMath.isFusedBodySpecies("sulfur_cube"));
+        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("sulfur_cube"));
+        assertFalse(MorphProportionMath.hasHeadFeaturesForSpecies("sulfur_cube"));
+
+        assertTrue(MorphProportionMath.isLimblessSpecies("shulker"));
+        assertTrue(MorphProportionMath.isFusedBodySpecies("shulker"));
+        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("shulker"));
+        assertFalse(MorphProportionMath.hasHeadFeaturesForSpecies("shulker"));
+
+        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("silverfish"));
+        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("endermite"));
+
+        assertTrue(MorphProportionMath.isLimblessSpecies("guardian"));
+        assertTrue(MorphProportionMath.isLimblessSpecies("elder_guardian"));
+        assertTrue(MorphProportionMath.hasHeadFeaturesForSpecies("guardian"));
+        assertTrue(MorphProportionMath.hasHeadFeaturesForSpecies("elder_guardian"));
+    }
+
+    @Test
+    void wingClipDirectionPrefersGeometryWhenOffsetAndCouplesWithTorsoScale() {
+        assertEquals(
+                MorphProportionMath.ClipDirection.POS_Z,
+                MorphProportionMath.pickWingClipDirection("body/left_wing", 0.0f, 5.0f, 8.0f, 0.0f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.POS_X,
+                MorphProportionMath.pickWingClipDirection("bone/left_wing", 9.0f, 0.0f, 6.0f, 4.5f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_X,
+                MorphProportionMath.pickWingClipDirection("bone/right_wing", 9.0f, 0.0f, 6.0f, -4.5f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_X,
+                MorphProportionMath.pickWingClipDirection("bone/left_wing", 9.0f, 0.0f, 6.0f, -4.5f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.POS_X,
+                MorphProportionMath.pickWingClipDirection("bone/right_wing", 9.0f, 0.0f, 6.0f, 4.5f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.POS_X,
+                MorphProportionMath.pickWingClipDirection("bone/left_wing", 9.0f, 0.0f, 6.0f, 0.0f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_X,
+                MorphProportionMath.pickWingClipDirection("bone/right_wing", 9.0f, 0.0f, 6.0f, 0.0f)
+        );
+
+        assertTrue(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.TORSO));
+        assertTrue(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.OTHER));
+        assertTrue(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.WINGS));
+        assertTrue(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.TAIL));
+        assertFalse(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.HEAD));
+        assertFalse(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.HEAD_APPENDAGE));
+        assertFalse(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.ARMS_WINGS));
+        assertFalse(MorphProportionMath.couplesWithTorsoScale(MorphProportionMath.PartRegion.LEGS));
+
+        float pivot = 2.0f;
+        float torsoAttach = 3.5f;
+        float wingRoot = 3.5f;
+        float scale = 0.78f;
+        assertEquals(
+                MorphProportionMath.scaleCoordinateAroundPivot(torsoAttach, pivot, scale),
+                MorphProportionMath.scaleCoordinateAroundPivot(wingRoot, pivot, scale),
+                1e-6f
+        );
+        assertEquals(pivot, MorphProportionMath.scaleCoordinateAroundPivot(pivot, pivot, scale), 1e-6f);
+    }
+
+    @Test
+    void upperBodyOnlyModelsNormalizeToWaistAndResistDiagonalArmInflation() {
+        MorphProportionMath.PartBounds whole = new MorphProportionMath.PartBounds(-0.35f, 0.825f, -0.15625f, 0.35f, 1.50f, 0.15625f);
+        MorphProportionMath.PartBounds head = new MorphProportionMath.PartBounds(-0.15625f, 0.825f, -0.15625f, 0.15625f, 1.1375f, 0.15625f);
+        MorphProportionMath.PartBounds torso = new MorphProportionMath.PartBounds(-0.09375f, 1.1375f, -0.0625f, 0.09375f, 1.50f, 0.0625f);
+        MorphProportionMath.PartBounds rightArm = new MorphProportionMath.PartBounds(-0.35f, 1.14f, -0.0625f, -0.09f, 1.38f, 0.0625f);
+        MorphProportionMath.PartBounds leftArm = new MorphProportionMath.PartBounds(0.09f, 1.14f, -0.0625f, 0.35f, 1.38f, 0.0625f);
+
+        MorphProportionMath.TargetProportions vexProps = MorphProportionMath.computeProportions(
+                whole, head, torso, leftArm, null
+        );
+        assertTrue(MorphProportionMath.isUpperBodyOnlyModel(
+                vexProps.hasTorsoParts(), vexProps.hasArmOrWingParts(), vexProps.hasLegParts()
+        ));
+        MorphProportionMath.ModelNormalization adultNorm = MorphProportionMath.resolveNormalization(vexProps, 1.0f);
+        assertEquals(MorphProportionMath.PLAYER_UPPER_BODY_HEIGHT, adultNorm.referenceHeight(), 1e-4f);
+        assertEquals(MorphProportionMath.PLAYER_WAIST_Y, adultNorm.anchorBottomY(), 1e-4f);
+        assertEquals(1.25f / 0.675f, adultNorm.normScale(), 1e-4f);
+        assertEquals(-0.50f, adultNorm.mapY(0.825f, vexProps.modelBottomY()), 1e-4f);
+        assertEquals(0.75f, adultNorm.mapY(1.50f, vexProps.modelBottomY()), 1e-4f);
+        assertEquals(vexProps.armZ(), vexProps.armX(), 1e-4f);
+
+        MorphProportionMath.ModelNormalization babyNorm = MorphProportionMath.resolveNormalization(vexProps, 0.5f);
+        assertEquals(1.125f, babyNorm.anchorBottomY(), 1e-4f);
+        assertEquals(adultNorm.normScale() * 0.5f, babyNorm.normScale(), 1e-4f);
+
+        MorphProportionMath.ModelNormalization bipedNorm = MorphProportionMath.resolveNormalization(true, true, true, 2.0f, 1.0f);
+        assertEquals(MorphProportionMath.PLAYER_HEIGHT, bipedNorm.referenceHeight(), 1e-4f);
+        assertEquals(MorphProportionMath.PLAYER_FLOOR_Y, bipedNorm.anchorBottomY(), 1e-4f);
+        MorphProportionMath.ModelNormalization quadNorm = MorphProportionMath.resolveNormalization(true, false, true, 1.4f, 1.0f);
+        assertEquals(MorphProportionMath.PLAYER_HEIGHT, quadNorm.referenceHeight(), 1e-4f);
+        assertEquals(MorphProportionMath.PLAYER_FLOOR_Y, quadNorm.anchorBottomY(), 1e-4f);
+        MorphProportionMath.ModelNormalization limblessNorm = MorphProportionMath.resolveNormalization(true, false, false, 0.8f, 1.0f);
+        assertEquals(MorphProportionMath.PLAYER_HEIGHT, limblessNorm.referenceHeight(), 1e-4f);
+        assertEquals(MorphProportionMath.PLAYER_FLOOR_Y, limblessNorm.anchorBottomY(), 1e-4f);
+
+        var rawLayout = dev.biosplice.morph.RestraintAnchorMapper.measureFromParts(
+                java.util.Map.of("right_arm", rightArm, "left_arm", leftArm),
+                java.util.Map.of()
+        );
+        var uprightLayout = rawLayout.scaledToUpright(vexProps.modelBottomY(), adultNorm);
+        assertTrue(uprightLayout.rightUpper().x() < rightArm.centerX() * adultNorm.normScale());
+        assertTrue(uprightLayout.leftUpper().x() > leftArm.centerX() * adultNorm.normScale());
+        assertTrue(uprightLayout.rightUpper().cuffHalf() < 0.18f);
+        assertTrue(uprightLayout.leftUpper().cuffHalf() < 0.18f);
+
+        var playerAnchors = new dev.biosplice.morph.RestraintAnchorMapper.AnchorSet(
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(-0.35f, 0.52f, 0.0f, 0.15f, true),
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(0.35f, 0.52f, 0.0f, 0.15f, true),
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(-0.12f, 1.32f, 0.0f, 0.12f, false),
+                new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(0.12f, 1.32f, 0.0f, 0.12f, false)
+        );
+        var vexAnatomy = dev.biosplice.morph.RigAnatomy.classify(vexProps, false, true, false);
+        var vexSwapMid = dev.biosplice.morph.BodySwapPlan.evaluate(
+                vexProps,
+                vexAnatomy,
+                new dev.biosplice.morph.StageProgresses(
+                        dev.biosplice.type.UnitInterval.ONE,
+                        dev.biosplice.type.UnitInterval.ONE,
+                        new dev.biosplice.type.UnitInterval(0.60f),
+                        dev.biosplice.type.UnitInterval.ZERO,
+                        dev.biosplice.type.UnitInterval.ZERO
+                )
+        );
+        var midResolved = dev.biosplice.morph.RestraintAnchorMapper.resolveFor("vex", playerAnchors, uprightLayout, vexSwapMid);
+        assertEquals(playerAnchors.rightUpper().x(), midResolved.rightUpper().x(), 1e-5f);
+        assertEquals(playerAnchors.rightUpper().y(), midResolved.rightUpper().y(), 1e-5f);
+        var vexSwapDone = dev.biosplice.morph.BodySwapPlan.evaluate(
+                vexProps,
+                vexAnatomy,
+                new dev.biosplice.morph.StageProgresses(
+                        dev.biosplice.type.UnitInterval.ONE,
+                        dev.biosplice.type.UnitInterval.ONE,
+                        dev.biosplice.type.UnitInterval.ONE,
+                        dev.biosplice.type.UnitInterval.ZERO,
+                        dev.biosplice.type.UnitInterval.ZERO
+                )
+        );
+        var doneResolved = dev.biosplice.morph.RestraintAnchorMapper.resolveFor("vex", playerAnchors, uprightLayout, vexSwapDone);
+        assertEquals(uprightLayout.rightUpper().x(), doneResolved.rightUpper().x(), 1e-5f);
+        assertEquals(uprightLayout.rightUpper().y(), doneResolved.rightUpper().y(), 1e-5f);
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new MorphProportionMath.ModelNormalization(0.0f, 1.50f, 1.0f));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new MorphProportionMath.ModelNormalization(1.25f, Float.NaN, 1.0f));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new MorphProportionMath.ModelNormalization(1.25f, 0.75f, -1.0f));
+    }
+
+    @Test
+    void horizontalQuadrupedTorsoSwapsAxesAndTracksCenterForAlignment() {
+        MorphProportionMath.PartBounds whole = new MorphProportionMath.PartBounds(-0.21875f, 0.9375f, -0.3125f, 0.21875f, 1.50f, 0.3125f);
+        MorphProportionMath.PartBounds torso = new MorphProportionMath.PartBounds(-0.21875f, 0.9375f, -0.3125f, 0.21875f, 1.375f, 0.3125f);
+        MorphProportionMath.PartBounds leg = new MorphProportionMath.PartBounds(-0.21875f, 1.375f, -0.125f, 0.21875f, 1.50f, -0.125f);
+
+        MorphProportionMath.TargetProportions beeProps = MorphProportionMath.computeProportions(
+                whole, null, torso, null, leg
+        );
+        assertTrue(beeProps.valid());
+        assertTrue(beeProps.quadrupedModel());
+        assertTrue(beeProps.horizontalTorso());
+
+        float norm = MorphProportionMath.PLAYER_HEIGHT / whole.sizeY();
+        assertEquals(torso.sizeX() * norm, beeProps.torsoX() * MorphProportionMath.PLAYER_TORSO_W, 0.02f);
+        assertEquals(torso.sizeZ() * norm, beeProps.torsoY() * MorphProportionMath.PLAYER_TORSO_H, 0.02f);
+        assertEquals(torso.sizeY() * norm, beeProps.torsoZ() * MorphProportionMath.PLAYER_TORSO_D, 0.05f);
+        assertEquals(torso.centerY(), beeProps.torsoCenterY(), 1e-4f);
+
+        assertEquals(0.0f, MorphProportionMath.torsoAlignProgress(0.0f, true), 1e-4f);
+        float mid = MorphProportionMath.torsoAlignProgress(0.45f, true);
+        assertTrue(mid > 0.0f && mid < 1.0f);
+        assertEquals(1.0f, MorphProportionMath.torsoAlignProgress(0.90f, true), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.torsoAlignProgress(0.90f, false), 1e-4f);
     }
 }

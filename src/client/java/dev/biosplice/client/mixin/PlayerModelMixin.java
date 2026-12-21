@@ -4,6 +4,8 @@ import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.BodySwapPlan;
+import dev.biosplice.morph.CubeMobKind;
+import dev.biosplice.morph.CubeMorphGeometry;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.morph.TransformStage;
@@ -217,16 +219,6 @@ public abstract class PlayerModelMixin {
         if (swapPlan.hidePlayerHead()) {
             self.head.visible = false;
             self.hat.visible = false;
-        } else if (swapPlan.head() instanceof BodySwapPlan.RegionState.MergingIntoCore(dev.biosplice.type.UnitInterval visibleFraction)) {
-            float mergeScale = Math.max(0.05f, visibleFraction.value());
-            self.head.xScale *= mergeScale;
-            self.head.yScale *= mergeScale;
-            self.head.zScale *= mergeScale;
-            self.head.y += (1.0f - mergeScale) * 5.0f;
-            self.hat.xScale = self.head.xScale;
-            self.hat.yScale = self.head.yScale;
-            self.hat.zScale = self.head.zScale;
-            self.hat.y = self.head.y;
         }
         if (!targetProps.valid()) {
             if ("enderman".equals(mob) && g > 0.02f) {
@@ -343,21 +335,26 @@ public abstract class PlayerModelMixin {
             self.rightLeg.zScale = 1.0f - 0.25f * g;
             self.leftLeg.xScale = 1.0f - 0.38f * g;
             self.leftLeg.zScale = 1.0f - 0.25f * g;
-        } else if (("slime".equals(mob) || "magma_cube".equals(mob)) && g > 0.02f) {
-            float pulse = (float) Math.sin(ticks * 0.40f) * 0.08f * g;
-            self.body.xScale = 1.0f + 0.40f * g + pulse;
-            self.body.yScale = Math.max(0.18f, 1.0f - 0.72f * g - pulse);
-            self.body.zScale = 1.0f + 0.40f * g + pulse;
-            self.body.y += 10.0f * g;
-            float headShrink = Math.max(0.05f, 1.0f - 0.95f * g);
-            self.head.xScale = headShrink;
-            self.head.yScale = headShrink;
-            self.head.zScale = headShrink;
-            self.head.y += 14.0f * g;
-            if (g >= 0.74f) {
-                self.body.visible = false;
+        } else if (CubeMobKind.isCubeMob(mob)) {
+            CubeMorphGeometry.PlayerCubeBodyPose cubeBody = CubeMorphGeometry.evaluatePlayerBody(
+                    ClientMorphState.torsoProgress(),
+                    ClientMorphState.headProgress(),
+                    ticks
+            );
+            if (cubeBody.active()) {
+                self.body.xScale = cubeBody.bodyXScale();
+                self.body.yScale = cubeBody.bodyYScale();
+                self.body.zScale = cubeBody.bodyZScale();
+                self.body.y += cubeBody.bodyDropPx();
+                self.jacket.y = self.body.y;
+                self.head.y += cubeBody.headDropPx();
+                self.hat.y = self.head.y;
+                if (cubeBody.hideBody()) {
+                    self.body.visible = false;
+                    self.jacket.visible = false;
+                }
             }
-            }
+        }
         }
 
         if (!targetProps.valid() && ClientMorphState.isWingedTarget() && g > 0.02f) {
@@ -495,6 +492,38 @@ public abstract class PlayerModelMixin {
         self.leftPants.zRot = self.leftLeg.zRot;
         self.rightPants.xRot = self.rightLeg.xRot;
         self.leftPants.xRot = self.leftLeg.xRot;
+
+        if (targetProps.hasSwappableTorso()) {
+            float torsoAlign = MorphProportionMath.torsoAlignProgress(ClientMorphState.torsoProgress(), true);
+            if (torsoAlign > 0.005f) {
+                boolean hasSpineTilt = quad > 0.02f;
+                boolean hasBabyScale = ClientMorphState.targetBaby() && ClientMorphState.babyScaleProgress() > 0.02f;
+                float babyP = ClientMorphState.babyScaleProgress();
+                Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, hasBabyScale, babyP);
+                float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP);
+                Vector4f desiredModel = new Vector4f(targetTorso[0], targetTorso[1], targetTorso[2], 1.0f);
+                modelToUpright.invert(new Matrix4f()).transform(desiredModel);
+                Vector3f localOffset = new Vector3f(0.0f, 0.375f * self.body.yScale, 0.0f);
+                localOffset.rotate(new Quaternionf().rotationZYX(self.body.zRot, self.body.yRot, self.body.xRot));
+                float dx = ((desiredModel.x - localOffset.x) * 16.0f - self.body.x) * torsoAlign;
+                float dy = ((desiredModel.y - localOffset.y) * 16.0f - self.body.y) * torsoAlign;
+                float dz = ((desiredModel.z - localOffset.z) * 16.0f - self.body.z) * torsoAlign;
+                self.body.x += dx;
+                self.body.y += dy;
+                self.body.z += dz;
+                self.jacket.x = self.body.x;
+                self.jacket.y = self.body.y;
+                self.jacket.z = self.body.z;
+                if (!targetProps.hasSwappableHead()) {
+                    self.head.x += dx;
+                    self.head.y += dy;
+                    self.head.z += dz;
+                    self.hat.x = self.head.x;
+                    self.hat.y = self.head.y;
+                    self.hat.z = self.head.z;
+                }
+            }
+        }
 
         if (targetProps.hasSwappableHead()) {
             boolean hasSpineTilt = quad > 0.02f;

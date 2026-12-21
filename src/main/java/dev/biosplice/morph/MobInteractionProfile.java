@@ -29,8 +29,12 @@ public record MobInteractionProfile(
             "pillager", "vindicator", "evoker", "ravager", "witch", "illusioner",
             "creeper", "zombie", "husk", "drowned", "zombie_villager",
             "skeleton", "stray", "bogged", "wither_skeleton", "spider", "cave_spider",
-            "enderman", "slime", "magma_cube", "piglin", "piglin_brute",
+            "enderman", "slime", "magma_cube", "sulfur_cube", "piglin", "piglin_brute",
             "zombified_piglin", "hoglin", "zoglin", "creaking"
+    );
+
+    private static final Set<String> JOCKEY_UNDEAD = Set.of(
+            "zombie", "husk", "drowned", "zombie_villager", "zombified_piglin"
     );
 
     public static final MobInteractionProfile UNLEASHABLE = new MobInteractionProfile(
@@ -65,6 +69,14 @@ public record MobInteractionProfile(
 
     public boolean canMountWithoutSaddle() {
         return saddleKind == SaddleKind.EQUINE;
+    }
+
+    public static boolean canRideAsJockey(String riderMobPath, boolean riderIsBaby, String mountMobPath) {
+        if (!riderIsBaby || riderMobPath == null || mountMobPath == null) {
+            return false;
+        }
+        return "chicken".equals(mountMobPath.toLowerCase(Locale.ROOT))
+                && JOCKEY_UNDEAD.contains(riderMobPath.toLowerCase(Locale.ROOT));
     }
 
     public static MobInteractionProfile forMobPath(String mobPath) {

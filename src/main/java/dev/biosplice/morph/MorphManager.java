@@ -438,6 +438,11 @@ public final class MorphManager {
         return session.targetDna.mobId();
     }
 
+    public static boolean isActiveMorphBaby(UUID playerId) {
+        MorphSession session = SESSIONS.get(playerId);
+        return session != null && session.phase == MorphPhase.MORPHED && session.isCurrentlyBaby;
+    }
+
     public static boolean startPodSequence(
             ServerPlayer player,
             BlockPos podPos,

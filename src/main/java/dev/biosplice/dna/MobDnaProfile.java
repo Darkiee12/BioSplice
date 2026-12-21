@@ -446,6 +446,11 @@ public record MobDnaProfile(
             case "creeper" -> List.of("Silent Stalking", "Volatile Core", "Quadruped Stride");
             case "iron_golem", "snow_golem", "copper_golem" -> List.of("Construct Frame", "Heavy Stride", "Impact Resistance");
             case "blaze", "ghast", "phantom", "vex" -> List.of("Thermal Levitation", "Aerial Drift", "Elemental Core");
+            case "magma_cube" -> List.of("Molten Bounce", "Flame Immunity", "Impact Cushion");
+            case "sulfur_cube" -> List.of("Sulfuric Bounce", "Volatile Core", "Impact Cushion");
+            case "breeze" -> List.of("Wind Leap", "Aerial Drift", "Gust Momentum");
+            case "creaking" -> List.of("Bark Carapace", "Twilight Stalker", "Sunlit Fragility");
+            case "shulker" -> List.of("Chitinous Shell", "Anchored Defense", "Levitation Pulse");
             case "warden" -> List.of("Vibration Sensing", "Sonic Resonance", "Colossal Frame");
             default -> List.of("Instinctual Gait", "Heightened Senses", "Adaptive Physiology");
         };

@@ -30,10 +30,15 @@ public abstract class EntityRendererMixin {
             index = 2
     )
     private float biosplice$restoreShapePartialTicks(float partialTicks, Entity entity) {
-        if (partialTicks == 1.0f && entity instanceof LivingEntity living) {
+        if (entity instanceof LivingEntity living) {
             Minecraft mc = Minecraft.getInstance();
-            if (ClientMorphState.isAnyPlayerShape(living, mc)) {
-                return mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+            var ownerOpt = ClientMorphState.findShapeOwnerPlayer(living, mc);
+            if (ownerOpt.isPresent()) {
+                float effectivePt = partialTicks == 1.0f
+                        ? mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)
+                        : partialTicks;
+                ClientMorphState.ensureClientShapeSynced(mc, ownerOpt.get(), effectivePt);
+                return effectivePt;
             }
         }
         return partialTicks;

@@ -136,6 +136,9 @@ public final class ClientMobTextureCache {
             if (isBaby && living instanceof AgeableMob ageable) {
                 ageable.setBaby(true);
             }
+            if (living instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob cubeMob) {
+                cubeMob.setSize(isBaby ? 1 : 2, true);
+            }
             applyVariant(mc.level, living, normVar, safeExtra);
             PREVIEW_CACHE.put(key, living);
             return living;

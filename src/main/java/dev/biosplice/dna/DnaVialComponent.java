@@ -296,7 +296,7 @@ public record DnaVialComponent(
 
     public static boolean supportsBabyForm(Identifier mobId) {
         return switch (mobId.getPath()) {
-            case "human", "chicken", "dolphin", "horse", "cat", "wolf", "donkey", "camel", "frog", "slime", "cow",
+            case "human", "chicken", "dolphin", "horse", "cat", "wolf", "donkey", "camel", "frog", "slime", "magma_cube", "sulfur_cube", "cow",
                     "squid", "polar_bear", "panda", "rabbit", "llama", "armadillo", "axolotl" -> true;
             default -> false;
         };

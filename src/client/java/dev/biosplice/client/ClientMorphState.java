@@ -7,9 +7,11 @@ import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.MorphTopology;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.RigAnatomy;
 import dev.biosplice.morph.StageProgresses;
+import dev.biosplice.morph.TopologyMorphPolicy;
 import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.network.BloodExtractorStatePayload;
@@ -29,6 +31,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 public final class ClientMorphState {
@@ -229,7 +232,7 @@ public final class ClientMorphState {
         if (mc != null && mc.level != null) {
             for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
                 if (p != mc.player) {
-                    ensureClientShapeSynced(mc, p, 1.0f);
+                    ensureClientShapeSynced(mc, p, 0.0f);
                 }
             }
             if (!REMOTE_PLAYER_STATES.isEmpty()) {
@@ -276,7 +279,7 @@ public final class ClientMorphState {
         if (mc == null || mc.player == null) {
             return;
         }
-        ensureClientShapeSynced(mc, mc.player, 1.0f);
+        ensureClientShapeSynced(mc, mc.player, 0.0f);
     }
 
     public static void ensureClientShapeSynced(Minecraft mc, net.minecraft.world.entity.player.Player targetPlayer, float partialTicks) {
@@ -355,19 +358,23 @@ public final class ClientMorphState {
         return -1;
     }
 
-    public static boolean isAnyPlayerShape(LivingEntity entity, Minecraft mc) {
+    public static Optional<net.minecraft.world.entity.player.Player> findShapeOwnerPlayer(LivingEntity entity, Minecraft mc) {
         if (entity == null || mc == null || mc.level == null) {
-            return false;
+            return Optional.empty();
         }
         if (mc.player != null && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) == entity) {
-            return true;
+            return Optional.of(mc.player);
         }
         for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
             if (p != mc.player && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) == entity) {
-                return true;
+                return Optional.of(p);
             }
         }
-        return false;
+        return Optional.empty();
+    }
+
+    public static boolean isAnyPlayerShape(LivingEntity entity, Minecraft mc) {
+        return findShapeOwnerPlayer(entity, mc).isPresent();
     }
 
     public static java.util.List<Integer> chamberPlayerIds(Minecraft mc) {
@@ -922,15 +929,30 @@ public final class ClientMorphState {
         );
     }
 
+    public static MorphTopology targetTopology() {
+        if (!isInsideChamber()) {
+            return MorphTopology.STANDARD_BIPED;
+        }
+        String path = mobPath();
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
+        return MorphTopology.classify(
+                path,
+                props,
+                isQuadrupedTarget(),
+                MorphProportionMath.isLimblessSpecies(path),
+                MorphProportionMath.isFusedBodySpecies(path)
+        );
+    }
+
+    public static TopologyMorphPolicy targetMorphPolicy() {
+        return TopologyMorphPolicy.derive(targetTopology());
+    }
+
     public static RigAnatomy targetAnatomy() {
         if (!isInsideChamber()) {
             return RigAnatomy.STANDARD_BIPED;
         }
-        String path = mobPath();
-        boolean forceLimbless = MorphProportionMath.isLimblessSpecies(path);
-        boolean wingedHint = WINGED_MOBS.contains(path);
-        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
-        return RigAnatomy.classify(props, isQuadrupedTarget(), wingedHint, forceLimbless);
+        return targetTopology().toRigAnatomy(WINGED_MOBS.contains(mobPath()));
     }
 
     public static BodySwapPlan bodySwapPlan() {
@@ -938,8 +960,8 @@ public final class ClientMorphState {
             return BodySwapPlan.INTACT;
         }
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
-        boolean fusedBody = MorphProportionMath.isFusedBodySpecies(mobPath());
-        return BodySwapPlan.evaluate(props, targetAnatomy(), stageProgresses(), fusedBody);
+        MorphTopology topology = targetTopology();
+        return BodySwapPlan.evaluate(props, topology.toRigAnatomy(WINGED_MOBS.contains(mobPath())), stageProgresses(), topology.isFusedHead());
     }
 
     public static boolean isLimblessTarget() {

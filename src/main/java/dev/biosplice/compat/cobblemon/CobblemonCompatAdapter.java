@@ -9,6 +9,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private static final Identifier POKEMON_ID = Identifier.fromNamespaceAndPath("cobblemon", "pokemon");
@@ -86,10 +88,19 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Method delegateUpdateAge;
     private final Method delegateUpdatePartialTicks;
     private final Method delegateSetCurrentAspects;
+    private final Method delegateIncrementAge;
+    private final Method delegateGetAnimationSeconds;
+    private final Method delegateGetPrimaryAnimation;
+    private final Method delegateSetPrimaryAnimation;
+    private final Method delegateGetCurrentEntity;
+    private final Method delegateInitialize;
+    private final Method primaryAnimGetStarted;
+    private final Method primaryAnimGetDuration;
     private final Method delegateTick;
 
     private final Map<LivingEntity, CachedClientPokemon> clientCache = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<LivingEntity, Integer> lastTickedMap = Collections.synchronizedMap(new WeakHashMap<>());
+    private final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
 
     private record CachedClientPokemon(String key, String speciesId, Object pokemon, Set<String> aspects, float scaleModifier) {}
 
@@ -140,24 +151,39 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         Method updateAgeMethod = null;
         Method updatePartialMethod = null;
         Method setAspectsMethod = null;
+        Method incrementAgeMethod = null;
+        Method getAnimationSecondsMethod = null;
+        Method getPrimaryAnimMethod = null;
+        Method setPrimaryAnimMethod = null;
+        Method getCurrentEntityMethod = null;
+        Method initializeDelegateMethod = null;
+        Method animGetStartedMethod = null;
+        Method animGetDurationMethod = null;
         Method tickMethod = null;
         try {
             Class<?> posableStateClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableState");
-            updateAgeMethod = posableStateClass.getMethod("updateAge", int.class);
+            updateAgeMethod = findOptionalMethod(posableStateClass, "updateAge", int.class);
+            updatePartialMethod = findOptionalMethod(posableStateClass, "updatePartialTicks", float.class);
+            setAspectsMethod = findOptionalMethod(posableStateClass, "setCurrentAspects", Set.class);
+            incrementAgeMethod = findOptionalMethod(posableStateClass, "incrementAge", Entity.class);
+            getAnimationSecondsMethod = findOptionalMethod(posableStateClass, "getAnimationSeconds");
+            getPrimaryAnimMethod = findOptionalMethod(posableStateClass, "getPrimaryAnimation");
             try {
-                updatePartialMethod = posableStateClass.getMethod("updatePartialTicks", float.class);
-            } catch (Throwable ignored) {
-            }
-            try {
-                setAspectsMethod = posableStateClass.getMethod("setCurrentAspects", Set.class);
-            } catch (Throwable ignored) {
+                Class<?> primaryAnimClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.animation.PrimaryAnimation");
+                setPrimaryAnimMethod = findOptionalMethod(posableStateClass, "setPrimaryAnimation", primaryAnimClass);
+                animGetStartedMethod = findOptionalMethod(primaryAnimClass, "getStarted");
+                animGetDurationMethod = findOptionalMethod(primaryAnimClass, "getDuration");
+            } catch (Throwable ex) {
+                BioSpliceMod.LOGGER.debug("Cobblemon PrimaryAnimation methods not available", ex);
             }
         } catch (Throwable ex) {
             BioSpliceMod.LOGGER.debug("Cobblemon PosableState methods not available", ex);
         }
         try {
             Class<?> clientDelegateClass = Class.forName("com.cobblemon.mod.common.client.entity.PokemonClientDelegate");
-            tickMethod = clientDelegateClass.getMethod("tick", pokemonEntityClass);
+            tickMethod = findOptionalMethod(clientDelegateClass, "tick", pokemonEntityClass);
+            getCurrentEntityMethod = findOptionalMethod(clientDelegateClass, "getCurrentEntity");
+            initializeDelegateMethod = findOptionalMethod(clientDelegateClass, "initialize", pokemonEntityClass);
         } catch (Throwable ex) {
             BioSpliceMod.LOGGER.debug("Cobblemon PokemonClientDelegate.tick lookup fallback", ex);
             try {
@@ -221,6 +247,14 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.delegateUpdateAge = updateAgeMethod;
         this.delegateUpdatePartialTicks = updatePartialMethod;
         this.delegateSetCurrentAspects = setAspectsMethod;
+        this.delegateIncrementAge = incrementAgeMethod;
+        this.delegateGetAnimationSeconds = getAnimationSecondsMethod;
+        this.delegateGetPrimaryAnimation = getPrimaryAnimMethod;
+        this.delegateSetPrimaryAnimation = setPrimaryAnimMethod;
+        this.delegateGetCurrentEntity = getCurrentEntityMethod;
+        this.delegateInitialize = initializeDelegateMethod;
+        this.primaryAnimGetStarted = animGetStartedMethod;
+        this.primaryAnimGetDuration = animGetDurationMethod;
         this.delegateTick = tickMethod;
 
         java.util.ArrayList<Object> extractors = new java.util.ArrayList<>();
@@ -666,24 +700,18 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             EntityDataAccessor<Boolean> movingAccessor = (EntityDataAccessor<Boolean>) entityGetMovingAccessor.invoke(null);
             if (!Boolean.valueOf(resolution.moving()).equals(entity.getEntityData().get(movingAccessor))) {
                 entity.getEntityData().set(movingAccessor, resolution.moving());
-                if (level != null && level.isClientSide()) {
-                    entity.onSyncedDataUpdated(movingAccessor);
-                }
             }
         } catch (Throwable t) {
-            BioSpliceMod.LOGGER.debug("Cobblemon moving flag sync failed: {}", t.getMessage());
+            warnOnce("sync_moving_flag", "Cobblemon moving flag sync failed", t);
         }
 
         try {
             EntityDataAccessor<Object> poseAccessor = (EntityDataAccessor<Object>) entityGetPoseTypeAccessor.invoke(null);
             if (targetPose != null && targetPose != entity.getEntityData().get(poseAccessor)) {
                 entity.getEntityData().set(poseAccessor, targetPose);
-                if (level != null && level.isClientSide()) {
-                    entity.onSyncedDataUpdated(poseAccessor);
-                }
             }
         } catch (Throwable t) {
-            BioSpliceMod.LOGGER.debug("Cobblemon pose type sync failed: {}", t.getMessage());
+            warnOnce("sync_pose_type", "Cobblemon pose type sync failed", t);
         }
 
         try {
@@ -719,32 +747,95 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             if (delegate == null) {
                 return;
             }
-            if (delegateUpdatePartialTicks != null && delegateUpdatePartialTicks.getDeclaringClass().isInstance(delegate)) {
+            if (delegateGetCurrentEntity != null && delegateInitialize != null
+                    && delegateGetCurrentEntity.getDeclaringClass().isInstance(delegate)
+                    && delegateInitialize.getDeclaringClass().isInstance(delegate)) {
                 try {
-                    delegateUpdatePartialTicks.invoke(delegate, Math.max(0.0f, Math.min(1.0f, partialTicks)));
-                } catch (Throwable ignored) {
+                    if (delegateGetCurrentEntity.invoke(delegate) == null) {
+                        delegateInitialize.invoke(delegate, entity);
+                    }
+                } catch (Throwable t) {
+                    warnOnce("delegate_init", "Cobblemon delegate.initialize failed", t);
                 }
             }
+            float clampedPt = Math.max(0.0f, Math.min(1.0f, partialTicks));
             Integer prevTick = lastTickedMap.get(entity);
             if (prevTick == null || prevTick != sourcePlayer.tickCount) {
                 lastTickedMap.put(entity, sourcePlayer.tickCount);
+                invokeUpdatePartialTicks(delegate, 0.0f);
                 boolean ticked = false;
-                if (delegateTick != null && delegateTick.getDeclaringClass().isInstance(delegate)) {
+                if (delegateIncrementAge != null && delegateIncrementAge.getDeclaringClass().isInstance(delegate)) {
+                    try {
+                        delegateIncrementAge.invoke(delegate, entity);
+                        ticked = true;
+                    } catch (Throwable t) {
+                        warnOnce("delegate_increment_age", "Cobblemon PosableState.incrementAge failed", t);
+                    }
+                }
+                if (!ticked && delegateTick != null && delegateTick.getDeclaringClass().isInstance(delegate)) {
                     try {
                         delegateTick.invoke(delegate, entity);
                         ticked = true;
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        warnOnce("delegate_tick", "Cobblemon delegate.tick failed", t);
                     }
                 }
                 if (!ticked && delegateUpdateAge != null && delegateUpdateAge.getDeclaringClass().isInstance(delegate)) {
                     try {
                         delegateUpdateAge.invoke(delegate, sourcePlayer.tickCount);
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        warnOnce("delegate_update_age", "Cobblemon delegate.updateAge failed", t);
                     }
                 }
+                clearStuckPrimaryAnimation(delegate);
+            }
+            invokeUpdatePartialTicks(delegate, clampedPt);
+        } catch (Throwable t) {
+            warnOnce("delegate_sync", "Cobblemon delegate sync failed", t);
+        }
+    }
+
+    private void invokeUpdatePartialTicks(Object delegate, float partialTicks) {
+        if (delegateUpdatePartialTicks == null || !delegateUpdatePartialTicks.getDeclaringClass().isInstance(delegate)) {
+            return;
+        }
+        try {
+            delegateUpdatePartialTicks.invoke(delegate, partialTicks);
+        } catch (Throwable t) {
+            warnOnce("delegate_partial_ticks", "Cobblemon delegate.updatePartialTicks failed", t);
+        }
+    }
+
+    private void clearStuckPrimaryAnimation(Object delegate) {
+        if (delegateGetPrimaryAnimation == null
+                || delegateSetPrimaryAnimation == null
+                || delegateGetAnimationSeconds == null
+                || primaryAnimGetStarted == null
+                || primaryAnimGetDuration == null
+                || !delegateGetPrimaryAnimation.getDeclaringClass().isInstance(delegate)) {
+            return;
+        }
+        try {
+            Object primary = delegateGetPrimaryAnimation.invoke(delegate);
+            if (primary == null) {
+                return;
+            }
+            float animSeconds = (Float) delegateGetAnimationSeconds.invoke(delegate);
+            float started = (Float) primaryAnimGetStarted.invoke(primary);
+            float duration = (Float) primaryAnimGetDuration.invoke(primary);
+            if (!Float.isFinite(animSeconds) || !Float.isFinite(started) || !Float.isFinite(duration)
+                    || started > animSeconds + 0.05f
+                    || started + duration <= animSeconds) {
+                delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
             }
         } catch (Throwable t) {
-            BioSpliceMod.LOGGER.debug("Cobblemon delegate sync failed: {}", t.getMessage());
+            warnOnce("delegate_clear_primary", "Cobblemon primary animation expiry check failed", t);
+        }
+    }
+
+    private void warnOnce(String key, String message, Throwable t) {
+        if (warnedKeys.add(key)) {
+            BioSpliceMod.LOGGER.warn("{}: {}", message, t.getMessage());
         }
     }
 

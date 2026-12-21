@@ -9,6 +9,20 @@ public final class RestraintRigKinematics {
         TORSO_CLAMP
     }
 
+    public enum CuffAxis {
+        VERTICAL_Y,
+        HORIZONTAL_Z
+    }
+
+    public enum LimbSlot {
+        FRONT_LEFT,
+        FRONT_RIGHT,
+        HIND_LEFT,
+        HIND_RIGHT,
+        CENTER_FRONT_PAIR,
+        CENTER_HIND_PAIR
+    }
+
     public enum InjectorMotion {
         IDLE,
         EXTENDING,
@@ -279,6 +293,110 @@ public final class RestraintRigKinematics {
         float scale = Math.max(0.38f, Math.min(1.50f, safeW / 0.6f));
         float hScale = Math.max(0.38f, Math.min(1.35f, safeH / 0.6f));
         return new BoxDimensions(0.135f * scale, 0.095f * hScale, 0.115f * scale);
+    }
+
+    public static java.util.Optional<LimbSlot> classifyRigLimbSlot(String partPath, MorphProportionMath.PartRegion region) {
+        if (partPath == null || partPath.isBlank()
+                || (region != MorphProportionMath.PartRegion.ARMS_WINGS && region != MorphProportionMath.PartRegion.LEGS)) {
+            return java.util.Optional.empty();
+        }
+        String low = partPath.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("wing") || low.contains("fin") || low.contains("flipper")) {
+            return java.util.Optional.empty();
+        }
+        boolean left = low.contains("left");
+        boolean right = low.contains("right");
+        boolean isFrontRegion = region == MorphProportionMath.PartRegion.ARMS_WINGS
+                || low.contains("front")
+                || low.contains("fore")
+                || low.contains("arm");
+        boolean isHindRegion = region == MorphProportionMath.PartRegion.LEGS
+                || low.contains("hind")
+                || low.contains("back")
+                || low.contains("rear")
+                || low.contains("middle")
+                || low.contains("leg")
+                || low.contains("foot");
+        if (left && !right) {
+            return java.util.Optional.of(isFrontRegion ? LimbSlot.FRONT_LEFT : LimbSlot.HIND_LEFT);
+        }
+        if (right && !left) {
+            return java.util.Optional.of(isFrontRegion ? LimbSlot.FRONT_RIGHT : LimbSlot.HIND_RIGHT);
+        }
+        if (low.contains("leg2")) {
+            return java.util.Optional.of(LimbSlot.FRONT_LEFT);
+        }
+        if (low.contains("leg1")) {
+            return java.util.Optional.of(LimbSlot.FRONT_RIGHT);
+        }
+        if (low.contains("leg3")) {
+            return java.util.Optional.of(LimbSlot.HIND_LEFT);
+        }
+        if (low.contains("leg0")) {
+            return java.util.Optional.of(LimbSlot.HIND_RIGHT);
+        }
+        if (isFrontRegion) {
+            return java.util.Optional.of(LimbSlot.CENTER_FRONT_PAIR);
+        }
+        if (isHindRegion) {
+            return java.util.Optional.of(LimbSlot.CENTER_HIND_PAIR);
+        }
+        return java.util.Optional.empty();
+    }
+
+    public static float resolveHelmetExtend(float baseHelmetProgress, BodySwapPlan swapPlan, boolean cubeTarget) {
+        float safeBase = clamp01(baseHelmetProgress);
+        if (swapPlan == null || !swapPlan.isFusedBody() || cubeTarget) {
+            return safeBase;
+        }
+        return switch (swapPlan.head()) {
+            case BodySwapPlan.RegionState.PlayerIntact _ -> safeBase;
+            case BodySwapPlan.RegionState.MergingIntoCore(dev.biosplice.type.UnitInterval visible) ->
+                    safeBase * MorphProportionMath.fusedHeadHelmetRetract(visible.value());
+            case BodySwapPlan.RegionState.Merged _ -> 0.0f;
+            case BodySwapPlan.RegionState.Swapping _, BodySwapPlan.RegionState.Replaced _ -> safeBase;
+        };
+    }
+
+    public static BoxDimensions computeLimblessTorsoCuffDimensions(
+            float bodyXScale,
+            float bodyYScale,
+            float bodyZScale,
+            float babyScale
+    ) {
+        return computeLimblessTorsoCuffDimensions(bodyXScale, bodyYScale, bodyZScale, babyScale, CuffAxis.VERTICAL_Y);
+    }
+
+    public static BoxDimensions computeLimblessTorsoCuffDimensions(
+            float bodyXScale,
+            float bodyYScale,
+            float bodyZScale,
+            float babyScale,
+            CuffAxis axis
+    ) {
+        float safeBaby = clampRange(Float.isFinite(babyScale) ? babyScale : 1.0f, 0.25f, 1.0f);
+        float sx = clampRange(Math.abs(Float.isFinite(bodyXScale) ? bodyXScale : 1.0f), 0.25f, 2.0f);
+        float sy = clampRange(Math.abs(Float.isFinite(bodyYScale) ? bodyYScale : 1.0f), 0.25f, 2.0f);
+        float sz = clampRange(Math.abs(Float.isFinite(bodyZScale) ? bodyZScale : 1.0f), 0.25f, 2.0f);
+        float hx = clampRange((0.25f * sx + 0.025f) * safeBaby, 0.050f * safeBaby, 0.54f * safeBaby);
+        float bandHalf = clampRange((0.155f * sy + 0.015f) * safeBaby, 0.042f * safeBaby, 0.24f * safeBaby);
+        float depthHalf = clampRange((0.125f * sz + 0.025f) * safeBaby, 0.042f * safeBaby, 0.48f * safeBaby);
+        CuffAxis resolved = axis != null ? axis : CuffAxis.VERTICAL_Y;
+        return switch (resolved) {
+            case VERTICAL_Y -> new BoxDimensions(hx, bandHalf, depthHalf);
+            case HORIZONTAL_Z -> new BoxDimensions(hx, depthHalf, bandHalf);
+        };
+    }
+
+    public static BoxDimensions computeCubeCoreCuffDimensions(
+            CubeMorphGeometry.CubeBodyPose.Forming cube,
+            float babyScale
+    ) {
+        float safeBaby = clampRange(Float.isFinite(babyScale) ? babyScale : 1.0f, 0.25f, 1.0f);
+        float hx = clampRange((cube.halfX() + 0.026f) * safeBaby, 0.055f * safeBaby, 0.56f * safeBaby);
+        float hy = clampRange((cube.halfY() * 0.42f + 0.015f) * safeBaby, 0.042f * safeBaby, 0.24f * safeBaby);
+        float hz = clampRange((cube.halfZ() + 0.026f) * safeBaby, 0.055f * safeBaby, 0.56f * safeBaby);
+        return new BoxDimensions(hx, hy, hz);
     }
 
     public static ArmRigState evaluateLimblessCoreRig(

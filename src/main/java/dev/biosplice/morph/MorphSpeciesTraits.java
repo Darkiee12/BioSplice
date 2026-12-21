@@ -43,7 +43,8 @@ public final class MorphSpeciesTraits {
         LAND_DEHYDRATION_SHORT,
         LAND_DEHYDRATION_LONG,
         SUNBURN,
-        HEAVY_SINK
+        HEAVY_SINK,
+        DAYLIGHT_CRUMBLE
     }
 
     public record SpeciesProfile(
@@ -405,6 +406,60 @@ public final class MorphSpeciesTraits {
                 Set.of("slime"),
                 Set.of(),
                 Set.of(Talent.HIGH_JUMP, Talent.NO_FALL_DAMAGE),
+                Set.of()
+        ));
+
+        map.put("magma_cube", new SpeciesProfile(
+                Habitat.NETHER,
+                Set.of(),
+                Set.of("magma_cube"),
+                Set.of(),
+                Set.of(Talent.FIRE_IMMUNE, Talent.HIGH_JUMP, Talent.NO_FALL_DAMAGE),
+                Set.of()
+        ));
+
+        map.put("sulfur_cube", new SpeciesProfile(
+                Habitat.CAVE,
+                Set.of(),
+                Set.of("sulfur_cube"),
+                Set.of(),
+                Set.of(Talent.HIGH_JUMP, Talent.NO_FALL_DAMAGE),
+                Set.of()
+        ));
+
+        map.put("breeze", new SpeciesProfile(
+                Habitat.AERIAL,
+                Set.of(),
+                Set.of("breeze"),
+                Set.of(),
+                Set.of(Talent.HIGH_JUMP, Talent.NO_FALL_DAMAGE, Talent.SLOW_FALL),
+                Set.of()
+        ));
+
+        map.put("bee", new SpeciesProfile(
+                Habitat.AERIAL,
+                Set.of(),
+                Set.of(),
+                Set.of(),
+                Set.of(Talent.SLOW_FALL),
+                Set.of()
+        ));
+
+        map.put("creaking", new SpeciesProfile(
+                Habitat.TERRESTRIAL,
+                Set.of(),
+                Set.of("creaking"),
+                Set.of(),
+                Set.of(Talent.HEAVY_ARMOR),
+                Set.of(Weakness.DAYLIGHT_CRUMBLE)
+        ));
+
+        map.put("shulker", new SpeciesProfile(
+                Habitat.TERRESTRIAL,
+                Set.of(),
+                Set.of("shulker"),
+                Set.of(),
+                Set.of(Talent.SHELL_CURL, Talent.HEAVY_ARMOR),
                 Set.of()
         ));
 

@@ -1,7 +1,8 @@
 package dev.biosplice.block;
 
+import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceParticles;
-
+import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.item.PurifiableVial;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -163,6 +164,9 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
             return;
         }
         progress++;
+        if (progress == 1 || progress % 4 == 0) {
+            syncUpdate();
+        }
         if (this.level instanceof ServerLevel sl && progress % 6 == 0) {
             BioSpliceParticles.send(sl, ParticleTypes.SPLASH,
                     worldPosition.getX() + 0.5, worldPosition.getY() + 1.05, worldPosition.getZ() + 0.5,
@@ -281,6 +285,39 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     public int getWaterLevel() { return waterLevel; }
     public int getDirtyCount() { return clientDirtyCount; }
     public int getCleanCount() { return clientCleanCount; }
+    public int getProgressTicks() { return progress; }
+    public int getTotalTicks() { return TOTAL_TICKS; }
+    public boolean isPurifying() { return progress > 0 && (isPurifiableVial(items.get(0)) || clientDirtyCount > 0); }
+
+    public float visualProgress(float partialTicks) {
+        if (!isPurifying()) {
+            return 0.0f;
+        }
+        float pt = Float.isFinite(partialTicks) ? Math.max(0.0f, Math.min(1.0f, partialTicks)) : 0.0f;
+        return Math.max(0.0f, Math.min(1.0f, (progress + pt) / (float) TOTAL_TICKS));
+    }
+
+    public int getInputLiquidColor() {
+        ItemStack dirty = items.get(0);
+        if (dirty.isEmpty()) {
+            return VialPurifierAnimation.DIRTY_RESIDUE_RGB;
+        }
+        DnaVialComponent dna = dirty.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+        if (dna != null) {
+            if (dna.isHuman()) {
+                return 0xEF4444;
+            }
+            return MobCompatRegistry.resolveAccentColor(dna.mobId(), dna.variant(), null) & 0x00FFFFFF;
+        }
+        if (dirty.is(BioSpliceRegistries.SPLICED_DNA_VIAL)) {
+            return 0xC026D3;
+        }
+        if (dirty.is(BioSpliceRegistries.DIRTY_VIAL)) {
+            return VialPurifierAnimation.DIRTY_RESIDUE_RGB;
+        }
+        return 0xDC2626;
+    }
+
     public int getProgressPercent() { return Math.min(100, (int) Math.round((progress * 100.0) / TOTAL_TICKS)); }
 
     @Override public Component getDisplayName() { return Component.literal("Vial Purifier"); }

@@ -94,7 +94,7 @@ public enum ChimeraArchetype {
                  "bogged", "creeper", "enderman", "piglin", "piglin_brute",
                  "zombified_piglin", "blaze", "breeze", "warden", "iron_golem",
                  "snow_golem", "copper_golem", "creaking", "shulker", "slime",
-                 "magma_cube" -> BIPED;
+                 "magma_cube", "sulfur_cube" -> BIPED;
             default -> {
                 if (path.contains("spider") || path.contains("mite") || path.contains("bug") || path.contains("mantis")) {
                     yield ARTHROPOD;
