@@ -8,6 +8,7 @@ import dev.biosplice.block.PodStatus;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity.CreativeDnaChoice;
 import dev.biosplice.client.ClientMobTextureCache;
+import dev.biosplice.client.compat.figura.ClientPreviewEntityRegistry;
 import dev.biosplice.client.compat.figura.FiguraAvatarRuntimePort;
 import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
 import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
@@ -60,21 +61,27 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private static final Identifier ARROW_BG = BioSpliceRegistries.id("textures/gui/dna_arrow_bg.png");
     private static final Identifier ARROW_FILL = BioSpliceRegistries.id("textures/gui/dna_arrow_fill.png");
     private static final int MAX_SAVED_PODS = 64;
-    private static final int MIN_PANEL_W = 356;
-    private static final int MIN_PANEL_H = 262;
+    private static final int MIN_PANEL_W = 392;
+    private static final int MIN_PANEL_H = 212;
+    private static final int SIDE_RAIL_W = 88;
+    private static final int SIDE_RAIL_GAP = 6;
+    private static final int ARROW_GAP = 58;
     private static final int COL_INNER_PAD = 4;
     private static final int YOU_BTN_W = 28;
     private static final int SEARCH_GAP = 4;
     private static final int ROW_H = 20;
     private int panelW = MIN_PANEL_W;
     private int panelH = MIN_PANEL_H;
-    private int colW = 136;
+    private int colW = 112;
+    private int bodyHeight = 112;
     private int visibleRows = 5;
     private static final int SCROLLBAR_HIT_W = 8;
     private static final int SCROLLBAR_DRAW_W = 4;
 
     private static final UUID ORIGIN_AVATAR_PREVIEW_UUID = UUID.nameUUIDFromBytes("biosplice:creative_pod_origin".getBytes(StandardCharsets.UTF_8));
     private static final UUID TARGET_AVATAR_PREVIEW_UUID = UUID.nameUUIDFromBytes("biosplice:creative_pod_target".getBytes(StandardCharsets.UTF_8));
+    private static final int ORIGIN_AVATAR_PREVIEW_ENTITY_ID = -182041;
+    private static final int TARGET_AVATAR_PREVIEW_ENTITY_ID = -182042;
 
     private sealed interface AvatarPreviewSlot permits AvatarPreviewSlot.Unloaded, AvatarPreviewSlot.Ready {
         enum Unloaded implements AvatarPreviewSlot { INSTANCE }
@@ -95,6 +102,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         final String emptyLabel;
         final int accentColor;
         final UUID previewUuid;
+        final int previewEntityId;
         int colX;
         int colY;
         int innerX;
@@ -116,11 +124,12 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         String loadedAvatarKey = "";
         AvatarPreviewSlot avatarPreview = AvatarPreviewSlot.Unloaded.INSTANCE;
 
-        PickerColumn(String title, String emptyLabel, int accentColor, UUID previewUuid) {
+        PickerColumn(String title, String emptyLabel, int accentColor, UUID previewUuid, int previewEntityId) {
             this.title = title;
             this.emptyLabel = emptyLabel;
             this.accentColor = accentColor;
             this.previewUuid = previewUuid;
+            this.previewEntityId = previewEntityId;
         }
 
         void layout(int x, int y) {
@@ -132,7 +141,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             this.searchW = innerW - YOU_BTN_W - SEARCH_GAP;
             this.youX = innerX + searchW + SEARCH_GAP;
             this.bodyY = searchY + 20;
-            this.bodyH = visibleRows * ROW_H + 4;
+            this.bodyH = bodyHeight;
             this.clearW = 28;
             this.clearH = 10;
             this.clearX = innerX + innerW - clearW;
@@ -206,11 +215,15 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
     }
 
-    private final PickerColumn originCol = new PickerColumn("ORIGIN", "No origin selected", 0xFF7DD3FC, ORIGIN_AVATAR_PREVIEW_UUID);
-    private final PickerColumn targetCol = new PickerColumn("TARGET", "No target selected", 0xFF4ADE80, TARGET_AVATAR_PREVIEW_UUID);
+    private final PickerColumn originCol = new PickerColumn("ORIGIN", "No origin selected", 0xFF7DD3FC, ORIGIN_AVATAR_PREVIEW_UUID, ORIGIN_AVATAR_PREVIEW_ENTITY_ID);
+    private final PickerColumn targetCol = new PickerColumn("TARGET", "No target selected", 0xFF4ADE80, TARGET_AVATAR_PREVIEW_UUID, TARGET_AVATAR_PREVIEW_ENTITY_ID);
     private List<CreativePodCatalog.Entry> catalog = List.of();
     private List<LocalAvatarDiscovery.DiscoveredAvatar> discoveredAvatars = List.of();
     private MountedEditBox subjectNameBox = MountedEditBox.Unmounted.INSTANCE;
+    private int sideRailX;
+    private int sideRailY;
+    private int sideRailW;
+    private int sideRailH;
     private int diceBtnX;
     private int diceBtnY;
     private int diceBtnW;
@@ -250,51 +263,65 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     @Override
     protected void init() {
         super.init();
-        this.panelW = Math.max(MIN_PANEL_W, this.width - 24);
-        this.panelH = Math.max(MIN_PANEL_H, this.height - 24);
+        int maxW = Math.max(320, this.width - 12);
+        int maxH = Math.max(196, this.height - 10);
+        this.panelW = Math.min(maxW, Math.max(MIN_PANEL_W, this.width - 24));
+        this.panelH = Math.min(maxH, Math.max(MIN_PANEL_H, this.height - 20));
         this.leftPos = (this.width - this.panelW) / 2;
         this.topPos = (this.height - this.panelH) / 2;
-        this.colW = Math.max(136, (this.panelW - 96) / 2);
-        this.visibleRows = Math.max(3, (this.panelH - 182) / ROW_H);
+        this.sideRailW = SIDE_RAIL_W;
+        this.colW = Math.max(100, (this.panelW - 20 - ARROW_GAP - SIDE_RAIL_GAP - this.sideRailW) / 2);
+
+        this.btnW = 132;
+        this.btnH = 18;
+        this.btnX = leftPos + (panelW - btnW) / 2;
+        this.btnY = topPos + panelH - 23;
+
+        this.nameBarX = leftPos + 14;
+        this.nameBarW = panelW - 28;
+        this.nameBarH = 16;
+        this.nameBarY = this.btnY - 14 - this.nameBarH;
+
+        int colTop = topPos + 21;
+        int bodyTop = colTop + 33;
+        this.bodyHeight = Math.max(84, (this.nameBarY - 5) - bodyTop);
+        this.visibleRows = Math.max(4, (this.bodyHeight - 4) / ROW_H);
+
         this.discoveredAvatars = FiguraCompatBootstrap.livePort()
                 .map(port -> LocalAvatarDiscovery.refresh(port.localAvatarDirectory()))
                 .orElse(List.of());
         this.catalog = buildCatalog(this.discoveredAvatars);
 
-        int colTop = topPos + 22;
         originCol.layout(leftPos + 10, colTop);
-        targetCol.layout(leftPos + panelW - 10 - colW, colTop);
+        int targetColX = leftPos + 10 + colW + ARROW_GAP;
+        targetCol.layout(targetColX, colTop);
 
-        this.diceBtnX = targetCol.innerX;
-        this.diceBtnY = targetCol.bodyY + targetCol.bodyH + 4;
-        this.diceBtnW = targetCol.innerW;
-        this.diceBtnH = 14;
+        this.sideRailX = targetCol.colX + colW + SIDE_RAIL_GAP;
+        this.sideRailY = targetCol.bodyY;
+        this.sideRailH = targetCol.bodyH;
+        int railInnerX = this.sideRailX + 4;
+        int railInnerW = this.sideRailW - 8;
 
-        this.variantRowX = targetCol.innerX;
-        this.variantRowY = this.diceBtnY + this.diceBtnH + 3;
-        this.variantRowW = targetCol.innerW;
-        this.variantRowH = 14;
+        this.diceBtnX = railInnerX;
+        this.diceBtnY = this.sideRailY + 5;
+        this.diceBtnW = railInnerW;
+        this.diceBtnH = 16;
 
-        this.formToggleX = targetCol.innerX;
-        this.formToggleY = this.variantRowY + this.variantRowH + 3;
-        this.formToggleW = targetCol.innerW;
-        this.formToggleH = 14;
+        this.formToggleX = railInnerX;
+        this.formToggleY = this.diceBtnY + this.diceBtnH + 17;
+        this.formToggleW = railInnerW;
+        this.formToggleH = 16;
 
-        this.nameBarX = leftPos + 14;
-        this.nameBarW = panelW - 28;
-        this.nameBarH = 18;
-        this.nameBarY = this.formToggleY + this.formToggleH + 5;
-
-        this.btnW = 132;
-        this.btnH = 18;
-        this.btnX = leftPos + (panelW - btnW) / 2;
-        this.btnY = topPos + panelH - 25;
+        this.variantRowX = railInnerX;
+        this.variantRowY = this.formToggleY + this.formToggleH + 17;
+        this.variantRowW = railInnerW;
+        this.variantRowH = 16;
 
         String saved = subjectNameBox.valueOr(LAST_SUBJECT_NAMES.getOrDefault(cacheKey(), ""));
         EditBox nameBox = new EditBox(
                 this.font,
                 nameBarX + 40,
-                nameBarY + 2,
+                nameBarY + 1,
                 nameBarW - 72,
                 14,
                 Component.literal("Subject Name")
@@ -484,6 +511,12 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             port.clearPreviewAvatar(ORIGIN_AVATAR_PREVIEW_UUID);
             port.clearPreviewAvatar(TARGET_AVATAR_PREVIEW_UUID);
         });
+        if (originCol.avatarPreview instanceof AvatarPreviewSlot.Ready(RemotePlayer p)) {
+            ClientPreviewEntityRegistry.unregister(p.getId());
+        }
+        if (targetCol.avatarPreview instanceof AvatarPreviewSlot.Ready(RemotePlayer p)) {
+            ClientPreviewEntityRegistry.unregister(p.getId());
+        }
         originCol.loadedAvatarKey = "";
         targetCol.loadedAvatarKey = "";
         originCol.avatarPreview = AvatarPreviewSlot.Unloaded.INSTANCE;
@@ -512,9 +545,9 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     private static String lifeStageToggleLabel(DnaLifeStage stage) {
         return switch (stage) {
-            case BABY -> "Form: Baby";
-            case BABY_LOCKED -> "Form: Baby Permanent";
-            case ADULT, HUMAN -> "Form: Adult";
+            case BABY -> "Baby";
+            case BABY_LOCKED -> "Baby (Perm)";
+            case ADULT, HUMAN -> "Adult";
         };
     }
 
@@ -764,11 +797,11 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         renderColumn(g, originCol, mouseX, mouseY);
         renderColumn(g, targetCol, mouseX, mouseY);
-        renderTargetDiceButton(g, mouseX, mouseY);
-        renderTargetVariantSelector(g, mouseX, mouseY);
-        renderTargetFormToggle(g, mouseX, mouseY);
+        renderTargetOptionsRail(g, mouseX, mouseY);
 
-        int ax = x + (panelW - 52) / 2;
+        int gapLeft = originCol.colX + colW;
+        int gapRight = targetCol.colX;
+        int ax = gapLeft + (gapRight - gapLeft - 52) / 2;
         int ay = originCol.bodyY + (originCol.bodyH - 18) / 2;
         g.blit(RenderPipelines.GUI_TEXTURED, ARROW_BG, ax, ay, 0, 0, 52, 18, 52, 18);
         int fillW = (52 * menu.progressPercent()) / 100;
@@ -781,11 +814,11 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         int barBorder = parseResult.isValid() ? 0xFF1E3A5F : 0xFFF87171;
         g.fill(nameBarX, nameBarY, nameBarX + nameBarW, nameBarY + nameBarH, 0xFF070D17);
         g.outline(nameBarX, nameBarY, nameBarW, nameBarH, barBorder);
-        g.text(font, "Name:", nameBarX + 6, nameBarY + 5, 0xFF67E8F9);
+        g.text(font, "Name:", nameBarX + 6, nameBarY + 4, 0xFF67E8F9);
         int len = currentRaw.length();
         int countColor = len >= SubjectName.MAX_LENGTH ? 0xFFFBBF24 : 0xFF94A3B8;
         String counter = len + "/" + SubjectName.MAX_LENGTH;
-        g.text(font, counter, nameBarX + nameBarW - font.width(counter) - 5, nameBarY + 5, countColor);
+        g.text(font, counter, nameBarX + nameBarW - font.width(counter) - 5, nameBarY + 4, countColor);
 
         PodStatus podStatus = menu.status();
         String statusLine;
@@ -939,6 +972,15 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         selectEntry(targetCol, source.get(idx));
     }
 
+    private void renderTargetOptionsRail(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        g.text(font, "OPTIONS", sideRailX + 2, targetCol.colY + 2, 0xFF94A3B8);
+        g.fill(sideRailX, sideRailY, sideRailX + sideRailW, sideRailY + sideRailH, 0xFF070D17);
+        g.outline(sideRailX, sideRailY, sideRailW, sideRailH, 0xFF1E3A5F);
+        renderTargetDiceButton(g, mouseX, mouseY);
+        renderTargetFormToggle(g, mouseX, mouseY);
+        renderTargetVariantSelector(g, mouseX, mouseY);
+    }
+
     private void renderTargetDiceButton(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         boolean enabled = !catalog.isEmpty();
         boolean hov = enabled && inDiceButton(mouseX, mouseY);
@@ -961,7 +1003,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         g.fill(startX + 3, dieY + 3, startX + 5, dieY + 5, pipCol);
         g.fill(startX + 1, dieY + 5, startX + 3, dieY + 7, pipCol);
         g.fill(startX + 5, dieY + 5, startX + 7, dieY + 7, pipCol);
-        g.text(font, label, startX + dieSize + gap, diceBtnY + 3, textColor);
+        g.text(font, label, startX + dieSize + gap, diceBtnY + 4, textColor);
     }
 
     private List<CreativeVariantCatalog.VariantOption> currentTargetVariants() {
@@ -1000,7 +1042,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         if (!(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))) {
             return false;
         }
-        int arrowW = 14;
+        int arrowW = 12;
         String mobId = targetDna.mobId().toString();
         if (mx < variantRowX + arrowW) {
             applyTargetVariant(CreativeVariantCatalog.stepVariant(mobId, targetDna.variant(), -1));
@@ -1042,7 +1084,8 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
                 || !(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))) {
             return;
         }
-        int arrowW = 14;
+        g.text(font, "VARIANT", variantRowX, variantRowY - 9, 0xFF64748B);
+        int arrowW = 12;
         boolean inRow = mouseX >= variantRowX && mouseX <= variantRowX + variantRowW
                 && mouseY >= variantRowY && mouseY <= variantRowY + variantRowH;
         boolean leftHov = inRow && mouseX < variantRowX + arrowW;
@@ -1055,10 +1098,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         g.fill(variantRowX, variantRowY, variantRowX + arrowW, variantRowY + variantRowH, leftHov ? 0xFF0E7490 : 0xFF13263E);
         g.fill(variantRowX + variantRowW - arrowW, variantRowY, variantRowX + variantRowW, variantRowY + variantRowH, rightHov ? 0xFF0E7490 : 0xFF13263E);
         g.outline(variantRowX, variantRowY, variantRowW, variantRowH, border);
-        g.centeredText(font, "<", variantRowX + arrowW / 2, variantRowY + 3, leftHov ? 0xFFFFFFFF : 0xFF67E8F9);
-        g.centeredText(font, ">", variantRowX + variantRowW - arrowW / 2, variantRowY + 3, rightHov ? 0xFFFFFFFF : 0xFF67E8F9);
+        g.centeredText(font, "<", variantRowX + arrowW / 2, variantRowY + 4, leftHov ? 0xFFFFFFFF : 0xFF67E8F9);
+        g.centeredText(font, ">", variantRowX + variantRowW - arrowW / 2, variantRowY + 4, rightHov ? 0xFFFFFFFF : 0xFF67E8F9);
         String label = CreativeVariantCatalog.displayLabelFor(targetDna.mobId().toString(), targetDna.variant());
-        g.centeredText(font, fitText(label, variantRowW - arrowW * 2 - 6), variantRowX + variantRowW / 2, variantRowY + 3, 0xFFE0F2FE);
+        g.centeredText(font, fitText(label, variantRowW - arrowW * 2 - 4), variantRowX + variantRowW / 2, variantRowY + 4, 0xFFE0F2FE);
     }
 
     private void renderVariantPickerList(GuiGraphicsExtractor g, PickerColumn col, int mouseX, int mouseY) {
@@ -1106,6 +1149,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
                 || !supportsBabyToggle(targetDna)) {
             return;
         }
+        g.text(font, "FORM", formToggleX, formToggleY - 9, 0xFF64748B);
         DnaLifeStage stage = targetDna.stage();
         boolean hov = inFormToggle(mouseX, mouseY);
         int bg = switch (stage) {
@@ -1125,18 +1169,22 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         };
         g.fill(formToggleX, formToggleY, formToggleX + formToggleW, formToggleY + formToggleH, bg);
         g.outline(formToggleX, formToggleY, formToggleW, formToggleH, border);
-        g.centeredText(font, fitText(lifeStageToggleLabel(stage), formToggleW - 8), formToggleX + formToggleW / 2, formToggleY + 3, textColor);
+        g.centeredText(font, fitText(lifeStageToggleLabel(stage), formToggleW - 6), formToggleX + formToggleW / 2, formToggleY + 4, textColor);
     }
 
     private AvatarPreviewSlot ensureAvatarPreviewPlayer(PickerColumn col) {
-        if (col.avatarPreview instanceof AvatarPreviewSlot.Ready) {
-            return col.avatarPreview;
-        }
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.level instanceof ClientLevel level)) {
             return AvatarPreviewSlot.Unloaded.INSTANCE;
         }
+        if (col.avatarPreview instanceof AvatarPreviewSlot.Ready(RemotePlayer existing)
+                && existing.level() == level) {
+            ClientPreviewEntityRegistry.register(existing);
+            return col.avatarPreview;
+        }
         RemotePlayer player = new RemotePlayer(level, new GameProfile(col.previewUuid, "AvatarPreview"));
+        player.setId(col.previewEntityId);
+        ClientPreviewEntityRegistry.register(player);
         FiguraCompatBootstrap.livePort().ifPresent(port -> port.bindPreviewEntity(player));
         col.avatarPreview = new AvatarPreviewSlot.Ready(player);
         return col.avatarPreview;
@@ -1153,13 +1201,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
         if (ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
             float maxDim = Math.max(0.6f, Math.max(preview.getBbHeight(), preview.getBbWidth() * 1.15f));
-            int scale = Math.clamp(Math.round(52.0f / maxDim), 10, 44);
+            float fitBase = Math.max(52.0f, (bh - 26) * 0.68f);
+            int scale = Math.clamp(Math.round(fitBase / maxDim), 12, 56);
             InventoryScreen.extractEntityInInventoryFollowsMouse(
                     g,
                     bx + 4,
-                    by + 6,
+                    by + 4,
                     bx + bw - 4,
-                    by + bh - 24,
+                    by + bh - 22,
                     scale,
                     0.0625f,
                     (float) mouseX,
@@ -1186,41 +1235,49 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             int mouseY
     ) {
         int cx = bx + bw / 2;
+        int cy = by + (bh - 22) / 2;
         String canonicalKey = dna.avatarTarget().map(t -> t.ref().canonicalKey()).orElse("");
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
         if (portOpt.isPresent() && !canonicalKey.isBlank()) {
             FiguraAvatarRuntimePort port = portOpt.get();
+            AvatarPreviewSlot slot = ensureAvatarPreviewPlayer(col);
             if (!canonicalKey.equals(col.loadedAvatarKey)) {
                 Optional<LocalAvatarDiscovery.DiscoveredAvatar> found = discoveredAvatars.stream()
                         .filter(a -> a.ref().canonicalKey().equals(canonicalKey))
-                        .findFirst();
+                        .findFirst()
+                        .or(() -> LocalAvatarDiscovery.findByKey(canonicalKey, port.localAvatarDirectory()));
                 if (found.isPresent() && port.loadPreviewAvatar(col.previewUuid, found.get().sourcePath())) {
                     col.loadedAvatarKey = canonicalKey;
                 }
             }
             switch (port.previewAvatarStatus(col.previewUuid)) {
                 case FiguraAvatarRuntimePort.PreviewStatus.Ready _ -> {
-                    if (ensureAvatarPreviewPlayer(col) instanceof AvatarPreviewSlot.Ready(RemotePlayer previewEntity)) {
+                    if (slot instanceof AvatarPreviewSlot.Ready(RemotePlayer previewEntity)) {
                         int x0 = bx + 2;
                         int y0 = by + 2;
                         int x1 = bx + bw - 2;
                         int y1 = by + bh - 22;
-                        float previewScale = Math.clamp((bh - 30) * 0.42f, 20.0f, 38.0f);
+                        float previewScale = Math.clamp((bh - 24) * 0.42f, 22.0f, 48.0f);
+                        float yaw = Math.max(-45.0f, Math.min(45.0f, (cx - mouseX) * 0.45f));
+                        float pitch = Math.max(-25.0f, Math.min(25.0f, (cy - mouseY) * 0.25f));
                         g.enableScissor(x0, y0, x1, y1);
-                        port.drawPreviewEntity(
+                        boolean drawn = port.drawPreviewEntity(
                                 g,
                                 previewEntity,
                                 cx,
-                                y1 - 8.0f,
+                                y1 - 6.0f,
                                 previewScale,
-                                -12.0f,
-                                200.0f,
+                                pitch,
+                                yaw,
                                 x0,
                                 y0,
                                 x1,
                                 y1
                         );
                         g.disableScissor();
+                        if (!drawn) {
+                            g.centeredText(font, "Figura Avatar", cx, cy - 4, 0xFF67E8F9);
+                        }
                     }
                 }
                 case FiguraAvatarRuntimePort.PreviewStatus.Loading _ -> {
