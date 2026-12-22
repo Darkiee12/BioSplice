@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Entity.class)
 public abstract class EntityPassengerMixin {
     @Shadow
+    @SuppressWarnings("NullAway")
     private ImmutableList<Entity> passengers;
 
     @Shadow

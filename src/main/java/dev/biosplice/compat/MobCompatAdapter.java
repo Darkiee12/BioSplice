@@ -1,5 +1,6 @@
 package dev.biosplice.compat;
 
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
@@ -30,11 +31,11 @@ public interface MobCompatAdapter {
     default void syncClientShape(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
     }
 
-    default void syncClientShape(Level level, LivingEntity entity, LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
+    default void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
         syncClientShape(level, entity, variant, extraData);
     }
 
-    default void syncClientShape(Level level, LivingEntity entity, LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
+    default void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
         syncClientShape(level, entity, sourcePlayer, variant, extraData);
     }
 

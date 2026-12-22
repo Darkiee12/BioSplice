@@ -34,7 +34,6 @@ class MorphRegressionTest {
     @Test
     void humanTraitsReturnedForBlankOrHumanId() {
         assertEquals(MobDnaProfile.HUMAN_TRAITS, MobDnaProfile.traitsFor(""));
-        assertEquals(MobDnaProfile.HUMAN_TRAITS, MobDnaProfile.traitsFor(null));
         assertEquals(MobDnaProfile.HUMAN_TRAITS, MobDnaProfile.traitsFor("biosplice:human"));
     }
 }

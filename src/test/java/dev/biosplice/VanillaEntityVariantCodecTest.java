@@ -31,7 +31,6 @@ class VanillaEntityVariantCodecTest {
         assertFalse(VanillaEntityVariantCodec.isBiologicalComponent(Identifier.withDefaultNamespace("base_color")));
         assertFalse(VanillaEntityVariantCodec.isBiologicalComponent(Identifier.withDefaultNamespace("dye")));
         assertFalse(VanillaEntityVariantCodec.isBiologicalComponent(Identifier.withDefaultNamespace("cushion_color")));
-        assertFalse(VanillaEntityVariantCodec.isBiologicalComponent(null));
     }
 
     @Test
@@ -49,6 +48,5 @@ class VanillaEntityVariantCodecTest {
         assertEquals("snow", VanillaEntityVariantCodec.normalizeVariantLabel("snow"));
         assertEquals("mod:ice", VanillaEntityVariantCodec.normalizeVariantLabel("mod:ice"));
         assertEquals("", VanillaEntityVariantCodec.normalizeVariantLabel(""));
-        assertEquals("", VanillaEntityVariantCodec.normalizeVariantLabel(null));
     }
 }

@@ -1,5 +1,6 @@
 package dev.biosplice.compat;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
 import dev.biosplice.morph.SquidSwimPhysics;
@@ -174,11 +175,11 @@ public final class MobCompatRegistry {
         syncClientShape(level, living, null, variant, extraData, 1.0f);
     }
 
-    public static void syncClientShape(Level level, LivingEntity living, LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
+    public static void syncClientShape(Level level, LivingEntity living, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
         syncClientShape(level, living, sourcePlayer, variant, extraData, 1.0f);
     }
 
-    public static void syncClientShape(Level level, LivingEntity living, LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
+    public static void syncClientShape(Level level, LivingEntity living, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
         if (level == null || living == null) {
             return;
         }

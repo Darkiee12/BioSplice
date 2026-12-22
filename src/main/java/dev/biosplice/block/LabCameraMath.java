@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.jspecify.annotations.NullMarked;
@@ -66,7 +67,7 @@ public final class LabCameraMath {
             BlockPos origin,
             int radius,
             int maxCount,
-            Function<BlockPos, Direction> cameraFacingLookup
+            Function<BlockPos, @Nullable Direction> cameraFacingLookup
     ) {
         if (radius < 0 || maxCount <= 0) {
             return List.of();
@@ -96,7 +97,7 @@ public final class LabCameraMath {
             int maxCount,
             int maxVisited,
             Predicate<BlockPos> isAssemblyMember,
-            Function<BlockPos, Direction> cameraFacingLookup
+            Function<BlockPos, @Nullable Direction> cameraFacingLookup
     ) {
         if (maxDistance < 0 || maxCount <= 0 || maxVisited <= 0) {
             return List.of();

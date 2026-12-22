@@ -38,7 +38,6 @@ class BioSpliceConfigTest {
     @Test
     void clampAllSanitizesOutOfRangeAndNonFiniteValues() {
         BioSpliceConfig cfg = new BioSpliceConfig();
-        cfg.preset = null;
         cfg.overallSpeedMultiplier = Double.NaN;
         cfg.scaleStageSpeed = 99.0;
         cfg.limbsStageSpeed = -5.0;

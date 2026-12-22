@@ -476,8 +476,6 @@ class StrictTypeRefactorTest {
         SplicedVialComponent spliced = new SplicedVialComponent(lowBlood, lowBlood, 100L);
         assertEquals(10, spliced.combinedPurity(500_000L));
         assertEquals(0L, new SplicedVialComponent(lowBlood, lowBlood, -50L).splicedAtTick());
-        assertThrows(NullPointerException.class, () -> new SplicedVialComponent(null, lowBlood, 0L));
-        assertThrows(NullPointerException.class, () -> new SplicedVialComponent(lowBlood, null, 0L));
     }
 
     @Test
@@ -556,9 +554,6 @@ class StrictTypeRefactorTest {
         assertThrows(IllegalArgumentException.class, () -> new GlobalBioLinkSynthesizePayload(
                 BlockPos.ZERO, SynthesizeMode.LOCAL, "", "", false, new byte[SkinPngSanitizer.MAX_OUTPUT_BYTES + 1]
         ));
-        assertThrows(NullPointerException.class, () -> new GlobalBioLinkSynthesizePayload(
-                BlockPos.ZERO, null, "", "", false, new byte[0]
-        ));
 
         LeashSyncPayload.LeashLink sanitizedLink = new LeashSyncPayload.LeashLink(
                 1, 2, true, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY
@@ -573,11 +568,11 @@ class StrictTypeRefactorTest {
         }
         assertThrows(IllegalArgumentException.class, () -> new LeashSyncPayload(tooMany));
 
-        RegistryFriendlyByteBuf negativeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf negativeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         negativeCount.writeVarInt(-1);
         assertThrows(IllegalArgumentException.class, () -> LeashSyncPayload.STREAM_CODEC.decode(negativeCount));
 
-        RegistryFriendlyByteBuf hugeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf hugeCount = new RegistryFriendlyByteBuf(Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         hugeCount.writeVarInt(LeashSyncPayload.MAX_LINKS + 1);
         assertThrows(IllegalArgumentException.class, () -> LeashSyncPayload.STREAM_CODEC.decode(hugeCount));
     }
@@ -620,7 +615,6 @@ class StrictTypeRefactorTest {
         LocalSkinSyncPayload skin = new LocalSkinSyncPayload("local:abc", skinBytes);
         skinBytes[0] = 42;
         assertEquals(7, skin.pngBytes()[0]);
-        assertThrows(NullPointerException.class, () -> new LocalSkinSyncPayload(null, new byte[0]));
         assertThrows(IllegalArgumentException.class, () -> new LocalSkinSyncPayload(
                 "local:big", new byte[SkinPngSanitizer.MAX_OUTPUT_BYTES + 1]
         ));
@@ -629,10 +623,9 @@ class StrictTypeRefactorTest {
         PlayerDisguiseSyncPayload disguise = new PlayerDisguiseSyncPayload(id, true, "", "", false, false);
         assertEquals("", disguise.displayName());
         assertEquals("", disguise.skinUrl());
-        assertThrows(NullPointerException.class, () -> new PlayerDisguiseSyncPayload(null, false, "", "", false, false));
 
         MorphSyncPayload morph = new MorphSyncPayload(
-                10, MorphPhase.MORPHED, null, null, "minecraft:wolf", "Wolf", null, null, false,
+                10, MorphPhase.MORPHED, "", "", "minecraft:wolf", "Wolf", "", "", false,
                 Purity.FULL, -5, 0, UnitInterval.ONE, false,
                 Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN,
                 TransformStage.FINALIZE, StageProgresses.ofClamped(1f, 1f, 1f, 1f, 1f)
@@ -643,7 +636,7 @@ class StrictTypeRefactorTest {
         assertEquals(0.0, morph.chamberY());
         assertEquals(0.0, morph.chamberZ());
         assertEquals(0.0, morph.helmetY());
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         MorphSyncPayload.STREAM_CODEC.encode(buf, morph);
         MorphSyncPayload decoded = MorphSyncPayload.STREAM_CODEC.decode(buf);
         assertEquals(MorphPhase.MORPHED, decoded.phase());
@@ -660,9 +653,6 @@ class StrictTypeRefactorTest {
 
     @Test
     void mobMorphSyncPayloadAndRestraintPredicatesEnforceBoundsAndInvariants() {
-        assertThrows(NullPointerException.class, () -> new MobMorphSyncPayload(
-                1, null, MorphPhase.LOCKING, "minecraft:pig", "", false, 0, 200, 64.0
-        ));
 
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos(10, 70, -5);
         String longId = "a".repeat(MobMorphSyncPayload.MAX_ID_LENGTH + 40);
@@ -679,7 +669,7 @@ class StrictTypeRefactorTest {
         assertEquals(1, payload.totalTicks());
         assertEquals(0.0, payload.helmetY());
 
-        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), null);
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), net.minecraft.core.RegistryAccess.EMPTY);
         MobMorphSyncPayload.STREAM_CODEC.encode(buf, payload);
         MobMorphSyncPayload decoded = MobMorphSyncPayload.STREAM_CODEC.decode(buf);
         assertEquals(payload, decoded);

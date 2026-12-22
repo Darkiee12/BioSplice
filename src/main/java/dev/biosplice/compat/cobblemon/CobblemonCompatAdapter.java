@@ -1,5 +1,6 @@
 package dev.biosplice.compat.cobblemon;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatAdapter;
@@ -59,14 +60,14 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Method entityGetScaleAccessor;
     private final Method entityGetHideLabelAccessor;
     private final Method entityGetShouldRenderNameAccessor;
-    private final Method entityGetNicknameVisibleAccessor;
+    private final @Nullable Method entityGetNicknameVisibleAccessor;
     private final Method entityGetMovingAccessor;
     private final Method entityGetPoseTypeAccessor;
-    private final Method entityGetBeamModeAccessor;
-    private final Method entityGetDyingAccessor;
+    private final @Nullable Method entityGetBeamModeAccessor;
+    private final @Nullable Method entityGetDyingAccessor;
     private final Method entityGetDelegate;
-    private final Method entitySetEnablePoseRecalc;
-    private final Method entitySetBehaviourFlag;
+    private final @Nullable Method entitySetEnablePoseRecalc;
+    private final @Nullable Method entitySetBehaviourFlag;
 
     private final Method pokemonGetSpecies;
     private final Method pokemonGetForm;
@@ -82,31 +83,31 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Object poseFloat;
     private final Object poseFly;
     private final Object poseHover;
-    private final Object poseGlide;
+    private final @Nullable Object poseGlide;
     private final Object poseSleep;
-    private final Object flagFlying;
-    private final Object flagLooking;
-    private final Method delegateUpdateAge;
-    private final Method delegateUpdatePartialTicks;
-    private final Method delegateSetCurrentAspects;
-    private final Method delegateIncrementAge;
-    private final Method delegateGetAnimationSeconds;
-    private final Method delegateGetPrimaryAnimation;
-    private final Method delegateSetPrimaryAnimation;
-    private final Method delegateGetCurrentEntity;
-    private final Method delegateInitialize;
-    private final Method delegateGetCurrentModel;
-    private final Method delegateGetCurrentPose;
-    private final Method delegateSetPoseToFirstSuitable;
-    private final Method posableModelGetPose;
-    private final Method posableModelGetFirstSuitablePose;
-    private final Method poseGetName;
-    private final Method primaryAnimGetStarted;
-    private final Method primaryAnimGetDuration;
-    private final Method primaryAnimIsTransition;
-    private final Method primaryAnimGetAfterAction;
-    private final Object kotlinUnitInstance;
-    private final Method delegateTick;
+    private final @Nullable Object flagFlying;
+    private final @Nullable Object flagLooking;
+    private final @Nullable Method delegateUpdateAge;
+    private final @Nullable Method delegateUpdatePartialTicks;
+    private final @Nullable Method delegateSetCurrentAspects;
+    private final @Nullable Method delegateIncrementAge;
+    private final @Nullable Method delegateGetAnimationSeconds;
+    private final @Nullable Method delegateGetPrimaryAnimation;
+    private final @Nullable Method delegateSetPrimaryAnimation;
+    private final @Nullable Method delegateGetCurrentEntity;
+    private final @Nullable Method delegateInitialize;
+    private final @Nullable Method delegateGetCurrentModel;
+    private final @Nullable Method delegateGetCurrentPose;
+    private final @Nullable Method delegateSetPoseToFirstSuitable;
+    private final @Nullable Method posableModelGetPose;
+    private final @Nullable Method posableModelGetFirstSuitablePose;
+    private final @Nullable Method poseGetName;
+    private final @Nullable Method primaryAnimGetStarted;
+    private final @Nullable Method primaryAnimGetDuration;
+    private final @Nullable Method primaryAnimIsTransition;
+    private final @Nullable Method primaryAnimGetAfterAction;
+    private final @Nullable Object kotlinUnitInstance;
+    private final @Nullable Method delegateTick;
 
     private final Map<LivingEntity, CachedClientPokemon> clientCache = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<LivingEntity, Integer> lastTickedMap = Collections.synchronizedMap(new WeakHashMap<>());
@@ -347,7 +348,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.walkGetCanWalk = walkClass.getMethod("getCanWalk");
     }
 
-    private static Method findOptionalMethod(Class<?> owner, String name, Class<?>... params) {
+    private static @Nullable Method findOptionalMethod(Class<?> owner, String name, Class<?>... params) {
         try {
             return owner.getMethod(name, params);
         } catch (Throwable ignored) {
@@ -355,7 +356,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
     }
 
-    private static Object findOptionalStaticField(Class<?> owner, String name, Object fallback) {
+    private static @Nullable Object findOptionalStaticField(Class<?> owner, String name, @Nullable Object fallback) {
         try {
             return owner.getField(name).get(null);
         } catch (Throwable ignored) {
@@ -589,13 +590,13 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
+    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
         syncClientShape(level, entity, sourcePlayer, variant, extraData, 1.0f);
     }
 
     @Override
     @SuppressWarnings("unchecked")
-    public void syncClientShape(Level level, LivingEntity entity, LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
+    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
         }
@@ -866,7 +867,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
     }
 
-    private boolean isPoseSupported(LivingEntity entity, Object currentModel, CobblemonMotionPose candidate) {
+    private boolean isPoseSupported(LivingEntity entity, @Nullable Object currentModel, CobblemonMotionPose candidate) {
         if (currentModel != null && posableModelGetPose != null
                 && posableModelGetPose.getDeclaringClass().isInstance(currentModel)) {
             Object cobblePose = toCobblemonPose(candidate);
@@ -910,7 +911,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
     }
 
-    private void applyImmediateLocomotionPose(Object delegate, Object currentModel, Object targetPose) {
+    private void applyImmediateLocomotionPose(@Nullable Object delegate, @Nullable Object currentModel, @Nullable Object targetPose) {
         if (delegate == null || currentModel == null || targetPose == null
                 || delegateSetPoseToFirstSuitable == null
                 || !delegateSetPoseToFirstSuitable.getDeclaringClass().isInstance(delegate)) {
@@ -1251,7 +1252,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         return Optional.of(false);
     }
 
-    private Object lookupSpecies(String variant, CompoundTag extraData) {
+    private @Nullable Object lookupSpecies(String variant, CompoundTag extraData) {
         try {
             if (extraData != null && extraData.contains(KEY_SPECIES_ID)) {
                 Identifier id = Identifier.tryParse(extraData.getStringOr(KEY_SPECIES_ID, ""));
@@ -1281,7 +1282,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         return null;
     }
 
-    private String resolveSpeciesName(Object species) {
+    private @Nullable String resolveSpeciesName(Object species) {
         try {
             Object translated = speciesGetTranslatedName.invoke(species);
             if (translated instanceof Component comp) {

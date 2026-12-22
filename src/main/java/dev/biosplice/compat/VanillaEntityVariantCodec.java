@@ -1,5 +1,6 @@
 package dev.biosplice.compat;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import dev.biosplice.dna.MobDnaProfile;
@@ -38,7 +39,7 @@ public final class VanillaEntityVariantCodec {
             "cushion_color"
     );
 
-    private static volatile List<Map.Entry<Identifier, DataComponentType<?>>> cachedBiologicalComponents;
+    private static volatile @Nullable List<Map.Entry<Identifier, DataComponentType<?>>> cachedBiologicalComponents;
 
     private VanillaEntityVariantCodec() {}
 
@@ -260,8 +261,8 @@ public final class VanillaEntityVariantCodec {
         return true;
     }
 
-    private static Panda.Gene parsePandaGene(String name) {
-        if (name == null || name.isEmpty()) {
+    private static Panda.@Nullable Gene parsePandaGene(String name) {
+        if (name.isEmpty()) {
             return null;
         }
         for (Panda.Gene gene : Panda.Gene.values()) {

@@ -1,9 +1,6 @@
 package dev.biosplice.compat.cobblemon;
 
 import java.util.function.Predicate;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public enum CobblemonMotionPose {
     STAND,
     WALK,

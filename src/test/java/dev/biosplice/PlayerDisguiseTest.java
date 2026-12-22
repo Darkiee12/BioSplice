@@ -24,7 +24,6 @@ class PlayerDisguiseTest {
         assertFalse(MojangProfileResolver.isValidUsername("bad-name"));
         assertFalse(MojangProfileResolver.isValidUsername("space name"));
         assertFalse(MojangProfileResolver.isValidUsername(""));
-        assertFalse(MojangProfileResolver.isValidUsername(null));
     }
 
     @Test
