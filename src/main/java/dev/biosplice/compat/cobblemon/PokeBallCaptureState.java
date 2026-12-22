@@ -31,7 +31,7 @@ public final class PokeBallCaptureState {
         record Denied(DeniedReason reason) implements CaptureEligibility {}
     }
 
-    public sealed interface CapturePhase permits CapturePhase.Shaking, CapturePhase.Captured {
+    public sealed interface CapturePhase permits CapturePhase.Shaking, CapturePhase.Captured, CapturePhase.PartyLinked {
         UUID throwerId();
         UUID ballEntityId();
         String pokeBallId();
@@ -73,6 +73,35 @@ public final class PokeBallCaptureState {
                 sneakHoldTicks = Math.max(0, sneakHoldTicks);
             }
         }
+
+        record PartyLinked(
+                UUID ownerId,
+                UUID proxyPokemonUuid,
+                String pokeBallId,
+                String syncedSpecies,
+                ResourceKey<Level> dimension,
+                Vec3 ballPos,
+                int ticksLinked,
+                int sneakHoldTicks,
+                boolean sentOut
+        ) implements CapturePhase {
+            public PartyLinked {
+                pokeBallId = pokeBallId.isEmpty() ? "poke_ball" : pokeBallId;
+                syncedSpecies = normalizeSpeciesPath(syncedSpecies);
+                ticksLinked = Math.max(0, ticksLinked);
+                sneakHoldTicks = Math.max(0, sneakHoldTicks);
+            }
+
+            @Override
+            public UUID throwerId() {
+                return ownerId;
+            }
+
+            @Override
+            public UUID ballEntityId() {
+                return proxyPokemonUuid;
+            }
+        }
     }
 
     public enum ReleaseReason {
@@ -96,6 +125,22 @@ public final class PokeBallCaptureState {
         record StayCaptured(CapturePhase.Captured next, boolean strugglePulse) implements CaptureTickOutcome {}
 
         record Release(ReleaseReason reason, Vec3 exitPos) implements CaptureTickOutcome {}
+    }
+
+    public sealed interface PartyTickOutcome permits PartyTickOutcome.Synced, PartyTickOutcome.Release {
+        record Synced(
+                CapturePhase.PartyLinked next,
+                boolean ownerChanged,
+                String evolvedToSpecies,
+                boolean sentOutStateChanged,
+                boolean strugglePulse
+        ) implements PartyTickOutcome {
+            public boolean didEvolve() {
+                return !evolvedToSpecies.isEmpty();
+            }
+        }
+
+        record Release(ReleaseReason reason, Vec3 exitPos) implements PartyTickOutcome {}
     }
 
     public static double ballCatchMultiplier(String pokeBallId) {
@@ -261,6 +306,130 @@ public final class PokeBallCaptureState {
                 ),
                 strugglePulse
         );
+    }
+
+    public static PartyTickOutcome stepPartyLinked(
+            CapturePhase.PartyLinked state,
+            boolean stillPokemonMorph,
+            boolean proxyInStorage,
+            UUID currentOwnerId,
+            String currentSpecies,
+            ResourceKey<Level> anchorDimension,
+            Vec3 anchorPos,
+            boolean sentOutNow,
+            boolean playerSneaking
+    ) {
+        if (!stillPokemonMorph) {
+            return new PartyTickOutcome.Release(ReleaseReason.UNMORPHED, anchorPos);
+        }
+        if (!proxyInStorage) {
+            return new PartyTickOutcome.Release(ReleaseReason.TRAINER_RELEASED, anchorPos);
+        }
+        int nextSneak = playerSneaking ? state.sneakHoldTicks() + 1 : 0;
+        if (nextSneak >= BREAKOUT_SNEAK_TICKS) {
+            return new PartyTickOutcome.Release(ReleaseReason.PLAYER_BROKE_FREE, anchorPos);
+        }
+        String normalizedSpecies = normalizeSpeciesPath(currentSpecies);
+        boolean evolved = !normalizedSpecies.isEmpty()
+                && !state.syncedSpecies().isEmpty()
+                && !normalizedSpecies.equals(state.syncedSpecies());
+        boolean ownerChanged = !currentOwnerId.equals(state.ownerId());
+        boolean sentOutChanged = sentOutNow != state.sentOut();
+        boolean strugglePulse = playerSneaking && nextSneak > 0 && nextSneak % 10 == 0;
+        CapturePhase.PartyLinked next = new CapturePhase.PartyLinked(
+                currentOwnerId,
+                state.proxyPokemonUuid(),
+                state.pokeBallId(),
+                normalizedSpecies.isEmpty() ? state.syncedSpecies() : normalizedSpecies,
+                anchorDimension,
+                anchorPos,
+                state.ticksLinked() + 1,
+                nextSneak,
+                sentOutNow
+        );
+        return new PartyTickOutcome.Synced(
+                next,
+                ownerChanged,
+                evolved ? normalizedSpecies : "",
+                sentOutChanged,
+                strugglePulse
+        );
+    }
+
+    public static String normalizeSpeciesPath(String raw) {
+        if (raw.isBlank()) {
+            return "";
+        }
+        String clean = raw.trim().toLowerCase(Locale.ROOT);
+        int colon = clean.indexOf(':');
+        return colon >= 0 ? clean.substring(colon + 1) : clean;
+    }
+
+    public static String extractSpeciesToken(String variant) {
+        if (variant.isBlank()) {
+            return "";
+        }
+        for (String part : variant.trim().split("\s+")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (part.startsWith("species=")) {
+                return normalizeSpeciesPath(part.substring("species=".length()));
+            }
+            if (!part.contains("=")) {
+                return normalizeSpeciesPath(part);
+            }
+        }
+        return "";
+    }
+
+    public static String replaceSpeciesToken(String variant, String newSpeciesPath) {
+        String normalized = normalizeSpeciesPath(newSpeciesPath);
+        if (normalized.isEmpty()) {
+            return variant;
+        }
+        if (variant.isBlank()) {
+            return "species=" + normalized;
+        }
+        String[] parts = variant.trim().split("\s+");
+        StringBuilder sb = new StringBuilder();
+        boolean replaced = false;
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (!sb.isEmpty()) {
+                sb.append(' ');
+            }
+            if (!replaced && part.startsWith("species=")) {
+                sb.append("species=").append(normalized);
+                replaced = true;
+            } else if (!replaced && !part.contains("=")) {
+                sb.append("species=").append(normalized);
+                replaced = true;
+            } else {
+                sb.append(part);
+            }
+        }
+        if (!replaced) {
+            if (!sb.isEmpty()) {
+                sb.append(' ');
+            }
+            sb.append("species=").append(normalized);
+        }
+        return sb.toString();
+    }
+
+    public static boolean isShinyVariant(String variant) {
+        if (variant.isBlank()) {
+            return false;
+        }
+        for (String part : variant.trim().split("\s+")) {
+            if ("shiny".equalsIgnoreCase(part) || "shiny=true".equalsIgnoreCase(part) || "shiny=yes".equalsIgnoreCase(part)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static String formatBallName(String pokeBallId) {

@@ -442,6 +442,49 @@ public final class MorphManager {
         return activeMorph(playerId) instanceof ActiveMorph.Morphed morphed && morphed.baby();
     }
 
+    public static Optional<DnaVialComponent> activeMorphDna(UUID playerId) {
+        MorphSession session = SESSIONS.get(playerId);
+        if (session == null || session.phase != MorphPhase.MORPHED || session.targetDna.isHuman()) {
+            return Optional.empty();
+        }
+        return Optional.of(session.targetDna);
+    }
+
+    public static boolean evolveCobblemonMorph(ServerLevel level, ServerPlayer player, String evolvedSpeciesPath) {
+        if (evolvedSpeciesPath.isBlank()) {
+            return false;
+        }
+        MorphSession existing = SESSIONS.get(player.getUUID());
+        if (existing == null || existing.phase != MorphPhase.MORPHED || existing.targetDna.isHuman()) {
+            return false;
+        }
+        if (!"cobblemon".equals(existing.targetDna.mobId().getNamespace())) {
+            return false;
+        }
+        String nextVariant = dev.biosplice.compat.cobblemon.PokeBallCaptureState.replaceSpeciesToken(
+                existing.targetDna.variant(), evolvedSpeciesPath
+        );
+        DnaVialComponent evolvedDna = new DnaVialComponent(
+                existing.targetDna.mobId(),
+                100.0,
+                existing.purity.value(),
+                nextVariant,
+                existing.targetDna.stage(),
+                level.getGameTime()
+        );
+        MorphShapeApplier.resetPehkui(player);
+        MorphSession next = MorphSession.morphed(evolvedDna, existing.purity);
+        SESSIONS.put(player.getUUID(), next);
+        if (player.isAlive()) {
+            MorphShapeApplier.applyWoodwalkersShape(level, player, next, evolvedDna.isBaby());
+        } else {
+            next.pendingShapeRestore = true;
+        }
+        saveMorphedState(level.getServer(), player.getUUID(), next);
+        MorphNetworkSync.sync(player, next);
+        return true;
+    }
+
     public static boolean startPodSequence(
             ServerPlayer player,
             BlockPos podPos,

@@ -92,4 +92,40 @@ final class PokeBallCaptureStateTest {
                 assertInstanceOf(PokeBallCaptureState.CaptureTickOutcome.Release.class, fail);
         assertEquals(PokeBallCaptureState.ReleaseReason.BROKE_OUT_ROLL, rel.reason());
     }
+
+    @Test
+    void partyLinkedTracksEvolutionTradeSendOutAndRelease() {
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
+        UUID trainer1 = UUID.randomUUID();
+        UUID trainer2 = UUID.randomUUID();
+        UUID proxyId = UUID.randomUUID();
+        Vec3 pos = new Vec3(12.0, 65.0, -3.0);
+
+        PokeBallCaptureState.CapturePhase.PartyLinked linked = new PokeBallCaptureState.CapturePhase.PartyLinked(
+                trainer1, proxyId, "cobblemon:ultra_ball", "charmander", overworld, pos, 0, 0, false
+        );
+
+        PokeBallCaptureState.PartyTickOutcome evoAndTrade = PokeBallCaptureState.stepPartyLinked(
+                linked, true, true, trainer2, "cobblemon:charmeleon", overworld, pos, true, false
+        );
+        PokeBallCaptureState.PartyTickOutcome.Synced synced =
+                assertInstanceOf(PokeBallCaptureState.PartyTickOutcome.Synced.class, evoAndTrade);
+        assertTrue(synced.ownerChanged());
+        assertTrue(synced.didEvolve());
+        assertEquals("charmeleon", synced.evolvedToSpecies());
+        assertTrue(synced.sentOutStateChanged());
+        assertTrue(synced.next().sentOut());
+        assertEquals(trainer2, synced.next().ownerId());
+
+        PokeBallCaptureState.PartyTickOutcome released = PokeBallCaptureState.stepPartyLinked(
+                synced.next(), true, false, trainer2, "charmeleon", overworld, pos, false, false
+        );
+        PokeBallCaptureState.PartyTickOutcome.Release rel =
+                assertInstanceOf(PokeBallCaptureState.PartyTickOutcome.Release.class, released);
+        assertEquals(PokeBallCaptureState.ReleaseReason.TRAINER_RELEASED, rel.reason());
+
+        assertEquals("charmander", PokeBallCaptureState.extractSpeciesToken("species=charmander shiny=true"));
+        assertEquals("species=charmeleon shiny=true", PokeBallCaptureState.replaceSpeciesToken("species=charmander shiny=true", "cobblemon:charmeleon"));
+        assertTrue(PokeBallCaptureState.isShinyVariant("species=charmander shiny=true"));
+    }
 }
