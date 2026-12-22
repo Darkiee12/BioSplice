@@ -49,14 +49,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private static final Identifier ARROW_BG = BioSpliceRegistries.id("textures/gui/dna_arrow_bg.png");
     private static final Identifier ARROW_FILL = BioSpliceRegistries.id("textures/gui/dna_arrow_fill.png");
     private static final int MAX_SAVED_PODS = 64;
-    private static final int PANEL_W = 356;
-    private static final int PANEL_H = 226;
-    private static final int COL_W = 136;
+    private static final int MIN_PANEL_W = 356;
+    private static final int MIN_PANEL_H = 226;
     private static final int COL_INNER_PAD = 4;
     private static final int YOU_BTN_W = 28;
     private static final int SEARCH_GAP = 4;
     private static final int ROW_H = 20;
-    private static final int VISIBLE_ROWS = 5;
+    private int colW = 136;
+    private int visibleRows = 5;
     private static final int SCROLLBAR_HIT_W = 8;
     private static final int SCROLLBAR_DRAW_W = 4;
 
@@ -102,12 +102,12 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             this.colX = x;
             this.colY = y;
             this.innerX = x + COL_INNER_PAD;
-            this.innerW = COL_W - COL_INNER_PAD * 2;
+            this.innerW = colW - COL_INNER_PAD * 2;
             this.searchY = y + 13;
             this.searchW = innerW - YOU_BTN_W - SEARCH_GAP;
             this.youX = innerX + searchW + SEARCH_GAP;
             this.bodyY = searchY + 20;
-            this.bodyH = VISIBLE_ROWS * ROW_H + 4;
+            this.bodyH = visibleRows * ROW_H + 4;
             this.clearW = 28;
             this.clearH = 10;
             this.clearX = innerX + innerW - clearW;
@@ -137,7 +137,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
 
         void clampScroll(int total) {
-            int maxScroll = Math.max(0, total - VISIBLE_ROWS);
+            int maxScroll = Math.max(0, total - visibleRows);
             scrollOffset = Math.max(0, Math.min(scrollOffset, maxScroll));
         }
 
@@ -162,14 +162,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
 
         void updateScrollFromMouseY(double my, int total) {
-            int maxScroll = Math.max(0, total - VISIBLE_ROWS);
+            int maxScroll = Math.max(0, total - visibleRows);
             if (maxScroll == 0) {
                 scrollOffset = 0;
                 return;
             }
             int trackTop = bodyY + 2;
             int trackH = bodyH - 4;
-            int thumbH = Math.max(14, (trackH * VISIBLE_ROWS) / total);
+            int thumbH = Math.max(14, (trackH * visibleRows) / total);
             int usable = Math.max(1, trackH - thumbH);
             double ratio = (my - trackTop - thumbH * 0.5) / usable;
             double clamped = Math.max(0.0, Math.min(1.0, ratio));
@@ -196,7 +196,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private boolean initializedFromPod;
 
     public CreativePodControllerScreen(CreativePodControllerMenu menu, Inventory inv, Component title) {
-        super(menu, inv, title, PANEL_W, PANEL_H);
+        super(menu, inv, title, MIN_PANEL_W, MIN_PANEL_H);
         this.inventoryLabelY = 10000;
         this.titleLabelY = 10000;
     }
@@ -209,12 +209,16 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     @Override
     protected void init() {
+        this.imageWidth = Math.max(MIN_PANEL_W, this.width - 24);
+        this.imageHeight = Math.max(MIN_PANEL_H, this.height - 24);
+        this.colW = Math.max(136, (this.imageWidth - 96) / 2);
+        this.visibleRows = Math.max(5, (this.imageHeight - 116) / ROW_H);
         super.init();
         this.catalog = buildCatalog();
 
         int colTop = topPos + 22;
         originCol.layout(leftPos + 10, colTop);
-        targetCol.layout(leftPos + imageWidth - 10 - COL_W, colTop);
+        targetCol.layout(leftPos + imageWidth - 10 - colW, colTop);
 
         this.nameBarX = leftPos + 14;
         this.nameBarW = imageWidth - 28;
@@ -467,7 +471,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             if (col.isListVisible()) {
                 List<CreativePodCatalog.Entry> list = col.filteredEntries();
                 col.clampScroll(list.size());
-                boolean hasScroll = list.size() > VISIBLE_ROWS;
+                boolean hasScroll = list.size() > visibleRows;
                 if (hasScroll && col.inScrollbar(mx, my)) {
                     col.draggingScrollbar = true;
                     col.updateScrollFromMouseY(my, list.size());
@@ -477,7 +481,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
                     int relY = (int) (my - (col.bodyY + 2));
                     int rowIdx = relY / ROW_H;
                     int itemIdx = col.scrollOffset + rowIdx;
-                    if (relY >= 0 && rowIdx >= 0 && rowIdx < VISIBLE_ROWS && itemIdx >= 0 && itemIdx < list.size()) {
+                    if (relY >= 0 && rowIdx >= 0 && rowIdx < visibleRows && itemIdx >= 0 && itemIdx < list.size()) {
                         selectEntry(col, list.get(itemIdx));
                         return true;
                     }
@@ -710,10 +714,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             return;
         }
 
-        boolean hasScroll = list.size() > VISIBLE_ROWS;
+        boolean hasScroll = list.size() > visibleRows;
         int listW = hasScroll ? bw - SCROLLBAR_HIT_W - 1 : bw - 2;
         int start = col.scrollOffset;
-        int end = Math.min(list.size(), start + VISIBLE_ROWS);
+        int end = Math.min(list.size(), start + visibleRows);
 
         for (int i = start; i < end; i++) {
             CreativePodCatalog.Entry entry = list.get(i);
@@ -742,8 +746,8 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             int trackTop = by + 2;
             int trackH = bh - 4;
             g.fill(trackX, trackTop, trackX + SCROLLBAR_DRAW_W, trackTop + trackH, 0xFF1E293B);
-            int thumbH = Math.max(14, (trackH * VISIBLE_ROWS) / list.size());
-            int maxScroll = Math.max(1, list.size() - VISIBLE_ROWS);
+            int thumbH = Math.max(14, (trackH * visibleRows) / list.size());
+            int maxScroll = Math.max(1, list.size() - visibleRows);
             int thumbY = trackTop + ((trackH - thumbH) * col.scrollOffset) / maxScroll;
             boolean barHov = col.draggingScrollbar || col.inScrollbar(mouseX, mouseY);
             int thumbColor = barHov ? 0xFFFFFFFF : col.accentColor;

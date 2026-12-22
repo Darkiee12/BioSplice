@@ -51,8 +51,8 @@ public class LabMonitorScreen extends Screen {
 
     @Override
     protected void init() {
-        this.panelW = Math.min(360, Math.max(260, this.width - 32));
-        this.panelH = Math.min(232, Math.max(188, this.height - 24));
+        this.panelW = Math.max(300, this.width - 24);
+        this.panelH = Math.max(200, this.height - 24);
         this.panelX = (this.width - this.panelW) / 2;
         this.panelY = (this.height - this.panelH) / 2;
 
