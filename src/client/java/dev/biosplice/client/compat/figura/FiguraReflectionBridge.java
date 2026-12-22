@@ -2,20 +2,19 @@ package dev.biosplice.client.compat.figura;
 
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.domain.avatar.BodyRegion;
-import net.minecraft.nbt.CompoundTag;
-
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Vector3f;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Map;
-import java.util.Set;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 final class FiguraReflectionBridge {
@@ -25,45 +24,73 @@ final class FiguraReflectionBridge {
             FiguraPartRole.NonStandardRoot,
             FiguraPartRole.Unmapped {
         record VanillaMimic(BodyRegion region) implements FiguraPartRole {}
+        enum HudOrWorld implements FiguraPartRole { INSTANCE }
+        enum NonStandardRoot implements FiguraPartRole { INSTANCE }
+        enum Unmapped implements FiguraPartRole { INSTANCE }
+    }
 
-        record HudOrWorld() implements FiguraPartRole {
-            static final HudOrWorld INSTANCE = new HudOrWorld();
-        }
+    sealed interface RefField permits RefField.Missing, RefField.Bound {
+        enum Missing implements RefField { INSTANCE }
+        record Bound(Field field) implements RefField {}
+    }
 
-        record NonStandardRoot() implements FiguraPartRole {
-            static final NonStandardRoot INSTANCE = new NonStandardRoot();
-        }
+    sealed interface RefMethod permits RefMethod.Missing, RefMethod.Bound {
+        enum Missing implements RefMethod { INSTANCE }
+        record Bound(Method method) implements RefMethod {}
+    }
 
-        record Unmapped() implements FiguraPartRole {
-            static final Unmapped INSTANCE = new Unmapped();
-        }
+    sealed interface RefClass permits RefClass.Missing, RefClass.Bound {
+        enum Missing implements RefClass { INSTANCE }
+        record Bound(Class<?> type) implements RefClass {}
+    }
+
+    sealed interface PreviewBinding permits PreviewBinding.Unavailable, PreviewBinding.Ready {
+        enum Unavailable implements PreviewBinding { INSTANCE }
+        record Ready(
+                Field loadedUsersField,
+                Field fetchedUsersField,
+                Method clearAvatarsMethod,
+                Constructor<?> userDataCtor,
+                Method localLoaderLoadMethod,
+                Method uiDrawEntityMethod,
+                Object guiRenderMode
+        ) implements PreviewBinding {}
+    }
+
+    sealed interface AvatarLookup permits AvatarLookup.Absent, AvatarLookup.Loaded {
+        enum Absent implements AvatarLookup { INSTANCE }
+        record Loaded(Object avatar) implements AvatarLookup {}
+    }
+
+    sealed interface ObjectLookup permits ObjectLookup.Absent, ObjectLookup.Present {
+        enum Absent implements ObjectLookup { INSTANCE }
+        record Present(Object value) implements ObjectLookup {}
+    }
+
+    sealed interface DirLookup permits DirLookup.Missing, DirLookup.Found {
+        enum Missing implements DirLookup { INSTANCE }
+        record Found(Path path) implements DirLookup {}
     }
 
     private final Method getLoadedAvatarMethod;
-    private final Method loadLocalAvatarMethod;
-    private final Field panicField;
-    private final Method getLocalAvatarDirMethod;
-    private final Field avatarNbtField;
-    private final Field avatarLoadedField;
-    private final Field avatarScriptErrorField;
-    private final Field avatarRendererField;
-    private final Field avatarLuaRuntimeField;
-    private final Field rendererRootField;
-    private final Field partChildrenField;
-    private final Field partParentTypeField;
-    private final Field partCustomizationField;
-    private final Field partPreRenderField;
-    private final Field partMidRenderField;
-    private final Method partSetVisibleMethod;
-    private final Field customizationVisibleField;
-    private final Field parentTypeIsPivotField;
-    private final Field loadedUsersField;
-    private final Field fetchedUsersField;
-    private final Method clearAvatarsMethod;
-    private final Constructor<?> userDataCtor;
-    private final Method localLoaderLoadMethod;
-    private final Method uiDrawEntityMethod;
-    private final Object figuraGuiRenderMode;
+    private final RefMethod loadLocalAvatarMethod;
+    private final RefField panicField;
+    private final RefMethod getLocalAvatarDirMethod;
+    private final RefField avatarNbtField;
+    private final RefField avatarLoadedField;
+    private final RefField avatarScriptErrorField;
+    private final RefField avatarRendererField;
+    private final RefField avatarLuaRuntimeField;
+    private final RefField rendererRootField;
+    private final RefField partChildrenField;
+    private final RefField partParentTypeField;
+    private final RefField partCustomizationField;
+    private final RefField partPreRenderField;
+    private final RefField partMidRenderField;
+    private final RefMethod partSetVisibleMethod;
+    private final RefField customizationVisibleField;
+    private final RefField parentTypeIsPivotField;
+    private final PreviewBinding previewBinding;
 
     private FiguraReflectionBridge() throws ReflectiveOperationException {
         Class<?> avatarManagerCls = Class.forName("org.figuramc.figura.avatar.AvatarManager");
@@ -75,37 +102,47 @@ final class FiguraReflectionBridge {
         Class<?> parentTypeCls = Class.forName("org.figuramc.figura.model.ParentType");
 
         this.getLoadedAvatarMethod = avatarManagerCls.getMethod("getLoadedAvatar", UUID.class);
-        this.loadLocalAvatarMethod = findOptionalMethod(avatarManagerCls, "loadLocalAvatar", Path.class);
-        this.panicField = findOptionalField(avatarManagerCls, "panic");
-        this.getLocalAvatarDirMethod = findOptionalMethod(localFetcherCls, "getLocalAvatarDirectory");
-        this.avatarNbtField = findOptionalField(avatarCls, "nbt");
-        this.avatarLoadedField = findOptionalField(avatarCls, "loaded");
-        this.avatarScriptErrorField = findOptionalField(avatarCls, "scriptError");
-        this.avatarRendererField = findOptionalField(avatarCls, "renderer");
-        this.avatarLuaRuntimeField = findOptionalField(avatarCls, "luaRuntime");
-        this.rendererRootField = findOptionalField(rendererCls, "root");
-        this.partChildrenField = findOptionalField(modelPartCls, "children");
-        this.partParentTypeField = findOptionalField(modelPartCls, "parentType");
-        this.partCustomizationField = findOptionalField(modelPartCls, "customization");
-        this.partPreRenderField = findOptionalField(modelPartCls, "preRender");
-        this.partMidRenderField = findOptionalField(modelPartCls, "midRender");
-        this.partSetVisibleMethod = findOptionalMethod(modelPartCls, "setVisible", boolean.class);
-        this.customizationVisibleField = findOptionalField(customizationCls, "visible");
-        this.parentTypeIsPivotField = findOptionalField(parentTypeCls, "isPivot");
-        this.loadedUsersField = findOptionalDeclaredField(avatarManagerCls, "LOADED_USERS");
-        this.fetchedUsersField = findOptionalDeclaredField(avatarManagerCls, "FETCHED_USERS");
-        this.clearAvatarsMethod = findOptionalMethod(avatarManagerCls, "clearAvatars", UUID.class);
-        Class<?> userDataCls = findOptionalClass("org.figuramc.figura.avatar.UserData");
-        this.userDataCtor = userDataCls != null ? findOptionalCtor(userDataCls, UUID.class) : null;
-        Class<?> localLoaderCls = findOptionalClass("org.figuramc.figura.avatar.local.LocalAvatarLoader");
-        this.localLoaderLoadMethod = (localLoaderCls != null && userDataCls != null)
-                ? findOptionalMethod(localLoaderCls, "loadAvatar", Path.class, userDataCls)
-                : null;
-        Class<?> uiHelperCls = findOptionalClass("org.figuramc.figura.utils.ui.UIHelper");
-        Class<?> renderModeCls = findOptionalClass("org.figuramc.figura.model.rendering.EntityRenderMode");
-        this.uiDrawEntityMethod = (uiHelperCls != null && renderModeCls != null)
-                ? findOptionalMethod(
-                        uiHelperCls,
+        this.loadLocalAvatarMethod = findMethod(avatarManagerCls, "loadLocalAvatar", Path.class);
+        this.panicField = findField(avatarManagerCls, "panic");
+        this.getLocalAvatarDirMethod = findMethod(localFetcherCls, "getLocalAvatarDirectory");
+        this.avatarNbtField = findField(avatarCls, "nbt");
+        this.avatarLoadedField = findField(avatarCls, "loaded");
+        this.avatarScriptErrorField = findField(avatarCls, "scriptError");
+        this.avatarRendererField = findField(avatarCls, "renderer");
+        this.avatarLuaRuntimeField = findField(avatarCls, "luaRuntime");
+        this.rendererRootField = findField(rendererCls, "root");
+        this.partChildrenField = findField(modelPartCls, "children");
+        this.partParentTypeField = findField(modelPartCls, "parentType");
+        this.partCustomizationField = findField(modelPartCls, "customization");
+        this.partPreRenderField = findField(modelPartCls, "preRender");
+        this.partMidRenderField = findField(modelPartCls, "midRender");
+        this.partSetVisibleMethod = findMethod(modelPartCls, "setVisible", boolean.class);
+        this.customizationVisibleField = findField(customizationCls, "visible");
+        this.parentTypeIsPivotField = findField(parentTypeCls, "isPivot");
+        this.previewBinding = resolvePreviewBinding(avatarManagerCls);
+    }
+
+    private static PreviewBinding resolvePreviewBinding(Class<?> avatarManagerCls) {
+        RefField loadedUsers = findDeclaredField(avatarManagerCls, "LOADED_USERS");
+        RefField fetchedUsers = findDeclaredField(avatarManagerCls, "FETCHED_USERS");
+        RefMethod clearAvatars = findMethod(avatarManagerCls, "clearAvatars", UUID.class);
+        RefClass userDataCls = findClass("org.figuramc.figura.avatar.UserData");
+        RefClass localLoaderCls = findClass("org.figuramc.figura.avatar.local.LocalAvatarLoader");
+        RefClass uiHelperCls = findClass("org.figuramc.figura.utils.ui.UIHelper");
+        RefClass renderModeCls = findClass("org.figuramc.figura.model.rendering.EntityRenderMode");
+
+        if (!(loadedUsers instanceof RefField.Bound(Field loadedF))
+                || !(fetchedUsers instanceof RefField.Bound(Field fetchedF))
+                || !(clearAvatars instanceof RefMethod.Bound(Method clearM))
+                || !(userDataCls instanceof RefClass.Bound(Class<?> udType))
+                || !(localLoaderCls instanceof RefClass.Bound(Class<?> loaderType))
+                || !(uiHelperCls instanceof RefClass.Bound(Class<?> uiType))
+                || !(renderModeCls instanceof RefClass.Bound(Class<?> modeType))) {
+            return PreviewBinding.Unavailable.INSTANCE;
+        }
+        if (!(findMethod(loaderType, "loadAvatar", Path.class, udType) instanceof RefMethod.Bound(Method loadM))
+                || !(findMethod(
+                        uiType,
                         "drawEntity",
                         float.class,
                         float.class,
@@ -115,14 +152,21 @@ final class FiguraReflectionBridge {
                         LivingEntity.class,
                         GuiGraphicsExtractor.class,
                         Vector3f.class,
-                        renderModeCls,
+                        modeType,
                         int.class,
                         int.class,
                         int.class,
                         int.class
-                )
-                : null;
-        this.figuraGuiRenderMode = resolveEnumConstant(renderModeCls, "FIGURA_GUI");
+                ) instanceof RefMethod.Bound(Method drawM))
+                || !(resolveEnumConstant(modeType, "FIGURA_GUI") instanceof ObjectLookup.Present(Object modeVal))) {
+            return PreviewBinding.Unavailable.INSTANCE;
+        }
+        try {
+            Constructor<?> udCtor = udType.getConstructor(UUID.class);
+            return new PreviewBinding.Ready(loadedF, fetchedF, clearM, udCtor, loadM, drawM, modeVal);
+        } catch (ReflectiveOperationException ignored) {
+            return PreviewBinding.Unavailable.INSTANCE;
+        }
     }
 
     static Optional<FiguraReflectionBridge> tryCreate() {
@@ -134,93 +178,77 @@ final class FiguraReflectionBridge {
         }
     }
 
-    private static Method findOptionalMethod(Class<?> cls, String name, Class<?>... params) {
+    private static RefMethod findMethod(Class<?> cls, String name, Class<?>... params) {
         try {
-            return cls.getMethod(name, params);
+            return new RefMethod.Bound(cls.getMethod(name, params));
         } catch (ReflectiveOperationException ignored) {
-            return null;
+            return RefMethod.Missing.INSTANCE;
         }
     }
 
-    private static Field findOptionalField(Class<?> cls, String name) {
+    private static RefField findField(Class<?> cls, String name) {
         try {
-            return cls.getField(name);
+            return new RefField.Bound(cls.getField(name));
         } catch (ReflectiveOperationException ignored) {
-            return null;
+            return RefField.Missing.INSTANCE;
         }
     }
 
-    private static Field findOptionalDeclaredField(Class<?> cls, String name) {
+    private static RefField findDeclaredField(Class<?> cls, String name) {
         try {
             Field f = cls.getDeclaredField(name);
             f.setAccessible(true);
-            return f;
+            return new RefField.Bound(f);
         } catch (ReflectiveOperationException ignored) {
-            return null;
+            return RefField.Missing.INSTANCE;
         }
     }
 
-    private static Class<?> findOptionalClass(String name) {
+    private static RefClass findClass(String name) {
         try {
-            return Class.forName(name);
+            return new RefClass.Bound(Class.forName(name));
         } catch (Throwable ignored) {
-            return null;
+            return RefClass.Missing.INSTANCE;
         }
     }
 
-    private static Constructor<?> findOptionalCtor(Class<?> cls, Class<?>... params) {
-        try {
-            return cls.getConstructor(params);
-        } catch (ReflectiveOperationException ignored) {
-            return null;
-        }
-    }
-
-    private static Object resolveEnumConstant(Class<?> enumCls, String constantName) {
-        if (enumCls == null || !enumCls.isEnum()) {
-            return null;
+    private static ObjectLookup resolveEnumConstant(Class<?> enumCls, String constantName) {
+        if (!enumCls.isEnum()) {
+            return ObjectLookup.Absent.INSTANCE;
         }
         Object[] constants = enumCls.getEnumConstants();
         if (constants == null) {
-            return null;
+            return ObjectLookup.Absent.INSTANCE;
         }
         for (Object c : constants) {
             if (c instanceof Enum<?> e && e.name().equals(constantName)) {
-                return c;
+                return new ObjectLookup.Present(c);
             }
         }
-        return null;
+        return ObjectLookup.Absent.INSTANCE;
     }
 
     boolean supportsGuiPreview() {
-        return loadedUsersField != null
-                && fetchedUsersField != null
-                && clearAvatarsMethod != null
-                && userDataCtor != null
-                && localLoaderLoadMethod != null
-                && uiDrawEntityMethod != null
-                && figuraGuiRenderMode != null;
+        return previewBinding instanceof PreviewBinding.Ready;
     }
 
     @SuppressWarnings("unchecked")
     boolean loadPreviewAvatar(UUID previewUuid, Path sourcePath) {
-        if (!supportsGuiPreview() || previewUuid == null || sourcePath == null) {
+        if (!(previewBinding instanceof PreviewBinding.Ready ready)) {
             return false;
         }
         try {
-            clearAvatarsMethod.invoke(null, previewUuid);
-            Object fetchedObj = fetchedUsersField.get(null);
-            if (fetchedObj instanceof Set<?> fetched) {
+            ready.clearAvatarsMethod().invoke(null, previewUuid);
+            if (ready.fetchedUsersField().get(null) instanceof Set<?> fetched) {
                 ((Set<UUID>) fetched).add(previewUuid);
             }
-            Object loadedObj = loadedUsersField.get(null);
-            if (!(loadedObj instanceof Map<?, ?> rawMap)) {
+            if (!(ready.loadedUsersField().get(null) instanceof Map<?, ?> rawMap)) {
                 return false;
             }
             Map<UUID, Object> loadedMap = (Map<UUID, Object>) rawMap;
-            Object userData = userDataCtor.newInstance(previewUuid);
+            Object userData = ready.userDataCtor().newInstance(previewUuid);
             loadedMap.put(previewUuid, userData);
-            localLoaderLoadMethod.invoke(null, sourcePath, userData);
+            ready.localLoaderLoadMethod().invoke(null, sourcePath, userData);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -229,17 +257,15 @@ final class FiguraReflectionBridge {
 
     @SuppressWarnings("unchecked")
     void clearPreviewAvatar(UUID previewUuid) {
-        if (previewUuid == null) {
+        if (!(previewBinding instanceof PreviewBinding.Ready ready)) {
             return;
         }
         try {
-            if (clearAvatarsMethod != null) {
-                clearAvatarsMethod.invoke(null, previewUuid);
-            }
-            if (loadedUsersField != null && loadedUsersField.get(null) instanceof Map<?, ?> rawMap) {
+            ready.clearAvatarsMethod().invoke(null, previewUuid);
+            if (ready.loadedUsersField().get(null) instanceof Map<?, ?> rawMap) {
                 ((Map<UUID, Object>) rawMap).remove(previewUuid);
             }
-            if (fetchedUsersField != null && fetchedUsersField.get(null) instanceof Set<?> rawSet) {
+            if (ready.fetchedUsersField().get(null) instanceof Set<?> rawSet) {
                 ((Set<UUID>) rawSet).remove(previewUuid);
             }
         } catch (Throwable ignored) {
@@ -259,11 +285,11 @@ final class FiguraReflectionBridge {
             int x1,
             int y1
     ) {
-        if (uiDrawEntityMethod == null || figuraGuiRenderMode == null || entity == null || g == null) {
+        if (!(previewBinding instanceof PreviewBinding.Ready ready)) {
             return false;
         }
         try {
-            uiDrawEntityMethod.invoke(
+            ready.uiDrawEntityMethod().invoke(
                     null,
                     centerX,
                     centerY,
@@ -273,7 +299,7 @@ final class FiguraReflectionBridge {
                     entity,
                     g,
                     new Vector3f(),
-                    figuraGuiRenderMode,
+                    ready.guiRenderMode(),
                     x0,
                     y0,
                     x1,
@@ -286,45 +312,42 @@ final class FiguraReflectionBridge {
     }
 
     boolean isPanicEnabled() {
-        if (panicField == null) {
+        if (!(panicField instanceof RefField.Bound(Field field))) {
             return false;
         }
         try {
-            return panicField.getBoolean(null);
+            return field.getBoolean(null);
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    Path getLocalAvatarDirectory() {
-        if (getLocalAvatarDirMethod == null) {
-            return null;
+    DirLookup getLocalAvatarDirectory() {
+        if (!(getLocalAvatarDirMethod instanceof RefMethod.Bound(Method method))) {
+            return DirLookup.Missing.INSTANCE;
         }
         try {
-            Object res = getLocalAvatarDirMethod.invoke(null);
-            return res instanceof Path p ? p : null;
+            return method.invoke(null) instanceof Path p ? new DirLookup.Found(p) : DirLookup.Missing.INSTANCE;
         } catch (Throwable ignored) {
-            return null;
+            return DirLookup.Missing.INSTANCE;
         }
     }
 
-    Object getLoadedAvatar(UUID owner) {
-        if (owner == null || getLoadedAvatarMethod == null) {
-            return null;
-        }
+    AvatarLookup getLoadedAvatar(UUID owner) {
         try {
-            return getLoadedAvatarMethod.invoke(null, owner);
+            Object res = getLoadedAvatarMethod.invoke(null, owner);
+            return res != null ? new AvatarLookup.Loaded(res) : AvatarLookup.Absent.INSTANCE;
         } catch (Throwable ignored) {
-            return null;
+            return AvatarLookup.Absent.INSTANCE;
         }
     }
 
     boolean loadLocalAvatar(Path path) {
-        if (path == null || loadLocalAvatarMethod == null) {
+        if (!(loadLocalAvatarMethod instanceof RefMethod.Bound(Method method))) {
             return false;
         }
         try {
-            loadLocalAvatarMethod.invoke(null, path);
+            method.invoke(null, path);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -332,39 +355,34 @@ final class FiguraReflectionBridge {
     }
 
     boolean isAvatarLoaded(Object avatar) {
-        if (avatar == null) {
-            return false;
-        }
-        if (avatarLoadedField == null) {
+        if (!(avatarLoadedField instanceof RefField.Bound(Field field))) {
             return true;
         }
         try {
-            return avatarLoadedField.getBoolean(avatar);
+            return field.getBoolean(avatar);
         } catch (Throwable ignored) {
             return false;
         }
     }
 
     boolean hasScriptError(Object avatar) {
-        if (avatar == null || avatarScriptErrorField == null) {
+        if (!(avatarScriptErrorField instanceof RefField.Bound(Field field))) {
             return false;
         }
         try {
-            return avatarScriptErrorField.getBoolean(avatar);
+            return field.getBoolean(avatar);
         } catch (Throwable ignored) {
             return false;
         }
     }
 
     boolean hasLuaScripts(Object avatar) {
-        if (avatar == null) {
-            return false;
-        }
         try {
-            if (avatarLuaRuntimeField != null && avatarLuaRuntimeField.get(avatar) != null) {
+            if (avatarLuaRuntimeField instanceof RefField.Bound(Field luaField) && luaField.get(avatar) != null) {
                 return true;
             }
-            if (avatarNbtField != null && avatarNbtField.get(avatar) instanceof CompoundTag tag) {
+            if (avatarNbtField instanceof RefField.Bound(Field nbtField)
+                    && nbtField.get(avatar) instanceof CompoundTag tag) {
                 return tag.contains("scripts");
             }
         } catch (Throwable ignored) {
@@ -373,52 +391,51 @@ final class FiguraReflectionBridge {
     }
 
     boolean hasNbt(Object avatar) {
-        if (avatar == null || avatarNbtField == null) {
+        if (!(avatarNbtField instanceof RefField.Bound(Field field))) {
             return false;
         }
         try {
-            return avatarNbtField.get(avatar) != null;
+            return field.get(avatar) != null;
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    Object getRendererRoot(Object avatar) {
-        if (avatar == null || avatarRendererField == null || rendererRootField == null) {
-            return null;
+    ObjectLookup getRendererRoot(Object avatar) {
+        if (!(avatarRendererField instanceof RefField.Bound(Field rendererF))
+                || !(rendererRootField instanceof RefField.Bound(Field rootF))) {
+            return ObjectLookup.Absent.INSTANCE;
         }
         try {
-            Object renderer = avatarRendererField.get(avatar);
+            Object renderer = rendererF.get(avatar);
             if (renderer == null) {
-                return null;
+                return ObjectLookup.Absent.INSTANCE;
             }
-            return rendererRootField.get(renderer);
+            Object root = rootF.get(renderer);
+            return root != null ? new ObjectLookup.Present(root) : ObjectLookup.Absent.INSTANCE;
         } catch (Throwable ignored) {
-            return null;
+            return ObjectLookup.Absent.INSTANCE;
         }
     }
 
     @SuppressWarnings("unchecked")
     List<Object> getPartChildren(Object part) {
-        if (part == null || partChildrenField == null) {
+        if (!(partChildrenField instanceof RefField.Bound(Field field))) {
             return List.of();
         }
         try {
-            Object list = partChildrenField.get(part);
-            if (list instanceof List<?> raw) {
-                return (List<Object>) raw;
-            }
+            return field.get(part) instanceof List<?> raw ? (List<Object>) raw : List.of();
         } catch (Throwable ignored) {
+            return List.of();
         }
-        return List.of();
     }
 
     FiguraPartRole getPartRole(Object part) {
-        if (part == null || partParentTypeField == null) {
+        if (!(partParentTypeField instanceof RefField.Bound(Field field))) {
             return FiguraPartRole.Unmapped.INSTANCE;
         }
         try {
-            Object pt = partParentTypeField.get(part);
+            Object pt = field.get(part);
             String name = pt instanceof Enum<?> e ? e.name() : "None";
             return classifyParentType(name);
         } catch (Throwable ignored) {
@@ -443,26 +460,24 @@ final class FiguraReflectionBridge {
     }
 
     boolean isParentTypePivot(Object part) {
-        if (part == null || partParentTypeField == null || parentTypeIsPivotField == null) {
+        if (!(partParentTypeField instanceof RefField.Bound(Field ptF))
+                || !(parentTypeIsPivotField instanceof RefField.Bound(Field pivotF))) {
             return false;
         }
         try {
-            Object pt = partParentTypeField.get(part);
-            return pt != null && parentTypeIsPivotField.getBoolean(pt);
+            Object pt = ptF.get(part);
+            return pt != null && pivotF.getBoolean(pt);
         } catch (Throwable ignored) {
             return false;
         }
     }
 
     boolean hasPartRenderCallback(Object part) {
-        if (part == null) {
-            return false;
-        }
         try {
-            if (partPreRenderField != null && partPreRenderField.get(part) != null) {
+            if (partPreRenderField instanceof RefField.Bound(Field preF) && preF.get(part) != null) {
                 return true;
             }
-            if (partMidRenderField != null && partMidRenderField.get(part) != null) {
+            if (partMidRenderField instanceof RefField.Bound(Field midF) && midF.get(part) != null) {
                 return true;
             }
         } catch (Throwable ignored) {
@@ -471,30 +486,29 @@ final class FiguraReflectionBridge {
     }
 
     boolean getPartVisible(Object part) {
-        if (part == null || partCustomizationField == null || customizationVisibleField == null) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(customizationVisibleField instanceof RefField.Bound(Field visF))) {
             return true;
         }
         try {
-            Object cust = partCustomizationField.get(part);
-            return cust == null || customizationVisibleField.getBoolean(cust);
+            Object cust = custF.get(part);
+            return cust == null || visF.getBoolean(cust);
         } catch (Throwable ignored) {
             return true;
         }
     }
 
     void setPartVisible(Object part, boolean visible) {
-        if (part == null) {
-            return;
-        }
         try {
-            if (partSetVisibleMethod != null) {
-                partSetVisibleMethod.invoke(part, visible);
+            if (partSetVisibleMethod instanceof RefMethod.Bound(Method method)) {
+                method.invoke(part, visible);
                 return;
             }
-            if (partCustomizationField != null && customizationVisibleField != null) {
-                Object cust = partCustomizationField.get(part);
+            if (partCustomizationField instanceof RefField.Bound(Field custF)
+                    && customizationVisibleField instanceof RefField.Bound(Field visF)) {
+                Object cust = custF.get(part);
                 if (cust != null) {
-                    customizationVisibleField.setBoolean(cust, visible);
+                    visF.setBoolean(cust, visible);
                 }
             }
         } catch (Throwable ignored) {

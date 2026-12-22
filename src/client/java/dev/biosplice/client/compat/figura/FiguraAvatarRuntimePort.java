@@ -40,7 +40,9 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
     }
 
     public Path localAvatarDirectory() {
-        return LocalAvatarDiscovery.resolveAvatarsDirectory(bridge.getLocalAvatarDirectory());
+        return bridge.getLocalAvatarDirectory() instanceof FiguraReflectionBridge.DirLookup.Found(Path dir)
+                ? dir
+                : LocalAvatarDiscovery.resolveAvatarsDirectory(null);
     }
 
     public Optional<AvatarContentHash> computeLocalDigest(AvatarRef ref) {
@@ -65,14 +67,15 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (!bridge.supportsGuiPreview() || bridge.isPanicEnabled()) {
             return PreviewStatus.Unavailable.INSTANCE;
         }
-        Object avatar = bridge.getLoadedAvatar(previewUuid);
-        if (avatar == null || !bridge.isAvatarLoaded(avatar)) {
+        if (!(bridge.getLoadedAvatar(previewUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar))
+                || !bridge.isAvatarLoaded(avatar)) {
             return PreviewStatus.Loading.INSTANCE;
         }
         if (bridge.hasScriptError(avatar)) {
             return new PreviewStatus.Failed("Script error");
         }
-        if (!bridge.hasNbt(avatar) || bridge.getRendererRoot(avatar) == null) {
+        if (!bridge.hasNbt(avatar)
+                || !(bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present)) {
             return new PreviewStatus.Failed("Invalid 3D model");
         }
         return PreviewStatus.Ready.INSTANCE;
@@ -118,13 +121,19 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         }
 
         Minecraft mc = Minecraft.getInstance();
-        UUID ownerUuid = mc != null && mc.player != null ? mc.player.getUUID() : null;
-        Object avatar = bridge.getLoadedAvatar(ownerUuid);
-        if (avatar == null || !bridge.hasNbt(avatar)) {
-            stageLocalAvatar(avatarRef);
-            avatar = bridge.getLoadedAvatar(ownerUuid);
+        if (mc.player == null) {
+            return new AvatarRigTopology.UnavailableAvatar(
+                    AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
+                    "no-local-player"
+            );
         }
-        if (avatar == null || !bridge.hasNbt(avatar)) {
+        UUID ownerUuid = mc.player.getUUID();
+        FiguraReflectionBridge.AvatarLookup lookup = bridge.getLoadedAvatar(ownerUuid);
+        if (!(lookup instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object first)) || !bridge.hasNbt(first)) {
+            stageLocalAvatar(avatarRef);
+            lookup = bridge.getLoadedAvatar(ownerUuid);
+        }
+        if (!(lookup instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar)) || !bridge.hasNbt(avatar)) {
             return new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
                     "avatar-not-loaded"
@@ -136,8 +145,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                     "lua-script-error"
             );
         }
-        Object root = bridge.getRendererRoot(avatar);
-        if (root == null) {
+        if (!(bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root))) {
             return new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.PARSE_ERROR,
                     "missing-renderer-root"
@@ -185,8 +193,9 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (bridge.isPanicEnabled()) {
             return false;
         }
-        Object live = bridge.getLoadedAvatar(ownerUuid);
-        if (live == null || !bridge.isAvatarLoaded(live) || bridge.hasScriptError(live)) {
+        if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
+                || !bridge.isAvatarLoaded(live)
+                || bridge.hasScriptError(live)) {
             return false;
         }
         Object tracked = trackedAvatar.get();
@@ -201,8 +210,10 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (tracked == null) {
             return false;
         }
-        Object live = bridge.getLoadedAvatar(ownerUuid);
-        return live != tracked || bridge.hasScriptError(live) || !bridge.hasNbt(live);
+        return !(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
+                || live != tracked
+                || bridge.hasScriptError(live)
+                || !bridge.hasNbt(live);
     }
 
     public void applyStagedVisibility(
@@ -211,12 +222,12 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
             PartRegionMask revealedRegions,
             boolean atomicRevealed
     ) {
-        Object avatar = bridge.getLoadedAvatar(ownerUuid);
-        if (avatar == null || !bridge.isAvatarLoaded(avatar) || bridge.hasScriptError(avatar)) {
+        if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar))
+                || !bridge.isAvatarLoaded(avatar)
+                || bridge.hasScriptError(avatar)) {
             return;
         }
-        Object root = bridge.getRendererRoot(avatar);
-        if (root == null) {
+        if (!(bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root))) {
             return;
         }
         switch (mode) {
