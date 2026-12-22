@@ -195,15 +195,44 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private boolean userEditedInput;
     private boolean suppressingDraftSave;
 
+    private int panelX;
+    private int panelY;
+    private int panelW = 348;
+    private int panelH = 242;
+    private int leftColX;
+    private int leftColW;
+    private int rightX;
+    private int rightW;
+    private int previewH;
+    private int invGridX;
+    private int invGridY;
+
     public CloneVatScreen(CloneVatMenu menu, Inventory inv, Component title) {
         super(menu, inv, title, 348, 242);
         this.inventoryLabelY = 10000;
         this.titleLabelY = 10000;
     }
 
+    private void computeLayout() {
+        this.panelW = Math.max(348, this.width - 24);
+        this.panelH = Math.max(242, this.height - 24);
+        this.panelX = (this.width - this.panelW) / 2;
+        this.panelY = (this.height - this.panelH) / 2;
+        this.leftColX = panelX + 10;
+        this.leftColW = Math.min(180, Math.max(96, panelW / 4));
+        this.rightX = leftColX + leftColW + 10;
+        this.rightW = panelX + panelW - 10 - rightX;
+        this.previewH = Math.max(130, panelH - 110);
+        this.invGridX = rightX + Math.max(0, (rightW - 162) / 2);
+        this.invGridY = panelY + panelH - 84;
+        this.leftPos = invGridX - 93;
+        this.topPos = invGridY - 157;
+    }
+
     @Override
     protected void init() {
         super.init();
+        computeLayout();
         ClientDisguiseCache.clearBioLinkStatus();
         scanLocalSkinsFolder();
         scanLocalAvatars();
@@ -213,7 +242,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         String prevSubject = subjectBox.valueOrEmpty();
         boolean hadBoxes = inputBox.isMounted();
 
-        EditBox inputWidget = new EditBox(this.font, leftPos + 96, topPos + 44, 162, 15, Component.literal("Skin"));
+        int inputW = activeTab.supportsCycling() ? Math.max(80, rightW - 148) : Math.max(80, rightW - 84);
+        EditBox inputWidget = new EditBox(this.font, rightX, panelY + 46, inputW, 15, Component.literal("Skin"));
         inputWidget.setMaxLength(1024);
         inputWidget.setValue(prevInput);
         inputWidget.setResponder(v -> {
@@ -227,7 +257,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         addRenderableWidget(inputWidget);
         inputBox = new MountedEditBox.Mounted(inputWidget);
 
-        EditBox subjectWidget = new EditBox(this.font, leftPos + 96, topPos + 64, 122, 15, Component.literal("Clone Name"));
+        EditBox subjectWidget = new EditBox(this.font, rightX, panelY + 66, Math.max(80, rightW - 126), 15, Component.literal("Clone Name"));
         subjectWidget.setMaxLength(SubjectName.MAX_LENGTH);
         subjectWidget.setValue(SubjectName.sanitize(prevSubject).wireValue());
         subjectWidget.setHint(Component.literal("Clone name (optional)"));
@@ -320,67 +350,87 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     @Override
+    protected boolean hasClickedOutside(double mouseX, double mouseY, int left, int top) {
+        return mouseX < panelX || mouseY < panelY || mouseX >= panelX + panelW || mouseY >= panelY + panelH;
+    }
+
+    @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         tryRestoreDraft();
         syncServerStatus();
-        int x = leftPos;
-        int y = topPos;
+        int px = panelX;
+        int py = panelY;
 
-        g.fill(x, y, x + imageWidth, y + imageHeight, 0xFF0A111D);
-        g.outline(x, y, imageWidth, imageHeight, 0xFF22D3EE);
-        g.fill(x + 2, y + 2, x + imageWidth - 2, y + 20, 0xFF0F1D32);
-        g.fill(x + 2, y + 20, x + imageWidth - 2, y + 21, 0xFF164E63);
-        g.text(this.font, "Bio-Replicator", x + 8, y + 7, 0xFF67E8F9);
+        g.fill(px, py, px + panelW, py + panelH, 0xFF0A111D);
+        g.outline(px, py, panelW, panelH, 0xFF22D3EE);
+        g.fill(px + 2, py + 2, px + panelW - 2, py + 20, 0xFF0F1D32);
+        g.fill(px + 2, py + 20, px + panelW - 2, py + 21, 0xFF164E63);
+        g.text(this.font, "Bio-Replicator", px + 10, py + 7, 0xFF67E8F9);
 
+        int statusMaxW = Math.max(120, panelW - 130);
         switch (status) {
             case VatStatus.None ignored -> {}
-            case VatStatus.Info info -> g.text(this.font, fit(info.message(), 224), x + 114, y + 7, 0xFF7DD3FC);
-            case VatStatus.Error error -> g.text(this.font, fit(error.message(), 224), x + 114, y + 7, 0xFFFCA5A5);
+            case VatStatus.Info info -> g.text(this.font, fit(info.message(), statusMaxW), px + 114, py + 7, 0xFF7DD3FC);
+            case VatStatus.Error error -> g.text(this.font, fit(error.message(), statusMaxW), px + 114, py + 7, 0xFFFCA5A5);
         }
 
         boolean uplinkOk = menu.isUplinkOnline();
 
-        drawPreviewPanel(g, x + 8, y + 24, 82, 134);
+        drawPreviewPanel(g, leftColX, py + 26, leftColW, previewH);
 
-        drawButton(g, x + 8, y + 162, 25, 15, "<", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
-        drawButton(g, x + 35, y + 162, 25, 15, ">", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
-        drawToggle(g, x + 62, y + 162, 28, 15, "Spin", menu.isAutoSpin(), mouseX, mouseY);
-        drawAngleIndicator(g, x + 49, y + 181, menu.targetYawDegrees());
+        int rotY = py + 26 + previewH + 4;
+        int rotBtnW = (leftColW - 4) / 3;
+        drawButton(g, leftColX, rotY, rotBtnW, 15, "<", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
+        drawButton(g, leftColX + rotBtnW + 2, rotY, rotBtnW, 15, ">", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
+        drawToggle(g, leftColX + (rotBtnW + 2) * 2, rotY, leftColW - (rotBtnW + 2) * 2, 15, "Spin", menu.isAutoSpin(), mouseX, mouseY);
+        drawAngleIndicator(g, leftColX + leftColW / 2, rotY + 19, menu.targetYawDegrees());
 
-        g.fill(x + 8, y + 194, x + 90, y + 234, 0xFF060B14);
-        g.outline(x + 8, y + 194, 82, 40, 0xFF1E293B);
-        g.text(this.font, "System", x + 13, y + 198, 0xFF67E8F9);
-        g.text(this.font, uplinkOk ? "Link: Online" : "Link: Offline", x + 13, y + 210, uplinkOk ? 0xFF38BDF8 : 0xFFFBBF24);
-        String sysLine = !menu.isFormed() ? "Unlocked" : fit(menu.stage().displayText(), 72);
-        g.text(this.font, sysLine, x + 13, y + 221, !menu.isFormed() ? 0xFFF87171 : 0xFF94A3B8);
+        int sysY = py + panelH - 48;
+        g.fill(leftColX, sysY, leftColX + leftColW, sysY + 40, 0xFF060B14);
+        g.outline(leftColX, sysY, leftColW, 40, 0xFF1E293B);
+        g.text(this.font, "System", leftColX + 6, sysY + 4, 0xFF67E8F9);
+        g.text(this.font, uplinkOk ? "Link: Online" : "Link: Offline", leftColX + 6, sysY + 16, uplinkOk ? 0xFF38BDF8 : 0xFFFBBF24);
+        String sysLine = !menu.isFormed() ? "Unlocked" : fit(menu.stage().displayText(), leftColW - 12);
+        g.text(this.font, sysLine, leftColX + 6, sysY + 27, !menu.isFormed() ? 0xFFF87171 : 0xFF94A3B8);
 
-        drawTab(g, x + 96, y + 24, 59, 16, "Player", activeTab == VatSourceTab.MOJANG, mouseX, mouseY);
-        drawTab(g, x + 157, y + 24, 59, 16, "Link", activeTab == VatSourceTab.URL, mouseX, mouseY);
-        drawTab(g, x + 218, y + 24, 59, 16, "File", activeTab == VatSourceTab.LOCAL, mouseX, mouseY);
-        drawTab(g, x + 279, y + 24, 61, 16, "Avatar", activeTab == VatSourceTab.AVATAR, mouseX, mouseY);
+        int tabGap = 3;
+        int tabW = (rightW - tabGap * 3) / 4;
+        int tabY = py + 26;
+        drawTab(g, rightX, tabY, tabW, 16, "Player", activeTab == VatSourceTab.MOJANG, mouseX, mouseY);
+        drawTab(g, rightX + (tabW + tabGap), tabY, tabW, 16, "Link", activeTab == VatSourceTab.URL, mouseX, mouseY);
+        drawTab(g, rightX + (tabW + tabGap) * 2, tabY, tabW, 16, "File", activeTab == VatSourceTab.LOCAL, mouseX, mouseY);
+        drawTab(g, rightX + (tabW + tabGap) * 3, tabY, rightW - (tabW + tabGap) * 3, 16, "Avatar", activeTab == VatSourceTab.AVATAR, mouseX, mouseY);
 
+        int inputRowY = py + 46;
         if (activeTab.supportsCycling()) {
-            drawButton(g, x + 262, y + 44, 15, 15, "<", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
-            drawButton(g, x + 279, y + 44, 15, 15, ">", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
-            drawButton(g, x + 296, y + 44, 44, 15, "Load", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
+            int btnBaseX = rightX + rightW - 144;
+            drawButton(g, btnBaseX, inputRowY, 16, 15, "<", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
+            drawButton(g, btnBaseX + 18, inputRowY, 16, 15, ">", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
+            drawButton(g, btnBaseX + 36, inputRowY, 40, 15, "Load", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
+            drawButton(g, btnBaseX + 78, inputRowY, 66, 15, "Open Folder", 0xFF1E3A5F, 0xFF1D4ED8, 0xFF38BDF8, mouseX, mouseY);
         } else {
-            drawButton(g, x + 262, y + 44, 78, 15, "Preview", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
+            drawButton(g, rightX + rightW - 80, inputRowY, 80, 15, "Preview", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
         }
 
+        int optRowY = py + 66;
         if (activeTab.supportsSlimToggle()) {
-            drawToggle(g, x + 222, y + 64, 58, 15, slimModel ? "Slim Arms" : "Classic", slimModel, mouseX, mouseY);
+            drawToggle(g, rightX + rightW - 122, optRowY, 59, 15, slimModel ? "Slim Arms" : "Classic", slimModel, mouseX, mouseY);
         }
-        drawToggle(g, x + 283, y + 64, 57, 15, menu.isBabyMode() ? "[x] Baby" : "[ ] Baby", menu.isBabyMode(), mouseX, mouseY);
+        drawToggle(g, rightX + rightW - 60, optRowY, 60, 15, menu.isBabyMode() ? "[x] Baby" : "[ ] Baby", menu.isBabyMode(), mouseX, mouseY);
 
-        drawResourceBars(g, x + 96, y + 83, 244, mouseX, mouseY);
+        drawResourceBars(g, rightX, py + 86, rightW, mouseX, mouseY);
 
-        g.fill(x + 96, y + 123, x + 340, y + 151, 0xFF060B14);
-        g.outline(x + 96, y + 123, 244, 28, 0xFF1E293B);
+        int actY = py + 126;
+        g.fill(rightX, actY, rightX + rightW, actY + 28, 0xFF060B14);
+        g.outline(rightX, actY, rightW, 28, 0xFF1E293B);
 
         CloneVatStage stage = menu.stage();
         if (stage.isBusy()) {
-            drawProgressBar(g, x + 102, y + 128, 232, 18, menu.progressPercent(), stage.displayText());
+            drawProgressBar(g, rightX + 6, actY + 5, rightW - 12, 18, menu.progressPercent(), stage.displayText());
         } else {
+            int repW = Math.max(100, (rightW - 18) * 3 / 5);
+            int lyseX = rightX + 6 + repW + 6;
+            int lyseW = rightX + rightW - 6 - lyseX;
             boolean sourceReady = previewState.isReadyFor(activeTab);
             boolean canReplicate = stage == CloneVatStage.IDLE
                     && sourceReady
@@ -390,8 +440,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             int repBg = canReplicate ? 0xFF065F46 : 0xFF1E293B;
             int repHov = canReplicate ? 0xFF047857 : 0xFF1E293B;
             int repBorder = canReplicate ? 0xFF34D399 : 0xFF334155;
-            drawButton(g, x + 102, y + 128, 136, 18, "Replicate", repBg, repHov, repBorder, mouseX, mouseY);
-            if (!canReplicate && inRect(mouseX, mouseY, x + 102, y + 128, 136, 18)) {
+            drawButton(g, rightX + 6, actY + 5, repW, 18, "Replicate", repBg, repHov, repBorder, mouseX, mouseY);
+            if (!canReplicate && inRect(mouseX, mouseY, rightX + 6, actY + 5, repW, 18)) {
                 String missingSourceTip = activeTab == VatSourceTab.AVATAR
                         ? (FiguraCompatBootstrap.isAvatarRuntimeModLoaded() ? "Select a local avatar first" : "Figura not installed")
                         : "Click Preview to fetch a valid skin first";
@@ -408,8 +458,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             int lyseBg = canLyse ? 0xFF0E7490 : 0xFF1E293B;
             int lyseHov = canLyse ? 0xFF0891B2 : 0xFF1E293B;
             int lyseBorder = canLyse ? 0xFF22D3EE : 0xFF334155;
-            drawButton(g, x + 244, y + 128, 90, 18, "Lyse", lyseBg, lyseHov, lyseBorder, mouseX, mouseY);
-            if (inRect(mouseX, mouseY, x + 244, y + 128, 90, 18)) {
+            drawButton(g, lyseX, actY + 5, lyseW, 18, "Lyse", lyseBg, lyseHov, lyseBorder, mouseX, mouseY);
+            if (inRect(mouseX, mouseY, lyseX, actY + 5, lyseW, 18)) {
                 String tip = canLyse
                         ? "Dissolve the suspended clone via cyan Lysis Ring"
                         : "Available when a clone is suspended in the chamber";
@@ -417,7 +467,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
         }
 
-        drawPlayerInventoryGrid(g, x + 93, y + 157);
+        drawPlayerInventoryGrid(g, invGridX, invGridY);
     }
 
     private void drawAngleIndicator(GuiGraphicsExtractor g, int cx, int y, int degrees) {
@@ -598,34 +648,63 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         g.centeredText(this.font, label, x + w / 2, y + (h - 8) / 2, 0xFFFFFFFF);
     }
 
+    private void openActiveFolder() {
+        try {
+            Path dir = activeTab == VatSourceTab.AVATAR
+                    ? FiguraCompatBootstrap.livePort()
+                            .map(p -> p.localAvatarDirectory())
+                            .orElseGet(() -> LocalAvatarDiscovery.resolveAvatarsDirectory(null))
+                    : Minecraft.getInstance().gameDirectory.toPath().resolve("biosplice_skins");
+            Files.createDirectories(dir);
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (os.contains("win")) {
+                new ProcessBuilder("explorer", dir.toAbsolutePath().toString()).start();
+            } else if (os.contains("mac")) {
+                new ProcessBuilder("open", dir.toAbsolutePath().toString()).start();
+            } else {
+                new ProcessBuilder("xdg-open", dir.toAbsolutePath().toString()).start();
+            }
+            if (activeTab == VatSourceTab.AVATAR) {
+                scanLocalAvatars();
+            } else {
+                scanLocalSkinsFolder();
+            }
+            status = new VatStatus.Info("Opened " + dir.getFileName() + " folder.");
+        } catch (Exception ex) {
+            status = new VatStatus.Error("Could not open folder: " + ex.getMessage());
+        }
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         int mx = (int) event.x();
         int my = (int) event.y();
-        int x = leftPos;
-        int y = topPos;
+        int py = panelY;
 
-        if (inRect(mx, my, x + 8, y + 24, 82, 98)) {
+        if (inRect(mx, my, leftColX, py + 26, leftColW, previewH)) {
             draggingSkin = true;
             lastDragMouseX = event.x();
             lastDragMouseY = event.y();
             return true;
         }
-        if (inRect(mx, my, x + 96, y + 24, 59, 16)) {
+        int tabGap = 3;
+        int tabW = (rightW - tabGap * 3) / 4;
+        int tabY = py + 26;
+        if (inRect(mx, my, rightX, tabY, tabW, 16)) {
             activeTab = VatSourceTab.MOJANG;
             previewState = VatPreviewState.Empty.INSTANCE;
             updateInputHint();
             saveDraft();
             return true;
         }
-        if (inRect(mx, my, x + 157, y + 24, 59, 16)) {
+        if (inRect(mx, my, rightX + (tabW + tabGap), tabY, tabW, 16)) {
             activeTab = VatSourceTab.URL;
             previewState = VatPreviewState.Empty.INSTANCE;
             updateInputHint();
             saveDraft();
             return true;
         }
-        if (inRect(mx, my, x + 218, y + 24, 59, 16)) {
+        if (inRect(mx, my, rightX + (tabW + tabGap) * 2, tabY, tabW, 16)) {
             activeTab = VatSourceTab.LOCAL;
             previewState = VatPreviewState.Empty.INSTANCE;
             scanLocalSkinsFolder();
@@ -633,7 +712,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             saveDraft();
             return true;
         }
-        if (inRect(mx, my, x + 279, y + 24, 61, 16)) {
+        if (inRect(mx, my, rightX + (tabW + tabGap) * 3, tabY, rightW - (tabW + tabGap) * 3, 16)) {
             activeTab = VatSourceTab.AVATAR;
             previewState = VatPreviewState.Empty.INSTANCE;
             scanLocalAvatars();
@@ -641,37 +720,49 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             saveDraft();
             return true;
         }
+        int inputRowY = py + 46;
         if (activeTab == VatSourceTab.LOCAL) {
-            if (inRect(mx, my, x + 262, y + 44, 15, 15)) {
+            int btnBaseX = rightX + rightW - 144;
+            if (inRect(mx, my, btnBaseX, inputRowY, 16, 15)) {
                 cycleLocalSkin(-1);
                 return true;
             }
-            if (inRect(mx, my, x + 279, y + 44, 15, 15)) {
+            if (inRect(mx, my, btnBaseX + 18, inputRowY, 16, 15)) {
                 cycleLocalSkin(1);
                 return true;
             }
-            if (inRect(mx, my, x + 296, y + 44, 44, 15)) {
+            if (inRect(mx, my, btnBaseX + 36, inputRowY, 40, 15)) {
                 triggerPreviewFetch();
+                return true;
+            }
+            if (inRect(mx, my, btnBaseX + 78, inputRowY, 66, 15)) {
+                openActiveFolder();
                 return true;
             }
         } else if (activeTab == VatSourceTab.AVATAR) {
-            if (inRect(mx, my, x + 262, y + 44, 15, 15)) {
+            int btnBaseX = rightX + rightW - 144;
+            if (inRect(mx, my, btnBaseX, inputRowY, 16, 15)) {
                 cycleLocalAvatar(-1);
                 return true;
             }
-            if (inRect(mx, my, x + 279, y + 44, 15, 15)) {
+            if (inRect(mx, my, btnBaseX + 18, inputRowY, 16, 15)) {
                 cycleLocalAvatar(1);
                 return true;
             }
-            if (inRect(mx, my, x + 296, y + 44, 44, 15)) {
+            if (inRect(mx, my, btnBaseX + 36, inputRowY, 40, 15)) {
                 triggerPreviewFetch();
                 return true;
             }
-        } else if (inRect(mx, my, x + 262, y + 44, 78, 15)) {
+            if (inRect(mx, my, btnBaseX + 78, inputRowY, 66, 15)) {
+                openActiveFolder();
+                return true;
+            }
+        } else if (inRect(mx, my, rightX + rightW - 80, inputRowY, 80, 15)) {
             triggerPreviewFetch();
             return true;
         }
-        if (activeTab.supportsSlimToggle() && inRect(mx, my, x + 222, y + 64, 58, 15)) {
+        int optRowY = py + 66;
+        if (activeTab.supportsSlimToggle() && inRect(mx, my, rightX + rightW - 122, optRowY, 59, 15)) {
             slimModel = !slimModel;
             if (previewState instanceof VatPreviewState.SkinReady ready) {
                 previewState = new VatPreviewState.SkinReady(ready.skinKey(), slimModel, ready.localPng());
@@ -679,24 +770,30 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             saveDraft();
             return true;
         }
-        if (inRect(mx, my, x + 283, y + 64, 57, 15)) {
+        if (inRect(mx, my, rightX + rightW - 60, optRowY, 60, 15)) {
             ClientPlayNetworking.send(new CloneVatActionPayload(menu.vatPos(), CloneVatActionPayload.Action.TOGGLE_BABY_MODE));
             return true;
         }
-        if (inRect(mx, my, x + 8, y + 162, 25, 15)) {
+        int rotY = py + 26 + previewH + 4;
+        int rotBtnW = (leftColW - 4) / 3;
+        if (inRect(mx, my, leftColX, rotY, rotBtnW, 15)) {
             ClientPlayNetworking.send(new CloneVatActionPayload(menu.vatPos(), CloneVatActionPayload.Action.ROTATE_CCW));
             return true;
         }
-        if (inRect(mx, my, x + 35, y + 162, 25, 15)) {
+        if (inRect(mx, my, leftColX + rotBtnW + 2, rotY, rotBtnW, 15)) {
             ClientPlayNetworking.send(new CloneVatActionPayload(menu.vatPos(), CloneVatActionPayload.Action.ROTATE_CW));
             return true;
         }
-        if (inRect(mx, my, x + 62, y + 162, 28, 15)) {
+        if (inRect(mx, my, leftColX + (rotBtnW + 2) * 2, rotY, leftColW - (rotBtnW + 2) * 2, 15)) {
             ClientPlayNetworking.send(new CloneVatActionPayload(menu.vatPos(), CloneVatActionPayload.Action.TOGGLE_AUTO_SPIN));
             return true;
         }
         if (!menu.stage().isBusy()) {
-            if (inRect(mx, my, x + 102, y + 128, 136, 18)) {
+            int actY = py + 126;
+            int repW = Math.max(100, (rightW - 18) * 3 / 5);
+            int lyseX = rightX + 6 + repW + 6;
+            int lyseW = rightX + rightW - 6 - lyseX;
+            if (inRect(mx, my, rightX + 6, actY + 5, repW, 18)) {
                 boolean canReplicate = menu.stage() == CloneVatStage.IDLE
                         && previewState.isReadyFor(activeTab)
                         && menu.isFormed()
@@ -707,7 +804,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 }
                 return true;
             }
-            if (inRect(mx, my, x + 244, y + 128, 90, 18)) {
+            if (inRect(mx, my, lyseX, actY + 5, lyseW, 18)) {
                 if (menu.stage() == CloneVatStage.COMPLETE && menu.isFormed()) {
                     ClientPlayNetworking.send(new CloneVatActionPayload(menu.vatPos(), CloneVatActionPayload.Action.LYSE));
                 }
@@ -797,6 +894,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 }
             }
             box.setHint(Component.literal(activeTab.inputHint()));
+            int desiredW = activeTab.supportsCycling() ? Math.max(80, rightW - 148) : Math.max(80, rightW - 84);
+            box.setWidth(desiredW);
         });
     }
 
