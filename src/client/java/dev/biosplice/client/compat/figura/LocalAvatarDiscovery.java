@@ -32,15 +32,15 @@ public final class LocalAvatarDiscovery {
     private LocalAvatarDiscovery() {}
 
     public static Path resolveAvatarsDirectory(Path bridgeOverride) {
-        if (bridgeOverride != null) {
-            return bridgeOverride;
+        if (bridgeOverride instanceof Path override) {
+            return override;
         }
         return FabricLoader.getInstance().getGameDir().resolve("figura").resolve("avatars");
     }
 
     public static List<DiscoveredAvatar> refresh(Path avatarsDir) {
         CACHE.clear();
-        if (avatarsDir == null || !Files.isDirectory(avatarsDir)) {
+        if (!(avatarsDir instanceof Path) || !Files.isDirectory(avatarsDir)) {
             return List.of();
         }
         List<DiscoveredAvatar> found = new ArrayList<>();
@@ -71,8 +71,7 @@ public final class LocalAvatarDiscovery {
         if (!(canonicalKey instanceof String) || canonicalKey.isBlank()) {
             return Optional.empty();
         }
-        DiscoveredAvatar cached = CACHE.get(canonicalKey);
-        if (cached != null && Files.exists(cached.sourcePath())) {
+        if (CACHE.get(canonicalKey) instanceof DiscoveredAvatar cached && Files.exists(cached.sourcePath())) {
             return Optional.of(cached);
         }
         refresh(avatarsDir);
@@ -99,7 +98,7 @@ public final class LocalAvatarDiscovery {
         String baseName = sourcePath.getFileName().toString();
         String stem = baseName.length() > 4 ? baseName.substring(0, baseName.length() - 4) : baseName;
         Path parentDir = sourcePath.toAbsolutePath().normalize().getParent();
-        Path extractRoot = (parentDir != null ? parentDir : sourcePath.toAbsolutePath().getParent())
+        Path extractRoot = (parentDir instanceof Path p ? p : sourcePath.toAbsolutePath().getParent())
                 .resolve(".biosplice_unzipped")
                 .resolve(stem);
         if (Files.isDirectory(extractRoot) && hasAvatarManifest(extractRoot)) {
@@ -144,8 +143,8 @@ public final class LocalAvatarDiscovery {
                 if (entry.isDirectory()) {
                     Files.createDirectories(dest);
                 } else {
-                    if (dest.getParent() != null) {
-                        Files.createDirectories(dest.getParent());
+                    if (dest.getParent() instanceof Path destParent) {
+                        Files.createDirectories(destParent);
                     }
                     try (var in = zip.getInputStream(entry)) {
                         Files.copy(in, dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);

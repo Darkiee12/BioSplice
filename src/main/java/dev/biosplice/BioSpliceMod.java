@@ -71,8 +71,8 @@ public final class BioSpliceMod implements ModInitializer {
         LocalSkinRegistry.init();
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> ScopedCacheRegistry.clearScope(CacheScope.SERVER_LIFECYCLE));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            if (handler.getPlayer() != null) {
-                BloodExtractorBlockEntity.onPlayerDisconnect(handler.getPlayer().getUUID());
+            if (handler.getPlayer() instanceof net.minecraft.server.level.ServerPlayer disconnected) {
+                BloodExtractorBlockEntity.onPlayerDisconnect(disconnected.getUUID());
             }
         });
         ServerTickEvents.END_LEVEL_TICK.register(AirlockDoorBlock::tickProximitySensors);

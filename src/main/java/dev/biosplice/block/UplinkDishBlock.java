@@ -52,6 +52,6 @@ public class UplinkDishBlock extends Block {
     }
 
     public static boolean hasSkyAccess(Level level, BlockPos dishPos) {
-        return level != null && level.canSeeSky(dishPos.above());
+        return level.canSeeSky(dishPos.above());
     }
 }

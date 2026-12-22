@@ -55,6 +55,21 @@ description: Work on BioSplice Transformation Pod animations, partial morph rend
 - **Cobblemon delegate hygiene**: Initialize `PokemonClientDelegate` if `getCurrentEntity() == null`; set `partialTicks = 0.0f` before advancing once per `sourcePlayer.tickCount`; prefer `PosableState.incrementAge(entity)` over `delegate.tick` (avoids `playWildShinySounds`/`sendRidingChanges`); clear stuck/expired `PrimaryAnimation` entries; then apply clamped `pt`. Do not call `onSyncedDataUpdated` redundantly after `SynchedEntityData.set`.
 - Verify proportion/pose/animation changes against `MorphProportionMathTest`, `MorphTopologyTest`, `CubeAndLimblessMorphTest`, `FusedHeadDissolveTest`, `TransformProgressEngineTest`, `CobblemonMorphAndMotionTest`, `SquidSwimPhysicsTest`, and `ExtraLimbAndVisionRemapTest`.
 
+## NoFigura Avatar Interop & Pod Staging
+
+- Files: `src/main/java/dev/biosplice/domain/rig/FiguraNodeRole.java`, `src/main/java/dev/biosplice/domain/rig/FiguraStagedAnimationPlan.java`, `src/main/java/dev/biosplice/domain/tx/AvatarProbeStateMachine.java`, `src/client/java/dev/biosplice/client/compat/figura/FiguraRigProfileExtractor.java`, `src/client/java/dev/biosplice/client/compat/figura/FiguraAvatarRuntimePort.java`, `src/client/java/dev/biosplice/client/compat/figura/ClientAvatarMorphController.java`, `src/client/java/dev/biosplice/client/mixin/PlayerModelMixin.java`, `src/client/java/dev/biosplice/client/mixin/AvatarRendererMixin.java`.
+- **Zero premature limb/shoe pop-in**: Classify shoe/boot/sock/calf/knee/glove/wrist/cuff/sleeve tokens into `CoreRegion` in `FiguraNodeRole`, and in `FiguraRigProfileExtractor` assign any mesh-bearing node still classified as `Container` via `inferRegionFromBounds` (so only empty grouping nodes stay `Container`).
+- **Mutual-exclusion limb/head handoff**: In `FiguraStagedAnimationPlan.evaluateCrossfade`, keep Figura core parts `Hidden` until `swapFactor >= MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD` (`0.35f`, the exact threshold where `evaluateVanillaHiddenMask` hides vanilla limbs), then remap emergence (`0.88f -> 1.0f` scale) so vanilla limbs finish pixel-painting and scaling with zero dual-limb overlap.
+- **No mob-socket head/torso drop**: Figura `Head`/`Body` mimic parts are pivot-local and inherit `PlayerModel` pivots directly. Keep `TargetProportions` head/torso centers at vanilla pivot defaults (`-0.25f` / `0.375f`) in `FiguraRigProfileExtractor` and skip mob-socket `body`/`head` translation offsets in `PlayerModelMixin` when `ClientAvatarMorphController.isCustomAvatarActive(...)`.
+- **Outer skin layer suppression**: Force `showHat`, `showJacket`, `showLeftSleeve`, `showRightSleeve`, `showLeftPants`, `showRightPants`, `showCape`, and `showExtraEars` off in `AvatarRendererMixin` whenever a custom Figura avatar is active (including late `STABILIZING` and `MORPHED`), and enforce `effectiveStripOuter = stripOuterLayers || atomicRevealed || !effectiveHidden.isEmpty()` in `AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate`. Restore outer layers only when returning to a non-Figura player.
+- Verify against `FiguraStagedAnimationTest` and `FiguraAvatarDomainTest`.
+
+## Bee Morph Ecology & Shared Hive Capacity
+
+- Files: `src/main/java/dev/biosplice/morph/HiveKind.java`, `src/main/java/dev/biosplice/morph/HiveOccupancy.java`, `src/main/java/dev/biosplice/morph/BeeStingState.java`, `src/main/java/dev/biosplice/mixin/BeehiveBlockEntityMixin.java`, `src/main/java/dev/biosplice/morph/MorphEcologyHandler.java`.
+- Model hive type with `HiveKind` (`BeeNest | Beehive | Custom`) and shared occupancy with `HiveOccupancy`; hook `BeehiveBlockEntity.isFull()` and `addOccupant(Bee)` via `BeehiveBlockEntityMixin` so transformed players and vanilla bees share the 3-slot cap.
+- Display hive-specific shelter messages (`Sheltered in a bee nest (x/3)` vs `Sheltered in a beehive (x/3)`) instead of a generic label, and apply difficulty-scaled melee poison + stinger count + `SoundEvents.BEE_STING` via `BeeStingState`.
+
 ## Attached Mob Gear & Emergency Recovery
 
 - Files: `src/main/java/dev/biosplice/command/BioSpliceCommands.java`, `src/main/java/dev/biosplice/morph/MorphInteractionManager.java`.
@@ -64,5 +79,6 @@ description: Work on BioSplice Transformation Pod animations, partial morph rend
 ## Type-Driven & Zero-Comment Standard
 
 - Zero `//` or `/* */` comments anywhere in Java source files.
-- Model morph stages, gear slots, and compat results with Java 25 `enum`, `record`, and `sealed interface` types plus exhaustive `switch` expressions.
+- Model morph stages, gear slots, lookups (`ClientMorphState.PlayerShapeLookup`, `MobMorphLookup`, `GlobalBioLinkValidator.NodeSlot`), and compat results with Java 25 `enum`, `record`, and `sealed interface` types plus exhaustive `switch` expressions.
+- Use `WorldAudio.play(...)` instead of `level.playSound(null, ...)`, use Java 25 `instanceof` pattern matching over `== null`/`!= null` for internal checks, and restrict explicit `null` handling strictly to external boundaries (Minecraft/Fabric/Walkers/Cobblemon/Figura reflection, NBT/Codecs, and packet serialization/deserialization).
 - Keep pure math and state-machine logic decoupled from Minecraft runtime singletons so `src/test/java/dev/biosplice/` runs fast in JUnit 5.

@@ -383,7 +383,7 @@ public class LabManualScreen extends Screen {
         g.outline(gx - 3, gy - 3, gridPxW + 6, gridPxH + 6, 0xFF1E293B);
 
         Map<Character, Integer> counts = new LinkedHashMap<>();
-        LegendEntry hoveredEntry = null;
+        HoveredLegend hoveredEntry = HoveredLegend.None.INSTANCE;
 
         for (int r = 0; r < gridH; r++) {
             for (int c = 0; c < gridW; c++) {
@@ -403,8 +403,7 @@ public class LabManualScreen extends Screen {
                 g.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, cellBg);
                 g.outline(x, y, cell, cell, cellBorder);
 
-                LegendEntry le = legend.get(chCode);
-                if (le != null) {
+                if (legend.get(chCode) instanceof LegendEntry le) {
                     counts.merge(chCode, 1, Integer::sum);
                     if (!le.icon().isEmpty()) {
                         if (cell >= 16) {
@@ -417,7 +416,7 @@ public class LabManualScreen extends Screen {
                         g.centeredText(this.font, cell >= 16 ? "AIR" : "_", x + cell / 2, y + Math.max(1, (cell - 8) / 2), 0xFF38BDF8);
                     }
                     if (hov) {
-                        hoveredEntry = le;
+                        hoveredEntry = new HoveredLegend.Found(le);
                     }
                 }
             }
@@ -448,8 +447,7 @@ public class LabManualScreen extends Screen {
         for (Map.Entry<Character, Integer> e : counts.entrySet()) {
             if (idx++ < materialsScroll) continue;
             if (drawn >= visibleMatRows) break;
-            LegendEntry le = legend.get(e.getKey());
-            if (le == null) continue;
+            if (!(legend.get(e.getKey()) instanceof LegendEntry le)) continue;
             int ly = matListY + drawn * 19;
             if (!le.icon().isEmpty()) {
                 g.item(le.icon(), legX, ly);
@@ -460,7 +458,7 @@ public class LabManualScreen extends Screen {
             String label = e.getValue() + "x " + le.name();
             g.text(this.font, fit(label, textMaxW), legX + 19, ly + 4, 0xFFE2E8F0);
             if (inRect(mouseX, mouseY, legX, ly, legW - 6, 18)) {
-                hoveredEntry = le;
+                hoveredEntry = new HoveredLegend.Found(le);
             }
             drawn++;
         }
@@ -515,13 +513,18 @@ public class LabManualScreen extends Screen {
             g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFF38BDF8);
         }
 
-        if (hoveredEntry != null) {
+        if (hoveredEntry instanceof HoveredLegend.Found(LegendEntry hovEntry)) {
             List<Component> tip = List.of(
-                    Component.literal(hoveredEntry.name()).withStyle(ChatFormatting.AQUA),
-                    Component.literal(hoveredEntry.hint()).withStyle(ChatFormatting.GRAY)
+                    Component.literal(hovEntry.name()).withStyle(ChatFormatting.AQUA),
+                    Component.literal(hovEntry.hint()).withStyle(ChatFormatting.GRAY)
             );
             g.setComponentTooltipForNextFrame(this.font, tip, mouseX, mouseY);
         }
+    }
+
+    private sealed interface HoveredLegend {
+        enum None implements HoveredLegend { INSTANCE }
+        record Found(LegendEntry entry) implements HoveredLegend {}
     }
 
     private void renderMobSamples(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch, int mouseX, int mouseY) {

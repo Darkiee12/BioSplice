@@ -516,9 +516,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     private static dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm resolveActiveHumanForm(ServerPlayer subject) {
-        dev.biosplice.identity.PlayerDisguiseState disguise =
-                dev.biosplice.identity.PlayerDisguiseManager.getDisguise(subject.getUUID());
-        if (disguise != null) {
+        if (dev.biosplice.identity.PlayerDisguiseManager.getDisguise(subject.getUUID()) instanceof dev.biosplice.identity.PlayerDisguiseState disguise) {
             return new dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm.DisguisedSkin(
                     disguise.skinUrl(),
                     disguise.displayName(),
@@ -1216,10 +1214,9 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             ACTIVE_FLUID_PODS.remove(this.worldPosition);
         }
         ItemStack loadedSlot = this.slots.get(0);
-        SplicedVialComponent slotComp = !loadedSlot.isEmpty() && isValidSplicedStack(loadedSlot)
-                ? loadedSlot.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT)
-                : null;
-        if (slotComp instanceof SplicedVialComponent) {
+        if (!loadedSlot.isEmpty()
+                && isValidSplicedStack(loadedSlot)
+                && loadedSlot.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT) instanceof SplicedVialComponent slotComp) {
             this.loadedVial = new LoadedVial.Loaded(slotComp);
         } else if (input.getBooleanOr("has_spliced", false)
                 && loadDna(input, "src_") instanceof CreativeDnaChoice.Selected(DnaVialComponent s)
@@ -1277,8 +1274,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     private static CreativeDnaChoice loadDna(ValueInput in, String p) {
         String raw = in.getStringOr(p + "mob", "");
         if (raw.isEmpty()) return CreativeDnaChoice.Unset.INSTANCE;
-        Identifier mob = Identifier.tryParse(raw);
-        if (mob == null || mob.getPath().isEmpty()) return CreativeDnaChoice.Unset.INSTANCE;
+        if (!(Identifier.tryParse(raw) instanceof Identifier mob) || mob.getPath().isEmpty()) return CreativeDnaChoice.Unset.INSTANCE;
         CompoundTag extra = new CompoundTag();
         String exProps = in.getStringOr(p + "ex_props", "");
         String exSpecies = in.getStringOr(p + "ex_species", "");

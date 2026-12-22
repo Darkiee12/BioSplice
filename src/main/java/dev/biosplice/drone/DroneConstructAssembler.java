@@ -45,8 +45,7 @@ public final class DroneConstructAssembler {
                 return false;
             }
         }
-        LabAssistDroneEntity drone = BioSpliceRegistries.LAB_ASSIST_DRONE_ENTITY.create(level, EntitySpawnReason.TRIGGERED);
-        if (drone == null) {
+        if (!(BioSpliceRegistries.LAB_ASSIST_DRONE_ENTITY.create(level, EntitySpawnReason.TRIGGERED) instanceof LabAssistDroneEntity drone)) {
             return false;
         }
         for (BlockPos p : matched.allBlocks()) {
@@ -59,8 +58,8 @@ public final class DroneConstructAssembler {
         }
         level.addFreshEntity(drone);
 
-        DroneStationCoreBlockEntity station = findNearestAvailableStation(level, bodyPos);
-        boolean bound = station != null && station.bindConstructedDrone(level, drone);
+        boolean bound = findNearestAvailableStation(level, bodyPos) instanceof StationLookup.Found(DroneStationCoreBlockEntity station)
+                && station.bindConstructedDrone(level, drone);
 
         WorldAudio.play(level, bodyPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.85f, 1.35f);
         WorldAudio.play(level, bodyPos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.55f, 1.45f);
@@ -85,14 +84,19 @@ public final class DroneConstructAssembler {
         return true;
     }
 
-    private static @Nullable DroneStationCoreBlockEntity findNearestAvailableStation(ServerLevel level, BlockPos bodyPos) {
+    private sealed interface StationLookup {
+        enum None implements StationLookup { INSTANCE }
+        record Found(DroneStationCoreBlockEntity station) implements StationLookup {}
+    }
+
+    private static StationLookup findNearestAvailableStation(ServerLevel level, BlockPos bodyPos) {
         BlockPos below = bodyPos.below();
         if (AssemblyLockManager.isAssemblyLocked(level, below)
                 && level.getBlockEntity(below) instanceof DroneStationCoreBlockEntity directCore
                 && !directCore.hasLiveBoundDrone(level)) {
-            return directCore;
+            return new StationLookup.Found(directCore);
         }
-        @Nullable DroneStationCoreBlockEntity best = null;
+        StationLookup best = StationLookup.None.INSTANCE;
         double bestDistSq = Double.MAX_VALUE;
         for (int dx = -12; dx <= 12; dx++) {
             for (int dy = -6; dy <= 6; dy++) {
@@ -105,7 +109,7 @@ public final class DroneConstructAssembler {
                         double d = p.distSqr(bodyPos);
                         if (d < bestDistSq) {
                             bestDistSq = d;
-                            best = core;
+                            best = new StationLookup.Found(core);
                         }
                     }
                 }

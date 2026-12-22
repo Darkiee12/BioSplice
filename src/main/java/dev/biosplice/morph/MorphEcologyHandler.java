@@ -229,7 +229,10 @@ public final class MorphEcologyHandler {
             if (ally.getType() != shape.getType() || ally == target || !(ally instanceof NeutralMob neutral)) {
                 continue;
             }
-            if (ally instanceof TamableAnimal tamable && tamable.isTame() && !morphedPlayer.getUUID().equals(tamable.getOwnerReference() != null ? tamable.getOwnerReference().getUUID() : null)) {
+            if (ally instanceof TamableAnimal tamable
+                    && tamable.isTame()
+                    && !(tamable.getOwnerReference() instanceof EntityReference<?> ownerRef
+                    && morphedPlayer.getUUID().equals(ownerRef.getUUID()))) {
                 continue;
             }
             neutral.setPersistentAngerTarget(EntityReference.of(target));
@@ -407,7 +410,7 @@ public final class MorphEcologyHandler {
                 mob.setTarget(null);
                 continue;
             }
-            if (profile.isHuntedBy(mobPath) && !player.isCreative() && mob.getTarget() == null) {
+            if (profile.isHuntedBy(mobPath) && !player.isCreative() && !(mob.getTarget() instanceof LivingEntity)) {
                 if (mob instanceof TamableAnimal tamable && tamable.isTame()) {
                     continue;
                 }
@@ -422,7 +425,7 @@ public final class MorphEcologyHandler {
         }
         AABB scan = player.getBoundingBox().inflate(10.0);
         for (Frog frog : level.getEntitiesOfClass(Frog.class, scan, Frog::isAlive)) {
-            if (!frog.isNoAi() && frog.getTarget() == null) {
+            if (!frog.isNoAi() && !(frog.getTarget() instanceof LivingEntity)) {
                 frog.setTarget(player);
             }
         }

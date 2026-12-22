@@ -64,11 +64,10 @@ public final class MojangProfileResolver {
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Malformed skin URL.");
         }
-        String scheme = uri.getScheme();
-        if (scheme == null || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http"))) {
+        if (!(uri.getScheme() instanceof String scheme) || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http"))) {
             throw new IllegalArgumentException("Skin URL must start with https:// or http://.");
         }
-        if (uri.getUserInfo() != null) {
+        if (uri.getUserInfo() instanceof String) {
             throw new IllegalArgumentException("Skin URL must not contain credentials.");
         }
         String host = uri.getHost();
@@ -246,9 +245,8 @@ public final class MojangProfileResolver {
         }
         String cleanName = rawUsername.trim();
         String cacheKey = cleanName.toLowerCase(Locale.ROOT);
-        CachedProfile cached = CACHE.get(cacheKey);
         long now = System.currentTimeMillis();
-        if (cached != null && cached.expiresAtMs() > now) {
+        if (CACHE.get(cacheKey) instanceof CachedProfile cached && cached.expiresAtMs() > now) {
             return CompletableFuture.completedFuture(cached.skin());
         }
 

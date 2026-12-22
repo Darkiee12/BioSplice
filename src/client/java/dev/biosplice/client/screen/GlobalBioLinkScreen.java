@@ -129,8 +129,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         String prevInput = inputBox.valueOrEmpty();
         String prevSubject = subjectBox.valueOrEmpty();
         if (!stateRestored) {
-            SequencerUiState saved = LAST_STATE_BY_POS.get(openCacheKey);
-            if (saved != null) {
+            if (LAST_STATE_BY_POS.get(openCacheKey) instanceof SequencerUiState saved) {
                 activeTab = saved.activeTab();
                 slimModel = saved.slimModel();
                 previewSkinKey = saved.previewSkinKey();
@@ -475,10 +474,10 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                         if (screenClosed) {
                             return;
                         }
-                        if (throwable != null) {
-                            Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
-                                    ? throwable.getCause()
-                                    : throwable;
+                        if (throwable instanceof Throwable err) {
+                            Throwable cause = err instanceof CompletionException ce && ce.getCause() instanceof Throwable c
+                                    ? c
+                                    : err;
                             previewSkinKey = "";
                             setError(SkinPngSanitizer.INVALID_DNA_MESSAGE + " (" + cause.getMessage() + ")");
                             saveUiState();

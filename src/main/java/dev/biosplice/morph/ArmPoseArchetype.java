@@ -52,33 +52,33 @@ public sealed interface ArmPoseArchetype permits
     }
 
     static ArmPoseArchetype classify(Map<String, MorphProportionMath.PartBounds> armParts) {
-        if (armParts == null || armParts.isEmpty()) {
+        if (armParts.isEmpty()) {
             return HANGING_VERTICAL;
         }
-        int validCount = 0;
-        MorphProportionMath.PartBounds single = null;
+        java.util.List<MorphProportionMath.PartBounds> valid = new java.util.ArrayList<>(armParts.size());
         float sumX = 0.0f;
         float sumY = 0.0f;
         float sumZ = 0.0f;
         for (MorphProportionMath.PartBounds b : armParts.values()) {
-            if (b == null || !b.isValid()) {
+            if (!b.isValid()) {
                 continue;
             }
-            validCount++;
-            single = b;
+            valid.add(b);
             sumX += b.sizeX();
             sumY += b.sizeY();
             sumZ += b.sizeZ();
         }
+        int validCount = valid.size();
         if (validCount == 0) {
             return HANGING_VERTICAL;
         }
-        if (validCount == 1
-                && single != null
-                && single.minX() < -0.10f
-                && single.maxX() > 0.10f
-                && Math.abs(single.centerX()) < single.sizeX() * 0.20f) {
-            return CROSSED_CHEST;
+        if (validCount == 1) {
+            MorphProportionMath.PartBounds single = valid.getFirst();
+            if (single.minX() < -0.10f
+                    && single.maxX() > 0.10f
+                    && Math.abs(single.centerX()) < single.sizeX() * 0.20f) {
+                return CROSSED_CHEST;
+            }
         }
         float avgX = sumX / validCount;
         float avgY = sumY / validCount;

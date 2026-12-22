@@ -177,14 +177,14 @@ public final class BucketedPlayerHandler {
 
     public static void onPlayerUnmorphed(ServerPlayer player) {
         BucketedStand removed = BUCKETED.remove(player.getUUID());
-        if (removed != null) {
+        if (removed instanceof BucketedStand stand) {
             player.setCamera(player);
-            player.setGameMode(removed.previousGameMode);
+            player.setGameMode(stand.previousGameMode);
         }
         if (player.level() instanceof ServerLevel sl) {
             purgeAllBucketedPlayerItems(sl.getServer(), player.getUUID());
-            if (removed != null) {
-                purgeContainerIfStored(sl.getServer(), player.getUUID(), removed.location);
+            if (removed instanceof BucketedStand stand) {
+                purgeContainerIfStored(sl.getServer(), player.getUUID(), stand.location);
             }
         }
     }
@@ -286,8 +286,8 @@ public final class BucketedPlayerHandler {
         }
         BucketedStand existing = BUCKETED.get(target.getUUID());
         purgeAllBucketedPlayerItems(level.getServer(), target.getUUID());
-        if (existing != null) {
-            purgeContainerIfStored(level.getServer(), target.getUUID(), existing.location);
+        if (existing instanceof BucketedStand stand) {
+            purgeContainerIfStored(level.getServer(), target.getUUID(), stand.location);
         }
 
         ItemStack baseBucket;
@@ -458,8 +458,8 @@ public final class BucketedPlayerHandler {
         ServerPlayer subject = server.getPlayerList().getPlayer(comp.playerId());
         boolean subjectOnline = subject instanceof ServerPlayer;
         boolean subjectIsBucketable = subject instanceof ServerPlayer && isBucketableMorph(subject);
-        boolean hasActive = active != null;
-        boolean instanceMatches = active != null && active.instanceId.equals(comp.instanceId());
+        boolean hasActive = active instanceof BucketedStand;
+        boolean instanceMatches = active instanceof BucketedStand stand && stand.instanceId.equals(comp.instanceId());
         boolean spaceClear = isReleaseSpaceClear(targetLevel, placePos, stack);
         BucketedPlayerRules.ReleaseValidation validation = BucketedPlayerRules.evaluateRelease(
                 subjectOnline,
@@ -468,7 +468,7 @@ public final class BucketedPlayerHandler {
                 instanceMatches,
                 spaceClear
         );
-        if (!(validation instanceof BucketedPlayerRules.ReleaseValidation.Allowed) || !(subject instanceof ServerPlayer) || active == null) {
+        if (!(validation instanceof BucketedPlayerRules.ReleaseValidation.Allowed) || !(subject instanceof ServerPlayer) || !(active instanceof BucketedStand)) {
             return validation;
         }
         if (stack.getItem() instanceof MobBucketItem mobBucket) {

@@ -37,6 +37,10 @@ The **Bio-Replicator** is the merged replacement for the legacy Global Bio-Link 
 - **Visual Choreography (`CloneVatControllerRenderer.java`)**:
   - Bones assemble piece-by-piece into a 20-piece LEGO skeleton (`1 -> 206`).
   - Synthesis plays 4 phases: Grapple/Clamp → Meat Growth → Crimson Blood Transmission → Cyan/Violet DNA Skin Transmission → Retract.
+- **NoFigura Avatar Tab & Vat Preview (`CloneVatScreen.java`, `CloneVatControllerRenderer.java`)**:
+  - The `Avatar` tab browses local Figura avatars and synthesizes `AvatarRef` DNA vials.
+  - Reset/fallback the vat pipe fluid color cleanly when switching subjects or when a Figura avatar texture cannot supply a standard skin palette (never leak the previous subject's cached skin color into pipes).
+  - Suspended completed Figura subjects inside the vat must render the actual Figura avatar model via the avatar preview renderer rather than falling back to Steve.
 
 ## GUI Design Conventions (MC 26.3)
 

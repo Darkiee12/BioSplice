@@ -29,7 +29,7 @@ public final class SkinUplinkService {
             } catch (SkinPngSanitizer.InvalidSkinException ex) {
                 throw ex;
             } catch (Exception ex) {
-                throw new IllegalStateException(ex.getMessage() != null ? ex.getMessage() : "Could not download skin");
+                throw new IllegalStateException(ex.getMessage() instanceof String msg ? msg : "Could not download skin");
             }
         });
     }
@@ -43,8 +43,8 @@ public final class SkinUplinkService {
         MojangProfileResolver.resolveByUsernameAsync(rawUsername.trim())
                 .thenCompose(resolved -> downloadAndValidatePngAsync(resolved.skinUrl()).thenApply(sanitized -> resolved))
                 .whenComplete((resolved, throwable) -> dispatch(server, () -> {
-                    if (throwable != null) {
-                        onMainThread.accept(new Outcome.Failure(unwrapError(throwable)));
+                    if (throwable instanceof Throwable err) {
+                        onMainThread.accept(new Outcome.Failure(unwrapError(err)));
                         return;
                     }
                     String finalName = customSubject.isEmpty() ? resolved.canonicalName() : customSubject;
@@ -60,8 +60,8 @@ public final class SkinUplinkService {
             Consumer<Outcome> onMainThread
     ) {
         downloadAndValidatePngAsync(normalizedUrl).whenComplete((sanitized, throwable) -> dispatch(server, () -> {
-            if (throwable != null) {
-                onMainThread.accept(new Outcome.Failure(unwrapError(throwable)));
+            if (throwable instanceof Throwable err) {
+                onMainThread.accept(new Outcome.Failure(unwrapError(err)));
                 return;
             }
             String finalName = customSubject.isEmpty() ? "Subject" : customSubject;
@@ -79,8 +79,8 @@ public final class SkinUplinkService {
         byte[] copy = pngBytes.clone();
         CompletableFuture.supplyAsync(() -> SkinPngSanitizer.sanitize(copy))
                 .whenComplete((sanitized, throwable) -> dispatch(server, () -> {
-                    if (throwable != null) {
-                        onMainThread.accept(new Outcome.Failure(unwrapError(throwable)));
+                    if (throwable instanceof Throwable err) {
+                        onMainThread.accept(new Outcome.Failure(unwrapError(err)));
                         return;
                     }
                     LocalSkinRegistry.storeAndBroadcastSanitized(server, sanitized);
@@ -95,8 +95,8 @@ public final class SkinUplinkService {
 
     public static String unwrapError(Throwable t) {
         Throwable cur = t;
-        while (cur instanceof CompletionException && cur.getCause() != null) {
-            cur = cur.getCause();
+        while (cur instanceof CompletionException ce && ce.getCause() instanceof Throwable cause) {
+            cur = cause;
         }
         String msg = cur.getMessage();
         if (!(msg instanceof String) || msg.isBlank()) {

@@ -61,12 +61,10 @@ public final class PipeNetwork {
         if (!(level instanceof Level l)) {
             return false;
         }
-        Map<BlockPos, EnumSet<Direction>> dimMap = BLOCKED_SIDES.get(l.dimension());
-        if (dimMap == null) {
+        if (!(BLOCKED_SIDES.get(l.dimension()) instanceof Map<BlockPos, EnumSet<Direction>> dimMap)) {
             return false;
         }
-        EnumSet<Direction> set = dimMap.get(pos);
-        return set != null && set.contains(dir);
+        return dimMap.get(pos) instanceof EnumSet<Direction> set && set.contains(dir);
     }
 
     public static void setBlocked(Level level, BlockPos pos, Direction dir, boolean blocked) {
@@ -74,7 +72,7 @@ public final class PipeNetwork {
         BlockPos key = pos.immutable();
         if (blocked) {
             dimMap.compute(key, (k, existing) -> {
-                EnumSet<Direction> next = existing == null ? EnumSet.noneOf(Direction.class) : EnumSet.copyOf(existing);
+                EnumSet<Direction> next = existing instanceof EnumSet<Direction> present ? EnumSet.copyOf(present) : EnumSet.noneOf(Direction.class);
                 next.add(dir);
                 return next;
             });
@@ -88,8 +86,7 @@ public final class PipeNetwork {
     }
 
     public static void clearLocks(Level level, BlockPos pos) {
-        Map<BlockPos, EnumSet<Direction>> dimMap = BLOCKED_SIDES.get(level.dimension());
-        if (dimMap != null) {
+        if (BLOCKED_SIDES.get(level.dimension()) instanceof Map<BlockPos, EnumSet<Direction>> dimMap) {
             dimMap.remove(pos);
         }
     }

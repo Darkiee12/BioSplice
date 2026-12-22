@@ -188,16 +188,14 @@ public sealed interface LockedStructureController
     }
 
     default <B extends Block> List<BlockPos> findScopedBlocks(Class<B> blockClass) {
-        Level level = structureLevel();
-        if (level == null) {
+        if (!(structureLevel() instanceof Level level)) {
             return List.of();
         }
         return lockedManifest().map(m -> m.findBlocks(level, blockClass)).orElse(List.of());
     }
 
     default List<BlockPos> findScopedMembers(Predicate<BlockState> predicate) {
-        Level level = structureLevel();
-        if (level == null) {
+        if (!(structureLevel() instanceof Level level)) {
             return List.of();
         }
         return lockedManifest().map(m -> m.findMembers(level, predicate)).orElse(List.of());
@@ -255,7 +253,7 @@ public sealed interface LockedStructureController
     }
 
     static Optional<LockedStructureController> findOwningController(ServerLevel level, BlockPos memberPos) {
-        if (level == null || !(memberPos instanceof BlockPos)) {
+        if (!(level instanceof ServerLevel) || !(memberPos instanceof BlockPos)) {
             return Optional.empty();
         }
         BlockPos ownerPos = AssemblyLockManager.findOwnerController(level, memberPos);
@@ -271,7 +269,7 @@ public sealed interface LockedStructureController
     }
 
     static Optional<LockedStructureManifest> findOwningManifest(ServerLevel level, BlockPos memberPos) {
-        if (level == null || !(memberPos instanceof BlockPos)) {
+        if (!(level instanceof ServerLevel) || !(memberPos instanceof BlockPos)) {
             return Optional.empty();
         }
         return AssemblyLockManager.findOwnerManifest(level, memberPos);

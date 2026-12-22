@@ -348,14 +348,14 @@ public final class ArmorStandMorphHandler {
         removeImmobilityModifiers(player);
         LAST_HIT_TICK.remove(player.getUUID());
         ItemizedStand removed = ITEMIZED.remove(player.getUUID());
-        if (removed != null) {
+        if (removed instanceof ItemizedStand stand) {
             player.setCamera(player);
-            player.setGameMode(removed.previousGameMode);
+            player.setGameMode(stand.previousGameMode);
         }
         if (player.level() instanceof ServerLevel sl) {
             purgeAllPlayerStandItems(sl.getServer(), player.getUUID());
-            if (removed != null) {
-                purgeContainerIfStored(sl.getServer(), player.getUUID(), removed.location);
+            if (removed instanceof ItemizedStand stand) {
+                purgeContainerIfStored(sl.getServer(), player.getUUID(), stand.location);
             }
         }
     }
@@ -449,8 +449,8 @@ public final class ArmorStandMorphHandler {
     private static void itemizePlayer(ServerLevel level, ServerPlayer target) {
         ItemizedStand existing = ITEMIZED.get(target.getUUID());
         purgeAllPlayerStandItems(level.getServer(), target.getUUID());
-        if (existing != null) {
-            purgeContainerIfStored(level.getServer(), target.getUUID(), existing.location);
+        if (existing instanceof ItemizedStand stand) {
+            purgeContainerIfStored(level.getServer(), target.getUUID(), stand.location);
         }
         dropEquippedArmor(level, target);
         emitWoodChips(level, target, 18);
@@ -507,8 +507,8 @@ public final class ArmorStandMorphHandler {
         ServerPlayer subject = server.getPlayerList().getPlayer(comp.playerId());
         boolean subjectOnline = subject instanceof ServerPlayer;
         boolean subjectIsArmorStand = subject instanceof ServerPlayer && isArmorStandMorph(subject);
-        boolean hasActiveItemization = activeStand != null;
-        boolean instanceMatches = activeStand != null && activeStand.instanceId.equals(comp.instanceId());
+        boolean hasActiveItemization = activeStand instanceof ItemizedStand;
+        boolean instanceMatches = activeStand instanceof ItemizedStand stand && stand.instanceId.equals(comp.instanceId());
         boolean spaceClear = targetLevel.getBlockState(placePos).canBeReplaced()
                 && targetLevel.getBlockState(placePos.above()).canBeReplaced();
         ArmorStandRules.PlacementValidation validation = ArmorStandRules.evaluatePlacement(
@@ -518,7 +518,7 @@ public final class ArmorStandMorphHandler {
                 instanceMatches,
                 spaceClear
         );
-        if (!(validation instanceof ArmorStandRules.PlacementValidation.Allowed) || !(subject instanceof ServerPlayer) || activeStand == null) {
+        if (!(validation instanceof ArmorStandRules.PlacementValidation.Allowed) || !(subject instanceof ServerPlayer) || !(activeStand instanceof ItemizedStand)) {
             return validation;
         }
         ITEMIZED.remove(comp.playerId());

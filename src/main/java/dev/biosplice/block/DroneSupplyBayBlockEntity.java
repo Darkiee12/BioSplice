@@ -46,8 +46,7 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
         if (!stack.is(Items.POTION) && !stack.is(Items.SPLASH_POTION) && !stack.is(Items.LINGERING_POTION)) {
             return false;
         }
-        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
-        if (contents == null) {
+        if (!(stack.get(DataComponents.POTION_CONTENTS) instanceof PotionContents contents)) {
             return false;
         }
         for (var inst : contents.getAllEffects()) {
@@ -188,7 +187,7 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
 
     @Override
     public boolean stillValid(Player player) {
-        return level != null && level.getBlockEntity(worldPosition) == this
+        return level instanceof net.minecraft.world.level.Level lvl && lvl.getBlockEntity(worldPosition) == this
                 && player.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) <= 64.0;
     }
 

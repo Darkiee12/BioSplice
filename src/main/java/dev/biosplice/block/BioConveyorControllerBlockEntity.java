@@ -632,8 +632,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
     private void abortActive(ServerLevel sl) {
         for (ActiveSubject entry : this.activeSubjects) {
-            Entity e = sl.getEntity(entry.uuid);
-            if (e != null) {
+            if (sl.getEntity(entry.uuid) instanceof Entity e) {
                 resetPehkui(e);
                 e.setNoGravity(false);
             }
@@ -681,7 +680,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
                 mobId,
                 units,
                 rolledPurity,
-                variant == null ? "" : variant,
+                variant instanceof String v ? v : "",
                 stage,
                 0L,
                 "",

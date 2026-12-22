@@ -41,8 +41,8 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
         state.yawDeg = Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot());
         int targetId = entity.syncedTargetEntityId();
         state.hasTarget = false;
-        if (targetId >= 0 && entity.level() != null) {
-            Entity target = entity.level().getEntity(targetId);
+        if (targetId >= 0 && entity.level() instanceof net.minecraft.world.level.Level lvl) {
+            Entity target = lvl.getEntity(targetId);
             if (target instanceof Entity && target.isAlive()) {
                 double ex = Mth.lerp(partialTick, entity.xo, entity.getX());
                 double ey = Mth.lerp(partialTick, entity.yo, entity.getY());
@@ -258,7 +258,9 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
 
         int steps = 28;
         float helixRadius = 0.078f;
-        float[] prev = null;
+        float prevX = 0.0f;
+        float prevY = 0.0f;
+        float prevZ = 0.0f;
         for (int i = 0; i <= steps; i++) {
             float t = i / (float) steps;
             if (t > fillFront + 0.04f) {
@@ -266,13 +268,11 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
             }
             float[] spine = evalSpine(0.0f, tetherTop, 0.0f, j1x, j1y, j1z, j2x, j2y, j2z, hx, crownY, hz, t);
             float angle = t * (float) (Math.PI * 5.0);
-            float[] cur = new float[]{
-                    spine[0] + (float) Math.cos(angle) * helixRadius,
-                    spine[1],
-                    spine[2] + (float) Math.sin(angle) * helixRadius
-            };
-            if (prev != null) {
-                BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.022f, 0xCC5B8DEF);
+            float curX = spine[0] + (float) Math.cos(angle) * helixRadius;
+            float curY = spine[1];
+            float curZ = spine[2] + (float) Math.sin(angle) * helixRadius;
+            if (i > 0) {
+                BioSpliceMorphLayer.drawBeam(pose, vc, prevX, prevY, prevZ, curX, curY, curZ, 0.022f, 0xCC5B8DEF);
                 float nearestSlug = 1.0f;
                 for (int slug = 0; slug < 4; slug++) {
                     float pos = (flowPhase + slug * 0.25f) % 1.0f;
@@ -282,13 +282,15 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
                     }
                 }
                 if (nearestSlug < 0.075f) {
-                    BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.035f, 0xEE7DD3FC);
+                    BioSpliceMorphLayer.drawBeam(pose, vc, prevX, prevY, prevZ, curX, curY, curZ, 0.035f, 0xEE7DD3FC);
                     if (nearestSlug < 0.038f) {
-                        BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.026f, 0xFFBAE6FD);
+                        BioSpliceMorphLayer.drawBeam(pose, vc, prevX, prevY, prevZ, curX, curY, curZ, 0.026f, 0xFFBAE6FD);
                     }
                 }
             }
-            prev = cur;
+            prevX = curX;
+            prevY = curY;
+            prevZ = curZ;
         }
         if (crownGlow > 0.05f) {
             int alpha = Math.min(235, Math.max(40, Math.round(crownGlow * 220.0f)));
@@ -312,7 +314,9 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
             float flowPhase
     ) {
         int steps = 16;
-        float[] prev = null;
+        float prevX = 0.0f;
+        float prevY = 0.0f;
+        float prevZ = 0.0f;
         for (int i = 0; i <= steps; i++) {
             float t = i / (float) steps;
             if (t > fillFront + 0.06f) {
@@ -320,21 +324,21 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
             }
             float angle = t * (float) (Math.PI * 4.0);
             float rad = 0.048f;
-            float[] cur = new float[]{
-                    ax + (tx - ax) * t + (float) Math.cos(angle) * rad,
-                    ay + (ty - ay) * t,
-                    az + (tz - az) * t + (float) Math.sin(angle) * rad
-            };
-            if (prev != null) {
-                BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.020f, 0xCC5B8DEF);
+            float curX = ax + (tx - ax) * t + (float) Math.cos(angle) * rad;
+            float curY = ay + (ty - ay) * t;
+            float curZ = az + (tz - az) * t + (float) Math.sin(angle) * rad;
+            if (i > 0) {
+                BioSpliceMorphLayer.drawBeam(pose, vc, prevX, prevY, prevZ, curX, curY, curZ, 0.020f, 0xCC5B8DEF);
                 for (int slug = 0; slug < 3; slug++) {
                     float pos = (flowPhase + slug * 0.333f) % 1.0f;
                     if (Math.abs(t - pos) < 0.07f) {
-                        BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.032f, 0xFFBAE6FD);
+                        BioSpliceMorphLayer.drawBeam(pose, vc, prevX, prevY, prevZ, curX, curY, curZ, 0.032f, 0xFFBAE6FD);
                     }
                 }
             }
-            prev = cur;
+            prevX = curX;
+            prevY = curY;
+            prevZ = curZ;
         }
     }
 
