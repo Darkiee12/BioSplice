@@ -10,6 +10,7 @@ import dev.biosplice.morph.ArmPoseArchetype;
 import dev.biosplice.morph.BfsPixelDiscovery;
 import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.RestraintAnchorMapper;
 import dev.biosplice.morph.TargetPaletteExtractor;
 import org.jspecify.annotations.NullMarked;
 
@@ -50,6 +51,8 @@ final class FiguraRigProfileExtractor {
 
     record FiguraRigProfile(
             MorphProportionMath.TargetProportions proportions,
+            RestraintAnchorMapper.TargetLimbLayout limbLayout,
+            FiguraStagedAnimationPlan.AvatarVisualGeometry visualGeometry,
             PartRegionMask mappedCoreRegions,
             boolean hasBodyFeatures,
             boolean hasHeadFeatures,
@@ -156,6 +159,8 @@ final class FiguraRigProfileExtractor {
         }
 
         MorphProportionMath.TargetProportions proportions = buildProportions(state);
+        RestraintAnchorMapper.TargetLimbLayout limbLayout = buildLimbLayout(state);
+        FiguraStagedAnimationPlan.AvatarVisualGeometry visualGeometry = buildVisualGeometry(state);
         int[] palette = extractCombinedPalette(textures);
         int[] filledSkin = synthesizeRegionAwareSkin(textures, palette);
         List<FeatureTextureTarget> featureTextures = buildFeatureBfsTextures(textures);
@@ -174,6 +179,8 @@ final class FiguraRigProfileExtractor {
         }
         return new FiguraRigProfile(
                 proportions,
+                limbLayout,
+                visualGeometry,
                 state.mappedCoreRegions,
                 state.hasBodyFeatures,
                 state.hasHeadFeatures,
@@ -569,6 +576,38 @@ final class FiguraRigProfileExtractor {
                 1.0f,
                 ArmPoseArchetype.HANGING_VERTICAL,
                 legCount
+        );
+    }
+
+    private static RestraintAnchorMapper.TargetLimbLayout buildLimbLayout(ExtractionState state) {
+        Map<String, MorphProportionMath.PartBounds> arms = new HashMap<>(2);
+        if (state.rightArm.isValid()) {
+            arms.put("right_arm", state.rightArm);
+        }
+        if (state.leftArm.isValid()) {
+            arms.put("left_arm", state.leftArm);
+        }
+        Map<String, MorphProportionMath.PartBounds> legs = new HashMap<>(2);
+        if (state.rightLeg.isValid()) {
+            legs.put("right_leg", state.rightLeg);
+        }
+        if (state.leftLeg.isValid()) {
+            legs.put("left_leg", state.leftLeg);
+        }
+        if (arms.isEmpty() && legs.isEmpty()) {
+            return RestraintAnchorMapper.TargetLimbLayout.EMPTY;
+        }
+        return RestraintAnchorMapper.measureFromParts(arms, legs, ArmPoseArchetype.HANGING_VERTICAL);
+    }
+
+    private static FiguraStagedAnimationPlan.AvatarVisualGeometry buildVisualGeometry(ExtractionState state) {
+        MorphProportionMath.PartBounds repLeg = pickLarger(state.leftLeg, state.rightLeg);
+        MorphProportionMath.PartBounds repArm = pickLarger(state.leftArm, state.rightArm);
+        return FiguraStagedAnimationPlan.AvatarVisualGeometry.fromBounds(
+                repLeg,
+                repArm,
+                state.torso,
+                state.head
         );
     }
 

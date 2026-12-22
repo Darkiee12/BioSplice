@@ -606,6 +606,29 @@ public abstract class PlayerModelMixin {
         self.leftPants.xRot = self.leftLeg.xRot;
 
         boolean deferAvatarPass1 = isCustomAvatar && ClientAvatarMorphController.isInLayerAndAvatarSetup();
+        if (!deferAvatarPass1 && isCustomAvatar && targetProps.valid()) {
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
+                    ClientAvatarMorphController.activeVisualGeometry();
+            float limbJunctionAlign = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateLimbJunctionAlign(
+                    ClientMorphState.stageProgresses(),
+                    avatarGeom
+            );
+            float hipDropPx = avatarGeom.hipJunctionDropY() * 16.0f * limbJunctionAlign;
+            if (Math.abs(hipDropPx) > 0.01f) {
+                self.body.y += hipDropPx;
+                self.jacket.y = self.body.y;
+                self.head.y += hipDropPx;
+                self.hat.y = self.head.y;
+                self.rightArm.y += hipDropPx;
+                self.leftArm.y += hipDropPx;
+                self.rightSleeve.y = self.rightArm.y;
+                self.leftSleeve.y = self.leftArm.y;
+                self.rightLeg.y += hipDropPx;
+                self.leftLeg.y += hipDropPx;
+                self.rightPants.y = self.rightLeg.y;
+                self.leftPants.y = self.leftLeg.y;
+            }
+        }
         if (!deferAvatarPass1 && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
             dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
                     dev.biosplice.morph.TorsoEnvelopePlan.evaluate(

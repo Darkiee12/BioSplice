@@ -134,11 +134,17 @@ public final class ClientMobModelMorpher {
         if (!props.valid()) {
             return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
         }
-        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
-        dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout raw = LIMB_LAYOUT_CACHE.getOrDefault(
-                key,
-                dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY
-        );
+        Identifier mobId = Identifier.tryParse(mobIdStr);
+        dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout raw;
+        if (mobId instanceof Identifier && DnaVialComponent.AVATAR_DNA_ID.equals(mobId)) {
+            raw = dev.biosplice.client.compat.figura.ClientAvatarMorphController.activeTargetLimbLayout();
+        } else {
+            String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
+            raw = LIMB_LAYOUT_CACHE.getOrDefault(
+                    key,
+                    dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY
+            );
+        }
         if (!raw.valid()) {
             return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
         }

@@ -6,13 +6,17 @@ import dev.biosplice.domain.rig.FiguraFeatureBfsPlan;
 import dev.biosplice.domain.rig.FiguraNodeRole;
 import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
+import dev.biosplice.morph.ArmPoseArchetype;
 import dev.biosplice.morph.BfsPixelDiscovery;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.RestraintAnchorMapper;
 import dev.biosplice.morph.StageProgresses;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -173,7 +177,7 @@ class FiguraStagedAnimationTest {
     @Test
     void limbsStayHiddenUntilVanillaHideThresholdThenEmergeWithoutOverlap() {
         FiguraNodeRole leftLeg = new FiguraNodeRole.CoreRegion(BodyRegion.LEFT_LEG);
-        StageProgresses midLimbs = StageProgresses.ofClamped(1.0f, 0.85f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
+        StageProgresses midLimbs = StageProgresses.ofClamped(1.0f, 0.65f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
         assertEquals(
                 FiguraStagedAnimationPlan.PartVisualState.Hidden.INSTANCE,
                 FiguraStagedAnimationPlan.evaluatePart(
@@ -319,5 +323,72 @@ class FiguraStagedAnimationTest {
 
         assertEquals(blue, active.resolvePixelArgb(7, 0, 0.0f, 1.0f, false));
         assertEquals(blue, active.resolvePixelArgb(7, 3, 0.0f, 0.0f, true));
+    }
+
+    @Test
+    void coreRegionsAdvanceThroughTypedMorphSubPhasesUsingVisualGeometry() {
+        MorphProportionMath.PartBounds shortSonicLeg = new MorphProportionMath.PartBounds(-0.20f, 1.05f, -0.14f, -0.02f, 1.50f, 0.14f);
+        MorphProportionMath.PartBounds sonicArm = new MorphProportionMath.PartBounds(0.20f, 0.65f, -0.10f, 0.36f, 1.10f, 0.10f);
+        MorphProportionMath.PartBounds sonicTorso = new MorphProportionMath.PartBounds(-0.18f, 0.58f, -0.12f, 0.18f, 1.05f, 0.12f);
+        MorphProportionMath.PartBounds largeSonicHead = new MorphProportionMath.PartBounds(-0.34f, 0.02f, -0.34f, 0.34f, 0.58f, 0.34f);
+
+        FiguraStagedAnimationPlan.AvatarVisualGeometry geom = FiguraStagedAnimationPlan.AvatarVisualGeometry.fromBounds(
+                shortSonicLeg, sonicArm, sonicTorso, largeSonicHead
+        );
+        assertTrue(geom.hipJunctionDropY() > 0.25f);
+        assertTrue(geom.legs().startingMorphScale() > 1.0f);
+        assertTrue(geom.head().startingMorphScale() < 1.0f);
+
+        StageProgresses limbsAdapting = StageProgresses.ofClamped(1.0f, 0.50f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase limbAdapt = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG, limbsAdapting, geom, true, true
+        );
+        FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope adaptState =
+                assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class, limbAdapt);
+        assertTrue(adaptState.junctionAlign().value() > 0.5f);
+        assertFalse(adaptState.hidesVanillaRegion());
+
+        StageProgresses limbsMorphing = StageProgresses.ofClamped(1.0f, 0.84f, 0.0f, 0.0f, 0.0f, 0.0f, 0.28f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase limbMorph = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG, limbsMorphing, geom, true, true
+        );
+        FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh morphState =
+                assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh.class, limbMorph);
+        assertTrue(morphState.targetUniformScale() > 1.0f);
+
+        StageProgresses headAdapting = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.50f, 0.0f, 0.72f);
+        assertInstanceOf(
+                FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class,
+                FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headAdapting, geom, true, true)
+        );
+        StageProgresses headMorphing = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.86f, 0.0f, 0.78f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh headMesh = assertInstanceOf(
+                FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh.class,
+                FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headMorphing, geom, true, true)
+        );
+        assertTrue(headMesh.targetUniformScale() < 1.0f);
+    }
+
+    @Test
+    void figuraVisualLimbBoundsMeasureHandAndAnkleRestraintAnchors() {
+        MorphProportionMath.PartBounds rightArm = new MorphProportionMath.PartBounds(-0.34f, 0.65f, -0.09f, -0.18f, 1.10f, 0.09f);
+        MorphProportionMath.PartBounds leftArm = new MorphProportionMath.PartBounds(0.18f, 0.65f, -0.09f, 0.34f, 1.10f, 0.09f);
+        MorphProportionMath.PartBounds rightLeg = new MorphProportionMath.PartBounds(-0.18f, 1.05f, -0.12f, -0.02f, 1.50f, 0.12f);
+        MorphProportionMath.PartBounds leftLeg = new MorphProportionMath.PartBounds(0.02f, 1.05f, -0.12f, 0.18f, 1.50f, 0.12f);
+
+        RestraintAnchorMapper.TargetLimbLayout layout = RestraintAnchorMapper.measureFromParts(
+                Map.of("right_arm", rightArm, "left_arm", leftArm),
+                Map.of("right_leg", rightLeg, "left_leg", leftLeg),
+                ArmPoseArchetype.HANGING_VERTICAL
+        );
+        RestraintAnchorMapper.TargetLimbLayout.Measured measured =
+                assertInstanceOf(RestraintAnchorMapper.TargetLimbLayout.Measured.class, layout);
+        RestraintAnchorMapper.AnchorSlot.Anchored rightHand =
+                assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.rightUpper());
+        RestraintAnchorMapper.AnchorSlot.Anchored leftHand =
+                assertInstanceOf(RestraintAnchorMapper.AnchorSlot.Anchored.class, measured.leftUpper());
+        assertEquals(-0.26f, rightHand.pose().x(), 0.02f);
+        assertEquals(0.26f, leftHand.pose().x(), 0.02f);
+        assertEquals(1.055f, rightHand.pose().y(), 0.03f);
     }
 }

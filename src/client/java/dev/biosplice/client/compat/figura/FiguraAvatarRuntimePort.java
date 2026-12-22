@@ -464,7 +464,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                             progresses,
                             atomicRevealed,
                             hasSwappableTorso,
-                            hasCoreTorso
+                            hasCoreTorso,
+                            profile.visualGeometry()
                     );
                     applyNodeVisualState(node, visual);
                 }

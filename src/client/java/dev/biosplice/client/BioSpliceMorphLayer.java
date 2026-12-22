@@ -332,6 +332,54 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.56f, swapPlan.arms().absorbVisibleFraction()) : 0.56f;
             float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.68f, swapPlan.legs().absorbVisibleFraction()) : 0.68f;
             float[] headPos = transformModelPartPoint(pm.head, 0.0f, -0.25f, 0.0f, modelToUpright);
+            float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, wristAnchorY, 0.0f, modelToUpright);
+            float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
+            float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
+            float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
+            float avatarShiftX = 0.0f;
+            float avatarShiftY = 0.0f;
+            float avatarShiftZ = 0.0f;
+            if (isCustomAvatar && targetProps.valid()) {
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
+                        dev.biosplice.client.compat.figura.ClientAvatarMorphController.activeVisualGeometry();
+                float limbJunctionAlign = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateLimbJunctionAlign(
+                        ClientMorphState.stageProgresses(),
+                        avatarGeom
+                );
+                avatarShiftY = avatarGeom.hipJunctionDropY() * limbJunctionAlign * combinedAvatarScale;
+                if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+                    dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
+                            dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
+                                    torsoPNow,
+                                    true,
+                                    true,
+                                    swapPlan.allowsPreHeadTorsoBlend()
+                            );
+                    float torsoAlign = alignPhase.playerAlignProgress();
+                    if (torsoAlign > 0.005f) {
+                        float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, curTargetBaby, babyP, visualFitScale);
+                        float[] baseTorso = transformModelPartPoint(pm.body, 0.0f, 0.375f, 0.0f, modelToUpright);
+                        avatarShiftX += (targetTorso[0] - (baseTorso[0] + avatarShiftX)) * torsoAlign;
+                        avatarShiftY += (targetTorso[1] - (baseTorso[1] + avatarShiftY)) * torsoAlign;
+                        avatarShiftZ += (targetTorso[2] - (baseTorso[2] + avatarShiftZ)) * torsoAlign;
+                    }
+                }
+                headPos[0] += avatarShiftX;
+                headPos[1] += avatarShiftY;
+                headPos[2] += avatarShiftZ;
+                leftWristPos[0] += avatarShiftX;
+                leftWristPos[1] += avatarShiftY;
+                leftWristPos[2] += avatarShiftZ;
+                rightWristPos[0] += avatarShiftX;
+                rightWristPos[1] += avatarShiftY;
+                rightWristPos[2] += avatarShiftZ;
+                leftAnklePos[0] += avatarShiftX;
+                leftAnklePos[1] += avatarShiftY;
+                leftAnklePos[2] += avatarShiftZ;
+                rightAnklePos[0] += avatarShiftX;
+                rightAnklePos[1] += avatarShiftY;
+                rightAnklePos[2] += avatarShiftZ;
+            }
             if (isCustomAvatar && targetProps.valid() && targetProps.hasSwappableHead()) {
                 float headAlign = MorphProportionMath.headSocketAlignProgress(torsoPNow, headPNow, targetProps.hasSwappableTorso());
                 if (headAlign > 0.005f) {
@@ -341,10 +389,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     headPos[2] += (targetHead[2] - headPos[2]) * headAlign;
                 }
             }
-            float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, wristAnchorY, 0.0f, modelToUpright);
-            float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
-            float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
-            float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
             float babyCuffScale = combinedAvatarScale;
             float armNormScale = Math.max(0.18f, Math.min(1.65f, (Math.abs(pm.rightArm.xScale) + Math.abs(pm.rightArm.zScale)) * 0.5f)) * babyCuffScale;
             float legNormScale = Math.max(0.18f, Math.min(1.65f, (Math.abs(pm.rightLeg.xScale) + Math.abs(pm.rightLeg.zScale)) * 0.5f)) * babyCuffScale;
@@ -389,6 +433,9 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 torsoCoreDims = RestraintRigKinematics.computeCubeCoreCuffDimensions(cube, babyCuffScale);
             } else {
                 torsoCenterPos = transformModelPartPoint(pm.body, 0.0f, 0.375f, 0.0f, modelToUpright);
+                torsoCenterPos[0] += avatarShiftX;
+                torsoCenterPos[1] += avatarShiftY;
+                torsoCenterPos[2] += avatarShiftZ;
                 torsoCoreDims = RestraintRigKinematics.computeLimblessTorsoCuffDimensions(
                         pm.body.xScale, pm.body.yScale, pm.body.zScale, babyCuffScale, torsoCuffAxis
                 );

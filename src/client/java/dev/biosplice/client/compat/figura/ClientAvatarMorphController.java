@@ -14,6 +14,7 @@ import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.RestraintAnchorMapper;
 import dev.biosplice.network.AvatarMorphSyncPayload;
 import dev.biosplice.network.AvatarRigProbeRequestPayload;
 import dev.biosplice.network.AvatarRigReportPayload;
@@ -81,6 +82,18 @@ public final class ClientAvatarMorphController {
         return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
                 ? profile.proportions()
                 : MorphProportionMath.TargetProportions.IDENTITY;
+    }
+
+    public static RestraintAnchorMapper.TargetLimbLayout activeTargetLimbLayout() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                ? profile.limbLayout()
+                : RestraintAnchorMapper.TargetLimbLayout.EMPTY;
+    }
+
+    public static FiguraStagedAnimationPlan.AvatarVisualGeometry activeVisualGeometry() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                ? profile.visualGeometry()
+                : FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED;
     }
 
     public static ClientMobTextureCache.FilledPixelsResult activeFilledSkinPixels() {
