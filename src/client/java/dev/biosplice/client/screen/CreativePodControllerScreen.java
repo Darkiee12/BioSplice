@@ -18,6 +18,7 @@ import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.menu.CreativePodControllerMenu;
 import dev.biosplice.morph.CreativePodCatalog;
+import dev.biosplice.morph.CreativeVariantCatalog;
 import dev.biosplice.network.CreativePodSelectPayload;
 import dev.biosplice.network.PodStartPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -60,7 +61,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private static final Identifier ARROW_FILL = BioSpliceRegistries.id("textures/gui/dna_arrow_fill.png");
     private static final int MAX_SAVED_PODS = 64;
     private static final int MIN_PANEL_W = 356;
-    private static final int MIN_PANEL_H = 244;
+    private static final int MIN_PANEL_H = 262;
     private static final int COL_INNER_PAD = 4;
     private static final int YOU_BTN_W = 28;
     private static final int SEARCH_GAP = 4;
@@ -214,6 +215,12 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private int diceBtnY;
     private int diceBtnW;
     private int diceBtnH;
+    private int variantRowX;
+    private int variantRowY;
+    private int variantRowW;
+    private int variantRowH;
+    private boolean variantPickerOpen;
+    private int variantScrollOffset;
     private int formToggleX;
     private int formToggleY;
     private int formToggleW;
@@ -248,7 +255,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         this.leftPos = (this.width - this.panelW) / 2;
         this.topPos = (this.height - this.panelH) / 2;
         this.colW = Math.max(136, (this.panelW - 96) / 2);
-        this.visibleRows = Math.max(3, (this.panelH - 164) / ROW_H);
+        this.visibleRows = Math.max(3, (this.panelH - 182) / ROW_H);
         this.discoveredAvatars = FiguraCompatBootstrap.livePort()
                 .map(port -> LocalAvatarDiscovery.refresh(port.localAvatarDirectory()))
                 .orElse(List.of());
@@ -263,8 +270,13 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         this.diceBtnW = targetCol.innerW;
         this.diceBtnH = 14;
 
+        this.variantRowX = targetCol.innerX;
+        this.variantRowY = this.diceBtnY + this.diceBtnH + 3;
+        this.variantRowW = targetCol.innerW;
+        this.variantRowH = 14;
+
         this.formToggleX = targetCol.innerX;
-        this.formToggleY = this.diceBtnY + this.diceBtnH + 3;
+        this.formToggleY = this.variantRowY + this.variantRowH + 3;
         this.formToggleW = targetCol.innerW;
         this.formToggleH = 14;
 
@@ -421,6 +433,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         col.listOpen = false;
         col.scrollOffset = 0;
         col.searchBox.clearAndBlur();
+        if (col == targetCol) {
+            this.variantPickerOpen = false;
+            this.variantScrollOffset = 0;
+        }
         sendSelectionToServer();
     }
 
@@ -438,6 +454,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         col.listOpen = false;
         col.scrollOffset = 0;
         col.searchBox.clearAndBlur();
+        if (col == targetCol) {
+            this.variantPickerOpen = false;
+            this.variantScrollOffset = 0;
+        }
         sendSelectionToServer();
     }
 
@@ -517,6 +537,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         if (inDiceButton(mx, my)) {
             selectRandomTarget();
+            return true;
+        }
+
+        if (handleVariantRowClick(mx, my)) {
+            return true;
+        }
+
+        if (variantPickerOpen && targetCol.inBody(mx, my) && handleVariantListClick(mx, my)) {
             return true;
         }
 
@@ -619,6 +647,12 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         int delta = scrollY > 0 ? -1 : (scrollY < 0 ? 1 : 0);
         if (delta != 0) {
+            if (variantPickerOpen && targetCol.inBody(mouseX, mouseY)) {
+                int count = currentTargetVariants().size();
+                int maxScroll = Math.max(0, count - visibleRows);
+                variantScrollOffset = Math.max(0, Math.min(variantScrollOffset + delta, maxScroll));
+                return true;
+            }
             if (originCol.isListVisible() && originCol.inBody(mouseX, mouseY)) {
                 originCol.scrollOffset += delta;
                 originCol.clampScroll(originCol.filteredEntries().size());
@@ -731,6 +765,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         renderColumn(g, originCol, mouseX, mouseY);
         renderColumn(g, targetCol, mouseX, mouseY);
         renderTargetDiceButton(g, mouseX, mouseY);
+        renderTargetVariantSelector(g, mouseX, mouseY);
         renderTargetFormToggle(g, mouseX, mouseY);
 
         int ax = x + (panelW - 52) / 2;
@@ -802,7 +837,9 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         g.fill(bx, by, bx + bw, by + bh, 0xFF070D17);
         g.outline(bx, by, bw, bh, col.isListVisible() ? col.accentColor : 0xFF1E3A5F);
 
-        if (col.isListVisible()) {
+        if (col == targetCol && variantPickerOpen && !col.isListVisible() && !currentTargetVariants().isEmpty()) {
+            renderVariantPickerList(g, col, mouseX, mouseY);
+        } else if (col.isListVisible()) {
             renderPickerList(g, col, mouseX, mouseY);
         } else {
             switch (col.selected) {
@@ -925,6 +962,143 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         g.fill(startX + 1, dieY + 5, startX + 3, dieY + 7, pipCol);
         g.fill(startX + 5, dieY + 5, startX + 7, dieY + 7, pipCol);
         g.text(font, label, startX + dieSize + gap, diceBtnY + 3, textColor);
+    }
+
+    private List<CreativeVariantCatalog.VariantOption> currentTargetVariants() {
+        if (!(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))
+                || targetDna.isCustomAvatar()) {
+            return List.of();
+        }
+        return CreativeVariantCatalog.variantsFor(targetDna.mobId().toString());
+    }
+
+    private void applyTargetVariant(String nextVariant) {
+        if (!(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))) {
+            return;
+        }
+        targetCol.selected = new CreativeDnaChoice.Selected(new DnaVialComponent(
+                targetDna.mobId(),
+                targetDna.sampleUnits(),
+                targetDna.purity(),
+                nextVariant,
+                targetDna.stage(),
+                targetDna.extractedAtTick(),
+                targetDna.ownerName(),
+                new net.minecraft.nbt.CompoundTag(),
+                targetDna.avatarTarget()
+        ));
+        sendSelectionToServer();
+    }
+
+    private boolean handleVariantRowClick(double mx, double my) {
+        List<CreativeVariantCatalog.VariantOption> variants = currentTargetVariants();
+        if (variants.size() < 2
+                || mx < variantRowX || mx > variantRowX + variantRowW
+                || my < variantRowY || my > variantRowY + variantRowH) {
+            return false;
+        }
+        if (!(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))) {
+            return false;
+        }
+        int arrowW = 14;
+        String mobId = targetDna.mobId().toString();
+        if (mx < variantRowX + arrowW) {
+            applyTargetVariant(CreativeVariantCatalog.stepVariant(mobId, targetDna.variant(), -1));
+            return true;
+        }
+        if (mx > variantRowX + variantRowW - arrowW) {
+            applyTargetVariant(CreativeVariantCatalog.stepVariant(mobId, targetDna.variant(), 1));
+            return true;
+        }
+        this.variantPickerOpen = !this.variantPickerOpen;
+        this.variantScrollOffset = 0;
+        if (this.variantPickerOpen) {
+            targetCol.listOpen = false;
+            targetCol.searchBox.setFocused(false);
+        }
+        return true;
+    }
+
+    private boolean handleVariantListClick(double mx, double my) {
+        List<CreativeVariantCatalog.VariantOption> variants = currentTargetVariants();
+        if (variants.isEmpty()) {
+            variantPickerOpen = false;
+            return false;
+        }
+        int relY = (int) (my - (targetCol.bodyY + 2));
+        int rowIdx = relY / ROW_H;
+        int itemIdx = variantScrollOffset + rowIdx;
+        if (relY >= 0 && rowIdx >= 0 && rowIdx < visibleRows && itemIdx >= 0 && itemIdx < variants.size()) {
+            applyTargetVariant(variants.get(itemIdx).id());
+            variantPickerOpen = false;
+            return true;
+        }
+        return true;
+    }
+
+    private void renderTargetVariantSelector(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        List<CreativeVariantCatalog.VariantOption> variants = currentTargetVariants();
+        if (variants.size() < 2
+                || !(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))) {
+            return;
+        }
+        int arrowW = 14;
+        boolean inRow = mouseX >= variantRowX && mouseX <= variantRowX + variantRowW
+                && mouseY >= variantRowY && mouseY <= variantRowY + variantRowH;
+        boolean leftHov = inRow && mouseX < variantRowX + arrowW;
+        boolean rightHov = inRow && mouseX > variantRowX + variantRowW - arrowW;
+        boolean midHov = inRow && !leftHov && !rightHov;
+
+        int bg = variantPickerOpen ? 0xFF164E63 : (midHov ? 0xFF1E3A5F : 0xFF0F172A);
+        int border = variantPickerOpen ? 0xFF67E8F9 : (inRow ? 0xFF38BDF8 : 0xFF334155);
+        g.fill(variantRowX, variantRowY, variantRowX + variantRowW, variantRowY + variantRowH, bg);
+        g.fill(variantRowX, variantRowY, variantRowX + arrowW, variantRowY + variantRowH, leftHov ? 0xFF0E7490 : 0xFF13263E);
+        g.fill(variantRowX + variantRowW - arrowW, variantRowY, variantRowX + variantRowW, variantRowY + variantRowH, rightHov ? 0xFF0E7490 : 0xFF13263E);
+        g.outline(variantRowX, variantRowY, variantRowW, variantRowH, border);
+        g.centeredText(font, "<", variantRowX + arrowW / 2, variantRowY + 3, leftHov ? 0xFFFFFFFF : 0xFF67E8F9);
+        g.centeredText(font, ">", variantRowX + variantRowW - arrowW / 2, variantRowY + 3, rightHov ? 0xFFFFFFFF : 0xFF67E8F9);
+        String label = CreativeVariantCatalog.displayLabelFor(targetDna.mobId().toString(), targetDna.variant());
+        g.centeredText(font, fitText(label, variantRowW - arrowW * 2 - 6), variantRowX + variantRowW / 2, variantRowY + 3, 0xFFE0F2FE);
+    }
+
+    private void renderVariantPickerList(GuiGraphicsExtractor g, PickerColumn col, int mouseX, int mouseY) {
+        List<CreativeVariantCatalog.VariantOption> variants = currentTargetVariants();
+        int maxScroll = Math.max(0, variants.size() - visibleRows);
+        variantScrollOffset = Math.max(0, Math.min(variantScrollOffset, maxScroll));
+        int bx = col.innerX;
+        int by = col.bodyY;
+        int bw = col.innerW;
+        int bh = col.bodyH;
+        String activeId = targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent dna)
+                ? dna.variant().trim().toLowerCase(java.util.Locale.ROOT)
+                : "";
+        boolean hasScroll = variants.size() > visibleRows;
+        int rowW = hasScroll ? bw - SCROLLBAR_HIT_W - 2 : bw - 4;
+        for (int i = 0; i < visibleRows; i++) {
+            int idx = variantScrollOffset + i;
+            if (idx >= variants.size()) {
+                break;
+            }
+            CreativeVariantCatalog.VariantOption opt = variants.get(idx);
+            int ry = by + 2 + i * ROW_H;
+            boolean hov = mouseX >= bx + 2 && mouseX <= bx + 2 + rowW && mouseY >= ry && mouseY < ry + ROW_H;
+            boolean selected = opt.id().equals(activeId) || (activeId.isEmpty() && idx == 0);
+            int rowBg = selected ? 0xFF164E63 : (hov ? 0xFF1E293B : 0xFF0A1424);
+            g.fill(bx + 2, ry, bx + 2 + rowW, ry + ROW_H - 1, rowBg);
+            if (selected) {
+                g.outline(bx + 2, ry, rowW, ROW_H - 1, 0xFF67E8F9);
+            }
+            g.text(font, fitText(opt.displayLabel(), rowW - 10), bx + 7, ry + 6, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
+        }
+        if (hasScroll) {
+            int trackX = bx + bw - SCROLLBAR_DRAW_W - 2;
+            int trackTop = by + 2;
+            int trackH = bh - 4;
+            g.fill(trackX, trackTop, trackX + SCROLLBAR_DRAW_W, trackTop + trackH, 0xFF1E293B);
+            int thumbH = Math.max(14, (trackH * visibleRows) / variants.size());
+            int thumbY = trackTop + ((trackH - thumbH) * variantScrollOffset) / Math.max(1, maxScroll);
+            g.fill(trackX, thumbY, trackX + SCROLLBAR_DRAW_W, thumbY + thumbH, 0xFF67E8F9);
+        }
     }
 
     private void renderTargetFormToggle(GuiGraphicsExtractor g, int mouseX, int mouseY) {

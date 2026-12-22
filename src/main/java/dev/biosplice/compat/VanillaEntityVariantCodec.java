@@ -3,6 +3,7 @@ package dev.biosplice.compat;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.morph.CreativeVariantCatalog;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -14,6 +15,7 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.entity.animal.panda.Panda;
+import net.minecraft.world.entity.monster.cubemob.AbstractCubeMob;
 import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
@@ -119,6 +121,13 @@ public final class VanillaEntityVariantCodec {
         if (entity instanceof Panda panda) {
             return panda.getVariant().getSerializedName();
         }
+        if (entity instanceof AbstractCubeMob cubeMob) {
+            int sz = cubeMob.getSize();
+            if (sz <= 1) {
+                return "small";
+            }
+            return sz >= 4 ? "large" : "medium";
+        }
         RegistryOps<Tag> ops = entity.level().registryAccess().createSerializationContext(NbtOps.INSTANCE);
         for (var entry : biologicalComponents()) {
             if (primaryLabelPriority(entry.getKey()) >= 99) {
@@ -161,6 +170,9 @@ public final class VanillaEntityVariantCodec {
 
         if (entity instanceof CopperGolem golem && !safeVariant.isEmpty()) {
             golem.setWeatherState(MobDnaProfile.parseCopperWeatherState(safeVariant));
+        }
+        if (entity instanceof AbstractCubeMob cubeMob && !safeVariant.isEmpty()) {
+            CreativeVariantCatalog.parseCubeSize(safeVariant).ifPresent(size -> cubeMob.setSize(size, true));
         }
         if (entity instanceof Panda panda) {
             String mainGene = safeExtra.getStringOr(KEY_PANDA_MAIN_GENE, safeVariant);

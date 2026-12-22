@@ -681,5 +681,15 @@ class MorphProportionMathTest {
         assertEquals(2.0f, horseTorso.armSpreadX(), 1e-6f);
         assertEquals(0.9f, horseTorso.legSpreadX(), 1e-6f);
         assertEquals(12.0f, horseTorso.hipStretchY(), 1e-6f);
+
+        assertTrue(dev.biosplice.morph.CreativeVariantCatalog.supportsVariants("minecraft:sheep"));
+        assertTrue(dev.biosplice.morph.CreativeVariantCatalog.supportsVariants("minecraft:horse"));
+        assertTrue(dev.biosplice.morph.CreativeVariantCatalog.supportsVariants("minecraft:frog"));
+        assertTrue(dev.biosplice.morph.CreativeVariantCatalog.supportsVariants("minecraft:slime"));
+        assertTrue(dev.biosplice.morph.CreativeVariantCatalog.supportsVariants("minecraft:magma_cube"));
+        assertTrue(dev.biosplice.morph.CreativeVariantCatalog.supportsVariants("biosplice:sulfur_cube"));
+        assertEquals("orange", dev.biosplice.morph.CreativeVariantCatalog.stepVariant("sheep", "white", 1));
+        assertEquals("black", dev.biosplice.morph.CreativeVariantCatalog.stepVariant("sheep", "white", -1));
+        assertEquals(4, dev.biosplice.morph.CreativeVariantCatalog.parseCubeSize("large").orElseThrow());
     }
 }
