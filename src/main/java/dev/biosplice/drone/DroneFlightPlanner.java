@@ -1,7 +1,9 @@
 package dev.biosplice.drone;
 
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class DroneFlightPlanner {
     public static final double DRONE_HITBOX_HEIGHT = 1.05;
     public static final double DOOR_APPROACH_OUTWARD = 2.35;
@@ -338,25 +340,41 @@ public final class DroneFlightPlanner {
         }
         Vec3 step = delta.normalize().scale(Math.min(speed, dist));
         double horizLen = Math.hypot(delta.x, delta.z);
+        double dirX = horizLen > 1e-3 ? (delta.x / horizLen) : 0.0;
+        double dirZ = horizLen > 1e-3 ? (delta.z / horizLen) : 1.0;
         double perpX = horizLen > 1e-3 ? (-delta.z / horizLen) : 1.0;
         double perpZ = horizLen > 1e-3 ? (delta.x / horizLen) : 0.0;
 
-        if (collision.horizontal() && policy == DroneMissionState.ObstaclePolicy.CLIMB_OVER) {
-            if (collision.vertical()) {
+        if (policy == DroneMissionState.ObstaclePolicy.CLIMB_OVER) {
+            if (collision.horizontal() && collision.vertical()) {
                 double dir = lateralBias.ensureActive().sign();
                 double strafeSpeed = Math.max(0.28, speed * 0.85);
+                double backoff = Math.max(0.28, speed * 0.70);
                 return new Vec3(
-                        step.x * 0.25 + perpX * dir * strafeSpeed,
+                        -dirX * backoff + perpX * dir * strafeSpeed,
                         -0.12,
-                        step.z * 0.25 + perpZ * dir * strafeSpeed
+                        -dirZ * backoff + perpZ * dir * strafeSpeed
                 );
             }
-            double strafe = lateralBias.sign() * Math.min(0.22, speed * 0.5);
-            return new Vec3(
-                    step.x * 0.5 + perpX * strafe,
-                    Math.max(0.38, step.y + 0.38),
-                    step.z * 0.5 + perpZ * strafe
-            );
+            if (collision.vertical() && step.y >= -0.05) {
+                double dir = lateralBias.ensureActive().sign();
+                double strafeSpeed = Math.max(0.24, speed * 0.65);
+                double backoff = Math.max(0.24, speed * 0.60);
+                return new Vec3(
+                        -dirX * backoff + perpX * dir * strafeSpeed,
+                        -0.08,
+                        -dirZ * backoff + perpZ * dir * strafeSpeed
+                );
+            }
+            if (collision.horizontal()) {
+                double strafe = lateralBias.sign() * Math.min(0.22, speed * 0.5);
+                double forwardScale = lateralBias == DroneMissionState.LateralBias.NONE ? 0.15 : -0.20;
+                return new Vec3(
+                        step.x * forwardScale + perpX * strafe,
+                        Math.max(0.38, step.y + 0.38),
+                        step.z * forwardScale + perpZ * strafe
+                );
+            }
         }
         if (collision.horizontal() && lateralBias != DroneMissionState.LateralBias.NONE) {
             double strafe = lateralBias.sign() * Math.min(0.20, speed * 0.55);

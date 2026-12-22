@@ -325,6 +325,18 @@ final class DroneSystemTest {
         );
         assertTrue(Math.abs(cornerVel.z) > 0.20, "Wall + ceiling collision must strafe laterally instead of grinding");
         assertTrue(cornerVel.y < 0.0, "Wall + ceiling collision must dip slightly below ceiling");
+        assertTrue(cornerVel.x < -0.20, "Wall + ceiling collision must back off from recessed pane/overhang wall");
+
+        Vec3 overhangVel = DroneFlightPlanner.computeStepVelocity(
+                new Vec3(0.0, 66.0, 0.0),
+                new Vec3(10.0, 68.0, 0.0),
+                0.45,
+                new DroneFlightPlanner.CollisionState(false, true),
+                DroneMissionState.ObstaclePolicy.CLIMB_OVER,
+                DroneMissionState.LateralBias.NONE
+        );
+        assertTrue(overhangVel.x < -0.20, "Overhang ceiling collision while climbing must back off clear of full-block lip");
+        assertTrue(overhangVel.y < 0.0, "Overhang ceiling collision must dip slightly to clear overhang");
     }
 
     @Test
