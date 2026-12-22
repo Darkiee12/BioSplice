@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class FirstPersonHandPlan {
     private FirstPersonHandPlan() {
     }
@@ -38,7 +40,6 @@ public final class FirstPersonHandPlan {
         );
 
         public HandPreviewState {
-            style = style != null ? style : new HandMorphStyle.StandardLimb();
             scaleX = clamp(scaleX, 0.18f, 2.2f);
             scaleY = clamp(scaleY, 0.18f, 2.2f);
             scaleZ = clamp(scaleZ, 0.18f, 2.2f);
@@ -65,17 +66,16 @@ public final class FirstPersonHandPlan {
             boolean isBaby,
             int elapsedTicks
     ) {
-        if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.FAILED) {
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED) {
             return HandPreviewState.HUMAN;
         }
         float lp = clamp01(limbsProgress);
         float dp = clamp01(dissolveProgress);
         float ap = clamp01(anatomyProgress);
         float blend = Math.max(lp, Math.max(dp * 0.75f, ap * 0.85f));
-        String low = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
+        String low = mobPath.toLowerCase(Locale.ROOT);
 
-        boolean limbless = (anatomy != null && anatomy.isLimbless())
-                || MorphProportionMath.isLimblessSpecies(low);
+        boolean limbless = anatomy.isLimbless() || MorphProportionMath.isLimblessSpecies(low);
         if (limbless) {
             float dissolve = smoothstep(clamp01((lp - 0.10f) / 0.72f));
             float visible = phase == MorphPhase.MORPHED ? 0.0f : (1.0f - dissolve);
@@ -95,9 +95,9 @@ public final class FirstPersonHandPlan {
 
         HandMorphStyle style = classifyStyle(props, anatomy, low);
         float babyMul = isBaby ? 0.76f : 1.0f;
-        float targetX = (props != null && props.valid()) ? clamp(props.armX() * babyMul, 0.35f, 1.65f) : 0.90f * babyMul;
-        float targetY = (props != null && props.valid()) ? clamp(props.armY() * babyMul, 0.42f, 1.75f) : 0.92f * babyMul;
-        float targetZ = (props != null && props.valid()) ? clamp(props.armZ() * babyMul, 0.35f, 1.65f) : 0.90f * babyMul;
+        float targetX = props.valid() ? clamp(props.armX() * babyMul, 0.35f, 1.65f) : 0.90f * babyMul;
+        float targetY = props.valid() ? clamp(props.armY() * babyMul, 0.42f, 1.75f) : 0.92f * babyMul;
+        float targetZ = props.valid() ? clamp(props.armZ() * babyMul, 0.35f, 1.65f) : 0.90f * babyMul;
 
         float sx = lerp(1.0f, targetX, blend);
         float sy = lerp(1.0f, targetY, blend);
@@ -135,19 +135,19 @@ public final class FirstPersonHandPlan {
             RigAnatomy anatomy,
             String mobPath
     ) {
-        String low = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
-        if ((anatomy != null && anatomy.isLimbless()) || MorphProportionMath.isLimblessSpecies(low)) {
+        String low = mobPath.toLowerCase(Locale.ROOT);
+        if (anatomy.isLimbless() || MorphProportionMath.isLimblessSpecies(low)) {
             return new HandMorphStyle.DissolveLimbless();
         }
-        if ((props != null && props.valid() && props.hasWingParts())
+        if ((props.valid() && props.hasWingParts())
                 || containsAny(low, "parrot", "chicken", "bat", "phantom", "bee", "allay", "vex", "ender_dragon", "ghast")) {
             return new HandMorphStyle.SproutWing();
         }
         if (containsAny(low, "dolphin", "turtle", "axolotl", "guardian", "frog", "vaporeon", "lapras")) {
             return new HandMorphStyle.SproutFin();
         }
-        if ((anatomy != null && anatomy.isQuadruped())
-                || (props != null && props.valid() && props.quadrupedModel())
+        if (anatomy.isQuadruped()
+                || (props.valid() && props.quadrupedModel())
                 || containsAny(low, "wolf", "cat", "ocelot", "fox", "polar_bear", "panda", "spider", "cave_spider", "warden", "ravager", "flareon", "eevee", "jolteon", "umbreon", "espeon")) {
             return new HandMorphStyle.SproutClaws(3);
         }

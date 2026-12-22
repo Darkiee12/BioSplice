@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class VisionRemapSequence {
     public static final float CLOSE_START = 0.02f;
     public static final float BLACKOUT_START = 0.42f;
@@ -37,8 +39,8 @@ public final class VisionRemapSequence {
         }
 
         public static TargetTint classify(String mobPath, String mobId) {
-            String p = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
-            String id = mobId == null ? "" : mobId.toLowerCase(Locale.ROOT);
+            String p = mobPath.toLowerCase(Locale.ROOT);
+            String id = mobId.toLowerCase(Locale.ROOT);
             String combined = p + " " + id;
             if (combined.contains("creeper")) {
                 return CREEPER_GREEN;
@@ -87,7 +89,6 @@ public final class VisionRemapSequence {
 
         record NoVision(VisionShaderSource shaderSource, float neuralPulse) implements VisionPhase {
             public NoVision {
-                shaderSource = shaderSource != null ? shaderSource : VisionShaderSource.HUMAN;
                 neuralPulse = clamp01(neuralPulse);
             }
         }
@@ -104,15 +105,10 @@ public final class VisionRemapSequence {
                 darkness = clamp01(darkness);
                 blurIntensity = clamp01(blurIntensity);
                 blinkIndex = Math.max(0, Math.min(BLINK_COUNT - 1, blinkIndex));
-                targetTint = targetTint != null ? targetTint : TargetTint.NONE;
             }
         }
 
-        record TargetVisionActive(TargetTint targetTint) implements VisionPhase {
-            public TargetVisionActive {
-                targetTint = targetTint != null ? targetTint : TargetTint.NONE;
-            }
-        }
+        record TargetVisionActive(TargetTint targetTint) implements VisionPhase {}
 
         default VisionShaderSource shaderSource() {
             return switch (this) {
@@ -176,7 +172,7 @@ public final class VisionRemapSequence {
             boolean comfortMode,
             int headDurationTicks
     ) {
-        if (!isFirstPerson || phase == null) {
+        if (!isFirstPerson) {
             return VisionPhase.INACTIVE;
         }
         TargetTint tint = TargetTint.classify(mobPath, mobId);

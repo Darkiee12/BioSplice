@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.type.UnitInterval;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class TorsoEnvelopePlan {
     public static final float GROW_COMPLETE = 0.76f;
     public static final float CROSSFADE_START = 0.78f;
@@ -26,7 +28,7 @@ public final class TorsoEnvelopePlan {
                 float normScale,
                 boolean horizontalOrientation
         ) {
-            if (effectiveTorso == null || !effectiveTorso.isValid() || !Float.isFinite(normScale) || normScale <= 0.0f) {
+            if (!effectiveTorso.isValid() || !Float.isFinite(normScale) || normScale <= 0.0f) {
                 return IDENTITY;
             }
             float tx = (effectiveTorso.sizeX() * normScale) / MorphProportionMath.PLAYER_TORSO_W;
@@ -61,19 +63,10 @@ public final class TorsoEnvelopePlan {
 
         record Intact() implements InfusionPhase {}
 
-        record GrowingOutward(UnitInterval scaleProgress, UnitInterval alignProgress) implements InfusionPhase {
-            public GrowingOutward {
-                if (scaleProgress == null || alignProgress == null) {
-                    throw new IllegalArgumentException("progress intervals must not be null");
-                }
-            }
-        }
+        record GrowingOutward(UnitInterval scaleProgress, UnitInterval alignProgress) implements InfusionPhase {}
 
         record CrossfadingMatched(UnitInterval mobAlpha, float mobShellScale) implements InfusionPhase {
             public CrossfadingMatched {
-                if (mobAlpha == null) {
-                    throw new IllegalArgumentException("mobAlpha must not be null");
-                }
                 mobShellScale = Float.isFinite(mobShellScale) ? Math.max(0.90f, Math.min(1.0f, mobShellScale)) : 1.0f;
             }
         }

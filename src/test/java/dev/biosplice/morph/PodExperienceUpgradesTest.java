@@ -301,14 +301,14 @@ class PodExperienceUpgradesTest {
     void firstPersonHandPlanHandlesLimblessWingsFinsAndClaws() {
         FirstPersonHandPlan.HandPreviewState blazeLate = FirstPersonHandPlan.evaluate(
                 MorphPhase.PARTIAL_MORPH, 0.95f, 0.8f, 0.8f,
-                null, null, "blaze", false, 40
+                MorphProportionMath.TargetProportions.IDENTITY, RigAnatomy.STANDARD_BIPED, "blaze", false, 40
         );
         assertInstanceOf(FirstPersonHandPlan.HandMorphStyle.DissolveLimbless.class, blazeLate.style());
         assertTrue(blazeLate.isCompletelyHidden());
 
         FirstPersonHandPlan.HandPreviewState parrot = FirstPersonHandPlan.evaluate(
                 MorphPhase.PARTIAL_MORPH, 0.75f, 0.4f, 0.5f,
-                null, null, "parrot", false, 20
+                MorphProportionMath.TargetProportions.IDENTITY, RigAnatomy.STANDARD_BIPED, "parrot", false, 20
         );
         assertInstanceOf(FirstPersonHandPlan.HandMorphStyle.SproutWing.class, parrot.style());
         assertTrue(parrot.featureGrowth() > 0.5f);
@@ -316,13 +316,13 @@ class PodExperienceUpgradesTest {
 
         FirstPersonHandPlan.HandPreviewState dolphin = FirstPersonHandPlan.evaluate(
                 MorphPhase.PARTIAL_MORPH, 0.75f, 0.4f, 0.5f,
-                null, null, "dolphin", false, 20
+                MorphProportionMath.TargetProportions.IDENTITY, RigAnatomy.STANDARD_BIPED, "dolphin", false, 20
         );
         assertInstanceOf(FirstPersonHandPlan.HandMorphStyle.SproutFin.class, dolphin.style());
 
         FirstPersonHandPlan.HandPreviewState flareon = FirstPersonHandPlan.evaluate(
                 MorphPhase.PARTIAL_MORPH, 0.75f, 0.4f, 0.5f,
-                null, null, "flareon", false, 20
+                MorphProportionMath.TargetProportions.IDENTITY, RigAnatomy.STANDARD_BIPED, "flareon", false, 20
         );
         assertInstanceOf(FirstPersonHandPlan.HandMorphStyle.SproutClaws.class, flareon.style());
         assertTrue(flareon.pitchDeg() < 0.0f);
