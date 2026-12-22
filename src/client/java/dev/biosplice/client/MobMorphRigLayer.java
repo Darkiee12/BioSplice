@@ -265,7 +265,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             boolean isTail = region == MorphProportionMath.PartRegion.TAIL;
             boolean isHeadApp = region == MorphProportionMath.PartRegion.HEAD_APPENDAGE;
             boolean isCoreBodyCube = MorphProportionMath.isCoreAnatomyPart(low, region);
-            java.util.Optional<RestraintRigKinematics.LimbSlot> limbSlotOpt = RestraintRigKinematics.classifyRigLimbSlot(low, region);
+            RestraintRigKinematics.LimbSlotMatch limbSlotMatch = RestraintRigKinematics.classifyRigLimbSlot(low, region);
             Matrix4f mat = pose.pose();
             float[] xs = {cube.minX / 16.0f, cube.maxX / 16.0f};
             float[] ys = {cube.minY / 16.0f, cube.maxY / 16.0f};
@@ -318,8 +318,8 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             if (v.y > headAppBounds[4]) headAppBounds[4] = v.y;
                             if (v.z > headAppBounds[5]) headAppBounds[5] = v.z;
                         }
-                        if (limbSlotOpt.isPresent()) {
-                            switch (limbSlotOpt.get()) {
+                        if (limbSlotMatch instanceof RestraintRigKinematics.LimbSlotMatch.Of(var limbSlot)) {
+                            switch (limbSlot) {
                                 case FRONT_LEFT -> expandBounds(limbBounds[0], foundLimb, 0, v);
                                 case FRONT_RIGHT -> expandBounds(limbBounds[1], foundLimb, 1, v);
                                 case HIND_LEFT -> expandBounds(limbBounds[2], foundLimb, 2, v);

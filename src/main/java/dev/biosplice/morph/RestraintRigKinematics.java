@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.block.FusionStage;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class RestraintRigKinematics {
     public enum ClampArchetype {
         HUMANOID_ARM,
@@ -21,18 +23,12 @@ public final class RestraintRigKinematics {
         public static final CuffOrientation HORIZONTAL_Z = new CuffOrientation(CuffAxis.HORIZONTAL_Z, -(float) (Math.PI * 0.5), 0.0f, 0.0f);
 
         public CuffOrientation {
-            if (axis == null) {
-                throw new IllegalArgumentException("axis must not be null");
-            }
             if (!Float.isFinite(pitchRad) || !Float.isFinite(yawRad) || !Float.isFinite(rollRad)) {
                 throw new IllegalArgumentException("CuffOrientation angles must be finite");
             }
         }
 
         public static CuffOrientation ofAxis(CuffAxis axis) {
-            if (axis == null) {
-                throw new IllegalArgumentException("axis must not be null");
-            }
             return switch (axis) {
                 case VERTICAL_Y -> VERTICAL_Y;
                 case HORIZONTAL_X -> HORIZONTAL_X;
@@ -71,7 +67,7 @@ public final class RestraintRigKinematics {
         }
 
         public CuffOrientation lerpTo(CuffOrientation target, float t) {
-            if (target == null || t <= 0.0f) {
+            if (t <= 0.0f) {
                 return this;
             }
             if (t >= 1.0f) {
@@ -91,6 +87,12 @@ public final class RestraintRigKinematics {
         HIND_RIGHT,
         CENTER_FRONT_PAIR,
         CENTER_HIND_PAIR
+    }
+
+    public sealed interface LimbSlotMatch permits LimbSlotMatch.None, LimbSlotMatch.Of {
+        None NONE = new None();
+        record None() implements LimbSlotMatch {}
+        record Of(LimbSlot slot) implements LimbSlotMatch {}
     }
 
     public enum InjectorMotion {
@@ -238,9 +240,6 @@ public final class RestraintRigKinematics {
     private RestraintRigKinematics() {}
 
     public static float resolveLimbArmExtend(float baseExtend, BodySwapPlan.LimbState limbState) {
-        if (limbState == null) {
-            return Math.max(0.0f, baseExtend);
-        }
         return switch (limbState) {
             case BodySwapPlan.LimbState.Absorbed _ -> 0.0f;
             case BodySwapPlan.LimbState.Absorbing a -> Math.max(0.0f, baseExtend) * a.cuffRetract().value();
@@ -249,7 +248,7 @@ public final class RestraintRigKinematics {
     }
 
     public static ArmRigState evaluatePodRig(MorphPhase phase, TransformStage stage, int elapsedTicks, float stabilizeProgress) {
-        if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
             return ArmRigState.IDLE;
         }
         if (phase == MorphPhase.LOCKING && stage == TransformStage.LOCKING) {
@@ -272,7 +271,7 @@ public final class RestraintRigKinematics {
     }
 
     public static ArmRigState evaluateFusionRig(FusionStage stage, float stageTicks, int lockEnd, int totalTicks) {
-        if (stage == null || !stage.isActive()) {
+        if (!stage.isActive()) {
             return ArmRigState.IDLE;
         }
         if (stage == FusionStage.DUAL_LOCK) {
@@ -313,8 +312,7 @@ public final class RestraintRigKinematics {
     public static BoxDimensions computeBoxDimensions(ClampArchetype archetype, float bbWidth, float bbHeight, boolean slimArm) {
         float safeW = Math.max(0.15f, Math.min(3.5f, Float.isFinite(bbWidth) ? bbWidth : 0.6f));
         float safeH = Math.max(0.15f, Math.min(4.5f, Float.isFinite(bbHeight) ? bbHeight : 1.8f));
-        ClampArchetype resolved = archetype != null ? archetype : ClampArchetype.HUMANOID_ARM;
-        return switch (resolved) {
+        return switch (archetype) {
             case HUMANOID_ARM -> {
                 float scale = Math.max(0.22f, Math.min(1.85f, safeW / 0.6f));
                 float hScale = Math.max(0.22f, Math.min(1.65f, safeH / 1.8f));
@@ -365,14 +363,14 @@ public final class RestraintRigKinematics {
         return new BoxDimensions(0.135f * scale, 0.095f * hScale, 0.115f * scale);
     }
 
-    public static java.util.Optional<LimbSlot> classifyRigLimbSlot(String partPath, MorphProportionMath.PartRegion region) {
-        if (partPath == null || partPath.isBlank()
+    public static LimbSlotMatch classifyRigLimbSlot(String partPath, MorphProportionMath.PartRegion region) {
+        if (partPath.isBlank()
                 || (region != MorphProportionMath.PartRegion.ARMS_WINGS && region != MorphProportionMath.PartRegion.LEGS)) {
-            return java.util.Optional.empty();
+            return LimbSlotMatch.NONE;
         }
         String low = partPath.toLowerCase(java.util.Locale.ROOT);
         if (low.contains("wing") || low.contains("fin") || low.contains("flipper")) {
-            return java.util.Optional.empty();
+            return LimbSlotMatch.NONE;
         }
         boolean left = low.contains("left");
         boolean right = low.contains("right");
@@ -388,35 +386,35 @@ public final class RestraintRigKinematics {
                 || low.contains("leg")
                 || low.contains("foot");
         if (left && !right) {
-            return java.util.Optional.of(isFrontRegion ? LimbSlot.FRONT_LEFT : LimbSlot.HIND_LEFT);
+            return new LimbSlotMatch.Of(isFrontRegion ? LimbSlot.FRONT_LEFT : LimbSlot.HIND_LEFT);
         }
         if (right && !left) {
-            return java.util.Optional.of(isFrontRegion ? LimbSlot.FRONT_RIGHT : LimbSlot.HIND_RIGHT);
+            return new LimbSlotMatch.Of(isFrontRegion ? LimbSlot.FRONT_RIGHT : LimbSlot.HIND_RIGHT);
         }
         if (low.contains("leg2")) {
-            return java.util.Optional.of(LimbSlot.FRONT_LEFT);
+            return new LimbSlotMatch.Of(LimbSlot.FRONT_LEFT);
         }
         if (low.contains("leg1")) {
-            return java.util.Optional.of(LimbSlot.FRONT_RIGHT);
+            return new LimbSlotMatch.Of(LimbSlot.FRONT_RIGHT);
         }
         if (low.contains("leg3")) {
-            return java.util.Optional.of(LimbSlot.HIND_LEFT);
+            return new LimbSlotMatch.Of(LimbSlot.HIND_LEFT);
         }
         if (low.contains("leg0")) {
-            return java.util.Optional.of(LimbSlot.HIND_RIGHT);
+            return new LimbSlotMatch.Of(LimbSlot.HIND_RIGHT);
         }
         if (isFrontRegion) {
-            return java.util.Optional.of(LimbSlot.CENTER_FRONT_PAIR);
+            return new LimbSlotMatch.Of(LimbSlot.CENTER_FRONT_PAIR);
         }
         if (isHindRegion) {
-            return java.util.Optional.of(LimbSlot.CENTER_HIND_PAIR);
+            return new LimbSlotMatch.Of(LimbSlot.CENTER_HIND_PAIR);
         }
-        return java.util.Optional.empty();
+        return LimbSlotMatch.NONE;
     }
 
     public static float resolveHelmetExtend(float baseHelmetProgress, BodySwapPlan swapPlan, boolean cubeTarget) {
         float safeBase = clamp01(baseHelmetProgress);
-        if (swapPlan == null || !swapPlan.isFusedBody() || cubeTarget) {
+        if (!swapPlan.isFusedBody() || cubeTarget) {
             return safeBase;
         }
         return switch (swapPlan.head()) {
@@ -451,8 +449,7 @@ public final class RestraintRigKinematics {
         float hx = clampRange((0.25f * sx + 0.025f) * safeBaby, 0.050f * safeBaby, 0.88f * safeBaby);
         float bandHalf = clampRange((0.155f * sy + 0.015f) * safeBaby, 0.042f * safeBaby, 0.34f * safeBaby);
         float depthHalf = clampRange((0.125f * sz + 0.025f) * safeBaby, 0.042f * safeBaby, 0.88f * safeBaby);
-        CuffAxis resolved = axis != null ? axis : CuffAxis.VERTICAL_Y;
-        return switch (resolved) {
+        return switch (axis) {
             case VERTICAL_Y -> new BoxDimensions(hx, bandHalf, depthHalf);
             case HORIZONTAL_X -> new BoxDimensions(bandHalf, depthHalf, hx);
             case HORIZONTAL_Z -> new BoxDimensions(hx, depthHalf, bandHalf);
@@ -476,7 +473,7 @@ public final class RestraintRigKinematics {
             MorphPhase phase,
             float stabilizeProgress
     ) {
-        return evaluateLimblessCoreRig(limblessTarget, limbsProgress, phase, stabilizeProgress, null, false);
+        return evaluateLimblessCoreRig(limblessTarget, limbsProgress, phase, stabilizeProgress, BodySwapPlan.RegionState.PLAYER_INTACT, false);
     }
 
     public static ArmRigState evaluateLimblessCoreRig(
@@ -487,7 +484,7 @@ public final class RestraintRigKinematics {
             BodySwapPlan.RegionState torsoState,
             boolean orbitingOnlyTorso
     ) {
-        if (!limblessTarget || phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
+        if (!limblessTarget || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
             return ArmRigState.IDLE;
         }
         if (orbitingOnlyTorso) {

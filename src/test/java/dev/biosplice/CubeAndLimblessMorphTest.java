@@ -286,36 +286,43 @@ class CubeAndLimblessMorphTest {
 
     @Test
     void classifyRigLimbSlotExcludesWingsAndMapsCenteredPairsAndLimbs() {
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("bone/left_wing", MorphProportionMath.PartRegion.WINGS).isEmpty());
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("bone/right_wing", MorphProportionMath.PartRegion.WINGS).isEmpty());
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("bone/left_wing", MorphProportionMath.PartRegion.ARMS_WINGS).isEmpty());
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("body/dorsal_fin", MorphProportionMath.PartRegion.WINGS).isEmpty());
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("bone/body/stinger", MorphProportionMath.PartRegion.TAIL).isEmpty());
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("bone/body/left_antenna", MorphProportionMath.PartRegion.HEAD_APPENDAGE).isEmpty());
-        assertTrue(RestraintRigKinematics.classifyRigLimbSlot("bone/body", MorphProportionMath.PartRegion.TORSO).isEmpty());
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("bone/left_wing", MorphProportionMath.PartRegion.WINGS));
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("bone/right_wing", MorphProportionMath.PartRegion.WINGS));
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("bone/left_wing", MorphProportionMath.PartRegion.ARMS_WINGS));
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("body/dorsal_fin", MorphProportionMath.PartRegion.WINGS));
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("bone/body/stinger", MorphProportionMath.PartRegion.TAIL));
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("bone/body/left_antenna", MorphProportionMath.PartRegion.HEAD_APPENDAGE));
+        assertEquals(RestraintRigKinematics.LimbSlotMatch.NONE,
+                RestraintRigKinematics.classifyRigLimbSlot("bone/body", MorphProportionMath.PartRegion.TORSO));
 
-        assertEquals(RestraintRigKinematics.LimbSlot.CENTER_FRONT_PAIR,
-                RestraintRigKinematics.classifyRigLimbSlot("bone/front_legs", MorphProportionMath.PartRegion.ARMS_WINGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.CENTER_HIND_PAIR,
-                RestraintRigKinematics.classifyRigLimbSlot("bone/middle_legs", MorphProportionMath.PartRegion.LEGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.CENTER_HIND_PAIR,
-                RestraintRigKinematics.classifyRigLimbSlot("bone/back_legs", MorphProportionMath.PartRegion.LEGS).orElseThrow());
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.CENTER_FRONT_PAIR),
+                RestraintRigKinematics.classifyRigLimbSlot("bone/front_legs", MorphProportionMath.PartRegion.ARMS_WINGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.CENTER_HIND_PAIR),
+                RestraintRigKinematics.classifyRigLimbSlot("bone/middle_legs", MorphProportionMath.PartRegion.LEGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.CENTER_HIND_PAIR),
+                RestraintRigKinematics.classifyRigLimbSlot("bone/back_legs", MorphProportionMath.PartRegion.LEGS));
 
-        assertEquals(RestraintRigKinematics.LimbSlot.FRONT_RIGHT,
-                RestraintRigKinematics.classifyRigLimbSlot("right_arm", MorphProportionMath.PartRegion.ARMS_WINGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.FRONT_LEFT,
-                RestraintRigKinematics.classifyRigLimbSlot("left_arm", MorphProportionMath.PartRegion.ARMS_WINGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.HIND_RIGHT,
-                RestraintRigKinematics.classifyRigLimbSlot("right_hind_leg", MorphProportionMath.PartRegion.LEGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.HIND_LEFT,
-                RestraintRigKinematics.classifyRigLimbSlot("left_hind_leg", MorphProportionMath.PartRegion.LEGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.HIND_RIGHT,
-                RestraintRigKinematics.classifyRigLimbSlot("leg0", MorphProportionMath.PartRegion.LEGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.FRONT_RIGHT,
-                RestraintRigKinematics.classifyRigLimbSlot("leg1", MorphProportionMath.PartRegion.LEGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.FRONT_LEFT,
-                RestraintRigKinematics.classifyRigLimbSlot("leg2", MorphProportionMath.PartRegion.LEGS).orElseThrow());
-        assertEquals(RestraintRigKinematics.LimbSlot.HIND_LEFT,
-                RestraintRigKinematics.classifyRigLimbSlot("leg3", MorphProportionMath.PartRegion.LEGS).orElseThrow());
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.FRONT_RIGHT),
+                RestraintRigKinematics.classifyRigLimbSlot("right_arm", MorphProportionMath.PartRegion.ARMS_WINGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.FRONT_LEFT),
+                RestraintRigKinematics.classifyRigLimbSlot("left_arm", MorphProportionMath.PartRegion.ARMS_WINGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.HIND_RIGHT),
+                RestraintRigKinematics.classifyRigLimbSlot("right_hind_leg", MorphProportionMath.PartRegion.LEGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.HIND_LEFT),
+                RestraintRigKinematics.classifyRigLimbSlot("left_hind_leg", MorphProportionMath.PartRegion.LEGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.HIND_RIGHT),
+                RestraintRigKinematics.classifyRigLimbSlot("leg0", MorphProportionMath.PartRegion.LEGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.FRONT_RIGHT),
+                RestraintRigKinematics.classifyRigLimbSlot("leg1", MorphProportionMath.PartRegion.LEGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.FRONT_LEFT),
+                RestraintRigKinematics.classifyRigLimbSlot("leg2", MorphProportionMath.PartRegion.LEGS));
+        assertEquals(new RestraintRigKinematics.LimbSlotMatch.Of(RestraintRigKinematics.LimbSlot.HIND_LEFT),
+                RestraintRigKinematics.classifyRigLimbSlot("leg3", MorphProportionMath.PartRegion.LEGS));
     }
 }
