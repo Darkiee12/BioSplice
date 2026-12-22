@@ -363,8 +363,12 @@ public final class ClientMobModelMorpher {
             MorphProportionMath.PartBounds repLeg = pickLargestPart(legParts);
             dev.biosplice.morph.ArmPoseArchetype armPose = dev.biosplice.morph.ArmPoseArchetype.classify(armParts);
             LIMB_LAYOUT_CACHE.put(cacheKey, dev.biosplice.morph.RestraintAnchorMapper.measureFromParts(armParts, legParts, armPose));
+            int structuralLegCount = (int) legParts.keySet().stream()
+                    .filter(k -> !MorphProportionMath.isClothingOverlayPart(k))
+                    .count();
+            int baseLegCount = structuralLegCount > 0 ? structuralLegCount : legParts.size();
             boolean hasExplicitMiddleLeg = legParts.keySet().stream().anyMatch(dev.biosplice.morph.ExtraLimbGrowthPlan::isExplicitMiddleLeg);
-            int effectiveLegCount = hasExplicitMiddleLeg ? Math.max(legParts.size(), 6) : legParts.size();
+            int effectiveLegCount = hasExplicitMiddleLeg ? Math.max(baseLegCount, 6) : baseLegCount;
             MorphProportionMath.TargetProportions baseProps = MorphProportionMath.computeProportions(
                     whole[0], repHead, torso[0], repArm, repLeg, tail[0], headAppendages[0], wings[0], effectiveLegCount,
                     coreWhole[0], coreTorso[0]

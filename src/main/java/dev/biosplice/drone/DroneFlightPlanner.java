@@ -130,18 +130,31 @@ public final class DroneFlightPlanner {
     }
 
     public static Vec3 computeDoorApproach(ChamberGeometry chamber, double outwardDistance) {
-        double dx = chamber.doorCenterX() - chamber.centerX();
-        double dz = chamber.doorCenterZ() - chamber.centerZ();
-        double len = Math.hypot(dx, dz);
-        if (len < 1e-3) {
-            dx = 0.0;
-            dz = 1.0;
-            len = 1.0;
+        double outX = 0.0;
+        double outZ = 0.0;
+        if (chamber.doorCenterX() < chamber.interiorMinX()) {
+            outX = -1.0;
+        } else if (chamber.doorCenterX() > chamber.interiorMaxX()) {
+            outX = 1.0;
+        } else if (chamber.doorCenterZ() < chamber.interiorMinZ()) {
+            outZ = -1.0;
+        } else if (chamber.doorCenterZ() > chamber.interiorMaxZ()) {
+            outZ = 1.0;
+        } else {
+            double dx = chamber.doorCenterX() - chamber.centerX();
+            double dz = chamber.doorCenterZ() - chamber.centerZ();
+            double len = Math.hypot(dx, dz);
+            if (len < 1e-3) {
+                outZ = 1.0;
+            } else {
+                outX = dx / len;
+                outZ = dz / len;
+            }
         }
         return new Vec3(
-                chamber.doorCenterX() + (dx / len) * outwardDistance,
+                chamber.doorCenterX() + outX * outwardDistance,
                 chamber.doorFloorY(),
-                chamber.doorCenterZ() + (dz / len) * outwardDistance
+                chamber.doorCenterZ() + outZ * outwardDistance
         );
     }
 
@@ -218,12 +231,16 @@ public final class DroneFlightPlanner {
                     double podCenterX,
                     double podCenterZ
             ) -> {
-                Vec3 waypoint = new Vec3(doorApproachX, cruiseY, doorApproachZ);
+                double effectiveCruiseY = Math.max(cruiseY, dronePos.y);
+                Vec3 waypoint = new Vec3(doorApproachX, effectiveCruiseY, doorApproachZ);
                 double horizDistSq = Math.pow(doorApproachX - dronePos.x, 2) + Math.pow(doorApproachZ - dronePos.z, 2);
                 DroneMissionState.TransportLeg nextLeg = horizDistSq <= 1.25
                         ? new DroneMissionState.TransportLeg.DescendingToDoor(
                                 doorApproachX, entryDroneY, doorApproachZ, podCenterX, podCenterZ)
-                        : leg;
+                        : (effectiveCruiseY > cruiseY + 0.05
+                                ? new DroneMissionState.TransportLeg.CruisingToDoor(
+                                        effectiveCruiseY, doorApproachX, doorApproachZ, entryDroneY, podCenterX, podCenterZ)
+                                : leg);
                 yield new StepCommand(waypoint, 0.50, DroneMissionState.ObstaclePolicy.CLIMB_OVER, nextLeg, false);
             }
             case DroneMissionState.TransportLeg.DescendingToDoor(
@@ -287,11 +304,14 @@ public final class DroneFlightPlanner {
                     double homeY,
                     double homeZ
             ) -> {
-                Vec3 waypoint = new Vec3(homeX, cruiseY, homeZ);
+                double effectiveCruiseY = Math.max(cruiseY, dronePos.y);
+                Vec3 waypoint = new Vec3(homeX, effectiveCruiseY, homeZ);
                 double horizDistSq = Math.pow(homeX - dronePos.x, 2) + Math.pow(homeZ - dronePos.z, 2);
                 DroneMissionState.ReturnLeg nextLeg = horizDistSq <= 1.5
                         ? new DroneMissionState.ReturnLeg.DescendingToDock(homeX, homeY, homeZ)
-                        : leg;
+                        : (effectiveCruiseY > cruiseY + 0.05
+                                ? new DroneMissionState.ReturnLeg.CruisingHome(effectiveCruiseY, homeX, homeY, homeZ)
+                                : leg);
                 yield new ReturnStepCommand(waypoint, 0.48, DroneMissionState.ObstaclePolicy.CLIMB_OVER, nextLeg, false);
             }
             case DroneMissionState.ReturnLeg.DescendingToDock(
@@ -374,9 +394,15 @@ public final class DroneFlightPlanner {
                 );
             }
         }
-        if (collision.horizontal() && lateralBias != DroneMissionState.LateralBias.NONE) {
-            double strafe = lateralBias.sign() * Math.min(0.20, speed * 0.55);
-            return new Vec3(step.x + perpX * strafe, step.y, step.z + perpZ * strafe);
+        if (collision.horizontal()) {
+            double dir = lateralBias.ensureActive().sign();
+            double strafe = dir * Math.max(0.22, speed * 0.65);
+            double backoff = lateralBias == DroneMissionState.LateralBias.NONE ? 0.10 : -0.18;
+            return new Vec3(
+                    step.x * backoff + perpX * strafe,
+                    Math.max(step.y, 0.14),
+                    step.z * backoff + perpZ * strafe
+            );
         }
         return step;
     }

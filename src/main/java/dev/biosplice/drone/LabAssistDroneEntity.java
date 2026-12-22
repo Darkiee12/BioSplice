@@ -12,6 +12,7 @@ import dev.biosplice.morph.MorphInteractionManager;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
@@ -610,23 +611,65 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         return DroneFlightPlanner.computeCarryOffset(target.getBbHeight());
     }
 
-    private static DroneFlightPlanner.ChamberGeometry toChamberGeometry(TransformationPodBlockEntity.ChamberLayout chamber) {
+    private DroneFlightPlanner.ChamberGeometry toChamberGeometry(TransformationPodBlockEntity.ChamberLayout chamber) {
+        return toChamberGeometryForPos(chamber, position());
+    }
+
+    static DroneFlightPlanner.ChamberGeometry toChamberGeometryForPos(
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            Vec3 referencePos
+    ) {
         Vec3 center = chamber.center();
         AABB bounds = chamber.interiorBounds();
         double podFloorY = bounds.minY;
         double podRoofY = bounds.maxY;
-        if (chamber.doorBlocks().isEmpty()) {
+        List<BlockPos> allDoors = chamber.doorBlocks();
+        if (allDoors.isEmpty()) {
             return new DroneFlightPlanner.ChamberGeometry(
                     center.x, center.z, podFloorY, podRoofY,
                     center.x, center.z + 1.0, podFloorY, podRoofY,
                     bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ
             );
         }
+        java.util.Set<BlockPos> remaining = new java.util.HashSet<>(allDoors);
+        List<BlockPos> bestCluster = allDoors;
+        double bestDistSq = Double.MAX_VALUE;
+        for (BlockPos seed : allDoors) {
+            if (!remaining.remove(seed)) {
+                continue;
+            }
+            List<BlockPos> cluster = new java.util.ArrayList<>();
+            java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
+            queue.add(seed);
+            while (!queue.isEmpty()) {
+                BlockPos cur = queue.poll();
+                cluster.add(cur);
+                for (Direction d : Direction.values()) {
+                    BlockPos adj = cur.relative(d);
+                    if (remaining.remove(adj)) {
+                        queue.add(adj);
+                    }
+                }
+            }
+            double cx = 0.0;
+            double cz = 0.0;
+            for (BlockPos p : cluster) {
+                cx += p.getX() + 0.5;
+                cz += p.getZ() + 0.5;
+            }
+            cx /= cluster.size();
+            cz /= cluster.size();
+            double dSq = Math.pow(cx - referencePos.x, 2) + Math.pow(cz - referencePos.z, 2);
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestCluster = cluster;
+            }
+        }
         double sumX = 0.0;
         double sumZ = 0.0;
         double minDoorY = Double.MAX_VALUE;
         double maxDoorY = Double.NEGATIVE_INFINITY;
-        for (BlockPos dp : chamber.doorBlocks()) {
+        for (BlockPos dp : bestCluster) {
             sumX += dp.getX() + 0.5;
             sumZ += dp.getZ() + 0.5;
             minDoorY = Math.min(minDoorY, dp.getY());
@@ -637,8 +680,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 center.z,
                 podFloorY,
                 podRoofY,
-                sumX / chamber.doorBlocks().size(),
-                sumZ / chamber.doorBlocks().size(),
+                sumX / bestCluster.size(),
+                sumZ / bestCluster.size(),
                 minDoorY,
                 maxDoorY + 1.0,
                 bounds.minX,
@@ -686,6 +729,10 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         openPodDoors(level, chamber, true);
         applyCaptureStasis(target);
 
+        if (leg instanceof DroneMissionState.TransportLeg.DescendingToDoor
+                || leg instanceof DroneMissionState.TransportLeg.EnteringPod) {
+            openPodDoors(level, chamber, true);
+        }
         double carryOffset = computeCarryOffset(target);
         double podFloorY = chamber.interiorBounds().minY;
         DroneFlightPlanner.StepCommand cmd = DroneFlightPlanner.stepTransport(position(), collision.vertical(), leg);

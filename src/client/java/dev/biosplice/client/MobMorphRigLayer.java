@@ -168,7 +168,34 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 && mobSwapTargetProps.valid()
                 && (phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK);
 
+        MobArchetype srcArchetypeForTilt = renderedShape != null ? MobCompatRegistry.inferArchetype(renderedShape) : MobArchetype.BIPED;
+        String srcIdForTilt = renderedShape != null
+                ? net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(renderedShape.getType()).toString()
+                : "";
+        boolean sourceIsQuadForTilt = srcArchetypeForTilt == MobArchetype.QUADRUPED
+                || srcArchetypeForTilt == MobArchetype.AQUATIC
+                || ClientMorphState.isQuadrupedMobId(srcIdForTilt, false, "");
+
         if (progressiveMobSwapActive) {
+            boolean undoSpineTilt = spineP > 0.02f && sourceIsQuadForTilt != targetIsQuad;
+            poseStack.pushPose();
+            if (undoSpineTilt) {
+                poseStack.translate(0.0, 1.501, 0.0);
+                poseStack.scale(-1.0f, -1.0f, 1.0f);
+                if (sourceIsQuadForTilt) {
+                    float pivotY = Math.max(0.28f, state.boundingBoxHeight * 0.55f);
+                    poseStack.translate(0.0, pivotY, 0.0);
+                    ClientRenderMath.rotateXDeg(poseStack, -74.0f * spineP);
+                    poseStack.translate(0.0, -(pivotY + 0.16 * spineP), 0.0);
+                } else {
+                    float pivotY = Math.max(0.45f, state.boundingBoxHeight * 0.45f);
+                    poseStack.translate(0.0, pivotY * (1.0f - 0.20f * spineP), 0.0);
+                    ClientRenderMath.rotateXDeg(poseStack, 74.0f * spineP);
+                    poseStack.translate(0.0, -pivotY, 0.0);
+                }
+                poseStack.scale(-1.0f, -1.0f, 1.0f);
+                poseStack.translate(0.0, -1.501, 0.0);
+            }
             ClientMobModelMorpher.submitSwappedMobParts(
                     collector,
                     poseStack,
@@ -181,34 +208,92 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                     torsoP,
                     1.0f
             );
+            poseStack.popPose();
         }
 
         if (phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK) {
-            float overlayScale = progressiveMobSwapActive
-                    ? Math.max(0.0f, 1.0f - Math.max(swapPlan.targetLimbsSwapFactor(), Math.max(swapPlan.torso().targetSwapFactor(), swapPlan.head().targetSwapFactor())))
-                    : 1.0f;
-            float effectiveDissolve = dissolveP * overlayScale;
-            if (liveMobTex != null && effectiveDissolve > 0.02f) {
-                boolean opaque = effectiveDissolve >= 0.94f;
-                int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(effectiveDissolve * 245.0f)));
-                int tint = (alpha << 24) | 0xFFFFFF;
-                poseStack.pushPose();
-                float midY = 1.50f - Math.max(0.45f, state.boundingBoxHeight) * 0.5f;
-                poseStack.translate(0.0f, midY, 0.0f);
-                poseStack.scale(1.045f, 1.045f, 1.045f);
-                poseStack.translate(0.0f, -midY, 0.0f);
-                collector.submitModel(
-                        getParentModel(),
-                        state,
-                        poseStack,
-                        opaque ? RenderTypes.entitySolidZOffsetForward(liveMobTex) : RenderTypes.entityTranslucent(liveMobTex),
-                        packedLight,
-                        OverlayTexture.NO_OVERLAY,
-                        tint,
-                        null,
-                        0
-                );
-                poseStack.popPose();
+            boolean usedDirectionalSpread = false;
+            if (!matchedLocalOrRemotePlayer && getParentModel() instanceof net.minecraft.client.model.HumanoidModel<?> hm) {
+                int[] targetPixels = switch (ClientMobTextureCache.resolveFilledMobPixels(targetMobId, targetBaby, targetVariant, "")) {
+                    case ClientMobTextureCache.FilledPixelsResult.Ready(int[] px) -> px;
+                    case ClientMobTextureCache.FilledPixelsResult.Unavailable _ -> null;
+                };
+                if (targetPixels != null) {
+                    int[] liquidPalette = ClientMobTextureCache.resolveTargetPalette(targetMobId, targetBaby, targetVariant, "");
+                    int frontierArgb = liquidPalette.length > 0 ? liquidPalette[0] : 0xFF22D3EE;
+                    String targetKey = targetMobId + "|" + targetBaby + "|" + targetVariant + "|mob";
+                    dev.biosplice.morph.DirectionalSkinMath.TorsoSpreadOrigin torsoOrigin = targetIsLimbless
+                            ? dev.biosplice.morph.DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE
+                            : dev.biosplice.morph.DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS;
+                    float skinPulsePos = (ticks % 20) / 20.0f;
+                    dev.biosplice.morph.PodTransformationFxPlan.PulseArrivalSample skinPulse =
+                            dev.biosplice.morph.PodTransformationFxPlan.evaluatePulseArrival(
+                                    skinPulsePos,
+                                    1.0f,
+                                    phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH
+                            );
+                    float kickedLimbsP = limbsP > 0.005f ? Math.min(1.0f, limbsP + skinPulse.skinWaveKick()) : limbsP;
+                    float kickedTorsoP = torsoP > 0.005f ? Math.min(1.0f, torsoP + skinPulse.skinWaveKick()) : torsoP;
+                    float kickedHeadP = headP > 0.005f ? Math.min(1.0f, headP + skinPulse.skinWaveKick()) : headP;
+                    Identifier directionalTex = DirectionalMorphSkinCache.getOverlayTexture(
+                            subjectEntity.getUUID(),
+                            targetKey,
+                            targetPixels,
+                            frontierArgb,
+                            kickedLimbsP,
+                            kickedTorsoP,
+                            kickedHeadP,
+                            torsoOrigin,
+                            dev.biosplice.morph.DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
+                    );
+                    if (directionalTex != null) {
+                        usedDirectionalSpread = true;
+                        if (limbsP > 0.005f) {
+                            if (!swapPlan.hidePlayerArms()) {
+                                BioSpliceMorphLayer.submitDirectionalPart(collector, poseStack, directionalTex, packedLight, hm.leftArm, 1.06f, 0.0625f, 0.3125f);
+                                BioSpliceMorphLayer.submitDirectionalPart(collector, poseStack, directionalTex, packedLight, hm.rightArm, 1.06f, -0.0625f, 0.3125f);
+                            }
+                            if (!swapPlan.hidePlayerLegs()) {
+                                BioSpliceMorphLayer.submitDirectionalPart(collector, poseStack, directionalTex, packedLight, hm.leftLeg, 1.06f, 0.0f, 0.375f);
+                                BioSpliceMorphLayer.submitDirectionalPart(collector, poseStack, directionalTex, packedLight, hm.rightLeg, 1.06f, 0.0f, 0.375f);
+                            }
+                        }
+                        if (torsoP > 0.005f && !swapPlan.hidePlayerTorso()) {
+                            BioSpliceMorphLayer.submitDirectionalPart(collector, poseStack, directionalTex, packedLight, hm.body, 1.06f, 0.0f, 0.375f);
+                        }
+                        if (headP > 0.005f && !swapPlan.hidePlayerHead()) {
+                            BioSpliceMorphLayer.submitDirectionalPart(collector, poseStack, directionalTex, packedLight, hm.head, 1.06f, 0.0f, -0.25f);
+                        }
+                    }
+                }
+            }
+            if (!usedDirectionalSpread) {
+                float overlayScale = progressiveMobSwapActive
+                        ? Math.max(0.0f, 1.0f - Math.max(swapPlan.targetLimbsSwapFactor(), Math.max(swapPlan.torso().targetSwapFactor(), swapPlan.head().targetSwapFactor())))
+                        : 1.0f;
+                float effectiveDissolve = dissolveP * overlayScale;
+                if (liveMobTex != null && effectiveDissolve > 0.02f) {
+                    boolean opaque = effectiveDissolve >= 0.94f;
+                    int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(effectiveDissolve * 245.0f)));
+                    int tint = (alpha << 24) | 0xFFFFFF;
+                    poseStack.pushPose();
+                    float midY = 1.50f - Math.max(0.45f, state.boundingBoxHeight) * 0.5f;
+                    poseStack.translate(0.0f, midY, 0.0f);
+                    poseStack.scale(1.045f, 1.045f, 1.045f);
+                    poseStack.translate(0.0f, -midY, 0.0f);
+                    collector.submitModel(
+                            getParentModel(),
+                            state,
+                            poseStack,
+                            opaque ? RenderTypes.entitySolidZOffsetForward(liveMobTex) : RenderTypes.entityTranslucent(liveMobTex),
+                            packedLight,
+                            OverlayTexture.NO_OVERLAY,
+                            tint,
+                            null,
+                            0
+                    );
+                    poseStack.popPose();
+                }
             }
         }
 

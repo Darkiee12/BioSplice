@@ -475,4 +475,25 @@ final class DroneSystemTest {
         int releaseIdx = droneSrc.indexOf("clearCaptureEffectsAndRestoreScale(target)", closeIdx);
         assertTrue(closeIdx > 0 && releaseIdx > closeIdx, "Drone must close chamber doors before releasing stasis");
     }
+
+    @Test
+    void cruisingToDoorRatchetsHeightUpwardOverGlassWall() {
+        var leg = new DroneMissionState.TransportLeg.CruisingToDoor(66.0, 20.0, 20.0, 65.5, 10.0, 10.0);
+        DroneFlightPlanner.StepCommand cmd = DroneFlightPlanner.stepTransport(new Vec3(10.0, 71.0, 10.0), false, leg);
+        assertEquals(71.0, cmd.waypoint().y, 1e-6);
+        var next = assertInstanceOf(DroneMissionState.TransportLeg.CruisingToDoor.class, cmd.nextLeg());
+        assertEquals(71.0, next.cruiseY(), 1e-6);
+    }
+
+    @Test
+    void offCenterDoorApproachUsesAxisAlignedWallNormal() {
+        var chamber = new DroneFlightPlanner.ChamberGeometry(
+                10.0, 10.0, 64.0, 72.0,
+                13.0, 15.5, 64.0, 67.0,
+                6.0, 14.0, 6.0, 14.0
+        );
+        Vec3 approach = DroneFlightPlanner.computeDoorApproach(chamber, 2.35);
+        assertEquals(13.0, approach.x, 1e-6);
+        assertEquals(17.85, approach.z, 1e-6);
+    }
 }

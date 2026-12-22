@@ -610,4 +610,17 @@ class MorphProportionMathTest {
         assertTrue(sMid > s0 && sMid < s1);
         assertEquals(1.0f, s1, 1e-6f);
     }
+
+    @Test
+    void clothingOverlayPartsExcludedFromQuadrupedLegCount() {
+        assertTrue(MorphProportionMath.isClothingOverlayPart("left_pants"));
+        assertTrue(MorphProportionMath.isClothingOverlayPart("body/right_pants"));
+        assertTrue(MorphProportionMath.isClothingOverlayPart("left_sleeve"));
+        assertTrue(MorphProportionMath.isClothingOverlayPart("jacket"));
+        assertTrue(MorphProportionMath.isClothingOverlayPart("hat"));
+        assertFalse(MorphProportionMath.isClothingOverlayPart("left_leg"));
+        assertFalse(MorphProportionMath.isClothingOverlayPart("right_leg"));
+        assertFalse(MorphProportionMath.isClothingOverlayPart("leg0"));
+        assertFalse(MorphProportionMath.isClothingOverlayPart("front_left_leg"));
+    }
 }

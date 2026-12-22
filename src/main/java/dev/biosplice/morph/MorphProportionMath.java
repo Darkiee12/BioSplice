@@ -690,6 +690,18 @@ public final class MorphProportionMath {
         return true;
     }
 
+    public static boolean isClothingOverlayPart(String partPath) {
+        if (partPath == null || partPath.isEmpty()) {
+            return false;
+        }
+        String lower = partPath.toLowerCase(java.util.Locale.ROOT);
+        int slash = lower.lastIndexOf('/');
+        String leaf = slash >= 0 ? lower.substring(slash + 1) : lower;
+        return containsAny(leaf, "pants", "sleeve", "jacket", "overlay", "outer")
+                || leaf.equals("hat")
+                || leaf.endsWith("_hat");
+    }
+
     private static boolean containsAny(String s, String... tokens) {
         for (String tok : tokens) {
             if (s.contains(tok)) {

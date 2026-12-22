@@ -84,7 +84,28 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     private boolean autoSpin;
     private int targetYawDegrees;
 
-    private @Nullable UUID requesterUuid;
+    private sealed interface RequesterRef permits RequesterRef.None, RequesterRef.PlayerRef {
+        record None() implements RequesterRef {
+            static final None INSTANCE = new None();
+        }
+        record PlayerRef(UUID playerId) implements RequesterRef {}
+    }
+
+    private sealed interface DnaExtraction permits DnaExtraction.Missing, DnaExtraction.Ready {
+        record Missing() implements DnaExtraction {
+            static final Missing INSTANCE = new Missing();
+        }
+        record Ready(DnaVialComponent component) implements DnaExtraction {}
+    }
+
+    private sealed interface ExtractorPath permits ExtractorPath.None, ExtractorPath.Found {
+        record None() implements ExtractorPath {
+            static final None INSTANCE = new None();
+        }
+        record Found(List<BlockPos> blocks) implements ExtractorPath {}
+    }
+
+    private RequesterRef requester = RequesterRef.None.INSTANCE;
 
     private boolean lookupInFlight;
     private long lookupToken;
@@ -632,8 +653,8 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             }
             return;
         }
-        DnaVialComponent probe = buildDnaComponent(suspended.subject());
-        if (probe == null || !hasReadySampleExtractor(probe)) {
+        if (!(buildDnaComponent(suspended.subject()) instanceof DnaExtraction.Ready(DnaVialComponent probe))
+                || !hasReadySampleExtractor(probe)) {
             if (player != null) {
                 sendStatus(player, false, "Connect a Sample Extractor loaded with Empty Bio-Vials via Perfusion Tubing first.", "", "", false);
             }
@@ -643,7 +664,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             return;
         }
         this.vatState = suspended.beginLysis();
-        this.requesterUuid = player != null ? player.getUUID() : null;
+        this.requester = player != null ? new RequesterRef.PlayerRef(player.getUUID()) : RequesterRef.None.INSTANCE;
         setChanged();
         syncUpdate();
         if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
@@ -988,7 +1009,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         CloneVatState.SubjectProfile profile = new CloneVatState.SubjectProfile(
                 subjectName, skinSource, slim, overrideName, this.babyMode, lockBaby);
         this.vatState = input.startSynthesis(profile, BioSpliceConfig.get().cloneVatDurationTicks());
-        this.requesterUuid = player != null ? player.getUUID() : null;
+        this.requester = player != null ? new RequesterRef.PlayerRef(player.getUUID()) : RequesterRef.None.INSTANCE;
         setChanged();
         syncUpdate();
 
@@ -1002,10 +1023,10 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
 
     private void completeSynthesis(CloneVatState.Synthesizing synth) {
         CloneVatState.SubjectProfile subject = synth.subject();
-        UUID notifyId = this.requesterUuid;
+        RequesterRef notifyRef = this.requester;
 
         this.vatState = synth.complete();
-        this.requesterUuid = null;
+        this.requester = RequesterRef.None.INSTANCE;
         setChanged();
         syncUpdate();
 
@@ -1015,7 +1036,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             BioSpliceParticles.send(sl, ParticleTypes.GLOW,
                     center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
                     18, 0.45, 0.7, 0.45, 0.02);
-            if (notifyId != null && sl.getServer() != null) {
+            if (notifyRef instanceof RequesterRef.PlayerRef(UUID notifyId) && sl.getServer() != null) {
                 ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
                 if (player != null) {
                     sendStatus(player, true, subject.subjectName() + " suspended in chamber — click Lyse to extract.",
@@ -1025,72 +1046,70 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
     }
 
-    private static @Nullable DnaVialComponent buildDnaComponent(CloneVatState.SubjectProfile subject) {
+    private static DnaExtraction buildDnaComponent(CloneVatState.SubjectProfile subject) {
         if (subject.skinSource().isEmpty()) {
-            return null;
+            return DnaExtraction.Missing.INSTANCE;
         }
         DnaLifeStage lifeStage = subject.babyMode()
                 ? (subject.babyLocked() ? DnaLifeStage.BABY_LOCKED : DnaLifeStage.BABY)
                 : DnaLifeStage.HUMAN;
-        return DnaVialComponent.externalPlayer(
+        return new DnaExtraction.Ready(DnaVialComponent.externalPlayer(
                 subject.subjectName().isEmpty() ? "Clone" : subject.subjectName(),
                 subject.skinSource(),
                 subject.slim(),
                 subject.overrideName(),
                 lifeStage
-        );
+        ));
     }
 
     private void completeLysis(CloneVatState.Lysing lysing) {
-        UUID notifyId = this.requesterUuid;
+        RequesterRef notifyRef = this.requester;
         CloneVatState.SubjectProfile subject = lysing.subject();
         String label = subject.subjectName().isEmpty() ? "clone" : subject.subjectName();
-        DnaVialComponent component = buildDnaComponent(subject);
         int needed = lysing.remainingLysateVials();
 
-        LysisTransferResult result = component == null
-                ? new LysisTransferResult.Blocked("Clone genetic data missing.")
-                : transferLysateToSampleExtractor(component, needed);
-
-        if (result == null) return;
+        LysisTransferResult result = switch (buildDnaComponent(subject)) {
+            case DnaExtraction.Missing _ -> new LysisTransferResult.Blocked("Clone genetic data missing.");
+            case DnaExtraction.Ready(DnaVialComponent component) -> transferLysateToSampleExtractor(component, needed);
+        };
         switch (result) {
             case LysisTransferResult.Complete(int filled) -> {
                 this.vatState = lysing.finish();
-                this.requesterUuid = null;
+                this.requester = RequesterRef.None.INSTANCE;
                 setChanged();
                 syncUpdate();
                 if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
-                notifyLysisOutcome(notifyId, true,
+                notifyLysisOutcome(notifyRef, true,
                         "Lysed " + label + " — filled " + filled + "x DNA Vials in Sample Extractor.",
                         SoundEvents.BREWING_STAND_BREW, 1.4f, true);
             }
             case LysisTransferResult.Partial(int filled, int remaining) -> {
                 this.vatState = lysing.revertWithRemaining(remaining);
-                this.requesterUuid = null;
+                this.requester = RequesterRef.None.INSTANCE;
                 setChanged();
                 syncUpdate();
                 if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
-                notifyLysisOutcome(notifyId, true,
+                notifyLysisOutcome(notifyRef, true,
                         "Filled " + filled + "x DNA Vials — " + remaining + "x lysate remaining. Load more Empty Bio-Vials and Lyse again.",
                         SoundEvents.BREWING_STAND_BREW, 1.15f, false);
             }
             case LysisTransferResult.Blocked(String reason) -> {
                 this.vatState = lysing.revertWithRemaining(needed);
-                this.requesterUuid = null;
+                this.requester = RequesterRef.None.INSTANCE;
                 setChanged();
                 syncUpdate();
                 if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
-                notifyLysisOutcome(notifyId, false, reason, SoundEvents.VILLAGER_NO, 0.9f, false);
+                notifyLysisOutcome(notifyRef, false, reason, SoundEvents.VILLAGER_NO, 0.9f, false);
             }
         }
     }
 
     private void resetActiveCycleState() {
         this.vatState = CloneVatState.AcceptingInput.EMPTY;
-        this.requesterUuid = null;
+        this.requester = RequesterRef.None.INSTANCE;
     }
 
-    private void notifyLysisOutcome(@Nullable UUID notifyId, boolean success, String msg, net.minecraft.sounds.SoundEvent sound, float pitch, boolean emitEndRod) {
+    private void notifyLysisOutcome(RequesterRef notifyRef, boolean success, String msg, net.minecraft.sounds.SoundEvent sound, float pitch, boolean emitEndRod) {
         if (this.level instanceof ServerLevel sl) {
             sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, 0.85f, pitch);
             if (emitEndRod) {
@@ -1099,7 +1118,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                         center.getX() + 0.5, center.getY() + 2.6, center.getZ() + 0.5,
                         14, 0.4, 0.35, 0.4, 0.02);
             }
-            if (notifyId != null && sl.getServer() != null) {
+            if (notifyRef instanceof RequesterRef.PlayerRef(UUID notifyId) && sl.getServer() != null) {
                 ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
                 if (player != null) {
                     sendStatus(player, success, msg, "", "", false);
@@ -1109,18 +1128,17 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private boolean hasReadySampleExtractor(DnaVialComponent component) {
-        return findReadySampleExtractorPath(component) != null;
+        return findReadySampleExtractorPath(component) instanceof ExtractorPath.Found;
     }
 
-    private @Nullable LysisTransferResult transferLysateToSampleExtractor(DnaVialComponent component, int maxVials) {
+    private LysisTransferResult transferLysateToSampleExtractor(DnaVialComponent component, int maxVials) {
         if (this.level == null) {
             return new LysisTransferResult.Blocked("Chamber level unavailable.");
         }
         int totalFilled = 0;
         int remaining = maxVials;
         while (remaining > 0) {
-            List<BlockPos> path = findReadySampleExtractorPath(component);
-            if (path == null || path.isEmpty()) {
+            if (!(findReadySampleExtractorPath(component) instanceof ExtractorPath.Found(List<BlockPos> path)) || path.isEmpty()) {
                 break;
             }
             BlockPos extractorPos = path.get(path.size() - 1);
@@ -1148,9 +1166,9 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         return new LysisTransferResult.Complete(totalFilled);
     }
 
-    private @Nullable List<BlockPos> findReadySampleExtractorPath(DnaVialComponent component) {
+    private ExtractorPath findReadySampleExtractorPath(DnaVialComponent component) {
         if (this.level == null) {
-            return null;
+            return ExtractorPath.None.INSTANCE;
         }
         BlockPos center = centerBasePos();
         Set<BlockPos> visited = new HashSet<>();
@@ -1180,7 +1198,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 if (this.level.getBlockEntity(next) instanceof SampleExtractorBlockEntity extractor
                         && extractor.canReceiveLysate(component)) {
                     parent.put(next, cur);
-                    return reconstructPipePath(next, parent, seeds);
+                    return new ExtractorPath.Found(reconstructPipePath(next, parent, seeds));
                 }
                 Block b = this.level.getBlockState(next).getBlock();
                 if (b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock) {
@@ -1189,7 +1207,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 }
             }
         }
-        return null;
+        return ExtractorPath.None.INSTANCE;
     }
 
     private static List<BlockPos> reconstructPipePath(BlockPos target, Map<BlockPos, BlockPos> parent, Set<BlockPos> seeds) {
@@ -1264,7 +1282,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         output.putBoolean("active_override", subj.overrideName());
         output.putBoolean("active_baby_mode", subj.babyMode());
         output.putBoolean("active_baby_locked", subj.babyLocked());
-        output.putString("requester_uuid", requesterUuid != null ? requesterUuid.toString() : "");
+        output.putString("requester_uuid", requester instanceof RequesterRef.PlayerRef(UUID id) ? id.toString() : "");
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<BlockPos, String> entry : savedGlassBlocks.entrySet()) {
             if (sb.length() > 0) {
@@ -1331,12 +1349,12 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         String rawRequester = input.getStringOr("requester_uuid", "");
         if (!rawRequester.isEmpty()) {
             try {
-                requesterUuid = UUID.fromString(rawRequester);
+                requester = new RequesterRef.PlayerRef(UUID.fromString(rawRequester));
             } catch (IllegalArgumentException ignored) {
-                requesterUuid = null;
+                requester = RequesterRef.None.INSTANCE;
             }
         } else {
-            requesterUuid = null;
+            requester = RequesterRef.None.INSTANCE;
         }
         savedGlassBlocks.clear();
         String rawGlass = input.getStringOr("saved_glass_blocks", "");

@@ -461,7 +461,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return new float[]{p.x, p.y, p.z};
     }
 
-    private static void submitDirectionalPart(
+    static void submitDirectionalPart(
             SubmitNodeCollector collector,
             PoseStack poseStack,
             Identifier tex,
