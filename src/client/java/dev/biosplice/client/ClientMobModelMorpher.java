@@ -317,15 +317,12 @@ public final class ClientMobModelMorpher {
                 whole[0] = whole[0].union(cb);
                 MorphProportionMath.PartRegion region = cachedRegion(partPath);
                 boolean isCore = MorphProportionMath.isCoreAnatomyPart(partPath, region);
-                if (isCore) {
+                if (isCore && region != MorphProportionMath.PartRegion.HEAD) {
                     coreWhole[0] = coreWhole[0].union(cb);
                 }
                 switch (region) {
                     case HEAD -> {
                         head[0] = head[0].union(cb);
-                        if (!MorphProportionMath.isNeckPartPath(partPath)) {
-                            skull[0] = skull[0].union(cb);
-                        }
                         recordLargestCube(headSkullByPath, partPath, cube);
                         headCubes.add(new HeadCubeSample(partPath, cube, cb));
                     }
@@ -346,12 +343,20 @@ public final class ClientMobModelMorpher {
             for (HeadCubeSample sample : headCubes) {
                 SkullCubeBounds headSkull = headSkullByPath.get(sample.partPath());
                 ModelPart.Cube c = sample.cube();
-                if (headSkull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
+                boolean isBakedAppendage = headSkull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
                         c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ,
                         headSkull.minX(), headSkull.minY(), headSkull.minZ(),
                         headSkull.maxX(), headSkull.maxY(), headSkull.maxZ()
-                ) instanceof MorphProportionMath.BakedAppendageMatch.Matched) {
+                ) instanceof MorphProportionMath.BakedAppendageMatch.Matched;
+                if (isBakedAppendage) {
                     headAppendages[0] = headAppendages[0].union(sample.bounds());
+                } else {
+                    if (!MorphProportionMath.isNeckPartPath(sample.partPath())) {
+                        skull[0] = skull[0].union(sample.bounds());
+                    }
+                    if (MorphProportionMath.isCoreAnatomyPart(sample.partPath(), MorphProportionMath.PartRegion.HEAD)) {
+                        coreWhole[0] = coreWhole[0].union(sample.bounds());
+                    }
                 }
             }
 
