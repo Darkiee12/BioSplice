@@ -39,8 +39,55 @@ import java.util.Map;
 import java.util.Optional;
 import java.lang.ref.WeakReference;
 import java.util.UUID;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class ClientMobTextureCache {
+    public sealed interface PreviewEntityResult permits PreviewEntityResult.Unavailable, PreviewEntityResult.Ready {
+        enum Unavailable implements PreviewEntityResult {
+            INSTANCE
+        }
+
+        record Ready(LivingEntity entity) implements PreviewEntityResult {
+        }
+    }
+
+    public sealed interface TextureLookup permits TextureLookup.Unavailable, TextureLookup.Resolved {
+        enum Unavailable implements TextureLookup {
+            INSTANCE
+        }
+
+        record Resolved(Identifier texture) implements TextureLookup {
+        }
+    }
+
+    public sealed interface FilledPixelsResult permits FilledPixelsResult.Unavailable, FilledPixelsResult.Ready {
+        enum Unavailable implements FilledPixelsResult {
+            INSTANCE
+        }
+
+        record Ready(int[] pixels) implements FilledPixelsResult {
+        }
+    }
+
+    public sealed interface HumanSkinFallback permits HumanSkinFallback.LocalPlayer, HumanSkinFallback.SubjectEntity {
+        enum LocalPlayer implements HumanSkinFallback {
+            INSTANCE
+        }
+
+        record SubjectEntity(Entity entity) implements HumanSkinFallback {
+        }
+    }
+
+    private sealed interface UvMaskResult permits UvMaskResult.Unmasked, UvMaskResult.Masked {
+        enum Unmasked implements UvMaskResult {
+            INSTANCE
+        }
+
+        record Masked(boolean[] mask) implements UvMaskResult {
+        }
+    }
+
     private static final dev.biosplice.util.BoundedResourceCache<String, LivingEntity> PREVIEW_CACHE =
             new dev.biosplice.util.BoundedResourceCache<>(96, dev.biosplice.util.CacheScope.CLIENT_SESSION, dev.biosplice.util.BoundedResourceCache.noOpDisposer());
     private static final dev.biosplice.util.BoundedResourceCache<String, Identifier> TEXTURE_CACHE =
@@ -65,7 +112,7 @@ public final class ClientMobTextureCache {
     }
 
     private static void releaseDynamicTexture(Identifier id) {
-        if (id == null || !id.getPath().startsWith("dynamic/")) {
+        if (!id.getPath().startsWith("dynamic/")) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -85,22 +132,19 @@ public final class ClientMobTextureCache {
         }
     }
 
-    public static LivingEntity getPreviewEntity(Identifier mobId) {
+    public static PreviewEntityResult getPreviewEntity(Identifier mobId) {
         return getPreviewEntity(mobId, false, "");
     }
 
-    public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby) {
+    public static PreviewEntityResult getPreviewEntity(Identifier mobId, boolean isBaby) {
         return getPreviewEntity(mobId, isBaby, "");
     }
 
-    public static LivingEntity getPreviewEntity(DnaVialComponent dna) {
-        if (dna == null) {
-            return null;
-        }
+    public static PreviewEntityResult getPreviewEntity(DnaVialComponent dna) {
         if (dna.isHuman()) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) {
-                return null;
+                return PreviewEntityResult.Unavailable.INSTANCE;
             }
             syncCachedLevel(mc.level);
             String skinRef = dna.hasCustomSkinUrl() ? dna.customSkinUrl() : dna.variant();
@@ -109,29 +153,28 @@ public final class ClientMobTextureCache {
         return getPreviewEntity(dna.mobId(), dna.isBaby(), dna.variant(), dna.extraData());
     }
 
-    public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby, String variant) {
+    public static PreviewEntityResult getPreviewEntity(Identifier mobId, boolean isBaby, String variant) {
         return getPreviewEntity(mobId, isBaby, variant, new CompoundTag());
     }
 
-    public static LivingEntity getPreviewEntity(Identifier mobId, boolean isBaby, String variant, CompoundTag extraData) {
+    public static PreviewEntityResult getPreviewEntity(Identifier mobId, boolean isBaby, String variant, CompoundTag extraData) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
-            return null;
+            return PreviewEntityResult.Unavailable.INSTANCE;
         }
         syncCachedLevel(mc.level);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return getHumanPreviewEntity(mc, variant);
         }
-        String normVar = variant == null ? "" : variant;
-        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
-        String extraKey = safeExtra.isEmpty() ? "" : "#" + safeExtra;
-        String key = mobId.toString() + (isBaby ? "#baby" : "#adult") + "#" + normVar + extraKey;
-        if (PREVIEW_CACHE.containsKey(key)) {
-            return PREVIEW_CACHE.get(key);
+        String extraKey = extraData.isEmpty() ? "" : "#" + extraData;
+        String key = mobId.toString() + (isBaby ? "#baby" : "#adult") + "#" + variant + extraKey;
+        LivingEntity existing = PREVIEW_CACHE.get(key);
+        if (existing != null) {
+            return new PreviewEntityResult.Ready(existing);
         }
         Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(mobId);
         if (typeOpt.isEmpty()) {
-            return null;
+            return PreviewEntityResult.Unavailable.INSTANCE;
         }
         Entity created = typeOpt.get().create(mc.level, EntitySpawnReason.COMMAND);
         if (created instanceof LivingEntity living) {
@@ -142,39 +185,39 @@ public final class ClientMobTextureCache {
             if (living instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob cubeMob) {
                 cubeMob.setSize(isBaby ? 1 : 2, true);
             }
-            applyVariant(mc.level, living, normVar, safeExtra);
+            applyVariant(mc.level, living, variant, extraData);
             PREVIEW_CACHE.put(key, living);
-            return living;
+            return new PreviewEntityResult.Ready(living);
         }
-        return null;
+        return PreviewEntityResult.Unavailable.INSTANCE;
     }
 
-    private static LivingEntity getHumanPreviewEntity(Minecraft mc, String targetUuidStr) {
+    private static PreviewEntityResult getHumanPreviewEntity(Minecraft mc, String targetUuidStr) {
         return getHumanPreviewEntity(mc, targetUuidStr, false);
     }
 
-    private static LivingEntity getHumanPreviewEntity(Minecraft mc, String targetUuidStr, boolean slim) {
+    private static PreviewEntityResult getHumanPreviewEntity(Minecraft mc, String targetUuidStr, boolean slim) {
         if (mc.level == null || mc.player == null) {
-            return null;
+            return PreviewEntityResult.Unavailable.INSTANCE;
         }
-        if (targetUuidStr != null && (targetUuidStr.startsWith("https://")
+        if (targetUuidStr.startsWith("https://")
                 || targetUuidStr.startsWith("http://")
-                || targetUuidStr.startsWith("local:"))) {
+                || targetUuidStr.startsWith("local:")) {
             String cacheKey = "human#url#" + (slim ? "slim#" : "wide#") + targetUuidStr;
             UUID previewUuid = UUID.nameUUIDFromBytes(("biosplice-preview:" + (slim ? "slim:" : "wide:") + targetUuidStr).getBytes(StandardCharsets.UTF_8));
             ClientDisguiseCache.registerPreviewSkin(previewUuid, targetUuidStr, slim);
             LivingEntity cached = PREVIEW_CACHE.get(cacheKey);
             if (cached != null) {
-                return cached;
+                return new PreviewEntityResult.Ready(cached);
             }
             RemotePlayer dummy = new RemotePlayer(mc.level, new GameProfile(previewUuid, "Preview"));
             dummy.setId(-20000 - PREVIEW_CACHE.size());
             PREVIEW_CACHE.put(cacheKey, dummy);
-            return dummy;
+            return new PreviewEntityResult.Ready(dummy);
         }
         GameProfile profile = mc.player.getGameProfile();
         String cacheKey = "human#" + profile.id();
-        if (targetUuidStr != null && !targetUuidStr.isEmpty() && mc.getConnection() != null) {
+        if (!targetUuidStr.isEmpty() && mc.getConnection() != null) {
             try {
                 UUID targetUuid = UUID.fromString(targetUuidStr);
                 PlayerInfo info = mc.getConnection().getPlayerInfo(targetUuid);
@@ -187,141 +230,147 @@ public final class ClientMobTextureCache {
         }
         LivingEntity cached = PREVIEW_CACHE.get(cacheKey);
         if (cached != null) {
-            return cached;
+            return new PreviewEntityResult.Ready(cached);
         }
         RemotePlayer dummy = new RemotePlayer(mc.level, profile);
         dummy.setId(-30000 - PREVIEW_CACHE.size());
         PREVIEW_CACHE.put(cacheKey, dummy);
-        return dummy;
+        return new PreviewEntityResult.Ready(dummy);
     }
 
     private static void applyVariant(net.minecraft.world.level.Level level, LivingEntity living, String variant, CompoundTag extraData) {
         MobCompatRegistry.applyToEntity(level, living, variant, extraData);
     }
 
-    public static Identifier resolveMobTexture(String mobIdStr, boolean isBaby) {
+    public static TextureLookup resolveMobTexture(String mobIdStr, boolean isBaby) {
         return resolveMobTexture(mobIdStr, isBaby, "");
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    public static Identifier resolveMobTexture(String mobIdStr, boolean isBaby, String variant) {
-        if (mobIdStr == null || mobIdStr.isEmpty()) {
-            return null;
+    public static TextureLookup resolveMobTexture(String mobIdStr, boolean isBaby, String variant) {
+        if (mobIdStr.isEmpty()) {
+            return TextureLookup.Unavailable.INSTANCE;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
-            return null;
+            return TextureLookup.Unavailable.INSTANCE;
         }
-        String normVar = variant == null ? "" : variant;
-        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + normVar;
-        if (TEXTURE_CACHE.containsKey(key)) {
-            return TEXTURE_CACHE.get(key);
+        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
+        Identifier existing = TEXTURE_CACHE.get(key);
+        if (existing != null) {
+            return new TextureLookup.Resolved(existing);
         }
-        LivingEntity living = getPreviewEntity(mobId, isBaby, normVar);
-        if (living == null) {
-            return null;
+        if (!(getPreviewEntity(mobId, isBaby, variant) instanceof PreviewEntityResult.Ready(LivingEntity living))) {
+            return TextureLookup.Unavailable.INSTANCE;
         }
         try {
             EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
             EntityRenderer renderer = dispatcher.getRenderer(living);
-            Identifier tex = null;
+            TextureLookup resolved = TextureLookup.Unavailable.INSTANCE;
             if (renderer instanceof LivingEntityRenderer livingRenderer) {
                 EntityRenderState state = dispatcher.extractEntity(living, 0.0f);
                 if (state instanceof LivingEntityRenderState livingState) {
-                    tex = livingRenderer.getTextureLocation(livingState);
+                    Identifier tex = livingRenderer.getTextureLocation(livingState);
+                    if (tex != null) {
+                        resolved = new TextureLookup.Resolved(tex);
+                    }
                 }
             }
-            if (tex == null && renderer != null) {
+            if (resolved instanceof TextureLookup.Unavailable && renderer != null) {
                 try {
                     java.lang.reflect.Method m = renderer.getClass().getMethod("getTextureLocation", LivingEntity.class);
                     Object res = m.invoke(renderer, living);
                     if (res instanceof Identifier id) {
-                        tex = id;
+                        resolved = new TextureLookup.Resolved(id);
                     }
                 } catch (Throwable ex) {
                     dev.biosplice.BioSpliceMod.LOGGER.debug("Reflective getTextureLocation failed for {}", mobIdStr, ex);
                 }
             }
-            if (tex != null) {
+            if (resolved instanceof TextureLookup.Resolved(Identifier tex)) {
                 TEXTURE_CACHE.put(key, tex);
-                return tex;
+                return resolved;
             }
         } catch (Throwable ex) {
             dev.biosplice.BioSpliceMod.LOGGER.debug("Mob texture resolution failed for {}", mobIdStr, ex);
         }
-        return null;
+        return TextureLookup.Unavailable.INSTANCE;
     }
 
-    public static Identifier resolveHumanSkin(String targetSkinUuid) {
-        return resolveHumanSkin(targetSkinUuid, null);
+    public static TextureLookup resolveHumanSkin(String targetSkinUuid) {
+        return resolveHumanSkin(targetSkinUuid, HumanSkinFallback.LocalPlayer.INSTANCE);
     }
 
-    public static Identifier resolveHumanSkin(String targetSkinUuid, Entity subjectEntity) {
+    public static TextureLookup resolveHumanSkin(String targetSkinUuid, HumanSkinFallback fallback) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
-            return null;
+            return TextureLookup.Unavailable.INSTANCE;
         }
-        if (targetSkinUuid != null && (targetSkinUuid.startsWith("https://")
+        if (targetSkinUuid.startsWith("https://")
                 || targetSkinUuid.startsWith("http://")
-                || targetSkinUuid.startsWith("local:"))) {
-            return ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
+                || targetSkinUuid.startsWith("local:")) {
+            Identifier downloaded = ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
+            return downloaded != null ? new TextureLookup.Resolved(downloaded) : TextureLookup.Unavailable.INSTANCE;
         }
-        if (targetSkinUuid != null && !targetSkinUuid.isEmpty() && mc.getConnection() != null) {
+        if (!targetSkinUuid.isEmpty() && mc.getConnection() != null) {
             try {
                 UUID uuid = UUID.fromString(targetSkinUuid);
                 PlayerInfo info = mc.getConnection().getPlayerInfo(uuid);
                 if (info != null) {
                     net.minecraft.world.entity.player.PlayerSkin orig = ClientDisguiseCache.getOriginalSkin(info);
                     if (orig != null) {
-                        return orig.body().texturePath();
+                        return new TextureLookup.Resolved(orig.body().texturePath());
                     }
                 }
             } catch (IllegalArgumentException ignored) {
             }
         }
         if (mc.getConnection() != null) {
-            UUID fallbackUuid = subjectEntity != null ? subjectEntity.getUUID() : mc.player.getUUID();
+            UUID fallbackUuid = switch (fallback) {
+                case HumanSkinFallback.SubjectEntity(Entity subjectEntity) -> subjectEntity.getUUID();
+                case HumanSkinFallback.LocalPlayer _ -> mc.player.getUUID();
+            };
             PlayerInfo info = mc.getConnection().getPlayerInfo(fallbackUuid);
             if (info != null) {
                 net.minecraft.world.entity.player.PlayerSkin orig = ClientDisguiseCache.getOriginalSkin(info);
                 if (orig != null) {
-                    return orig.body().texturePath();
+                    return new TextureLookup.Resolved(orig.body().texturePath());
                 }
             }
         }
-        if (subjectEntity instanceof net.minecraft.client.player.AbstractClientPlayer clientPlayer) {
-            return clientPlayer.getSkin().body().texturePath();
+        if (fallback instanceof HumanSkinFallback.SubjectEntity(Entity subjectEntity)
+                && subjectEntity instanceof net.minecraft.client.player.AbstractClientPlayer clientPlayer) {
+            return new TextureLookup.Resolved(clientPlayer.getSkin().body().texturePath());
         }
-        return mc.player.getSkin().body().texturePath();
+        return new TextureLookup.Resolved(mc.player.getSkin().body().texturePath());
     }
 
-    public static Identifier resolveFilledMobSkin(String mobIdStr, boolean isBaby, String variant) {
-        if (mobIdStr == null || mobIdStr.isEmpty()) {
-            return null;
+    public static TextureLookup resolveFilledMobSkin(String mobIdStr, boolean isBaby, String variant) {
+        if (mobIdStr.isEmpty()) {
+            return TextureLookup.Unavailable.INSTANCE;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return resolveHumanSkin(variant);
         }
-        String normVar = variant == null ? "" : variant;
-        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + normVar;
-        if (FILLED_SKIN_CACHE.containsKey(key)) {
-            return FILLED_SKIN_CACHE.get(key);
+        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
+        Identifier existing = FILLED_SKIN_CACHE.get(key);
+        if (existing != null) {
+            return new TextureLookup.Resolved(existing);
         }
-        Identifier rawTex = resolveMobTexture(mobIdStr, isBaby, normVar);
-        if (rawTex == null) {
-            return null;
+        if (!(resolveMobTexture(mobIdStr, isBaby, variant) instanceof TextureLookup.Resolved(Identifier rawTex))) {
+            return TextureLookup.Unavailable.INSTANCE;
         }
         Minecraft mc = Minecraft.getInstance();
         Optional<Resource> resOpt = mc.getResourceManager().getResource(rawTex);
         if (resOpt.isEmpty()) {
             FILLED_SKIN_CACHE.put(key, rawTex);
-            return rawTex;
+            return new TextureLookup.Resolved(rawTex);
         }
         try (InputStream in = resOpt.get().open(); NativeImage src = NativeImage.read(in)) {
             int sw = src.getWidth();
             int sh = src.getHeight();
-            boolean[] usedUvMask = buildModelUvMask(mobId, isBaby, normVar, sw, sh);
+            UvMaskResult uvMaskResult = buildModelUvMask(mobId, isBaby, variant, sw, sh);
             int[] rawArgb = new int[sw * sh];
             List<int[]> patches = new ArrayList<>();
             List<Integer> opaquePixels = new ArrayList<>();
@@ -330,12 +379,15 @@ public final class ClientMobTextureCache {
                     int idx = y * sw + x;
                     int px = src.getPixel(x, y);
                     rawArgb[idx] = px;
-                    if (((px >>> 24) & 0xFF) >= 160 && (usedUvMask == null || usedUvMask[idx])) {
+                    if (((px >>> 24) & 0xFF) >= 160 && isUvPixelIncluded(uvMaskResult, idx)) {
                         opaquePixels.add(px | 0xFF000000);
                     }
                 }
             }
-            int[] paletteInput = TargetPaletteExtractor.maskPixelsByUv(rawArgb, usedUvMask);
+            int[] paletteInput = switch (uvMaskResult) {
+                case UvMaskResult.Masked(boolean[] mask) -> TargetPaletteExtractor.maskPixelsByUv(rawArgb, mask);
+                case UvMaskResult.Unmasked _ -> rawArgb;
+            };
             PALETTE_CACHE.put(key, TargetPaletteExtractor.extractPalette(paletteInput));
             if (opaquePixels.isEmpty()) {
                 for (int y = 0; y < sh; y++) {
@@ -349,7 +401,7 @@ public final class ClientMobTextureCache {
             }
             if (opaquePixels.isEmpty()) {
                 FILLED_SKIN_CACHE.put(key, rawTex);
-                return rawTex;
+                return new TextureLookup.Resolved(rawTex);
             }
             for (int y = 0; y <= sh - 4; y += 2) {
                 for (int x = 0; x <= sw - 4; x += 2) {
@@ -358,7 +410,7 @@ public final class ClientMobTextureCache {
                         for (int dx = 0; dx < 4; dx++) {
                             int pxIdx = (y + dy) * sw + (x + dx);
                             if (((src.getPixel(x + dx, y + dy) >>> 24) & 0xFF) < 160
-                                    || (usedUvMask != null && !usedUvMask[pxIdx])) {
+                                    || !isUvPixelIncluded(uvMaskResult, pxIdx)) {
                                 allOpaque = false;
                                 break;
                             }
@@ -379,7 +431,7 @@ public final class ClientMobTextureCache {
                             for (int dx = 0; dx < 2; dx++) {
                                 int pxIdx = (y + dy) * sw + (x + dx);
                                 if (((src.getPixel(x + dx, y + dy) >>> 24) & 0xFF) < 160
-                                        || (usedUvMask != null && !usedUvMask[pxIdx])) {
+                                        || !isUvPixelIncluded(uvMaskResult, pxIdx)) {
                                     allOpaque = false;
                                     break;
                                 }
@@ -430,32 +482,38 @@ public final class ClientMobTextureCache {
             Identifier filledId = BioSpliceRegistries.id("dynamic/mob_skin_" + safeHash);
             mc.getTextureManager().register(filledId, new DynamicTexture(() -> "biosplice_mob_skin_" + safeHash, filled));
             FILLED_SKIN_CACHE.put(key, filledId);
-            return filledId;
+            return new TextureLookup.Resolved(filledId);
         } catch (Throwable ex) {
             dev.biosplice.BioSpliceMod.LOGGER.debug("Dynamic filled mob skin generation failed for {}", key, ex);
             FILLED_SKIN_CACHE.put(key, rawTex);
-            return rawTex;
+            return new TextureLookup.Resolved(rawTex);
         }
     }
 
+    private static boolean isUvPixelIncluded(UvMaskResult uvMaskResult, int idx) {
+        return switch (uvMaskResult) {
+            case UvMaskResult.Unmasked _ -> true;
+            case UvMaskResult.Masked(boolean[] mask) -> mask[idx];
+        };
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static boolean[] buildModelUvMask(Identifier mobId, boolean isBaby, String variant, int sw, int sh) {
-        if (mobId == null || sw <= 0 || sh <= 0) {
-            return null;
+    private static UvMaskResult buildModelUvMask(Identifier mobId, boolean isBaby, String variant, int sw, int sh) {
+        if (sw <= 0 || sh <= 0) {
+            return UvMaskResult.Unmasked.INSTANCE;
         }
-        LivingEntity living = getPreviewEntity(mobId, isBaby, variant);
-        if (living == null) {
-            return null;
+        if (!(getPreviewEntity(mobId, isBaby, variant) instanceof PreviewEntityResult.Ready(LivingEntity living))) {
+            return UvMaskResult.Unmasked.INSTANCE;
         }
         try {
             EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
             EntityRenderer renderer = dispatcher.getRenderer(living);
             if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
-                return null;
+                return UvMaskResult.Unmasked.INSTANCE;
             }
             EntityModel model = livingRenderer.getModel();
             if (model == null || model.root() == null) {
-                return null;
+                return UvMaskResult.Unmasked.INSTANCE;
             }
             boolean[] mask = new boolean[sw * sh];
             boolean[] marked = {false};
@@ -484,71 +542,70 @@ public final class ClientMobTextureCache {
                     }
                 }
             });
-            return marked[0] ? mask : null;
+            return marked[0] ? new UvMaskResult.Masked(mask) : UvMaskResult.Unmasked.INSTANCE;
         } catch (Throwable ignored) {
-            return null;
+            return UvMaskResult.Unmasked.INSTANCE;
         }
     }
 
-    public static int[] resolveFilledMobPixels(String mobIdStr, boolean isBaby, String variant, String humanSkinUuid) {
-        if (mobIdStr == null || mobIdStr.isEmpty()) {
-            return null;
+    public static FilledPixelsResult resolveFilledMobPixels(String mobIdStr, boolean isBaby, String variant, String humanSkinUuid) {
+        if (mobIdStr.isEmpty()) {
+            return FilledPixelsResult.Unavailable.INSTANCE;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        String normVar = variant == null ? "" : variant;
         if (mobId != null && DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
-            String hKey = "human#" + (humanSkinUuid == null ? "" : humanSkinUuid);
+            String hKey = "human#" + humanSkinUuid;
             int[] cached = FILLED_PIXELS_CACHE.get(hKey);
             if (cached != null) {
-                return cached;
+                return new FilledPixelsResult.Ready(cached);
             }
-            int[] loaded = null;
-            if (humanSkinUuid != null && (humanSkinUuid.startsWith("https://")
+            FilledPixelsResult loaded = FilledPixelsResult.Unavailable.INSTANCE;
+            if (humanSkinUuid.startsWith("https://")
                     || humanSkinUuid.startsWith("http://")
-                    || humanSkinUuid.startsWith("local:"))) {
+                    || humanSkinUuid.startsWith("local:")) {
                 int[] raw = ClientDisguiseCache.getSkinPixels(humanSkinUuid);
                 if (raw != null && raw.length >= 64 * 64) {
-                    loaded = compositeHumanOuterLayer(raw);
-                    PALETTE_CACHE.put(hKey, TargetPaletteExtractor.extractPalette(loaded));
+                    int[] composited = compositeHumanOuterLayer(raw);
+                    PALETTE_CACHE.put(hKey, TargetPaletteExtractor.extractPalette(composited));
+                    loaded = new FilledPixelsResult.Ready(composited);
                 }
             }
-            if (loaded == null) {
-                Identifier skin = resolveHumanSkin(humanSkinUuid);
-                int[] read = tryRead64x64Pixels(skin, hKey);
-                if (read != null) {
-                    loaded = compositeHumanOuterLayer(read);
-                    PALETTE_CACHE.put(hKey, TargetPaletteExtractor.extractPalette(loaded));
-                }
+            if (loaded instanceof FilledPixelsResult.Unavailable
+                    && resolveHumanSkin(humanSkinUuid) instanceof TextureLookup.Resolved(Identifier skin)
+                    && tryRead64x64Pixels(skin, hKey) instanceof FilledPixelsResult.Ready(int[] read)) {
+                int[] composited = compositeHumanOuterLayer(read);
+                PALETTE_CACHE.put(hKey, TargetPaletteExtractor.extractPalette(composited));
+                loaded = new FilledPixelsResult.Ready(composited);
             }
-            if (loaded != null) {
-                FILLED_PIXELS_CACHE.put(hKey, loaded);
+            if (loaded instanceof FilledPixelsResult.Ready(int[] readyPixels)) {
+                FILLED_PIXELS_CACHE.put(hKey, readyPixels);
                 return loaded;
             }
-            return null;
+            return FilledPixelsResult.Unavailable.INSTANCE;
         }
-        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + normVar;
+        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
         if (!FILLED_PIXELS_CACHE.containsKey(key)) {
-            resolveFilledMobSkin(mobIdStr, isBaby, normVar);
+            resolveFilledMobSkin(mobIdStr, isBaby, variant);
         }
-        return FILLED_PIXELS_CACHE.get(key);
+        int[] cached = FILLED_PIXELS_CACHE.get(key);
+        return cached != null ? new FilledPixelsResult.Ready(cached) : FilledPixelsResult.Unavailable.INSTANCE;
     }
 
     public static int[] resolveTargetPalette(String mobIdStr, boolean isBaby, String variant, String humanSkinUuid) {
-        if (mobIdStr == null || mobIdStr.isEmpty()) {
+        if (mobIdStr.isEmpty()) {
             return new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        String normVar = variant == null ? "" : variant;
         if (mobId != null && DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
-            String hKey = "human#" + (humanSkinUuid == null ? "" : humanSkinUuid);
+            String hKey = "human#" + humanSkinUuid;
             if (!PALETTE_CACHE.containsKey(hKey)) {
-                resolveFilledMobPixels(mobIdStr, isBaby, normVar, humanSkinUuid);
+                resolveFilledMobPixels(mobIdStr, isBaby, variant, humanSkinUuid);
             }
             return PALETTE_CACHE.getOrDefault(hKey, new int[]{TargetPaletteExtractor.FALLBACK_COLOR});
         }
-        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + normVar;
+        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
         if (!PALETTE_CACHE.containsKey(key)) {
-            resolveFilledMobSkin(mobIdStr, isBaby, normVar);
+            resolveFilledMobSkin(mobIdStr, isBaby, variant);
         }
         int[] pal = PALETTE_CACHE.get(key);
         if (pal != null && pal.length > 0) {
@@ -634,29 +691,26 @@ public final class ClientMobTextureCache {
         return out;
     }
 
-    private static int[] tryRead64x64Pixels(Identifier tex, String cacheKey) {
-        if (tex == null) {
-            return null;
-        }
+    private static FilledPixelsResult tryRead64x64Pixels(Identifier tex, String cacheKey) {
         Minecraft mc = Minecraft.getInstance();
         try {
             var loadedTex = mc.getTextureManager().getTexture(tex);
             if (loadedTex instanceof DynamicTexture dt) {
                 NativeImage pixels = dt.getPixels();
                 if (pixels != null) {
-                    return extractFromNativeImage(pixels, cacheKey);
+                    return new FilledPixelsResult.Ready(extractFromNativeImage(pixels, cacheKey));
                 }
             }
         } catch (Throwable ignored) {
         }
         Optional<Resource> resOpt = mc.getResourceManager().getResource(tex);
         if (resOpt.isEmpty()) {
-            return null;
+            return FilledPixelsResult.Unavailable.INSTANCE;
         }
         try (InputStream in = resOpt.get().open(); NativeImage src = NativeImage.read(in)) {
-            return extractFromNativeImage(src, cacheKey);
+            return new FilledPixelsResult.Ready(extractFromNativeImage(src, cacheKey));
         } catch (Throwable ignored) {
-            return null;
+            return FilledPixelsResult.Unavailable.INSTANCE;
         }
     }
 }

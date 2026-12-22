@@ -205,17 +205,15 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         if (comp != null) {
             leftLabel = comp.source().displayLabel();
             rightLabel = comp.target().displayLabel();
-            LivingEntity srcEnt = ClientMobTextureCache.getPreviewEntity(comp.source());
-            LivingEntity dstEnt = ClientMobTextureCache.getPreviewEntity(comp.target());
             int srcScale = (comp.source().isHuman() && comp.source().isBaby()) ? 11 : 17;
             int dstScale = (comp.target().isHuman() && comp.target().isBaby()) ? 11 : 17;
-            if (srcEnt != null) {
+            if (ClientMobTextureCache.getPreviewEntity(comp.source()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity srcEnt)) {
                 InventoryScreen.extractEntityInInventoryFollowsMouse(
                         g, leftPodX + 2, podY + 5, leftPodX + podW - 2, podY + podH - 5,
                         srcScale, 0.0625f, (float) mouseX, (float) mouseY, srcEnt
                 );
             }
-            if (dstEnt != null) {
+            if (ClientMobTextureCache.getPreviewEntity(comp.target()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity dstEnt)) {
                 InventoryScreen.extractEntityInInventoryFollowsMouse(
                         g, rightPodX + 2, podY + 5, rightPodX + podW - 2, podY + podH - 5,
                         dstScale, 0.0625f, (float) mouseX, (float) mouseY, dstEnt

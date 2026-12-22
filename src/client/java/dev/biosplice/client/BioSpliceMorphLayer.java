@@ -94,12 +94,15 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 float limbsP = limbsPNow;
                 float torsoP = ClientMorphState.torsoProgress();
                 float headP = ClientMorphState.headProgress();
-                int[] targetPixels = ClientMobTextureCache.resolveFilledMobPixels(
+                int[] targetPixels = switch (ClientMobTextureCache.resolveFilledMobPixels(
                         ClientMorphState.mobId(),
                         ClientMorphState.targetBaby(),
                         ClientMorphState.targetVariant(),
                         ClientMorphState.targetSkinUuid()
-                );
+                )) {
+                    case ClientMobTextureCache.FilledPixelsResult.Ready(int[] px) -> px;
+                    case ClientMobTextureCache.FilledPixelsResult.Unavailable _ -> null;
+                };
                 String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
                 DirectionalSkinMath.TorsoSpreadOrigin torsoOrigin = swapPlan.anatomy().isLimbless()
                         ? DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE

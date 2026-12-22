@@ -288,8 +288,7 @@ public class LabMonitorScreen extends Screen {
         if (dna == null) {
             return;
         }
-        LivingEntity entity = ClientMobTextureCache.getPreviewEntity(dna);
-        if (entity == null) {
+        if (!(ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity entity))) {
             return;
         }
         int boxH = Math.max(24, y1 - y0);

@@ -29,12 +29,11 @@ public abstract class GameRendererMixin {
             if (mobId != null && !mobId.isBlank()) {
                 Identifier parsed = Identifier.tryParse(mobId);
                 if (parsed != null) {
-                    LivingEntity preview = ClientMobTextureCache.getPreviewEntity(
+                    if (ClientMobTextureCache.getPreviewEntity(
                             parsed,
                             ClientMorphState.targetBaby(),
                             ClientMorphState.targetVariant()
-                    );
-                    if (preview != null) {
+                    ) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
                         return preview;
                     }
                 }

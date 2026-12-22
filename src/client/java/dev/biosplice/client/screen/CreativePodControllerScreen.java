@@ -788,8 +788,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         int bw = col.innerW;
         int bh = col.bodyH;
         DnaVialComponent dna = col.selected;
-        LivingEntity preview = ClientMobTextureCache.getPreviewEntity(dna);
-        if (preview != null) {
+        if (ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
             float maxDim = Math.max(0.6f, Math.max(preview.getBbHeight(), preview.getBbWidth() * 1.15f));
             int scale = Math.clamp(Math.round(52.0f / maxDim), 10, 44);
             InventoryScreen.extractEntityInInventoryFollowsMouse(

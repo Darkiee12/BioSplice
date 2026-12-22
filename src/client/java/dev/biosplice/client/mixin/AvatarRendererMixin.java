@@ -158,20 +158,20 @@ public abstract class AvatarRendererMixin {
                 && !ClientMorphState.mobId().isEmpty()
                 && !"human".equals(ClientMorphState.mobPath())
                 && !ClientMorphState.hasTargetPlayerSkin()) {
-            Identifier liveTex = ClientMobTextureCache.resolveFilledMobSkin(
+            Identifier liveTex = switch (ClientMobTextureCache.resolveFilledMobSkin(
                     ClientMorphState.mobId(),
                     ClientMorphState.targetBaby(),
                     ClientMorphState.targetVariant()
-            );
-            if (liveTex == null) {
-                liveTex = ClientMorphState.dissolveTexture();
-            }
+            )) {
+                case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
+                case ClientMobTextureCache.TextureLookup.Unavailable _ -> ClientMorphState.dissolveTexture();
+            };
             if (liveTex != null) {
                 Identifier parsed = Identifier.tryParse(ClientMorphState.mobId());
-                net.minecraft.world.entity.LivingEntity preview = parsed == null
-                        ? null
-                        : ClientMobTextureCache.getPreviewEntity(parsed, ClientMorphState.targetBaby(), ClientMorphState.targetVariant());
-                float targetScale = preview != null ? Math.max(0.55f, Math.min(1.35f, preview.getBbHeight() / 1.8f)) : 0.85f;
+                float targetScale = (parsed != null
+                        && ClientMobTextureCache.getPreviewEntity(parsed, ClientMorphState.targetBaby(), ClientMorphState.targetVariant()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(var preview))
+                        ? Math.max(0.55f, Math.min(1.35f, preview.getBbHeight() / 1.8f))
+                        : 0.85f;
                 arm.resetPose();
                 arm.visible = true;
                 poseStack.pushPose();
@@ -215,13 +215,12 @@ public abstract class AvatarRendererMixin {
         if (handPlan.style() instanceof FirstPersonHandPlan.HandMorphStyle.DissolveLimbless && handPlan.visibleFraction() < 0.98f) {
             Identifier overlayTex = null;
             if (mc.player != null) {
-                int[] targetPixels = ClientMobTextureCache.resolveFilledMobPixels(
+                if (ClientMobTextureCache.resolveFilledMobPixels(
                         ClientMorphState.mobId(),
                         ClientMorphState.targetBaby(),
                         ClientMorphState.targetVariant(),
                         ClientMorphState.targetSkinUuid()
-                );
-                if (targetPixels != null) {
+                ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
                     String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
                     overlayTex = DirectionalMorphSkinCache.getOverlayTexture(
                             mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
@@ -291,13 +290,12 @@ public abstract class AvatarRendererMixin {
         Minecraft mc = Minecraft.getInstance();
         Identifier overlayTex = null;
         if (mc.player != null && handPlan.spreadProgress() > 0.01f) {
-            int[] targetPixels = ClientMobTextureCache.resolveFilledMobPixels(
+            if (ClientMobTextureCache.resolveFilledMobPixels(
                     ClientMorphState.mobId(),
                     ClientMorphState.targetBaby(),
                     ClientMorphState.targetVariant(),
                     ClientMorphState.targetSkinUuid()
-            );
-            if (targetPixels != null) {
+            ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
                 String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
                 overlayTex = DirectionalMorphSkinCache.getOverlayTexture(
                         mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,

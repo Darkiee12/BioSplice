@@ -283,8 +283,7 @@ public final class ClientMobModelMorpher {
     }
 
     private static MorphProportionMath.TargetProportions inspectMobModel(String cacheKey, Identifier mobId, boolean isBaby, String variant) {
-        LivingEntity living = ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant);
-        if (living == null) {
+        if (!(ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity living))) {
             return MorphProportionMath.TargetProportions.IDENTITY;
         }
         try {
@@ -519,12 +518,10 @@ public final class ClientMobModelMorpher {
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return;
         }
-        Identifier mobTex = ClientMobTextureCache.resolveMobTexture(mobIdStr, isBaby, variant);
-        if (mobTex == null) {
+        if (!(ClientMobTextureCache.resolveMobTexture(mobIdStr, isBaby, variant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier mobTex))) {
             return;
         }
-        LivingEntity living = ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant);
-        if (living == null) {
+        if (!(ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity living))) {
             return;
         }
         if (!(resolveMobModel(living) instanceof ModelResolution.Resolved resolvedModel)) {
@@ -1482,12 +1479,10 @@ public final class ClientMobModelMorpher {
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return;
         }
-        Identifier mobTex = ClientMobTextureCache.resolveMobTexture(mobIdStr, isBaby, variant);
-        if (mobTex == null) {
+        if (!(ClientMobTextureCache.resolveMobTexture(mobIdStr, isBaby, variant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier mobTex))) {
             return;
         }
-        LivingEntity living = ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant);
-        if (living == null) {
+        if (!(ClientMobTextureCache.getPreviewEntity(mobId, isBaby, variant) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity living))) {
             return;
         }
         if (!(resolveMobModel(living) instanceof ModelResolution.Resolved resolvedModel)) {
