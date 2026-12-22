@@ -11,7 +11,9 @@ import net.minecraft.network.codec.StreamCodec;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record ChimeraData(
         String donorMobId,
         String donorDisplayName,
@@ -24,11 +26,6 @@ public record ChimeraData(
     public static final int MAX_SLOTS = ChimeraSlot.values().length;
 
     public ChimeraData {
-        donorMobId = donorMobId == null ? "" : donorMobId;
-        donorDisplayName = donorDisplayName == null ? "" : donorDisplayName;
-        archetype = archetype == null ? ChimeraArchetype.QUADRUPED : archetype;
-        primaryColor = primaryColor == null ? RgbColor.WHITE : primaryColor;
-        secondaryColor = secondaryColor == null ? RgbColor.BLACK : secondaryColor;
         EnumSet<ChimeraSlot> dedup = EnumSet.noneOf(ChimeraSlot.class);
         if (activeSlots != null) {
             for (ChimeraSlot s : activeSlots) {
@@ -41,7 +38,6 @@ public record ChimeraData(
             dedup.addAll(ChimeraSlot.slotsForArchetype(archetype));
         }
         activeSlots = List.copyOf(dedup);
-        graftProgress = graftProgress == null ? UnitInterval.ZERO : graftProgress;
     }
 
     public static final Codec<ChimeraData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -92,7 +88,7 @@ public record ChimeraData(
     };
 
     public boolean hasSlot(ChimeraSlot slot) {
-        return slot != null && activeSlots.contains(slot);
+        return activeSlots.contains(slot);
     }
 
     public ChimeraData withGraftProgress(UnitInterval nextProgress) {
@@ -119,14 +115,13 @@ public record ChimeraData(
             int secondaryColor,
             float graftProgress
     ) {
-        ChimeraArchetype resolved = archetype == null ? ChimeraArchetype.QUADRUPED : archetype;
         return new ChimeraData(
                 donorMobId,
                 donorDisplayName,
-                resolved,
+                archetype,
                 new RgbColor(primaryColor),
                 new RgbColor(secondaryColor),
-                ChimeraSlot.slotsForArchetype(resolved),
+                ChimeraSlot.slotsForArchetype(archetype),
                 UnitInterval.ofClamped(graftProgress)
         );
     }

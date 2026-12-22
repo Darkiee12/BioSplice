@@ -5,7 +5,9 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringUtil;
 import net.minecraft.world.inventory.AnvilMenu;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public sealed interface SubjectName permits SubjectName.Default, SubjectName.Custom {
     int MAX_LENGTH = AnvilMenu.MAX_NAME_LENGTH;
     Default DEFAULT = new Default();
@@ -13,7 +15,7 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
     Codec<SubjectName> CODEC = Codec.STRING.xmap(SubjectName::sanitize, SubjectName::wireValue);
 
     StreamCodec<FriendlyByteBuf, SubjectName> STREAM_CODEC = StreamCodec.of(
-            (buf, val) -> buf.writeUtf(val != null ? val.wireValue() : "", MAX_LENGTH),
+            (buf, val) -> buf.writeUtf(val.wireValue(), MAX_LENGTH),
             buf -> sanitize(buf.readUtf(MAX_LENGTH))
     );
 
@@ -21,9 +23,6 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
 
     record Custom(String value) implements SubjectName {
         public Custom {
-            if (value == null) {
-                throw new IllegalArgumentException("SubjectName.Custom value cannot be null");
-            }
             String filtered = StringUtil.filterText(value);
             if (!filtered.equals(value)) {
                 throw new IllegalArgumentException("SubjectName.Custom contains disallowed characters");
@@ -67,9 +66,6 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
     }
 
     static SubjectName sanitize(String raw) {
-        if (raw == null) {
-            return DEFAULT;
-        }
         String filtered = StringUtil.filterText(raw).trim();
         if (filtered.isEmpty()) {
             return DEFAULT;
@@ -91,7 +87,7 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
     }
 
     static String filterPreservingSpaces(String raw) {
-        if (raw == null || raw.isEmpty()) {
+        if (raw.isEmpty()) {
             return "";
         }
         String filtered = StringUtil.filterText(raw);
@@ -111,7 +107,7 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
 
     default String resolveDisplayName(String fallbackMobName) {
         return switch (this) {
-            case Default d -> fallbackMobName == null ? "" : fallbackMobName;
+            case Default d -> fallbackMobName;
             case Custom c -> c.value();
         };
     }

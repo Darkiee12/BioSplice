@@ -4,7 +4,9 @@ import dev.biosplice.block.DroneSupplyBayBlockEntity;
 import dev.biosplice.item.SplicedVialItem;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class DroneInventoryLayout {
     public static final int TOTAL_SLOTS =
             SlotSection.VIAL.slotCount() + SlotSection.POTION.slotCount() + SlotSection.CARGO_HOLD.slotCount();
@@ -83,7 +85,7 @@ public final class DroneInventoryLayout {
     }
 
     public static boolean isValidMissionVial(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return false;
         }
         return stack.getItem() instanceof SplicedVialItem

@@ -1,5 +1,8 @@
 package dev.biosplice.drone;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public final class DroneGripAnimation {
     private DroneGripAnimation() {
     }
@@ -33,7 +36,7 @@ public final class DroneGripAnimation {
             float syncedProgress,
             float ageTicks
     ) {
-        if (!hasTarget || wireState == null) {
+        if (!hasTarget) {
             return new GripPose.Stowed();
         }
         float clamped = Math.clamp(syncedProgress, 0.0f, 1.0f);

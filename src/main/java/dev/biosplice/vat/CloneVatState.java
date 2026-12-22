@@ -1,5 +1,8 @@
 package dev.biosplice.vat;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public sealed interface CloneVatState permits
         CloneVatState.AcceptingInput,
         CloneVatState.Synthesizing,
@@ -17,8 +20,6 @@ public sealed interface CloneVatState permits
         public static final SubjectProfile EMPTY = new SubjectProfile("", "", false, false, false, false);
 
         public SubjectProfile {
-            subjectName = subjectName != null ? subjectName : "";
-            skinSource = skinSource != null ? skinSource : "";
         }
     }
 
@@ -116,10 +117,9 @@ public sealed interface CloneVatState permits
 
     record Synthesizing(SubjectProfile subject, int progressTicks, int totalTicks, CloneVatStage phase) implements CloneVatState {
         public Synthesizing {
-            subject = subject != null ? subject : SubjectProfile.EMPTY;
             totalTicks = Math.max(20, totalTicks);
             progressTicks = Math.max(1, Math.min(totalTicks, progressTicks));
-            phase = phase != null && phase.isRunning() ? phase : CloneVatStage.SKELETON;
+            phase = phase.isRunning() ? phase : CloneVatStage.SKELETON;
         }
 
         public Synthesizing advance(int nextTicks, CloneVatStage nextPhase) {
@@ -133,7 +133,6 @@ public sealed interface CloneVatState permits
 
     record Suspended(SubjectProfile subject, int totalTicks, int remainingLysateVials) implements CloneVatState {
         public Suspended {
-            subject = subject != null ? subject : SubjectProfile.EMPTY;
             totalTicks = Math.max(20, totalTicks);
             remainingLysateVials = Math.max(1, Math.min(CloneVatResources.OUTPUT_VIAL_COUNT, remainingLysateVials));
         }
@@ -145,7 +144,6 @@ public sealed interface CloneVatState permits
 
     record Lysing(SubjectProfile subject, int totalTicks, int lysisTicks, int remainingLysateVials) implements CloneVatState {
         public Lysing {
-            subject = subject != null ? subject : SubjectProfile.EMPTY;
             totalTicks = Math.max(20, totalTicks);
             lysisTicks = Math.max(0, lysisTicks);
             remainingLysateVials = Math.max(1, Math.min(CloneVatResources.OUTPUT_VIAL_COUNT, remainingLysateVials));

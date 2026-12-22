@@ -5,7 +5,9 @@ import dev.biosplice.drone.LabAssistDroneEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class DnaEligibility {
     private static final String DRONE_PATH = "lab_assist_drone";
 
@@ -44,7 +46,7 @@ public final class DnaEligibility {
     }
 
     public static Verdict evaluateId(Identifier mobId) {
-        if (mobId == null || mobId.getPath().isEmpty()) {
+        if (mobId.getPath().isEmpty()) {
             return new Verdict.Rejected(RejectionReason.UNSUPPORTED_ENTITY);
         }
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {

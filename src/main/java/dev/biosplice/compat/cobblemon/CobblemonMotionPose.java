@@ -1,7 +1,9 @@
 package dev.biosplice.compat.cobblemon;
 
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public enum CobblemonMotionPose {
     STAND,
     WALK,
@@ -48,12 +50,6 @@ public enum CobblemonMotionPose {
     }
 
     public static CobblemonMotionPose resolveSupported(CobblemonMotionPose desired, Predicate<CobblemonMotionPose> supported) {
-        if (desired == null) {
-            throw new IllegalArgumentException("desired pose must not be null");
-        }
-        if (supported == null) {
-            throw new IllegalArgumentException("supported predicate must not be null");
-        }
         if (supported.test(desired)) {
             return desired;
         }

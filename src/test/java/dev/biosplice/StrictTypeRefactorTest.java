@@ -148,7 +148,6 @@ class StrictTypeRefactorTest {
         assertEquals(DnaLifeStage.HUMAN, DnaLifeStage.parseOrAdult("HUMAN"));
         assertEquals(DnaLifeStage.BABY, DnaLifeStage.parseOrAdult("baby"));
         assertEquals(DnaLifeStage.BABY_LOCKED, DnaLifeStage.parseOrAdult("BABY_LOCKED"));
-        assertEquals(DnaLifeStage.ADULT, DnaLifeStage.parseOrAdult(null));
         assertEquals(DnaLifeStage.ADULT, DnaLifeStage.parseOrAdult("UNKNOWN"));
         assertTrue(DnaLifeStage.fromLegacyString("INVALID").isError());
 

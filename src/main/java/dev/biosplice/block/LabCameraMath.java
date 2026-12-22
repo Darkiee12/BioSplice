@@ -13,7 +13,9 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class LabCameraMath {
     public static final double LENS_FORWARD_OFFSET = 0.56;
     public static final int DEFAULT_DISCOVERY_RADIUS = 16;
@@ -29,7 +31,7 @@ public final class LabCameraMath {
     private LabCameraMath() {}
 
     public static Vec3 lensPosition(BlockPos pos, Direction facing) {
-        Direction dir = facing == null ? Direction.NORTH : facing;
+        Direction dir = facing;
         double cx = pos.getX() + 0.5 + dir.getStepX() * LENS_FORWARD_OFFSET;
         double cy = pos.getY() + 0.5 + dir.getStepY() * LENS_FORWARD_OFFSET;
         double cz = pos.getZ() + 0.5 + dir.getStepZ() * LENS_FORWARD_OFFSET;
@@ -66,7 +68,7 @@ public final class LabCameraMath {
             int maxCount,
             Function<BlockPos, Direction> cameraFacingLookup
     ) {
-        if (origin == null || radius < 0 || maxCount <= 0 || cameraFacingLookup == null) {
+        if (radius < 0 || maxCount <= 0) {
             return List.of();
         }
         List<RawCamera> found = new ArrayList<>();
@@ -96,8 +98,7 @@ public final class LabCameraMath {
             Predicate<BlockPos> isAssemblyMember,
             Function<BlockPos, Direction> cameraFacingLookup
     ) {
-        if (origin == null || maxDistance < 0 || maxCount <= 0 || maxVisited <= 0
-                || isAssemblyMember == null || cameraFacingLookup == null) {
+        if (maxDistance < 0 || maxCount <= 0 || maxVisited <= 0) {
             return List.of();
         }
         int r = Math.min(32, maxDistance);

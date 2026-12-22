@@ -10,7 +10,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public enum ChimeraArchetype {
     QUADRUPED(0, "quadruped"),
     BIPED(1, "biped"),
@@ -54,7 +56,7 @@ public enum ChimeraArchetype {
     }
 
     public static ChimeraArchetype fromSerializedName(String raw) {
-        if (raw == null || raw.isEmpty()) {
+        if (raw.isEmpty()) {
             return QUADRUPED;
         }
         String norm = raw.trim().toLowerCase(Locale.ROOT);
@@ -67,9 +69,6 @@ public enum ChimeraArchetype {
     }
 
     public static ChimeraArchetype fromEntity(LivingEntity entity) {
-        if (entity == null) {
-            return QUADRUPED;
-        }
         if (entity instanceof Player) {
             return BIPED;
         }
@@ -77,9 +76,6 @@ public enum ChimeraArchetype {
     }
 
     public static ChimeraArchetype fromMobId(Identifier mobId) {
-        if (mobId == null) {
-            return QUADRUPED;
-        }
         String path = mobId.getPath().toLowerCase(Locale.ROOT);
         return switch (path) {
             case "spider", "cave_spider", "silverfish", "endermite" -> ARTHROPOD;

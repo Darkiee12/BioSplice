@@ -7,7 +7,9 @@ import net.minecraft.network.codec.StreamCodec;
 
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public enum ChimeraSlot {
     HEAD_CREST(0, "head_crest"),
     BACK_WINGS(1, "back_wings"),
@@ -51,7 +53,7 @@ public enum ChimeraSlot {
     }
 
     public static ChimeraSlot fromSerializedName(String raw) {
-        if (raw == null || raw.isEmpty()) {
+        if (raw.isEmpty()) {
             return HEAD_CREST;
         }
         String norm = raw.trim().toLowerCase(Locale.ROOT);

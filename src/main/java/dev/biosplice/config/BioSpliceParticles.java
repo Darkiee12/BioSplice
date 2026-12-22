@@ -2,7 +2,9 @@ package dev.biosplice.config;
 
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.level.ServerLevel;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class BioSpliceParticles {
     private BioSpliceParticles() {}
 
@@ -18,7 +20,7 @@ public final class BioSpliceParticles {
             double dz,
             double speed
     ) {
-        if (level == null || particle == null || baseCount <= 0) {
+        if (baseCount <= 0) {
             return;
         }
         int scaled = BioSpliceConfig.get().scaleParticleCount(baseCount, level.getRandom().nextDouble());

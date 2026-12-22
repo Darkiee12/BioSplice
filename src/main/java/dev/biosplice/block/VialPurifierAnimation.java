@@ -1,5 +1,8 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public final class VialPurifierAnimation {
     public static final int DIRTY_RESIDUE_RGB = 0x7A6348;
     public static final int RINSE_WATER_RGB = 0x38BDF8;
@@ -21,9 +24,6 @@ public final class VialPurifierAnimation {
         record WaitingDirty() implements VisualState {}
         record Purifying(PurifyPhase phase, float progress) implements VisualState {
             public Purifying {
-                if (phase == null) {
-                    throw new IllegalArgumentException("phase must not be null");
-                }
                 requireUnit("progress", progress);
             }
         }
@@ -44,9 +44,6 @@ public final class VialPurifierAnimation {
             float wobbleAngleDeg
     ) {
         public Frame {
-            if (state == null) {
-                throw new IllegalArgumentException("state must not be null");
-            }
             requireUnit("waterFill", waterFill);
             requireUnit("liquidFill", liquidFill);
             requireFinite("capLift", capLift);

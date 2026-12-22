@@ -28,6 +28,5 @@ class RawProteinRegistryTest {
         assertEquals(0, RawProteinRegistry.yieldForVanillaPath("cooked_chicken"));
         assertEquals(0, RawProteinRegistry.yieldForVanillaPath("bread"));
         assertEquals(0, RawProteinRegistry.yieldForVanillaPath(""));
-        assertEquals(0, RawProteinRegistry.yieldForVanillaPath(null));
     }
 }

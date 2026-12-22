@@ -2,7 +2,9 @@ package dev.biosplice.drone;
 
 import java.util.Locale;
 import java.util.Set;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class DronePolicy {
     public static final float MAX_DOORWAY_CARRY_WIDTH = 0.85f;
     public static final float MAX_DOORWAY_CARRY_HEIGHT = 1.75f;
@@ -92,14 +94,11 @@ public final class DronePolicy {
     }
 
     public static boolean isBossSpecies(String mobPath) {
-        if (mobPath == null) {
-            return false;
-        }
         return BOSS_MOBS.contains(mobPath.toLowerCase(Locale.ROOT));
     }
 
     public static DroneMissionState.GripMode resolveGripMode(String mobPath) {
-        if (mobPath == null || mobPath.isBlank()) {
+        if (mobPath.isBlank()) {
             return DroneMissionState.GripMode.STASIS_HELMET;
         }
         String norm = mobPath.toLowerCase(Locale.ROOT);
@@ -126,13 +125,10 @@ public final class DronePolicy {
     }
 
     public static boolean isSlownessEffectPath(String effectPath) {
-        return effectPath != null && "slowness".equals(effectPath.toLowerCase(Locale.ROOT));
+        return "slowness".equals(effectPath.toLowerCase(Locale.ROOT));
     }
 
     public static boolean hasSlownessEffect(Iterable<String> effectPaths) {
-        if (effectPaths == null) {
-            return false;
-        }
         for (String path : effectPaths) {
             if (isSlownessEffectPath(path)) {
                 return true;

@@ -8,7 +8,9 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public enum DnaLifeStage implements StringRepresentable {
     HUMAN(0, "PLAYER"),
     BABY(1, "BABY"),
@@ -61,7 +63,7 @@ public enum DnaLifeStage implements StringRepresentable {
     }
 
     public static DataResult<DnaLifeStage> fromLegacyString(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw.isBlank()) {
             return DataResult.success(ADULT);
         }
         return switch (raw.trim().toUpperCase(Locale.ROOT)) {

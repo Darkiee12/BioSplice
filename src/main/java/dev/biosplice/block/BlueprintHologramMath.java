@@ -1,7 +1,9 @@
 package dev.biosplice.block;
 
 import net.minecraft.core.Direction;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class BlueprintHologramMath {
     private BlueprintHologramMath() {}
 

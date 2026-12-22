@@ -9,7 +9,9 @@ import net.minecraft.world.item.Items;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class RawProteinRegistry {
     public static final TagKey<Item> COMMON_RAW_MEAT = TagKey.create(
             Registries.ITEM, Identifier.fromNamespaceAndPath("c", "foods/raw_meat"));
@@ -53,7 +55,7 @@ public final class RawProteinRegistry {
     }
 
     public static int yieldForVanillaPath(String itemPath) {
-        if (itemPath == null || itemPath.isBlank()) {
+        if (itemPath.isBlank()) {
             return 0;
         }
         ProteinEntry entry = VANILLA_BY_PATH.get(itemPath);
@@ -65,7 +67,7 @@ public final class RawProteinRegistry {
     }
 
     public static int yieldForStack(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return 0;
         }
         Item item = stack.getItem();
@@ -87,7 +89,7 @@ public final class RawProteinRegistry {
     }
 
     public static int colorForStack(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return HIGH_YIELD_COLOR;
         }
         Item item = stack.getItem();

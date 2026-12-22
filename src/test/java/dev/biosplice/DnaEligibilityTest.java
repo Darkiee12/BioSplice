@@ -28,14 +28,6 @@ final class DnaEligibilityTest {
     }
 
     @Test
-    void rejectsNullEntityAndNullId() {
-        assertInstanceOf(DnaEligibility.Verdict.Rejected.class, DnaEligibility.evaluate(null));
-        assertInstanceOf(DnaEligibility.Verdict.Rejected.class, DnaEligibility.evaluateId(null));
-        assertFalse(DnaEligibility.isBiologicalSubject(null));
-        assertFalse(DnaEligibility.isBiologicalId(null));
-    }
-
-    @Test
     void allowsHumanAndBiologicalMobs() {
         assertTrue(DnaEligibility.isBiologicalId(DnaVialComponent.HUMAN_DNA_ID));
         assertTrue(DnaEligibility.isBiologicalId(Identifier.withDefaultNamespace("salmon")));

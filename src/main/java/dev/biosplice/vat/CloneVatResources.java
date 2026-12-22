@@ -4,7 +4,9 @@ import dev.biosplice.identity.RawProteinRegistry;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class CloneVatResources {
     public static final int REQUIRED_BONES = 206;
     public static final int REQUIRED_MEAT_UNITS = 100;
@@ -20,7 +22,7 @@ public final class CloneVatResources {
     private CloneVatResources() {}
 
     public static int boneUnitsForStack(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return 0;
         }
         if (stack.is(Items.BONE)) {
@@ -40,15 +42,15 @@ public final class CloneVatResources {
     }
 
     public static boolean isBloodItem(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.is(BioSpliceRegistries.BLOOD_SAMPLE);
+        return !stack.isEmpty() && stack.is(BioSpliceRegistries.BLOOD_SAMPLE);
     }
 
     public static boolean isRawMeatItem(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && RawProteinRegistry.isRawProtein(stack);
+        return !stack.isEmpty() && RawProteinRegistry.isRawProtein(stack);
     }
 
     public static boolean isMeatItem(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.is(BioSpliceRegistries.STERILE_TISSUE);
+        return !stack.isEmpty() && stack.is(BioSpliceRegistries.STERILE_TISSUE);
     }
 
     public static int meatUnitsForStack(ItemStack stack) {
@@ -56,11 +58,11 @@ public final class CloneVatResources {
     }
 
     public static boolean isSalineFlask(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.is(BioSpliceRegistries.SALINE_FLASK);
+        return !stack.isEmpty() && stack.is(BioSpliceRegistries.SALINE_FLASK);
     }
 
     public static boolean isWaterBucket(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.is(Items.WATER_BUCKET);
+        return !stack.isEmpty() && stack.is(Items.WATER_BUCKET);
     }
 
     public static boolean isSalineInput(ItemStack stack) {
