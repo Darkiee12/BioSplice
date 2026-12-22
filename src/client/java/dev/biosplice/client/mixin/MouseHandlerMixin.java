@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientMorphState;
 import net.minecraft.client.Minecraft;
@@ -14,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MouseHandler.class)
 public abstract class MouseHandlerMixin {
     @Shadow
+    @SuppressWarnings("NullAway")
     @Final
     private Minecraft minecraft;
 

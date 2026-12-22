@@ -1,11 +1,12 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.chimera.ChimeraData;
 
 public interface ChimeraRenderStateAccess {
-    ChimeraData biosplice$getChimeraData();
+    @Nullable ChimeraData biosplice$getChimeraData();
 
-    void biosplice$setChimeraData(ChimeraData data);
+    void biosplice$setChimeraData(@Nullable ChimeraData data);
 
     int biosplice$getShapeOwnerId();
 

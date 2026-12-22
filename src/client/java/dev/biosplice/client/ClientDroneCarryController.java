@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.drone.DroneFlightPlanner;
 import dev.biosplice.drone.DroneMissionState;
 import dev.biosplice.drone.LabAssistDroneEntity;
@@ -57,6 +58,7 @@ public final class ClientDroneCarryController {
     }
 
     private static CarryMode resolveCarryMode(Minecraft client, LocalPlayer player) {
+        if (client.level == null) return new CarryMode.None();
         AABB search = player.getBoundingBox().inflate(10.0);
         List<LabAssistDroneEntity> drones = client.level.getEntitiesOfClass(
                 LabAssistDroneEntity.class,

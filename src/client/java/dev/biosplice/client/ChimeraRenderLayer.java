@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.chimera.ChimeraArchetype;
@@ -22,7 +23,7 @@ public final class ChimeraRenderLayer<S extends LivingEntityRenderState, M exten
         super(parent);
     }
 
-    public static void recordState(LivingEntityRenderState state, ChimeraData data) {
+    public static void recordState(LivingEntityRenderState state, @Nullable ChimeraData data) {
         if (state instanceof ChimeraRenderStateAccess access) {
             access.biosplice$setChimeraData(data);
         }

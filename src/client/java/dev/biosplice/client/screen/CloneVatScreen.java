@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.identity.MojangProfileResolver;
@@ -44,6 +45,7 @@ import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
+@SuppressWarnings("NullAway.Init")
 public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private static final int TAB_MOJANG = 0;
     private static final int TAB_URL = 1;
@@ -207,7 +209,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         draftRestored = true;
     }
 
-    private VatDraftKey currentDraftKey() {
+    private @Nullable VatDraftKey currentDraftKey() {
         BlockPos pos = menu.vatPos();
         if (pos == null) {
             return null;

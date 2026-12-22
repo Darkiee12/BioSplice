@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.block.LabCameraMath;
 import dev.biosplice.block.LabMonitorBlockEntity;
 import dev.biosplice.client.ClientCctvController;
@@ -23,6 +24,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import java.util.List;
 import java.util.Locale;
 
+@SuppressWarnings("NullAway.Init")
 public class LabMonitorScreen extends Screen {
     private final BlockPos monitorPos;
     private final List<LabCameraMath.CameraEntry> cameras;
@@ -277,7 +279,7 @@ public class LabMonitorScreen extends Screen {
 
     private void renderPreviewEntity(
             GuiGraphicsExtractor g,
-            DnaVialComponent dna,
+            @Nullable DnaVialComponent dna,
             int x0,
             int y0,
             int x1,
@@ -305,7 +307,7 @@ public class LabMonitorScreen extends Screen {
         );
     }
 
-    private static DnaVialComponent buildPreviewVial(String mobId, String variant, boolean isBaby) {
+    private static @Nullable DnaVialComponent buildPreviewVial(String mobId, String variant, boolean isBaby) {
         if (mobId == null || mobId.isEmpty()) {
             return null;
         }
@@ -330,7 +332,7 @@ public class LabMonitorScreen extends Screen {
         }
     }
 
-    private LabMonitorBlockEntity resolveMonitor() {
+    private @Nullable LabMonitorBlockEntity resolveMonitor() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || monitorPos == null) {
             return null;

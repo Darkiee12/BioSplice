@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -36,7 +37,7 @@ public final class SampleExtractorRenderer implements BlockEntityRenderer<Sample
             ExtractorState state,
             float partialTicks,
             Vec3 cameraPos,
-            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+            ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.emptyVials = be.emptyVialCount();

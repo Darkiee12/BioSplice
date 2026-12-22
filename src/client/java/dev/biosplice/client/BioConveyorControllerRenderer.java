@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BioConveyorControllerBlock;
@@ -46,7 +47,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
             ConveyorState state,
             float partialTicks,
             Vec3 cameraPos,
-            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+            ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.structureValid = be.isStructureValid();

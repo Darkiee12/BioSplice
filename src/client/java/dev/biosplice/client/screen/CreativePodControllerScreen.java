@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.PodStatus;
@@ -43,6 +44,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+@SuppressWarnings("NullAway.Init")
 public final class CreativePodControllerScreen extends AbstractContainerScreen<CreativePodControllerMenu> {
     private static final Identifier ARROW_BG = BioSpliceRegistries.id("textures/gui/dna_arrow_bg.png");
     private static final Identifier ARROW_FILL = BioSpliceRegistries.id("textures/gui/dna_arrow_fill.png");
@@ -88,7 +90,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         boolean listOpen;
         boolean draggingScrollbar;
         int scrollOffset;
-        DnaVialComponent selected;
+        @Nullable DnaVialComponent selected;
 
         PickerColumn(String title, String emptyLabel, int accentColor) {
             this.title = title;
@@ -788,6 +790,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         int bw = col.innerW;
         int bh = col.bodyH;
         DnaVialComponent dna = col.selected;
+        if (dna == null) return;
         if (ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
             float maxDim = Math.max(0.6f, Math.max(preview.getBbHeight(), preview.getBbWidth() * 1.15f));
             int scale = Math.clamp(Math.round(52.0f / maxDim), 10, 44);

@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.identity.PlayerDisguiseState;
@@ -13,6 +14,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+@SuppressWarnings("NullAway.Init")
 public class PlayerDisguiseScreen extends Screen {
     private static final int PANEL_W = 320;
     private static final int PANEL_H = 196;
@@ -117,7 +119,7 @@ public class PlayerDisguiseScreen extends Screen {
         g.text(this.font, fit(activeLine, PANEL_W - 40), x0 + 20, statusY + 6, 0xFF7DD3FC);
 
         String feedback = ClientDisguiseCache.lastFeedbackMessage();
-        if (feedback.isEmpty()) {
+        if (feedback == null || feedback.isEmpty()) {
             feedback = "Hold an Empty Bio-Vial, imprint it, splice & run in a Pod!";
             g.text(this.font, fit(feedback, PANEL_W - 40), x0 + 20, statusY + 19, 0xFF64748B);
         } else {

@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.DnaSplicerBlockEntity;
@@ -32,7 +33,7 @@ public final class DnaSplicerRenderer implements BlockEntityRenderer<DnaSplicerB
             SplicerState state,
             float partialTicks,
             Vec3 cameraPos,
-            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+            ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.hasSource = be.clientHasSource();

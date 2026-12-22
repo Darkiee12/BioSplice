@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -87,7 +88,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
             VatState state,
             float partialTicks,
             Vec3 cameraPos,
-            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+            ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.formed = be.isFormed();
@@ -183,7 +184,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         poseStack.popPose();
     }
 
-    private static Identifier resolveSkinTexture(VatState state, CloneVatTimeline.Frame frame) {
+    private static @Nullable Identifier resolveSkinTexture(VatState state, CloneVatTimeline.Frame frame) {
         Identifier fallback = state.activeSlim ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
         if (state.activeSkinSource == null || state.activeSkinSource.isEmpty()) {
             return (state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING) ? fallback : null;

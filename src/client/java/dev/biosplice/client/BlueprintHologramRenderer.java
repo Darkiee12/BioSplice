@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -74,8 +75,8 @@ public final class BlueprintHologramRenderer {
     private static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
 
     private static int activeBlueprint = -1;
-    private static BlockPos origin = null;
-    private static ResourceKey<Level> activeDimension = null;
+    private static @Nullable BlockPos origin = null;
+    private static @Nullable ResourceKey<Level> activeDimension = null;
     private static String activeTitle = "";
     private static List<GhostCell> cells = List.of();
     private static int lastPlacedCount = 0;
@@ -144,11 +145,11 @@ public final class BlueprintHologramRenderer {
         return lastPlacedCount;
     }
 
-    public static int totalCount() {
+    public static @Nullable int totalCount() {
         return lastTotalCount;
     }
 
-    public static String expectedBlockNameAt(BlockPos targetPos) {
+    public static @Nullable String expectedBlockNameAt(BlockPos targetPos) {
         if (!isActive() || origin == null) return null;
         int dx = targetPos.getX() - origin.getX();
         int dy = targetPos.getY() - origin.getY();
@@ -192,8 +193,10 @@ public final class BlueprintHologramRenderer {
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
         List<GhostRender> toRender = new ArrayList<>();
+        BlockPos baseOrigin = origin;
+        if (baseOrigin == null) return;
         for (GhostCell cell : cells) {
-            BlockPos pos = origin.offset(cell.dx, cell.dy, cell.dz);
+            BlockPos pos = baseOrigin.offset(cell.dx, cell.dy, cell.dz);
             BlockState actual = level.getBlockState(pos);
             boolean matched = matches(actual, cell.code);
             if (matched) {
@@ -440,7 +443,9 @@ public final class BlueprintHologramRenderer {
         if (mc.level == null) {
             return;
         }
-        for (int playerId : ClientMorphState.chamberPlayerIds(mc)) {
+        List<Integer> chamberIds = ClientMorphState.chamberPlayerIds(mc);
+        if (chamberIds == null) return;
+        for (int playerId : chamberIds) {
             net.minecraft.world.entity.Entity raw = (mc.player != null && mc.player.getId() == playerId)
                     ? mc.player
                     : mc.level.getEntity(playerId);

@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.biosplice.block.LabMonitorBlock;
@@ -43,7 +44,7 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
             MonitorState state,
             float partialTicks,
             Vec3 cameraPos,
-            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+            ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.facing = be.getBlockState().hasProperty(LabMonitorBlock.FACING)

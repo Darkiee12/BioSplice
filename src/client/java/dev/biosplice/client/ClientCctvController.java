@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.LabCameraBlock;
 import dev.biosplice.block.LabCameraMath;
@@ -25,13 +26,13 @@ public final class ClientCctvController {
     private static boolean active;
     private static float zoom = 1.0f;
     private static float subjectZoom = 2.5f;
-    private static BlockPos monitorPos;
+    private static @Nullable BlockPos monitorPos;
     private static List<LabCameraMath.CameraEntry> cameras = List.of();
     private static int activeIndex;
-    private static ArmorStand dummyCamera;
-    private static ResourceKey<Level> entryDimension;
+    private static @Nullable ArmorStand dummyCamera;
+    private static @Nullable ResourceKey<Level> entryDimension;
     private static float entryHealth;
-    private static CameraType previousCameraType;
+    private static @Nullable CameraType previousCameraType;
     private static Direction currentFacing = Direction.NORTH;
     private static Vec3 currentLensPos = Vec3.ZERO;
     private static boolean prevLeftDown;
@@ -43,11 +44,11 @@ public final class ClientCctvController {
         return active && dummyCamera != null;
     }
 
-    public static BlockPos monitorPos() {
+    public static @Nullable BlockPos monitorPos() {
         return monitorPos;
     }
 
-    public static LabCameraMath.CameraEntry activeCamera() {
+    public static LabCameraMath.@Nullable CameraEntry activeCamera() {
         if (!active || cameras.isEmpty() || activeIndex < 0 || activeIndex >= cameras.size()) {
             return null;
         }
@@ -129,7 +130,7 @@ public final class ClientCctvController {
         positionDummyForCurrentCamera(mc);
         mc.options.setCameraType(CameraType.FIRST_PERSON);
         mc.setCameraEntity(dummyCamera);
-        mc.setScreenAndShow(null);
+        clearActiveScreen(mc);
         return true;
     }
 
@@ -279,5 +280,10 @@ public final class ClientCctvController {
         dummyCamera.yHeadRotO = yaw;
         dummyCamera.setXRot(pitch);
         dummyCamera.xRotO = pitch;
+    }
+
+    @SuppressWarnings("NullAway")
+    private static void clearActiveScreen(Minecraft mc) {
+        mc.setScreenAndShow(null);
     }
 }

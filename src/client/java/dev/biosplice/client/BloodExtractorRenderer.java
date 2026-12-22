@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BloodExtractorBlock;
@@ -46,7 +47,7 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
             ExtractorState state,
             float partialTicks,
             Vec3 cameraPos,
-            ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+            ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
     ) {
         BlockEntityRenderState.extractBase(be, state, crumblingOverlay);
         state.hasVial = be.hasVial();
@@ -63,7 +64,7 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
                 && mc.options.getCameraType().isFirstPerson()
                 && be.getBlockPos().distToCenterSqr(mc.player.position()) < 6.25;
         state.showFirstPersonArm = showArm;
-        if (showArm) {
+        if (showArm && mc.player != null) {
             PlayerSkin skin = mc.player.getSkin();
             state.playerSkin = skin.body().texturePath();
             state.slimArm = skin.model() == PlayerModelType.SLIM;
@@ -212,7 +213,7 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         boolean locked;
         Direction facing = Direction.NORTH;
         boolean showFirstPersonArm;
-        Identifier playerSkin;
+        @Nullable Identifier playerSkin;
         boolean slimArm;
         boolean showSleeve;
         float hurtProgress;

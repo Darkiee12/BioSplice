@@ -39,9 +39,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.lang.ref.WeakReference;
 import java.util.UUID;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class ClientMobTextureCache {
     public sealed interface PreviewEntityResult permits PreviewEntityResult.Unavailable, PreviewEntityResult.Ready {
         enum Unavailable implements PreviewEntityResult {

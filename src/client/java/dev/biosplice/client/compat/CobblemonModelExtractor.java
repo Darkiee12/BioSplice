@@ -1,5 +1,6 @@
 package dev.biosplice.client.compat;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.BioSpliceMod;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -11,29 +12,30 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Optional;
 
+@SuppressWarnings("NullAway")
 public final class CobblemonModelExtractor {
     private static boolean initialized = false;
     private static boolean available = false;
 
-    private static Class<?> posableRendererClass;
-    private static Class<?> pokemonEntityClass;
-    private static Class<?> posablePokemonModelClass;
-    private static Class<?> posableStateClass;
-    private static Object modelRepoInstance;
-    private static Method repoGetPoser;
-    private static Method rendererGetModel;
-    private static Method entityGetPokemon;
-    private static Method entityGetDelegate;
-    private static Method pokemonGetSpecies;
-    private static Method speciesGetResourceId;
-    private static Method entityModelGetPosableModel;
-    private static Method entityModelSetPosableModel;
-    private static Method entityModelGetContext;
-    private static Method entityModelSetupEntityTypeContext;
-    private static Method entityModelSetupAnim;
-    private static Method posableModelSetContext;
-    private static Method posableModelSetDefault;
-    private static Method posableModelGetRootPart;
+    private static @Nullable Class<?> posableRendererClass;
+    private static @Nullable Class<?> pokemonEntityClass;
+    private static @Nullable Class<?> posablePokemonModelClass;
+    private static @Nullable Class<?> posableStateClass;
+    private static @Nullable Object modelRepoInstance;
+    private static @Nullable Method repoGetPoser;
+    private static @Nullable Method rendererGetModel;
+    private static @Nullable Method entityGetPokemon;
+    private static @Nullable Method entityGetDelegate;
+    private static @Nullable Method pokemonGetSpecies;
+    private static @Nullable Method speciesGetResourceId;
+    private static @Nullable Method entityModelGetPosableModel;
+    private static @Nullable Method entityModelSetPosableModel;
+    private static @Nullable Method entityModelGetContext;
+    private static @Nullable Method entityModelSetupEntityTypeContext;
+    private static @Nullable Method entityModelSetupAnim;
+    private static @Nullable Method posableModelSetContext;
+    private static @Nullable Method posableModelSetDefault;
+    private static @Nullable Method posableModelGetRootPart;
 
     private CobblemonModelExtractor() {}
 
@@ -105,6 +107,7 @@ public final class CobblemonModelExtractor {
         }
     }
 
+    @SuppressWarnings("NullAway")
     public static Optional<PosedCobblemonModel> extract(EntityRenderer<?, ?> renderer, LivingEntity entity) {
         initIfNeeded();
         if (!available || renderer == null || entity == null) {

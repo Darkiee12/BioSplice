@@ -1,5 +1,6 @@
 package dev.biosplice.client.compat;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -24,20 +25,21 @@ import virtuoel.pehkui.api.ScaleTypes;
 
 import java.lang.reflect.Method;
 
+@SuppressWarnings("NullAway")
 public final class CobblemonDissolveRenderer {
     private static boolean initialized = false;
     private static boolean available = false;
-    private static Class<?> posableRendererClass;
-    private static Class<?> pokemonEntityClass;
-    private static Method rendererGetModel;
-    private static Method modelSetupAnim;
-    private static Method modelRenderToBuffer;
-    private static Method entityGetPokemon;
-    private static Method entityGetDelegate;
-    private static Method pokemonGetForm;
-    private static Method formGetBaseScale;
-    private static Method pokemonGetEffectiveScale;
-    private static Method delegateGetActiveSendoutScale;
+    private static @Nullable Class<?> posableRendererClass;
+    private static @Nullable Class<?> pokemonEntityClass;
+    private static @Nullable Method rendererGetModel;
+    private static @Nullable Method modelSetupAnim;
+    private static @Nullable Method modelRenderToBuffer;
+    private static @Nullable Method entityGetPokemon;
+    private static @Nullable Method entityGetDelegate;
+    private static @Nullable Method pokemonGetForm;
+    private static @Nullable Method formGetBaseScale;
+    private static @Nullable Method pokemonGetEffectiveScale;
+    private static @Nullable Method delegateGetActiveSendoutScale;
 
     private CobblemonDissolveRenderer() {}
 

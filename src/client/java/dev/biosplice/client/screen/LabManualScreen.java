@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.block.BioFusionBlueprint;
 import dev.biosplice.block.BlueprintHologramMath;
 import dev.biosplice.client.BlueprintHologramRenderer;
@@ -590,6 +591,7 @@ public class LabManualScreen extends Screen {
         for (Map.Entry<Character, Integer> e : counts.entrySet()) {
             if (idx >= 5) break;
             LegendEntry le = legend.get(e.getKey());
+            if (le == null) continue;
             int ly = legY + 12 + idx * 19;
             if (!le.icon().isEmpty()) {
                 g.item(le.icon(), legX, ly);

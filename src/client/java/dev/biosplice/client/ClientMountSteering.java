@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.morph.LeashTarget;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.PhobiaRule;
@@ -118,6 +119,7 @@ public final class ClientMountSteering {
     }
 
     private static void applyLocalLeashRestraint(Minecraft mc) {
+        if (mc.player == null || mc.level == null) return;
         int localId = mc.player.getId();
         for (LeashSyncPayload.LeashLink link : ClientMorphState.activeLeashes()) {
             if (link.leashedEntityId() != localId) {

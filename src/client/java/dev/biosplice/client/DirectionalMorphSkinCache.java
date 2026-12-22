@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -19,7 +20,7 @@ public final class DirectionalMorphSkinCache {
 
     private DirectionalMorphSkinCache() {}
 
-    public static Identifier getOverlayTexture(
+    public static @Nullable Identifier getOverlayTexture(
             UUID entityId,
             String targetKey,
             int[] targetPixels,
@@ -35,7 +36,7 @@ public final class DirectionalMorphSkinCache {
         );
     }
 
-    public static Identifier getOverlayTexture(
+    public static @Nullable Identifier getOverlayTexture(
             UUID entityId,
             String targetKey,
             int[] targetPixels,
@@ -52,7 +53,7 @@ public final class DirectionalMorphSkinCache {
         );
     }
 
-    public static Identifier getOverlayTexture(
+    public static @Nullable Identifier getOverlayTexture(
             UUID entityId,
             String targetKey,
             int[] targetPixels,
@@ -78,6 +79,7 @@ public final class DirectionalMorphSkinCache {
         long packedState = packStateKey(qL, qT, qH, resolvedOrigin.ordinal(), resolvedHeadOrigin.ordinal(), frontierArgb);
 
         CachedOverlay entry = OVERLAYS.computeIfAbsent(entityId, DirectionalMorphSkinCache::allocate);
+        if (entry == null) return null;
         if (entry.lastPackedState != packedState || !Objects.equals(targetKey, entry.lastTargetKey)) {
             int fr = (frontierArgb >>> 16) & 0xFF;
             int fg = (frontierArgb >>> 8) & 0xFF;
@@ -160,7 +162,7 @@ public final class DirectionalMorphSkinCache {
         final DynamicTexture texture;
         final NativeImage image;
         long lastPackedState = Long.MIN_VALUE;
-        String lastTargetKey = null;
+        @Nullable String lastTargetKey = null;
 
         CachedOverlay(Identifier id, DynamicTexture texture, NativeImage image) {
             this.id = id;

@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -945,7 +946,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
-        renderConnectedArms(mc, mc.player, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, pose, vc);
+        if (mc.player != null) renderConnectedArms(mc, mc.player, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, pose, vc);
     }
 
     static void renderConnectedArms(
@@ -981,7 +982,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting && BioSpliceConfig.get().enableLiquidPulses, pulsePos, modelScale, palette, cycle, rigState, pose, vc);
     }
 
-    private record LimbRigTarget(
+    private @Nullable record LimbRigTarget(
             float x,
             float y,
             float z,
@@ -990,7 +991,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             RestraintRigKinematics.CuffOrientation orientation
     ) {}
 
-    static boolean[] renderConnectedArms(
+    static boolean @Nullable [] renderConnectedArms(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1018,7 +1019,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return renderConnectedArmTargets(mc, subject, bodyRot, typedTargets, restraintP, injecting, pulsePos, modelScale, liquidPalette, pulseCycle, rigState, pose, vc);
     }
 
-    private static boolean[] renderConnectedArmTargets(
+    private static boolean @Nullable [] renderConnectedArmTargets(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1047,8 +1048,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         boolean isPlayerSubject = subject instanceof net.minecraft.world.entity.player.Player;
         boolean slimArm = isPlayerSubject
                 && mc.getConnection() != null
-                && mc.getConnection().getPlayerInfo(subject.getUUID()) != null
-                && mc.getConnection().getPlayerInfo(subject.getUUID()).getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
+                && mc.getConnection() != null && java.util.Optional.ofNullable(mc.getConnection().getPlayerInfo(subject.getUUID())).map(info -> info.getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM).orElse(false);
         boolean quad = !isPlayerSubject && ClientMorphState.isQuadrupedMobId(
                 net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType()).toString(), false, "");
         boolean limbless = !isPlayerSubject && !quad && (subject.getBbWidth() >= subject.getBbHeight() * 0.72f);
@@ -1093,7 +1093,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float bodyRot,
             float[] torsoCenterPos,
             RestraintRigKinematics.BoxDimensions torsoCoreDims,
-            boolean[] usedAnchors,
+            boolean @Nullable [] usedAnchors,
             RestraintRigKinematics.ArmRigState coreRig,
             boolean injecting,
             float pulsePos,
@@ -1116,7 +1116,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float bodyRot,
             float[] torsoCenterPos,
             RestraintRigKinematics.BoxDimensions torsoCoreDims,
-            boolean[] usedAnchors,
+            boolean @Nullable [] usedAnchors,
             RestraintRigKinematics.ArmRigState coreRig,
             boolean injecting,
             float pulsePos,
@@ -1134,7 +1134,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             LATCHED_TORSO_ARM_BY_ENTITY.remove(subject.getId());
             return;
         }
-        List<CachedArmAnchor> cached = getScopedArmAnchors(mc.level, subject);
+        List<CachedArmAnchor> cached = mc.level != null ? getScopedArmAnchors(mc.level, subject) : List.of();
         List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale, pose);
         if (armAnchors.isEmpty() || cached.size() != armAnchors.size()) {
             return;
@@ -1150,7 +1150,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             }
         }
         if (bestIdx < 0) {
-            boolean[] mask = (usedAnchors != null && usedAnchors.length == armAnchors.size()) ? usedAnchors : null;
+            boolean[] mask = (usedAnchors != null && usedAnchors.length == armAnchors.size()) ? usedAnchors : new boolean[armAnchors.size()];
             bestIdx = pickClosestAnchorIndex(armAnchors, mask, torsoCenterPos[0], torsoCenterPos[1], torsoCenterPos[2], true);
             if (bestIdx < 0) {
                 return;
@@ -1175,7 +1175,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float modelScale,
             PoseStack.Pose pose
     ) {
-        List<CachedArmAnchor> cached = getScopedArmAnchors(mc.level, subject);
+        List<CachedArmAnchor> cached = mc.level != null ? getScopedArmAnchors(mc.level, subject) : List.of();
         if (cached.isEmpty()) {
             return List.of();
         }

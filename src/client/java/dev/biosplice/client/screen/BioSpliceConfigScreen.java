@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -19,6 +20,7 @@ import java.util.function.DoubleSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
+@SuppressWarnings("NullAway.Init")
 public class BioSpliceConfigScreen extends Screen {
     private static final int COLOR_VALID = 0xFFE2E8F0;
     private static final int COLOR_PENDING = 0xFFFBBF24;
@@ -463,7 +465,7 @@ public class BioSpliceConfigScreen extends Screen {
         return String.format(Locale.ROOT, "%.2f", val);
     }
 
-    private static Double tryParseFiniteDouble(String raw) {
+    private static @Nullable Double tryParseFiniteDouble(String raw) {
         if (raw == null) {
             return null;
         }
@@ -482,7 +484,7 @@ public class BioSpliceConfigScreen extends Screen {
         }
     }
 
-    private static Integer tryParseInt(String raw) {
+    private static @Nullable Integer tryParseInt(String raw) {
         if (raw == null) {
             return null;
         }

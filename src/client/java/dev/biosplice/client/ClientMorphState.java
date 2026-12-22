@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
@@ -117,7 +118,7 @@ public final class ClientMorphState {
 
     private static final PlayerMorphState LOCAL_STATE = new PlayerMorphState();
     private static final Map<Integer, PlayerMorphState> REMOTE_PLAYER_STATES = new HashMap<>();
-    private static PlayerMorphState renderOverride = null;
+    private static @Nullable PlayerMorphState renderOverride = null;
 
     private static boolean bloodExtractorLocked = false;
     private static int bloodExtractorPurity = 0;
@@ -125,7 +126,7 @@ public final class ClientMorphState {
     private static boolean acclimationBeatTriggered = false;
     private static int abortTicksRemaining = 0;
     private static int lastHeartbeatTick = -1;
-    private static CameraType savedCameraType = null;
+    private static @Nullable CameraType savedCameraType = null;
     private static boolean cameraAutoSwitched = false;
     private static String lastVisionKey = "";
     private static List<LeashSyncPayload.LeashLink> activeLeashes = Collections.emptyList();
@@ -222,7 +223,7 @@ public final class ClientMorphState {
                 acclimationState = AcclimationState.start(path, target.targetName);
                 acclimationBeatTriggered = false;
                 lastHeartbeatTick = -1;
-                DirectionalMorphSkinCache.release(mc.player.getUUID());
+                if (mc.player != null) DirectionalMorphSkinCache.release(mc.player.getUUID());
             } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
                 if (target.phase == MorphPhase.FAILED && prev != null && prev.isTransforming()) {
                     abortTicksRemaining = dev.biosplice.morph.PodTransformationFxPlan.ABORT_DURATION_TICKS;
@@ -230,7 +231,7 @@ public final class ClientMorphState {
                 acclimationState = AcclimationState.INACTIVE;
                 acclimationBeatTriggered = false;
                 lastHeartbeatTick = -1;
-                DirectionalMorphSkinCache.release(mc.player.getUUID());
+                if (mc.player != null) DirectionalMorphSkinCache.release(mc.player.getUUID());
             }
         } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
             REMOTE_PLAYER_STATES.remove(payload.entityId());
@@ -432,7 +433,7 @@ public final class ClientMorphState {
                     ? st.activeShapeVariant
                     : (!st.targetVariant.isEmpty() ? st.targetVariant : st.activeShapeVariant);
         }
-        MobCompatRegistry.syncClientShape(mc.level, shape, targetPlayer, variantToSync, null, partialTicks);
+        MobCompatRegistry.syncClientShape(mc.level, shape, targetPlayer, variantToSync, new net.minecraft.nbt.CompoundTag(), partialTicks);
     }
 
     public static void updateLeashes(LeashSyncPayload payload) {
@@ -505,7 +506,7 @@ public final class ClientMorphState {
         return findShapeOwnerPlayer(entity, mc).isPresent();
     }
 
-    public static java.util.List<Integer> chamberPlayerIds(Minecraft mc) {
+    public static java.util.@Nullable List<Integer> chamberPlayerIds(Minecraft mc) {
         java.util.List<Integer> ids = new java.util.ArrayList<>();
         if (mc == null || mc.level == null) {
             return ids;
@@ -523,7 +524,7 @@ public final class ClientMorphState {
         return ids;
     }
 
-    public static PlayerShapeMatch matchAnyPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
+    public static @Nullable PlayerShapeMatch matchAnyPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
         if (mc == null || mc.level == null) {
             return null;
         }
@@ -552,7 +553,7 @@ public final class ClientMorphState {
         }
         if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
             LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player);
-            if (matchesShapeState(state, mc.player, shape)) {
+            if (shape != null && matchesShapeState(state, mc.player, shape)) {
                 return new PlayerShapeMatch(mc.player, shape);
             }
         }
@@ -566,7 +567,7 @@ public final class ClientMorphState {
                     continue;
                 }
                 LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p);
-                if (matchesShapeState(state, p, shape)) {
+                if (shape != null && matchesShapeState(state, p, shape)) {
                     return new PlayerShapeMatch(p, shape);
                 }
             }
@@ -574,7 +575,7 @@ public final class ClientMorphState {
         return null;
     }
 
-    private static boolean matchesShapeState(LivingEntityRenderState state, net.minecraft.world.entity.player.Player player, LivingEntity shape) {
+    private static boolean matchesShapeState(LivingEntityRenderState state, net.minecraft.world.entity.player.Player player, @Nullable LivingEntity shape) {
         if (shape == null) {
             return false;
         }
@@ -584,12 +585,12 @@ public final class ClientMorphState {
         return dx * dx + dy * dy + dz * dz <= 0.64;
     }
 
-    public static LivingEntity matchPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
+    public static @Nullable LivingEntity matchPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
         PlayerShapeMatch match = matchAnyPlayerShapeForRenderState(state, mc);
         return match == null ? null : match.shape();
     }
 
-    public static MobMorphMatch findMobMorphForRenderState(LivingEntityRenderState state, Minecraft mc) {
+    public static @Nullable MobMorphMatch findMobMorphForRenderState(LivingEntityRenderState state, Minecraft mc) {
         if (ACTIVE_MOB_MORPHS.isEmpty() || mc.level == null) {
             return null;
         }
@@ -725,7 +726,7 @@ public final class ClientMorphState {
             return MorphProportionMath.spineTiltProgress(limbsProgress(), torsoProgress());
         }
 
-        public Identifier dissolveTexture() {
+        public @Nullable Identifier dissolveTexture() {
             if (ClientMobTextureCache.resolveFilledMobSkin(targetMobId, targetBaby, targetVariant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier filled)) {
                 return filled;
             }
@@ -866,7 +867,7 @@ public final class ClientMorphState {
         int estTicks = estimateStageTicks(st.stage, topology.isLimbless(), BioSpliceConfig.get());
         StageCommentary.SubjectProportions sourceProps = (st.sourceMobId.isEmpty() || "human".equals(mobPathFor(st.sourceMobId)))
                 ? StageCommentary.SubjectProportions.HUMAN
-                : StageCommentary.SubjectProportions.fromMeasured(srcProps);
+                : (srcProps != null ? StageCommentary.SubjectProportions.fromMeasured(srcProps) : StageCommentary.SubjectProportions.HUMAN);
         StageCommentary.SubjectProportions targetProps = (st.mobId.isEmpty() || "human".equals(dstPath))
                 ? StageCommentary.SubjectProportions.HUMAN
                 : StageCommentary.SubjectProportions.fromMeasured(dstProps);
@@ -995,7 +996,7 @@ public final class ClientMorphState {
                         : REMOTE_PLAYER_STATES.get(matched.getId());
             }
         }
-        return activeOverheadNameForState(st);
+        return st != null ? activeOverheadNameForState(st) : java.util.Optional.empty();
     }
 
     public static boolean hasCustomSubjectNameForEntity(int entityId, java.util.UUID playerUuid) {
@@ -1038,7 +1039,7 @@ public final class ClientMorphState {
         return java.util.Optional.of(resolved);
     }
 
-    public static Identifier resolveTargetSkinTexture() {
+    public static @Nullable Identifier resolveTargetSkinTexture() {
         PlayerMorphState st = current();
         if ("human".equals(mobPathFor(st.mobId))) {
             return switch (ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid)) {
@@ -1378,11 +1379,11 @@ public final class ClientMorphState {
         return targetAnatomy().isLegless();
     }
 
-    public static Identifier dissolveTexture() {
+    public static @Nullable Identifier dissolveTexture() {
         return dissolveTexture(null);
     }
 
-    public static Identifier dissolveTexture(Entity subjectEntity) {
+    public static @Nullable Identifier dissolveTexture(@Nullable Entity subjectEntity) {
         PlayerMorphState st = current();
         if ("human".equals(mobPathFor(st.mobId)) || dev.biosplice.dna.DnaVialComponent.HUMAN_DNA_ID.toString().equals(st.mobId)) {
             ClientMobTextureCache.HumanSkinFallback fallback = subjectEntity != null

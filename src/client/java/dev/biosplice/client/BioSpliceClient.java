@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.client.identity.ClientDisguiseCache;
@@ -45,7 +46,7 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 
 public final class BioSpliceClient implements ClientModInitializer {
-    private static KeyMapping bloodArmKey;
+    private static @Nullable KeyMapping bloodArmKey;
 
     @Override
     public void onInitializeClient() {
@@ -113,7 +114,7 @@ public final class BioSpliceClient implements ClientModInitializer {
             ClientCctvController.clientTick(client);
             ClientMountSteering.clientTick(client);
             ClientDroneCarryController.clientTick(client);
-            while (bloodArmKey.consumeClick()) {
+            while ((bloodArmKey != null && bloodArmKey.consumeClick())) {
                 ClientPlayNetworking.send(new BloodExtractorTogglePayload());
             }
         });

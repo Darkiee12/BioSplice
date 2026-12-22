@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
@@ -27,26 +28,33 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Camera.class)
 public abstract class CameraMixin {
     @Shadow
+    @SuppressWarnings("NullAway")
     @Final
     private Minecraft minecraft;
 
     @Shadow
+    @SuppressWarnings("NullAway")
     private Entity entity;
 
     @Shadow
+    @SuppressWarnings("NullAway")
     private boolean detached;
 
     @Shadow
+    @SuppressWarnings("NullAway")
     @Final
     private Quaternionf rotation;
 
     @Shadow
+    @SuppressWarnings("NullAway")
     private Vec3 position;
 
     @Shadow
+    @SuppressWarnings("NullAway")
     protected abstract void setRotation(float yRot, float xRot);
 
     @Shadow
+    @SuppressWarnings("NullAway")
     protected abstract void setPosition(double x, double y, double z);
 
     @Unique

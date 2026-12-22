@@ -1,5 +1,6 @@
 package dev.biosplice.client.identity;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.identity.MojangProfileResolver;
@@ -60,11 +61,11 @@ public final class ClientDisguiseCache {
 
     private static volatile String lastFeedbackMessage = "";
     private static volatile boolean lastFeedbackSuccess = true;
-    private static volatile GlobalBioLinkStatusPayload lastBioLinkStatus = null;
+    private static volatile @Nullable GlobalBioLinkStatusPayload lastBioLinkStatus = null;
 
     private ClientDisguiseCache() {}
 
-    public static boolean isDisguiseSuppressed() {
+    public static @Nullable boolean isDisguiseSuppressed() {
         return Boolean.TRUE.equals(SUPPRESS_DISGUISE.get());
     }
 
@@ -72,7 +73,7 @@ public final class ClientDisguiseCache {
         SUPPRESS_DISGUISE.set(suppressed);
     }
 
-    public static PlayerSkin getOriginalSkin(net.minecraft.client.multiplayer.PlayerInfo info) {
+    public static @Nullable PlayerSkin getOriginalSkin(net.minecraft.client.multiplayer.PlayerInfo info) {
         if (info == null) {
             return null;
         }
@@ -109,11 +110,11 @@ public final class ClientDisguiseCache {
         lastFeedbackMessage = payload.message() == null ? "" : payload.message();
     }
 
-    public static String lastFeedbackMessage() {
+    public static @Nullable String lastFeedbackMessage() {
         return lastFeedbackMessage;
     }
 
-    public static boolean lastFeedbackSuccess() {
+    public static @Nullable boolean lastFeedbackSuccess() {
         return lastFeedbackSuccess;
     }
 
@@ -122,16 +123,16 @@ public final class ClientDisguiseCache {
         lastFeedbackMessage = message == null ? "" : message;
     }
 
-    public static PlayerDisguiseState getActiveDisguise(UUID playerUuid) {
+    public static @Nullable PlayerDisguiseState getActiveDisguise(UUID playerUuid) {
         return playerUuid == null ? null : ACTIVE.get(playerUuid);
     }
 
-    public static String getOverrideName(UUID playerUuid) {
+    public static @Nullable String getOverrideName(UUID playerUuid) {
         PlayerDisguiseState state = getActiveDisguise(playerUuid);
         return state != null && state.hasOverrideName() ? state.displayName() : null;
     }
 
-    public static Identifier getOrDownloadSkinTexture(String skinUrl) {
+    public static @Nullable Identifier getOrDownloadSkinTexture(String skinUrl) {
         if (skinUrl == null || skinUrl.isBlank()) {
             return null;
         }
@@ -142,7 +143,7 @@ public final class ClientDisguiseCache {
         return texId;
     }
 
-    public static int[] getSkinPixels(String skinUrl) {
+    public static int @Nullable [] getSkinPixels(String skinUrl) {
         if (skinUrl == null || skinUrl.isBlank()) {
             return null;
         }
@@ -163,7 +164,7 @@ public final class ClientDisguiseCache {
         }
     }
 
-    public static PlayerSkin getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
+    public static @Nullable PlayerSkin getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
         PlayerDisguiseState state = getActiveDisguise(playerUuid);
         if (state == null && playerUuid != null) {
             state = PREVIEW_SKINS.get(playerUuid);
@@ -185,7 +186,7 @@ public final class ClientDisguiseCache {
         return PlayerSkin.insecure(body, cape, elytra, model);
     }
 
-    public static String getDownloadError(String skinUrl) {
+    public static @Nullable String getDownloadError(String skinUrl) {
         return skinUrl == null ? null : FAILED_URLS.get(skinUrl);
     }
 
@@ -203,7 +204,7 @@ public final class ClientDisguiseCache {
         }
     }
 
-    public static GlobalBioLinkStatusPayload lastBioLinkStatus() {
+    public static @Nullable GlobalBioLinkStatusPayload lastBioLinkStatus() {
         return lastBioLinkStatus;
     }
 

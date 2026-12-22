@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.PodStatus;
 import dev.biosplice.client.ClientMobTextureCache;
@@ -27,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+@SuppressWarnings("NullAway.Init")
 public class PodControllerScreen extends AbstractContainerScreen<PodControllerMenu> {
     private static final Identifier BG = BioSpliceRegistries.id("textures/gui/pod_controller.png");
     private static final Identifier ARROW_BG = BioSpliceRegistries.id("textures/gui/dna_arrow_bg.png");

@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.network.UseMobAbilityPayload;
@@ -20,6 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Minecraft.class)
 public abstract class MinecraftMixin {
     @Shadow
+    @SuppressWarnings("NullAway")
     public LocalPlayer player;
 
     @Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true)

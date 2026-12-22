@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.BioLinkStatus;
 import dev.biosplice.client.identity.ClientDisguiseCache;
@@ -36,6 +37,7 @@ import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
+@SuppressWarnings("NullAway.Init")
 public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfiguratorMenu> {
     private static final int TAB_MOJANG = 0;
     private static final int TAB_URL = 1;

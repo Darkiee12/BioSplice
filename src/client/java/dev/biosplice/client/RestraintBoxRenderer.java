@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -684,9 +685,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int[] liquidPalette,
-            int pulseCycle
-    ) {
+            int @Nullable [] liquidPalette, int pulseCycle) {
         float dx = tx - ax;
         float inferredInwardX = Math.abs(dx) > 1e-3f ? Math.signum(dx) : 0.0f;
         renderParallelInjectorTubeAndPin(
@@ -719,7 +718,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int[] liquidPalette,
+            int @Nullable [] liquidPalette,
             int pulseCycle,
             float inwardX,
             boolean horizontalLimb
@@ -754,7 +753,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int[] liquidPalette,
+            int @Nullable [] liquidPalette,
             int pulseCycle,
             float inwardX,
             boolean horizontalLimb,
@@ -787,7 +786,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int[] liquidPalette,
+            int @Nullable [] liquidPalette,
             int pulseCycle,
             float inwardX,
             boolean horizontalLimb,
