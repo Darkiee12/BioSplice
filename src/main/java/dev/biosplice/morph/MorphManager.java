@@ -901,7 +901,7 @@ public final class MorphManager {
             }
         }
 
-        SoundEvent mobSpeciesVoice = MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath());
+        MorphVisualEffects.SpeciesVoice mobSpeciesVoice = MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath());
         for (AcousticPlan.WorldCue cue : AcousticPlan.evaluateWorldTick(
                 stage, prevStage, session.phase, t,
                 scaleJustApplied, voiceTriggerReady, shapeJustSwapped, stabilizeJustEntered, completedNow
@@ -1140,7 +1140,7 @@ public final class MorphManager {
             }
         }
 
-        SoundEvent playerSpeciesVoice = MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath());
+        MorphVisualEffects.SpeciesVoice playerSpeciesVoice = MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath());
         for (AcousticPlan.WorldCue cue : AcousticPlan.evaluateWorldTick(
                 stage, prevStage, session.phase, t,
                 scaleJustApplied, voiceTriggerReady, shapeJustSwapped, stabilizeJustEntered, completedNow
@@ -1237,8 +1237,7 @@ public final class MorphManager {
         session.morphedTicks++;
 
         if (session.morphedTicks == 35 && !session.targetDna.isHuman()) {
-            SoundEvent voice = MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath());
-            if (voice != null) {
+            if (MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath()) instanceof MorphVisualEffects.SpeciesVoice.Clip(SoundEvent voice)) {
                 level.playSound(null, player.blockPosition(), voice, SoundSource.PLAYERS, 0.85f, session.isCurrentlyBaby ? 1.35f : 1.0f);
             }
         }

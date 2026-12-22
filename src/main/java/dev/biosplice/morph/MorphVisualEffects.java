@@ -28,9 +28,29 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import java.util.function.Function;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+@NullMarked
 final class MorphVisualEffects {
     private MorphVisualEffects() {}
+
+    sealed interface SpeciesVoice permits SpeciesVoice.Silent, SpeciesVoice.Clip {
+        Silent SILENT = new Silent();
+
+        record Silent() implements SpeciesVoice {}
+
+        record Clip(SoundEvent sound) implements SpeciesVoice {}
+    }
+
+    private sealed interface ShedDrop permits ShedDrop.None, ShedDrop.Of {
+        None NONE = new None();
+
+        record None() implements ShedDrop {}
+
+        record Of(Item item) implements ShedDrop {}
+    }
 
     static void emitConduitFluidParticles(
             ServerLevel level,
@@ -43,7 +63,7 @@ final class MorphVisualEffects {
         double phase = (ticks % 20) / 20.0;
         double baseY = c.y + lift;
 
-        BlockPos helmetPos = chamber.helmetRigPos();
+        @Nullable BlockPos helmetPos = chamber.helmetRigPos();
         double headTopX = helmetPos != null ? helmetPos.getX() + 0.5 : c.x;
         double headTopY = helmetPos != null ? helmetPos.getY() + 0.2 : baseY + 2.55;
         double headTopZ = helmetPos != null ? helmetPos.getZ() + 0.5 : c.z;
@@ -84,9 +104,6 @@ final class MorphVisualEffects {
             PressurePhase pressurePhase,
             boolean initialPurgeBurst
     ) {
-        if (chamber == null || pressurePhase == null) {
-            return;
-        }
         switch (pressurePhase) {
             case PRESSURIZING -> {
                 if (ticks % 5 == 0) {
@@ -99,7 +116,7 @@ final class MorphVisualEffects {
             }
             case HOLDING -> {
                 if (ticks % 10 == 0) {
-                    BlockPos helmetPos = chamber.helmetRigPos();
+                    @Nullable BlockPos helmetPos = chamber.helmetRigPos();
                     double hx = helmetPos != null ? helmetPos.getX() + 0.5 : c.x;
                     double hy = helmetPos != null ? helmetPos.getY() + 0.05 : c.y + lift + 2.35;
                     double hz = helmetPos != null ? helmetPos.getZ() + 0.5 : c.z;
@@ -149,12 +166,9 @@ final class MorphVisualEffects {
             ServerLevel level,
             BlockPos podPos,
             AcousticPlan.WorldCue cue,
-            SoundEvent speciesVoice,
+            SpeciesVoice speciesVoice,
             SoundSource voiceSource
     ) {
-        if (cue == null) {
-            return;
-        }
         switch (cue.sound()) {
             case PISTON_CONTRACT -> level.playSound(null, podPos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
             case IRON_TRAPDOOR_CLOSE -> level.playSound(null, podPos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
@@ -168,8 +182,8 @@ final class MorphVisualEffects {
             case FIRE_EXTINGUISH -> level.playSound(null, podPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, cue.volume(), cue.pitch());
             case IRON_DOOR_OPEN -> level.playSound(null, podPos, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, cue.volume(), cue.pitch());
             case SPECIES_VOICE_SOFT, SPECIES_VOICE_FULL -> {
-                if (speciesVoice != null) {
-                    level.playSound(null, podPos, speciesVoice, voiceSource, cue.volume(), cue.pitch());
+                if (speciesVoice instanceof SpeciesVoice.Clip(SoundEvent sound)) {
+                    level.playSound(null, podPos, sound, voiceSource, cue.volume(), cue.pitch());
                 }
             }
         }
@@ -251,50 +265,54 @@ final class MorphVisualEffects {
         }
     }
 
-    static SoundEvent speciesAmbientSound(String mob) {
+    static SpeciesVoice speciesAmbientSound(String mob) {
         return switch (mob) {
-            case "horse" -> SoundEvents.HORSE_AMBIENT;
-            case "donkey" -> SoundEvents.DONKEY_AMBIENT;
-            case "camel" -> SoundEvents.CAMEL_AMBIENT;
-            case "cow" -> SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC).ambientSound().value();
-            case "wolf" -> SoundEvents.WOLF_SOUNDS.get(WolfSoundVariants.SoundSet.CLASSIC).adultSounds().ambientSound().value();
-            case "cat" -> SoundEvents.CAT_SOUNDS.get(CatSoundVariants.SoundSet.CLASSIC).adultSounds().ambientSound().value();
-            case "frog" -> SoundEvents.FROG_AMBIENT;
-            case "fox" -> SoundEvents.FOX_AMBIENT;
-            case "chicken" -> SoundEvents.CHICKEN_SOUNDS.get(ChickenSoundVariants.SoundSet.CLASSIC).adultSounds().ambientSound().value();
-            case "parrot" -> SoundEvents.PARROT_AMBIENT;
-            case "dolphin" -> SoundEvents.DOLPHIN_AMBIENT;
-            case "enderman" -> SoundEvents.ENDERMAN_AMBIENT;
-            case "spider" -> SoundEvents.SPIDER_AMBIENT;
-            case "bat" -> SoundEvents.BAT_AMBIENT;
-            case "allay" -> SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM;
-            case "slime" -> SoundEvents.SLIME_SQUISH;
-            case "magma_cube" -> SoundEvents.MAGMA_CUBE_SQUISH;
-            case "sulfur_cube" -> SoundEvents.SULFUR_CUBE_SQUISH;
-            case "shulker" -> SoundEvents.SHULKER_AMBIENT;
-            case "breeze" -> SoundEvents.BREEZE_IDLE_GROUND;
-            case "bee" -> SoundEvents.BEE_LOOP;
-            case "creaking" -> SoundEvents.CREAKING_AMBIENT;
-            case "squid" -> SoundEvents.SQUID_AMBIENT;
-            case "salmon" -> SoundEvents.SALMON_AMBIENT;
-            case "pufferfish" -> SoundEvents.PUFFER_FISH_BLOW_UP;
-            case "polar_bear" -> SoundEvents.POLAR_BEAR_AMBIENT;
-            case "panda" -> SoundEvents.PANDA_AMBIENT;
-            case "rabbit" -> SoundEvents.RABBIT_AMBIENT;
-            case "llama" -> SoundEvents.LLAMA_AMBIENT;
-            case "copper_golem" -> SoundEvents.COPPER_GOLEM_SPIN;
-            case "armor_stand" -> SoundEvents.ARMOR_STAND_PLACE;
-            case "snow_golem" -> SoundEvents.SNOW_GOLEM_AMBIENT;
-            case "blaze" -> SoundEvents.BLAZE_AMBIENT;
-            case "guardian" -> SoundEvents.GUARDIAN_AMBIENT;
-            case "elder_guardian" -> SoundEvents.ELDER_GUARDIAN_AMBIENT;
-            case "vex" -> SoundEvents.VEX_AMBIENT;
-            case "endermite" -> SoundEvents.ENDERMITE_AMBIENT;
-            case "silverfish" -> SoundEvents.SILVERFISH_AMBIENT;
-            case "armadillo" -> SoundEvents.ARMADILLO_AMBIENT;
-            case "axolotl" -> SoundEvents.AXOLOTL_IDLE_AIR;
-            default -> null;
+            case "horse" -> new SpeciesVoice.Clip(SoundEvents.HORSE_AMBIENT);
+            case "donkey" -> new SpeciesVoice.Clip(SoundEvents.DONKEY_AMBIENT);
+            case "camel" -> new SpeciesVoice.Clip(SoundEvents.CAMEL_AMBIENT);
+            case "cow" -> fromVariant(SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC), s -> s.ambientSound().value());
+            case "wolf" -> fromVariant(SoundEvents.WOLF_SOUNDS.get(WolfSoundVariants.SoundSet.CLASSIC), s -> s.adultSounds().ambientSound().value());
+            case "cat" -> fromVariant(SoundEvents.CAT_SOUNDS.get(CatSoundVariants.SoundSet.CLASSIC), s -> s.adultSounds().ambientSound().value());
+            case "frog" -> new SpeciesVoice.Clip(SoundEvents.FROG_AMBIENT);
+            case "fox" -> new SpeciesVoice.Clip(SoundEvents.FOX_AMBIENT);
+            case "chicken" -> fromVariant(SoundEvents.CHICKEN_SOUNDS.get(ChickenSoundVariants.SoundSet.CLASSIC), s -> s.adultSounds().ambientSound().value());
+            case "parrot" -> new SpeciesVoice.Clip(SoundEvents.PARROT_AMBIENT);
+            case "dolphin" -> new SpeciesVoice.Clip(SoundEvents.DOLPHIN_AMBIENT);
+            case "enderman" -> new SpeciesVoice.Clip(SoundEvents.ENDERMAN_AMBIENT);
+            case "spider" -> new SpeciesVoice.Clip(SoundEvents.SPIDER_AMBIENT);
+            case "bat" -> new SpeciesVoice.Clip(SoundEvents.BAT_AMBIENT);
+            case "allay" -> new SpeciesVoice.Clip(SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM);
+            case "slime" -> new SpeciesVoice.Clip(SoundEvents.SLIME_SQUISH);
+            case "magma_cube" -> new SpeciesVoice.Clip(SoundEvents.MAGMA_CUBE_SQUISH);
+            case "sulfur_cube" -> new SpeciesVoice.Clip(SoundEvents.SULFUR_CUBE_SQUISH);
+            case "shulker" -> new SpeciesVoice.Clip(SoundEvents.SHULKER_AMBIENT);
+            case "breeze" -> new SpeciesVoice.Clip(SoundEvents.BREEZE_IDLE_GROUND);
+            case "bee" -> new SpeciesVoice.Clip(SoundEvents.BEE_LOOP);
+            case "creaking" -> new SpeciesVoice.Clip(SoundEvents.CREAKING_AMBIENT);
+            case "squid" -> new SpeciesVoice.Clip(SoundEvents.SQUID_AMBIENT);
+            case "salmon" -> new SpeciesVoice.Clip(SoundEvents.SALMON_AMBIENT);
+            case "pufferfish" -> new SpeciesVoice.Clip(SoundEvents.PUFFER_FISH_BLOW_UP);
+            case "polar_bear" -> new SpeciesVoice.Clip(SoundEvents.POLAR_BEAR_AMBIENT);
+            case "panda" -> new SpeciesVoice.Clip(SoundEvents.PANDA_AMBIENT);
+            case "rabbit" -> new SpeciesVoice.Clip(SoundEvents.RABBIT_AMBIENT);
+            case "llama" -> new SpeciesVoice.Clip(SoundEvents.LLAMA_AMBIENT);
+            case "copper_golem" -> new SpeciesVoice.Clip(SoundEvents.COPPER_GOLEM_SPIN);
+            case "armor_stand" -> new SpeciesVoice.Clip(SoundEvents.ARMOR_STAND_PLACE);
+            case "snow_golem" -> new SpeciesVoice.Clip(SoundEvents.SNOW_GOLEM_AMBIENT);
+            case "blaze" -> new SpeciesVoice.Clip(SoundEvents.BLAZE_AMBIENT);
+            case "guardian" -> new SpeciesVoice.Clip(SoundEvents.GUARDIAN_AMBIENT);
+            case "elder_guardian" -> new SpeciesVoice.Clip(SoundEvents.ELDER_GUARDIAN_AMBIENT);
+            case "vex" -> new SpeciesVoice.Clip(SoundEvents.VEX_AMBIENT);
+            case "endermite" -> new SpeciesVoice.Clip(SoundEvents.ENDERMITE_AMBIENT);
+            case "silverfish" -> new SpeciesVoice.Clip(SoundEvents.SILVERFISH_AMBIENT);
+            case "armadillo" -> new SpeciesVoice.Clip(SoundEvents.ARMADILLO_AMBIENT);
+            case "axolotl" -> new SpeciesVoice.Clip(SoundEvents.AXOLOTL_IDLE_AIR);
+            default -> SpeciesVoice.SILENT;
         };
+    }
+
+    private static <V> SpeciesVoice fromVariant(@Nullable V variant, Function<V, SoundEvent> extractor) {
+        return variant != null ? new SpeciesVoice.Clip(extractor.apply(variant)) : SpeciesVoice.SILENT;
     }
 
     static void tickAmbientShedding(ServerLevel level) {
@@ -306,29 +324,29 @@ final class MorphVisualEffects {
             for (LivingEntity mob : level.getEntitiesOfClass(LivingEntity.class, box)) {
                 if (mob instanceof Player) continue;
                 Identifier key = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-                Item drop = switch (key.getPath()) {
-                    case "parrot" -> BioSpliceRegistries.PARROT_FEATHER;
-                    case "dolphin" -> BioSpliceRegistries.DOLPHIN_SCALE;
-                    case "horse" -> Items.LEATHER;
-                    case "donkey" -> BioSpliceRegistries.DONKEY_HAIR;
-                    case "camel" -> BioSpliceRegistries.CAMEL_TUFT;
-                    case "cat" -> BioSpliceRegistries.CAT_WHISKER;
-                    case "wolf" -> BioSpliceRegistries.WOLF_FUR;
-                    case "bat" -> BioSpliceRegistries.BAT_WING;
-                    case "allay" -> BioSpliceRegistries.ALLAY_DUST;
-                    case "frog" -> BioSpliceRegistries.FROG_MUCUS;
-                    case "polar_bear" -> BioSpliceRegistries.POLAR_BEAR_FUR;
-                    case "panda" -> BioSpliceRegistries.PANDA_FUR;
-                    case "llama", "trader_llama" -> BioSpliceRegistries.LLAMA_FUR;
-                    case "guardian" -> BioSpliceRegistries.GUARDIAN_SPINE;
-                    case "elder_guardian" -> BioSpliceRegistries.ELDER_GUARDIAN_EYE;
-                    case "vex" -> BioSpliceRegistries.VEX_ESSENCE;
-                    case "endermite" -> BioSpliceRegistries.ENDERMITE_SHELL;
-                    case "axolotl" -> BioSpliceRegistries.AXOLOTL_GILL;
-                    default -> null;
+                ShedDrop drop = switch (key.getPath()) {
+                    case "parrot" -> new ShedDrop.Of(BioSpliceRegistries.PARROT_FEATHER);
+                    case "dolphin" -> new ShedDrop.Of(BioSpliceRegistries.DOLPHIN_SCALE);
+                    case "horse" -> new ShedDrop.Of(Items.LEATHER);
+                    case "donkey" -> new ShedDrop.Of(BioSpliceRegistries.DONKEY_HAIR);
+                    case "camel" -> new ShedDrop.Of(BioSpliceRegistries.CAMEL_TUFT);
+                    case "cat" -> new ShedDrop.Of(BioSpliceRegistries.CAT_WHISKER);
+                    case "wolf" -> new ShedDrop.Of(BioSpliceRegistries.WOLF_FUR);
+                    case "bat" -> new ShedDrop.Of(BioSpliceRegistries.BAT_WING);
+                    case "allay" -> new ShedDrop.Of(BioSpliceRegistries.ALLAY_DUST);
+                    case "frog" -> new ShedDrop.Of(BioSpliceRegistries.FROG_MUCUS);
+                    case "polar_bear" -> new ShedDrop.Of(BioSpliceRegistries.POLAR_BEAR_FUR);
+                    case "panda" -> new ShedDrop.Of(BioSpliceRegistries.PANDA_FUR);
+                    case "llama", "trader_llama" -> new ShedDrop.Of(BioSpliceRegistries.LLAMA_FUR);
+                    case "guardian" -> new ShedDrop.Of(BioSpliceRegistries.GUARDIAN_SPINE);
+                    case "elder_guardian" -> new ShedDrop.Of(BioSpliceRegistries.ELDER_GUARDIAN_EYE);
+                    case "vex" -> new ShedDrop.Of(BioSpliceRegistries.VEX_ESSENCE);
+                    case "endermite" -> new ShedDrop.Of(BioSpliceRegistries.ENDERMITE_SHELL);
+                    case "axolotl" -> new ShedDrop.Of(BioSpliceRegistries.AXOLOTL_GILL);
+                    default -> ShedDrop.NONE;
                 };
-                if (drop != null && level.getRandom().nextFloat() < 0.12f) {
-                    mob.spawnAtLocation(level, new ItemStack(drop));
+                if (drop instanceof ShedDrop.Of(Item item) && level.getRandom().nextFloat() < 0.12f) {
+                    mob.spawnAtLocation(level, new ItemStack(item));
                 }
             }
         }
@@ -348,9 +366,6 @@ final class MorphVisualEffects {
             double lift,
             int ticks
     ) {
-        if (chamber == null || targetDna == null) {
-            return;
-        }
         String mobPath = targetDna.mobId().getPath();
         PodTransformationFxPlan.ElementalReaction reaction =
                 PodTransformationFxPlan.classifyElementalReaction(phase, mobPath, anatomyP);
@@ -384,8 +399,7 @@ final class MorphVisualEffects {
         PodTransformationFxPlan.AcousticCalibrationSample ring =
                 PodTransformationFxPlan.evaluateAcousticRing(phase, headP, prevHeadP, ticks);
         if (ring.triggerVocalCry()) {
-            SoundEvent cry = speciesAmbientSound(mobPath);
-            if (cry != null) {
+            if (speciesAmbientSound(mobPath) instanceof SpeciesVoice.Clip(SoundEvent cry)) {
                 level.playSound(null, c.x, c.y + lift + 1.5, c.z, cry, SoundSource.PLAYERS, 0.95f, 1.0f);
             }
         }
