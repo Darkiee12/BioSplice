@@ -4,14 +4,88 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class BeeNestShelterState {
     public static final int MAX_HIVE_OCCUPANTS = 3;
     public static final int HEAL_INTERVAL_TICKS = 40;
     public static final int HONEY_DEPOSIT_TICKS = 200;
 
     private BeeNestShelterState() {}
+
+    public sealed interface HiveKind permits HiveKind.BeeNest, HiveKind.Beehive, HiveKind.Custom {
+        String displayName();
+
+        static HiveKind fromBlock(Block block) {
+            if (block == Blocks.BEEHIVE) {
+                return Beehive.INSTANCE;
+            }
+            if (block == Blocks.BEE_NEST) {
+                return BeeNest.INSTANCE;
+            }
+            return new Custom(block.getName().getString());
+        }
+
+        enum BeeNest implements HiveKind {
+            INSTANCE;
+
+            @Override
+            public String displayName() {
+                return "Bee Nest";
+            }
+        }
+
+        enum Beehive implements HiveKind {
+            INSTANCE;
+
+            @Override
+            public String displayName() {
+                return "Beehive";
+            }
+        }
+
+        record Custom(String displayName) implements HiveKind {
+            public Custom {
+                displayName = displayName.isBlank() ? "Beehive" : displayName;
+            }
+        }
+    }
+
+    public record HiveOccupancy(int storedBees, int shelteredPlayers, int capacity) {
+        public HiveOccupancy {
+            storedBees = Math.max(0, storedBees);
+            shelteredPlayers = Math.max(0, shelteredPlayers);
+            capacity = Math.max(1, capacity);
+        }
+
+        public static HiveOccupancy of(int storedBees, int shelteredPlayers) {
+            return new HiveOccupancy(storedBees, shelteredPlayers, MAX_HIVE_OCCUPANTS);
+        }
+
+        public int total() {
+            return storedBees + shelteredPlayers;
+        }
+
+        public int remaining() {
+            return Math.max(0, capacity - total());
+        }
+
+        public boolean isFull() {
+            return total() >= capacity;
+        }
+
+        public HiveOccupancy withAdditionalPlayer() {
+            return new HiveOccupancy(storedBees, shelteredPlayers + 1, capacity);
+        }
+
+        public String formattedFraction() {
+            return total() + "/" + capacity;
+        }
+    }
 
     public enum DeniedReason {
         NOT_BEE_MORPH,
@@ -22,11 +96,9 @@ public final class BeeNestShelterState {
     }
 
     public sealed interface EntryEligibility permits EntryEligibility.Allowed, EntryEligibility.Denied {
-        enum Allowed implements EntryEligibility {
-            INSTANCE
-        }
+        record Allowed(HiveKind hiveKind, HiveOccupancy nextOccupancy) implements EntryEligibility {}
 
-        record Denied(DeniedReason reason) implements EntryEligibility {}
+        record Denied(HiveKind hiveKind, DeniedReason reason, HiveOccupancy occupancy) implements EntryEligibility {}
     }
 
     public sealed interface ShelterSession permits ShelterSession.Outside, ShelterSession.Inside {
@@ -37,6 +109,7 @@ public final class BeeNestShelterState {
         record Inside(
                 ResourceKey<Level> dimension,
                 BlockPos hivePos,
+                HiveKind hiveKind,
                 Vec3 entryPos,
                 int ticksInside,
                 boolean honeyDeposited
@@ -63,30 +136,29 @@ public final class BeeNestShelterState {
     }
 
     public static EntryEligibility evaluateEntry(
+            HiveKind hiveKind,
             boolean isBeeMorph,
             boolean alreadySheltered,
-            int existingBeeOccupants,
-            int shelteredPlayersInHive,
+            HiveOccupancy occupancy,
             boolean onFire,
             boolean spectator
     ) {
         if (spectator) {
-            return new EntryEligibility.Denied(DeniedReason.SPECTATOR);
+            return new EntryEligibility.Denied(hiveKind, DeniedReason.SPECTATOR, occupancy);
         }
         if (!isBeeMorph) {
-            return new EntryEligibility.Denied(DeniedReason.NOT_BEE_MORPH);
+            return new EntryEligibility.Denied(hiveKind, DeniedReason.NOT_BEE_MORPH, occupancy);
         }
         if (alreadySheltered) {
-            return new EntryEligibility.Denied(DeniedReason.ALREADY_SHELTERED);
+            return new EntryEligibility.Denied(hiveKind, DeniedReason.ALREADY_SHELTERED, occupancy);
         }
         if (onFire) {
-            return new EntryEligibility.Denied(DeniedReason.ON_FIRE);
+            return new EntryEligibility.Denied(hiveKind, DeniedReason.ON_FIRE, occupancy);
         }
-        int totalOccupants = Math.max(0, existingBeeOccupants) + Math.max(0, shelteredPlayersInHive);
-        if (totalOccupants >= MAX_HIVE_OCCUPANTS) {
-            return new EntryEligibility.Denied(DeniedReason.HIVE_FULL);
+        if (occupancy.isFull()) {
+            return new EntryEligibility.Denied(hiveKind, DeniedReason.HIVE_FULL, occupancy);
         }
-        return EntryEligibility.Allowed.INSTANCE;
+        return new EntryEligibility.Allowed(hiveKind, occupancy.withAdditionalPlayer());
     }
 
     public static TickOutcome step(
@@ -119,6 +191,7 @@ public final class BeeNestShelterState {
         ShelterSession.Inside next = new ShelterSession.Inside(
                 current.dimension(),
                 current.hivePos(),
+                current.hiveKind(),
                 current.entryPos(),
                 nextTicks,
                 current.honeyDeposited() || shouldDeposit

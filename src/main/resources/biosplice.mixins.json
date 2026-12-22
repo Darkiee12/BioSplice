@@ -8,6 +8,7 @@
     "AssemblyExplosionMixin",
     "AssemblyPistonMixin",
     "AvoidEntityGoalAccessor",
+    "BeehiveBlockEntityMixin",
     "BrainAccessor",
     "CreativeArmorStandDupeMixin",
     "CreeperSwellAccessor",
