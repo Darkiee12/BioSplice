@@ -1,5 +1,8 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public record TopologyMorphPolicy(
         MorphTopology topology,
         NormalizationMode normalizationMode,
@@ -29,28 +32,7 @@ public record TopologyMorphPolicy(
 
     public static final TopologyMorphPolicy DEFAULT = derive(MorphTopology.STANDARD_BIPED);
 
-    public TopologyMorphPolicy {
-        if (topology == null) {
-            throw new IllegalArgumentException("topology must not be null");
-        }
-        if (normalizationMode == null) {
-            throw new IllegalArgumentException("normalizationMode must not be null");
-        }
-        if (helmetPolicy == null) {
-            throw new IllegalArgumentException("helmetPolicy must not be null");
-        }
-        if (torsoCuffAxis == null) {
-            throw new IllegalArgumentException("torsoCuffAxis must not be null");
-        }
-        if (limbCuffStrategy == null) {
-            throw new IllegalArgumentException("limbCuffStrategy must not be null");
-        }
-    }
-
     public static TopologyMorphPolicy derive(MorphTopology topology) {
-        if (topology == null) {
-            throw new IllegalArgumentException("topology must not be null");
-        }
         NormalizationMode normMode = topology.isProceduralCube()
                 ? NormalizationMode.PROCEDURAL_CUBE
                 : (topology.isUpperBodyFloater() ? NormalizationMode.WAIST_UPPER_BODY : NormalizationMode.FLOOR_STANDING);

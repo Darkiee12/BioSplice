@@ -2,7 +2,9 @@ package dev.biosplice.morph;
 
 import java.util.Locale;
 import java.util.Set;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record MobInteractionProfile(
         boolean leashable,
         SaddleKind saddleKind,
@@ -72,7 +74,7 @@ public record MobInteractionProfile(
     }
 
     public static boolean canRideAsJockey(String riderMobPath, boolean riderIsBaby, String mountMobPath) {
-        if (!riderIsBaby || riderMobPath == null || mountMobPath == null) {
+        if (!riderIsBaby) {
             return false;
         }
         return "chicken".equals(mountMobPath.toLowerCase(Locale.ROOT))
@@ -80,7 +82,7 @@ public record MobInteractionProfile(
     }
 
     public static MobInteractionProfile forMobPath(String mobPath) {
-        if (mobPath == null || mobPath.isBlank()) {
+        if (mobPath.isBlank()) {
             return UNLEASHABLE;
         }
         String normalized = mobPath.toLowerCase(Locale.ROOT);

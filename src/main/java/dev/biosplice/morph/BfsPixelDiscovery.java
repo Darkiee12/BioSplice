@@ -3,7 +3,9 @@ package dev.biosplice.morph;
 import java.util.Arrays;
 import java.util.List;
 import java.util.PriorityQueue;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class BfsPixelDiscovery {
     private static final int ORTHOGONAL_COST = 10;
     private static final int DIAGONAL_COST = 14;
@@ -72,13 +74,10 @@ public final class BfsPixelDiscovery {
         int total = Math.max(0, width) * Math.max(0, height);
         float[] thresholds = new float[total];
         Arrays.fill(thresholds, -1.0f);
-        if (width <= 0 || height <= 0 || opaqueMask == null || opaqueMask.length < total || regions == null || regions.isEmpty()) {
+        if (width <= 0 || height <= 0 || opaqueMask.length < total || regions.isEmpty()) {
             return new DiscoveryMap(Math.max(0, width), Math.max(0, height), thresholds);
         }
         for (PixelRegion raw : regions) {
-            if (raw == null) {
-                continue;
-            }
             PixelRegion clamped = clampRegion(raw, width, height);
             if (clamped.isEmpty()) {
                 continue;

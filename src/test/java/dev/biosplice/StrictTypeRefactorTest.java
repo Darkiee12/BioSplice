@@ -741,7 +741,6 @@ class StrictTypeRefactorTest {
         assertFalse(MobInteractionProfile.forMobPath("ender_dragon").leashable());
         assertFalse(MobInteractionProfile.forMobPath("warden").leashable());
         assertFalse(MobInteractionProfile.forMobPath("villager").leashable());
-        assertFalse(MobInteractionProfile.forMobPath(null).leashable());
         assertTrue(MobInteractionProfile.forMobPath("cow").leashable());
 
         ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));

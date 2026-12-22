@@ -15,17 +15,16 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.UUID;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record ArmorStandPlayerComponent(
         UUID playerId,
         String playerName,
         long itemizedAtGameTime
 ) {
     public ArmorStandPlayerComponent {
-        if (playerId == null) {
-            throw new IllegalArgumentException("playerId must not be null");
-        }
-        if (playerName == null || playerName.isBlank()) {
+        if (playerName.isBlank()) {
             playerName = "Player";
         }
         itemizedAtGameTime = Math.max(0L, itemizedAtGameTime);

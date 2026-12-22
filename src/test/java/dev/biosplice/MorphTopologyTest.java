@@ -148,15 +148,6 @@ class MorphTopologyTest {
         assertEquals(1.0f, blazePolicy.resolveHelmetExtend(1.0f, mergedFused), 1e-5f);
     }
 
-    @Test
-    void rejectsNullTopologyComponents() {
-        assertThrows(IllegalArgumentException.class, () -> new MorphTopology.CoreRenderMode.ProceduralCube(null));
-        assertThrows(IllegalArgumentException.class, () -> new MorphTopology(
-                null, MorphTopology.BodyAxis.VERTICAL_Y, MorphTopology.HeadCoupling.SEPARATE_HEAD, MorphTopology.CoreRenderMode.MODEL_PARTS
-        ));
-        assertThrows(IllegalArgumentException.class, () -> TopologyMorphPolicy.derive(null));
-    }
-
     private static MorphProportionMath.TargetProportions props(
             boolean hasHead,
             boolean hasTorso,

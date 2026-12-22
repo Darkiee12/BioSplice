@@ -2,7 +2,9 @@ package dev.biosplice.morph;
 
 import dev.biosplice.type.RenderOpacity;
 import dev.biosplice.type.UnitInterval;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record BodySwapPlan(
         RigAnatomy anatomy,
         LimbState arms,
@@ -20,8 +22,6 @@ public record BodySwapPlan(
     }
 
     public BodySwapPlan {
-        features = features == null ? FeatureGrowth.NONE : features;
-        fusionMode = fusionMode == null ? BodyFusionMode.SEPARATE_HEAD : fusionMode;
     }
 
     public BodySwapPlan(
@@ -235,12 +235,7 @@ public record BodySwapPlan(
             StageProgresses progresses,
             boolean fusedBody
     ) {
-        if (anatomy == null || progresses == null) {
-            return INTACT;
-        }
-        MorphProportionMath.TargetProportions safeProps = props != null
-                ? props
-                : MorphProportionMath.TargetProportions.IDENTITY;
+        MorphProportionMath.TargetProportions safeProps = props;
         float limbsP = progresses.limbs().value();
         float torsoP = progresses.torso().value();
         float headP = progresses.head().value();

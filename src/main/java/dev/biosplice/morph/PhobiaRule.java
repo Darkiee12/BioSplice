@@ -4,9 +4,10 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double maxPushSpeed) {
     public static final PhobiaRule NONE = new PhobiaRule(Set.of(), 0.0, 0.0);
     public static final double DEFAULT_MAX_PUSH_SPEED = 0.42;
@@ -16,7 +17,6 @@ public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double 
 
     public record ThreatPoint(Vec3 position, double keepDistance) {
         public ThreatPoint {
-            Objects.requireNonNull(position, "position");
             if (!Double.isFinite(keepDistance) || keepDistance <= 0.0) {
                 throw new IllegalArgumentException("keepDistance must be positive and finite");
             }
@@ -24,7 +24,6 @@ public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double 
     }
 
     public PhobiaRule {
-        Objects.requireNonNull(fearedSpecies, "fearedSpecies");
         if (!Double.isFinite(keepDistance) || keepDistance < 0.0) {
             throw new IllegalArgumentException("keepDistance must be non-negative and finite");
         }
@@ -39,7 +38,7 @@ public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double 
     }
 
     public boolean fears(String mobPath) {
-        return mobPath != null && fearedSpecies.contains(mobPath);
+        return fearedSpecies.contains(mobPath);
     }
 
     public static Vec3 computeMagneticRepulsion(
@@ -48,14 +47,12 @@ public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double 
             List<Vec3> threatPositions,
             PhobiaRule rule
     ) {
-        if (currentVel == null || subjectPos == null || threatPositions == null || threatPositions.isEmpty() || rule == null || !rule.isActive()) {
+        if (threatPositions.isEmpty() || !rule.isActive()) {
             return currentVel;
         }
         List<ThreatPoint> points = new ArrayList<>(threatPositions.size());
         for (Vec3 pos : threatPositions) {
-            if (pos != null) {
-                points.add(new ThreatPoint(pos, rule.keepDistance()));
-            }
+            points.add(new ThreatPoint(pos, rule.keepDistance()));
         }
         return computeMagneticRepulsionWithDistances(currentVel, subjectPos, points, rule.maxPushSpeed());
     }
@@ -66,8 +63,7 @@ public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double 
             List<ThreatPoint> threats,
             double maxPushSpeed
     ) {
-        if (currentVel == null || subjectPos == null || threats == null || threats.isEmpty()
-                || !Double.isFinite(maxPushSpeed) || maxPushSpeed <= 0.0) {
+        if (threats.isEmpty() || !Double.isFinite(maxPushSpeed) || maxPushSpeed <= 0.0) {
             return currentVel;
         }
         double pushX = 0.0;
@@ -75,9 +71,6 @@ public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double 
         boolean repelled = false;
 
         for (ThreatPoint threat : threats) {
-            if (threat == null) {
-                continue;
-            }
             Vec3 threatPos = threat.position();
             if (Math.abs(subjectPos.y - threatPos.y) > VERTICAL_RANGE) {
                 continue;

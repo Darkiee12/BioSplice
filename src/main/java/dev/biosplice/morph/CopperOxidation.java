@@ -4,7 +4,9 @@ import net.minecraft.world.level.block.WeatheringCopper;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public sealed interface CopperOxidation
         permits CopperOxidation.Waxed,
                 CopperOxidation.Unscheduled,
@@ -46,7 +48,7 @@ public sealed interface CopperOxidation
     }
 
     static CopperOxidation initial(WeatheringCopper.WeatherState state, boolean waxed) {
-        WeatheringCopper.WeatherState safe = state == null ? WeatheringCopper.WeatherState.UNAFFECTED : state;
+        WeatheringCopper.WeatherState safe = state;
         if (waxed) {
             return new Waxed(safe);
         }
@@ -57,7 +59,7 @@ public sealed interface CopperOxidation
     }
 
     static CopperOxidation fromLegacy(WeatheringCopper.WeatherState state, boolean waxed, long nextTick) {
-        WeatheringCopper.WeatherState safe = state == null ? WeatheringCopper.WeatherState.UNAFFECTED : state;
+        WeatheringCopper.WeatherState safe = state;
         if (waxed || nextTick == LEGACY_IGNORE_TICK) {
             return new Waxed(safe);
         }

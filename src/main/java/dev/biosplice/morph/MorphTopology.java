@@ -1,7 +1,10 @@
 package dev.biosplice.morph;
 
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+@NullMarked
 public record MorphTopology(
         LimbLayout limbLayout,
         BodyAxis bodyAxis,
@@ -31,13 +34,7 @@ public record MorphTopology(
 
         record ModelParts() implements CoreRenderMode {}
 
-        record ProceduralCube(CubeMobKind kind) implements CoreRenderMode {
-            public ProceduralCube {
-                if (kind == null) {
-                    throw new IllegalArgumentException("kind must not be null");
-                }
-            }
-        }
+        record ProceduralCube(CubeMobKind kind) implements CoreRenderMode {}
     }
 
     public static final MorphTopology STANDARD_BIPED = new MorphTopology(
@@ -47,24 +44,9 @@ public record MorphTopology(
             CoreRenderMode.MODEL_PARTS
     );
 
-    public MorphTopology {
-        if (limbLayout == null) {
-            throw new IllegalArgumentException("limbLayout must not be null");
-        }
-        if (bodyAxis == null) {
-            throw new IllegalArgumentException("bodyAxis must not be null");
-        }
-        if (headCoupling == null) {
-            throw new IllegalArgumentException("headCoupling must not be null");
-        }
-        if (coreRenderMode == null) {
-            throw new IllegalArgumentException("coreRenderMode must not be null");
-        }
-    }
-
     public static MorphTopology classify(
             String mobPath,
-            MorphProportionMath.TargetProportions props,
+            MorphProportionMath.@Nullable TargetProportions props,
             boolean quadrupedHint,
             boolean forceLimbless,
             boolean forceFusedBody
@@ -79,9 +61,10 @@ public record MorphTopology(
             );
         }
         boolean validProps = props != null && props.valid();
-        boolean hasArms = validProps && props.hasArmOrWingParts();
-        boolean hasLegs = validProps && props.hasLegParts();
-        boolean isQuad = quadrupedHint || (validProps && props.quadrupedModel());
+        MorphProportionMath.TargetProportions safeProps = props != null ? props : MorphProportionMath.TargetProportions.IDENTITY;
+        boolean hasArms = validProps && safeProps.hasArmOrWingParts();
+        boolean hasLegs = validProps && safeProps.hasLegParts();
+        boolean isQuad = quadrupedHint || (validProps && safeProps.quadrupedModel());
 
         LimbLayout limbLayout;
         if (forceLimbless) {
@@ -100,14 +83,14 @@ public record MorphTopology(
             limbLayout = LimbLayout.LIMBLESS;
         }
 
-        boolean horizontal = (validProps && props.horizontalTorso())
+        boolean horizontal = (validProps && safeProps.horizontalTorso())
                 || (quadrupedHint && limbLayout != LimbLayout.ARMS_ONLY);
         BodyAxis axis = horizontal ? BodyAxis.HORIZONTAL_Z : BodyAxis.VERTICAL_Y;
 
         HeadCoupling coupling;
         if (forceFusedBody) {
             coupling = HeadCoupling.FUSED_INTO_TORSO;
-        } else if (validProps && !props.hasHeadParts() && props.hasTorsoParts()) {
+        } else if (validProps && !safeProps.hasHeadParts() && safeProps.hasTorsoParts()) {
             coupling = HeadCoupling.FUSED_INTO_TORSO;
         } else {
             coupling = HeadCoupling.SEPARATE_HEAD;

@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record AcclimationState(int remainingTicks, int totalTicks, String mobPath, String targetName) {
     public static final int DEFAULT_DURATION_TICKS = 140;
     public static final int CAMERA_SETTLE_TICKS = 36;
@@ -19,7 +21,7 @@ public record AcclimationState(int remainingTicks, int totalTicks, String mobPat
         QUADRUPED_STRIDE;
 
         public static MotorBeat classify(String mobPath) {
-            String low = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
+            String low = mobPath.toLowerCase(Locale.ROOT);
             if (low.isEmpty() || "human".equals(low)) {
                 return NONE;
             }
@@ -49,8 +51,6 @@ public record AcclimationState(int remainingTicks, int totalTicks, String mobPat
     public AcclimationState {
         remainingTicks = Math.max(0, remainingTicks);
         totalTicks = Math.max(0, totalTicks);
-        mobPath = mobPath != null ? mobPath : "";
-        targetName = targetName != null ? targetName : "";
     }
 
     public static AcclimationState start(String mobPath, String targetName) {

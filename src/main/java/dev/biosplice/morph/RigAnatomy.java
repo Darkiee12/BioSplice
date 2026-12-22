@@ -1,5 +1,8 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public sealed interface RigAnatomy permits
         RigAnatomy.Biped,
         RigAnatomy.Quadruped,
@@ -69,7 +72,7 @@ public sealed interface RigAnatomy permits
         if (forceLimbless) {
             return LIMBLESS;
         }
-        if (props == null || !props.valid()) {
+        if (!props.valid()) {
             if (quadrupedHint) {
                 return QUADRUPED;
             }

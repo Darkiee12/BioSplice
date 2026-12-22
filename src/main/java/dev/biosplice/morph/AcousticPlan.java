@@ -3,7 +3,9 @@ package dev.biosplice.morph;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class AcousticPlan {
     public enum WorldSound {
         PISTON_CONTRACT,
@@ -25,9 +27,6 @@ public final class AcousticPlan {
 
     public record WorldCue(WorldSound sound, float volume, float pitch) implements AcousticCue {
         public WorldCue {
-            if (sound == null) {
-                throw new IllegalArgumentException("sound must not be null");
-            }
         }
     }
 
@@ -102,7 +101,7 @@ public final class AcousticPlan {
             int elapsedTicks,
             boolean enabled
     ) {
-        if (!enabled || elapsedTicks <= 0 || phase == null || stage == null) {
+        if (!enabled || elapsedTicks <= 0) {
             return Optional.empty();
         }
         if (phase != MorphPhase.INJECTING && phase != MorphPhase.PARTIAL_MORPH) {

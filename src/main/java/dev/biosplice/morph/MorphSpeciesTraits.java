@@ -4,7 +4,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class MorphSpeciesTraits {
     public enum Habitat {
         TERRESTRIAL,
@@ -107,7 +109,7 @@ public final class MorphSpeciesTraits {
     private MorphSpeciesTraits() {}
 
     public static SpeciesProfile forSpecies(String mobPath) {
-        if (mobPath == null || mobPath.isEmpty()) {
+        if (mobPath.isEmpty()) {
             return SpeciesProfile.EMPTY;
         }
         return PROFILES.getOrDefault(mobPath, SpeciesProfile.EMPTY);

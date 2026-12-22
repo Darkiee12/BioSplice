@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class PodTransformationFxPlan {
     public static final int ABORT_DURATION_TICKS = 30;
     public static final int ABORT_NAUSEA_TICKS = 60;
@@ -70,7 +72,7 @@ public final class PodTransformationFxPlan {
             int speciesArgb,
             float pulseFlash
     ) {
-        if (phase == null || !phase.isActivelyMorphing() || activeSkinProgress <= 0.02f || activeSkinProgress >= 0.98f) {
+        if (!phase.isActivelyMorphing() || activeSkinProgress <= 0.02f || activeSkinProgress >= 0.98f) {
             return SubdermalCreepSample.INACTIVE;
         }
         String norm = normalize(mobPath);
@@ -109,7 +111,7 @@ public final class PodTransformationFxPlan {
             String mobPath,
             float timeTicks
     ) {
-        if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.FAILED || phase == MorphPhase.MORPHED) {
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED || phase == MorphPhase.MORPHED) {
             return ZeroGSuspensionSample.GROUNDED;
         }
         boolean hovering = isHoveringSpecies(normalize(mobPath));
@@ -151,7 +153,7 @@ public final class PodTransformationFxPlan {
             float headProgress,
             float timeTicks
     ) {
-        if (phase == null || !phase.isActivelyMorphing()) {
+        if (!phase.isActivelyMorphing()) {
             return ReflexTwitchSample.STILL;
         }
         float handoffImpulse = Math.max(
@@ -217,7 +219,7 @@ public final class PodTransformationFxPlan {
     }
 
     public static float blendedBpm(EcgArchetype target, float morphProgress) {
-        EcgArchetype safe = target != null ? target : EcgArchetype.HUMAN_BASELINE;
+        EcgArchetype safe = target;
         float p = clamp01(morphProgress);
         return EcgArchetype.HUMAN_BASELINE.nativeBpm() * (1.0f - p) + safe.nativeBpm() * p;
     }
@@ -260,7 +262,7 @@ public final class PodTransformationFxPlan {
     }
 
     public static ElementalReaction classifyElementalReaction(MorphPhase phase, String mobPath, float anatomyProgress) {
-        if (phase == null || !phase.isActivelyMorphing() || anatomyProgress <= 0.10f) {
+        if (!phase.isActivelyMorphing() || anatomyProgress <= 0.10f) {
             return new ElementalReaction.None();
         }
         String norm = normalize(mobPath);
@@ -297,7 +299,7 @@ public final class PodTransformationFxPlan {
             float limbsProgress,
             float torsoProgress
     ) {
-        if (phase == null || !phase.isActivelyMorphing()) {
+        if (!phase.isActivelyMorphing()) {
             return MoltingMoteSample.INACTIVE;
         }
         float band = Math.max(
@@ -337,7 +339,7 @@ public final class PodTransformationFxPlan {
             float prevHeadProgress,
             float timeTicks
     ) {
-        if (phase == null || !phase.isActivelyMorphing() || headProgress < 0.52f || headProgress > 0.98f) {
+        if (!phase.isActivelyMorphing() || headProgress < 0.52f || headProgress > 0.98f) {
             return AcousticCalibrationSample.INACTIVE;
         }
         float localP = clamp01((headProgress - 0.52f) / 0.46f);
@@ -412,7 +414,7 @@ public final class PodTransformationFxPlan {
     }
 
     private static String normalize(String s) {
-        return s == null ? "" : s.toLowerCase(Locale.ROOT);
+        return s.toLowerCase(Locale.ROOT);
     }
 
     private static float wrap01(float v) {

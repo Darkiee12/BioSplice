@@ -6,7 +6,9 @@ import dev.biosplice.type.UnitInterval;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class ExtraLimbGrowthPlan {
     public static final int BASE_QUADRUPED_LEG_COUNT = 4;
     public static final float COMPLETE_THRESHOLD = 0.995f;
@@ -67,13 +69,7 @@ public final class ExtraLimbGrowthPlan {
 
         record Hidden() implements GrowthStage {}
 
-        record GrowingBfs(UnitInterval progress) implements GrowthStage {
-            public GrowingBfs {
-                if (progress == null) {
-                    throw new IllegalArgumentException("progress must not be null");
-                }
-            }
-        }
+        record GrowingBfs(UnitInterval progress) implements GrowthStage {}
 
         record Complete() implements GrowthStage {}
 
@@ -81,7 +77,7 @@ public final class ExtraLimbGrowthPlan {
             if (!hasExtraLimbs) {
                 return COMPLETE;
             }
-            float p = bodyFeatureGrowth != null ? bodyFeatureGrowth.value() : 0.0f;
+            float p = bodyFeatureGrowth.value();
             if (p <= RenderOpacity.HIDDEN_THRESHOLD) {
                 return HIDDEN;
             }
@@ -97,20 +93,11 @@ public final class ExtraLimbGrowthPlan {
 
         record NormalSwap() implements PrimaryLimbReveal {}
 
-        record OutwardClip(UnitInterval clipProgress, MorphProportionMath.ClipDirection direction) implements PrimaryLimbReveal {
-            public OutwardClip {
-                if (clipProgress == null) {
-                    throw new IllegalArgumentException("clipProgress must not be null");
-                }
-                if (direction == null) {
-                    throw new IllegalArgumentException("direction must not be null");
-                }
-            }
-        }
+        record OutwardClip(UnitInterval clipProgress, MorphProportionMath.ClipDirection direction) implements PrimaryLimbReveal {}
     }
 
     public static boolean isExplicitMiddleLeg(String rawPath) {
-        if (rawPath == null || rawPath.isBlank()) {
+        if (rawPath.isBlank()) {
             return false;
         }
         String leaf = leafSegment(rawPath);
@@ -118,7 +105,7 @@ public final class ExtraLimbGrowthPlan {
     }
 
     public static LimbSlotRole classifyLegPart(String rawPath, int totalLegCount) {
-        if (rawPath == null || rawPath.isBlank()) {
+        if (rawPath.isBlank()) {
             return LimbSlotRole.PRIMARY;
         }
         String leaf = leafSegment(rawPath);
@@ -168,7 +155,7 @@ public final class ExtraLimbGrowthPlan {
             if (absMaxX > absMinX + 0.05f) {
                 return MorphProportionMath.ClipDirection.POS_X;
             }
-            String lower = rawPath != null ? rawPath.toLowerCase(Locale.ROOT) : "";
+            String lower = rawPath.toLowerCase(Locale.ROOT);
             if (lower.contains("right")) {
                 return MorphProportionMath.ClipDirection.NEG_X;
             }

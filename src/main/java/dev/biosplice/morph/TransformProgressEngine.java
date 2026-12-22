@@ -4,7 +4,9 @@ import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.type.UnitInterval;
 
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class TransformProgressEngine {
     public static final float LOCK_BASE_TICKS = 90.0f;
     public static final float SCALE_BASE_TICKS = 100.0f;
@@ -29,7 +31,7 @@ public final class TransformProgressEngine {
     }
 
     public TransformProgressEngine(SpeciesFeatureProfile featureProfile) {
-        this.featureProfile = featureProfile != null ? featureProfile : SpeciesFeatureProfile.ALL;
+        this.featureProfile = featureProfile;
         this.stagePlan = this.featureProfile.stagePlan();
     }
 
@@ -49,7 +51,7 @@ public final class TransformProgressEngine {
         if (completed) {
             return;
         }
-        BioSpliceConfig cfg = config != null ? config : new BioSpliceConfig();
+        BioSpliceConfig cfg = config;
         elapsedTicks++;
 
         int safetyCap = Math.max(200, cfg.safetyTimeoutTicks());
@@ -142,7 +144,7 @@ public final class TransformProgressEngine {
     }
 
     public int estimatedScaleDurationTicks(BioSpliceConfig config) {
-        BioSpliceConfig cfg = config != null ? config : new BioSpliceConfig();
+        BioSpliceConfig cfg = config;
         return Math.max(10, Math.round(SCALE_BASE_TICKS / clampSpeed(cfg.overallSpeedMultiplier * cfg.scaleStageSpeed)));
     }
 

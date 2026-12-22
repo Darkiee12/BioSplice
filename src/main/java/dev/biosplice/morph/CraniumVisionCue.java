@@ -1,7 +1,9 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public sealed interface CraniumVisionCue permits CraniumVisionCue.None, CraniumVisionCue.EdgeVignette, CraniumVisionCue.SensoryVignette {
     None NONE = new None();
 
@@ -13,8 +15,8 @@ public sealed interface CraniumVisionCue permits CraniumVisionCue.None, CraniumV
         NOCTURNAL_LOWLIGHT;
 
         public static SensoryProfile classify(String mobPath, String mobId) {
-            String p = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
-            String id = mobId == null ? "" : mobId.toLowerCase(Locale.ROOT);
+            String p = mobPath.toLowerCase(Locale.ROOT);
+            String id = mobId.toLowerCase(Locale.ROOT);
             String combined = p + " " + id;
             if (containsAny(combined, "bee", "spider", "silverfish", "endermite", "ant", "beetle", "mantis", "wasp", "butterfly", "moth", "scizor", "scyther", "beedrill", "butterfree", "heracross")) {
                 return COMPOUND_HEX;
@@ -62,7 +64,6 @@ public sealed interface CraniumVisionCue permits CraniumVisionCue.None, CraniumV
             float sensoryBlend
     ) implements CraniumVisionCue {
         public SensoryVignette {
-            profile = profile != null ? profile : SensoryProfile.DEFAULT;
             primaryRgb = primaryRgb & 0x00FFFFFF;
             secondaryRgb = secondaryRgb & 0x00FFFFFF;
             alpha = Float.isFinite(alpha) ? Math.max(0.0f, Math.min(1.0f, alpha)) : 0.0f;
@@ -140,7 +141,7 @@ public sealed interface CraniumVisionCue permits CraniumVisionCue.None, CraniumV
         if (p <= 0.02f) {
             return NONE;
         }
-        MorphTopology.HeadCoupling safeCoupling = coupling != null ? coupling : MorphTopology.HeadCoupling.SEPARATE_HEAD;
+        MorphTopology.HeadCoupling safeCoupling = coupling;
         if (safeCoupling == MorphTopology.HeadCoupling.FUSED_INTO_TORSO) {
             float envelope = (float) Math.sin(Math.min(1.0f, p / 0.92f) * Math.PI);
             float intensity = Math.max(0.15f * p, envelope);

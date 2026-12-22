@@ -2,7 +2,9 @@ package dev.biosplice.morph;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record SpeciesFeatureProfile(
         boolean hasBodyFeatures,
         boolean hasHeadFeatures,
@@ -45,7 +47,7 @@ public record SpeciesFeatureProfile(
     }
 
     public static SpeciesFeatureProfile forSpecies(String speciesIdOrPath) {
-        if (speciesIdOrPath == null || speciesIdOrPath.isBlank()) {
+        if (speciesIdOrPath.isBlank()) {
             return NONE;
         }
         int colon = speciesIdOrPath.indexOf(':');

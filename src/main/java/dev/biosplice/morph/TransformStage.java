@@ -3,7 +3,9 @@ package dev.biosplice.morph;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public enum TransformStage {
     IDLE(0, "Idle"),
     LOCKING(1, "Engaging Restraints"),
@@ -57,7 +59,7 @@ public enum TransformStage {
     }
 
     public static TransformStage parseOrIdle(String name) {
-        if (name == null || name.isEmpty()) {
+        if (name.isEmpty()) {
             return IDLE;
         }
         try {

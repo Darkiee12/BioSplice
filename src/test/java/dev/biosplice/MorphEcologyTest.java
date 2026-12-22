@@ -63,7 +63,6 @@ class MorphEcologyTest {
         assertTrue(CubeMobKind.isCubeMob("SULFUR_CUBE"));
         assertTrue(CubeMobKind.fromMobPath("creeper").isEmpty());
         assertTrue(CubeMobKind.fromMobPath("").isEmpty());
-        assertTrue(CubeMobKind.fromMobPath(null).isEmpty());
         assertFalse(CubeMobKind.isCubeMob("shulker"));
     }
 

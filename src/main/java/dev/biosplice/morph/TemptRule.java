@@ -3,7 +3,9 @@ package dev.biosplice.morph;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public record TemptRule(double pullDistance, double maxPullSpeed) {
     public static final TemptRule DEFAULT = new TemptRule(8.0, 0.14);
     public static final double VERTICAL_RANGE = 4.0;
@@ -30,7 +32,7 @@ public record TemptRule(double pullDistance, double maxPullSpeed) {
             List<Vec3> lurePositions,
             TemptRule rule
     ) {
-        if (currentVel == null || subjectPos == null || lurePositions == null || lurePositions.isEmpty() || rule == null || !rule.isActive()) {
+        if (lurePositions.isEmpty() || !rule.isActive()) {
             return currentVel;
         }
         double pullX = 0.0;
@@ -39,9 +41,6 @@ public record TemptRule(double pullDistance, double maxPullSpeed) {
         double pullDist = rule.pullDistance();
 
         for (Vec3 lure : lurePositions) {
-            if (lure == null) {
-                continue;
-            }
             if (Math.abs(subjectPos.y - lure.y) > VERTICAL_RANGE) {
                 continue;
             }

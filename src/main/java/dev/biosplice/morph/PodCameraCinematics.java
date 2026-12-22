@@ -1,5 +1,8 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public final class PodCameraCinematics {
     private PodCameraCinematics() {
     }
@@ -46,7 +49,7 @@ public final class PodCameraCinematics {
             float intensityScale,
             boolean comfortMode
     ) {
-        if (comfortMode || phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
+        if (comfortMode || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
             return CameraSample.NEUTRAL;
         }
         float intensity = clamp01(intensityScale);
@@ -83,7 +86,7 @@ public final class PodCameraCinematics {
             float spineDrop = quadrupedTarget ? (-0.34f * spineEase) : (-0.08f * spineEase);
             eyeOffset = statureEyeDelta + spineDrop;
 
-            TransformStage activeStage = stage != null ? stage : TransformStage.SCALE;
+            TransformStage activeStage = stage;
             float baseWeight = switch (activeStage) {
                 case IDLE -> 0.0f;
                 case LOCKING -> 0.20f;

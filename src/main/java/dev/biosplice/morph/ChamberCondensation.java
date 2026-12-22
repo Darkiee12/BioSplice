@@ -1,5 +1,8 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.NullMarked;
+
+@NullMarked
 public final class ChamberCondensation {
     private ChamberCondensation() {
     }
@@ -33,7 +36,7 @@ public final class ChamberCondensation {
             float stabilizeProgress,
             int accentRgb
     ) {
-        if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.MORPHED || phase == MorphPhase.FAILED) {
             return CondensationSample.CLEAR;
         }
         float tp = clamp01(torsoProgress);
@@ -44,7 +47,7 @@ public final class ChamberCondensation {
             case LOCKING -> new CondensationSample(0.14f, 0.58f, 0.10f, 0.0f, mistTint);
             case INJECTING -> new CondensationSample(0.20f, 0.78f, 0.18f, 0.0f, mistTint);
             case PARTIAL_MORPH -> {
-                TransformStage st = stage != null ? stage : TransformStage.LIMBS;
+                TransformStage st = stage;
                 yield switch (st) {
                     case IDLE -> CondensationSample.CLEAR;
                     case LOCKING, SCALE -> new CondensationSample(0.20f, 0.80f, 0.18f, 0.0f, mistTint);

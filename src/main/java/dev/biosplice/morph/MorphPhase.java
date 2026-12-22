@@ -6,7 +6,9 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 
 import java.util.Set;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public enum MorphPhase {
     IDLE(0),
     LOCKING(1),
@@ -58,9 +60,6 @@ public enum MorphPhase {
     }
 
     public static int totalTicksFor(Identifier mobId) {
-        if (mobId == null) {
-            return TOTAL_DURATION_TICKS;
-        }
         String path = mobId.getPath();
         if (SMALL_MOBS.contains(path)) {
             return 1000;

@@ -6,7 +6,9 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class LabMonitorTelemetry {
     public enum TrafficLight {
         GREEN(0xFF22C55E),
@@ -24,7 +26,7 @@ public final class LabMonitorTelemetry {
         }
 
         public static TrafficLight parseOrGreen(String raw) {
-            if (raw == null || raw.isEmpty()) {
+            if (raw.isEmpty()) {
                 return GREEN;
             }
             try {
@@ -81,14 +83,14 @@ public final class LabMonitorTelemetry {
     private LabMonitorTelemetry() {}
 
     public static String cleanSubjectName(String subjectName) {
-        if (subjectName == null || subjectName.isBlank()) {
+        if (subjectName.isBlank()) {
             return "Subject";
         }
         return subjectName.trim();
     }
 
     public static String cleanTargetName(String targetName) {
-        if (targetName == null || targetName.isBlank() || "EMPTY".equalsIgnoreCase(targetName)) {
+        if (targetName.isBlank() || "EMPTY".equalsIgnoreCase(targetName)) {
             return "Unknown";
         }
         String trimmed = targetName.trim();
@@ -115,7 +117,7 @@ public final class LabMonitorTelemetry {
             TransformStage stage,
             float limbsProgress
     ) {
-        if (armPos == null || allArms == null || allArms.isEmpty() || chamberCenter == null) {
+        if (allArms.isEmpty()) {
             return ArmRole.STANDBY;
         }
         List<BlockPos> sorted = new ArrayList<>(allArms);
@@ -210,7 +212,7 @@ public final class LabMonitorTelemetry {
         String subject = cleanSubjectName(subjectName);
         String target = cleanTargetName(targetName);
         int overallPct = clampPct(overallProgress);
-        if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.FAILED || phase == MorphPhase.MORPHED) {
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED || phase == MorphPhase.MORPHED) {
             return new MonitorReadout(TrafficLight.GREEN, "AVAILABLE", "Not in use", "Standby", 0);
         }
         if (phase == MorphPhase.STABILIZING) {
@@ -251,7 +253,7 @@ public final class LabMonitorTelemetry {
         String subject = cleanSubjectName(subjectName);
         String target = cleanTargetName(targetName);
         int overallPct = clampPct(overallProgress);
-        if (phase == null || phase == MorphPhase.IDLE || phase == MorphPhase.FAILED || phase == MorphPhase.MORPHED) {
+        if (phase == MorphPhase.IDLE || phase == MorphPhase.FAILED || phase == MorphPhase.MORPHED) {
             return new MonitorReadout(TrafficLight.GREEN, "AVAILABLE", "Helmet standby", "Not in use", 0);
         }
         if (phase == MorphPhase.STABILIZING) {

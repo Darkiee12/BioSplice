@@ -4,7 +4,9 @@ import net.minecraft.resources.Identifier;
 
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.NullMarked;
 
+@NullMarked
 public final class MorphConversion {
     public static final int POWDER_SNOW_CONVERT_TICKS = 300;
     public static final int PIGLIN_ZOMBIFY_TICKS = 300;
@@ -42,7 +44,7 @@ public final class MorphConversion {
     }
 
     public static ConversionOutcome resolveLightning(String mobPath) {
-        if (mobPath == null || mobPath.isEmpty()) {
+        if (mobPath.isEmpty()) {
             return new ConversionOutcome.None();
         }
         return switch (mobPath) {
@@ -72,7 +74,7 @@ public final class MorphConversion {
             boolean piglinSafeDimension,
             int zombifyTicks
     ) {
-        if (piglinSafeDimension || mobPath == null || zombifyTicks < PIGLIN_ZOMBIFY_TICKS) {
+        if (piglinSafeDimension || zombifyTicks < PIGLIN_ZOMBIFY_TICKS) {
             return new ConversionOutcome.None();
         }
         return switch (mobPath) {
@@ -87,7 +89,7 @@ public final class MorphConversion {
     }
 
     public static ConversionOutcome resolveZombieInfection(String victimMobPath, String killerMobPath) {
-        if ("villager".equals(victimMobPath) && killerMobPath != null && ZOMBIE_INFECTORS.contains(killerMobPath)) {
+        if ("villager".equals(victimMobPath) && ZOMBIE_INFECTORS.contains(killerMobPath)) {
             return new ConversionOutcome.MorphToSpecies(
                     Identifier.withDefaultNamespace("zombie_villager"), ConversionCause.ZOMBIE_INFECTION
             );
