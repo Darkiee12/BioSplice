@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -50,6 +51,42 @@ public final class ClientMobModelMorpher {
 
     private static MorphProportionMath.PartRegion cachedRegion(String partPath) {
         return PART_REGION_CACHE.computeIfAbsent(partPath, MorphProportionMath::classifyPartPath);
+    }
+
+    private static Set<String> collectPromotedHeadPaths(ModelPart root) {
+        float[] maxHeadVol = {0.0f};
+        Map<String, Float> candidateMaxVol = new HashMap<>();
+        root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
+            float vol = Math.max(0.0f, cube.maxX - cube.minX)
+                    * Math.max(0.0f, cube.maxY - cube.minY)
+                    * Math.max(0.0f, cube.maxZ - cube.minZ);
+            MorphProportionMath.PartRegion region = cachedRegion(partPath);
+            if (region == MorphProportionMath.PartRegion.HEAD && !MorphProportionMath.isNeckPartPath(partPath)) {
+                if (vol > maxHeadVol[0]) {
+                    maxHeadVol[0] = vol;
+                }
+            } else if (region == MorphProportionMath.PartRegion.HEAD_APPENDAGE
+                    && MorphProportionMath.isCranialAppendageCandidate(partPath)) {
+                candidateMaxVol.merge(partPath, vol, Math::max);
+            }
+        });
+        if (candidateMaxVol.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> promoted = new HashSet<>();
+        for (var entry : candidateMaxVol.entrySet()) {
+            if (MorphProportionMath.shouldPromoteAppendageToHead(entry.getKey(), entry.getValue(), maxHeadVol[0])) {
+                promoted.add(entry.getKey());
+            }
+        }
+        return promoted.isEmpty() ? Set.of() : promoted;
+    }
+
+    private static MorphProportionMath.PartRegion effectiveRegion(String partPath, Set<String> promotedHeadPaths) {
+        if (!promotedHeadPaths.isEmpty() && promotedHeadPaths.contains(partPath)) {
+            return MorphProportionMath.PartRegion.HEAD;
+        }
+        return cachedRegion(partPath);
     }
 
     public static MorphProportionMath.TargetProportions getProportions(String mobIdStr, boolean isBaby, String variant) {
@@ -326,6 +363,7 @@ public final class ClientMobModelMorpher {
             final Map<String, SkullCubeBounds> headSkullByPath = new HashMap<>();
             final java.util.List<HeadCubeSample> headCubes = new java.util.ArrayList<>();
 
+            Set<String> promotedHeadPaths = collectPromotedHeadPaths(root);
             PoseStack measureStack = new PoseStack();
             root.visit(measureStack, (pose, partPath, idx, cube) -> {
                 MorphProportionMath.PartBounds cb = transformCubeBounds(pose.pose(), cube);
@@ -333,7 +371,7 @@ public final class ClientMobModelMorpher {
                     return;
                 }
                 whole[0] = whole[0].union(cb);
-                MorphProportionMath.PartRegion region = cachedRegion(partPath);
+                MorphProportionMath.PartRegion region = effectiveRegion(partPath, promotedHeadPaths);
                 boolean isCore = MorphProportionMath.isCoreAnatomyPart(partPath, region);
                 if (isCore && region != MorphProportionMath.PartRegion.HEAD) {
                     coreWhole[0] = coreWhole[0].union(cb);
@@ -818,7 +856,8 @@ public final class ClientMobModelMorpher {
             PoseStack visitStack = new PoseStack();
             visitStack.last().pose().set(basePose.pose());
             visitStack.last().normal().set(basePose.normal());
-            Map<String, SkullCubeBounds> skullByPath = collectHeadSkullBounds(root);
+            Set<String> promotedHeadPaths = collectPromotedHeadPaths(root);
+            Map<String, SkullCubeBounds> skullByPath = collectHeadSkullBounds(root, promotedHeadPaths);
             Map<String, WingSegmentWindow> wingSegmentWindows = (wingGrowth > RenderOpacity.HIDDEN_THRESHOLD
                     && wingGrowth < 0.995f
                     && RenderOpacity.DrawBucket.classify(wingAlpha) == pass)
@@ -838,10 +877,10 @@ public final class ClientMobModelMorpher {
             boolean headAppendagesActive = headAppendageGrowth > RenderOpacity.HIDDEN_THRESHOLD
                     && RenderOpacity.DrawBucket.classify(headAppAlpha) == pass;
             ModelPoint headCenterModel = headAppendagesActive
-                    ? computeHeadCenterModelSpace(root)
+                    ? computeHeadCenterModelSpace(root, promotedHeadPaths)
                     : ModelPoint.Absent.INSTANCE;
             Map<String, MorphProportionMath.ChainSegmentWindow> headAppSegmentWindows = (headAppendagesActive && headAppendageGrowth < 0.995f)
-                    ? collectHeadAppendageSegmentWindows(root, headCenterModel)
+                    ? collectHeadAppendageSegmentWindows(root, headCenterModel, promotedHeadPaths)
                     : Map.of();
             InversePose basePoseInv = (rodState instanceof OrbitRodState.Active || headCenterModel instanceof ModelPoint.At)
                     ? InversePose.invert(basePose.pose())
@@ -853,10 +892,10 @@ public final class ClientMobModelMorpher {
                     ? computeTorsoPivotModelSpace(root).toWorld(basePose.pose())
                     : WorldPivot.None.INSTANCE;
             WorldPivot headPivotWorld = (headAlpha > RenderOpacity.HIDDEN_THRESHOLD && headAlpha < 0.99f)
-                    ? computeHeadCenterModelSpace(root).toWorld(basePose.pose())
+                    ? computeHeadCenterModelSpace(root, promotedHeadPaths).toWorld(basePose.pose())
                     : WorldPivot.None.INSTANCE;
             root.visit(visitStack, (partPose, partPath, idx, cube) -> {
-                MorphProportionMath.PartRegion region = cachedRegion(partPath);
+                MorphProportionMath.PartRegion region = effectiveRegion(partPath, promotedHeadPaths);
                 PoseStack.Pose effectivePose = MorphProportionMath.couplesWithTorsoScale(region)
                         ? torsoPivotWorld.scalePoseIfNeeded(partPose, torsoScale)
                         : partPose;
@@ -1072,10 +1111,10 @@ public final class ClientMobModelMorpher {
         return new ModelPoint.At(chosen.centerX(), chosen.centerY(), chosen.centerZ());
     }
 
-    private static ModelPoint computeHeadCenterModelSpace(ModelPart root) {
+    private static ModelPoint computeHeadCenterModelSpace(ModelPart root, Set<String> promotedHeadPaths) {
         final MorphProportionMath.PartBounds[] headBounds = {MorphProportionMath.PartBounds.EMPTY};
         root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
-            if (cachedRegion(partPath) != MorphProportionMath.PartRegion.HEAD) {
+            if (effectiveRegion(partPath, promotedHeadPaths) != MorphProportionMath.PartRegion.HEAD) {
                 return;
             }
             if (MorphProportionMath.isNeckCollarPath(partPath)) {
@@ -1121,7 +1160,8 @@ public final class ClientMobModelMorpher {
 
     private static Map<String, MorphProportionMath.ChainSegmentWindow> collectHeadAppendageSegmentWindows(
             ModelPart root,
-            ModelPoint headCenterModel
+            ModelPoint headCenterModel,
+            Set<String> promotedHeadPaths
     ) {
         if (!(headCenterModel instanceof ModelPoint.At(float hx, float hy, float hz))) {
             return Map.of();
@@ -1131,7 +1171,7 @@ public final class ClientMobModelMorpher {
         Map<String, String> chainRootByPath = new HashMap<>();
         Vector4f corner = new Vector4f();
         root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
-            if (cachedRegion(partPath) != MorphProportionMath.PartRegion.HEAD_APPENDAGE) {
+            if (effectiveRegion(partPath, promotedHeadPaths) != MorphProportionMath.PartRegion.HEAD_APPENDAGE) {
                 return;
             }
             String chainRoot = MorphProportionMath.headAppendageChainRootPath(partPath);
@@ -1523,12 +1563,13 @@ public final class ClientMobModelMorpher {
                 PoseStack visitStack = new PoseStack();
                 visitStack.last().pose().set(basePose.pose());
                 visitStack.last().normal().set(basePose.normal());
-                Map<String, SkullCubeBounds> skullByPath = target == BudTarget.HEAD_APPENDAGES ? collectHeadSkullBounds(root) : Map.of();
+                Set<String> promotedHeadPaths = target == BudTarget.HEAD_APPENDAGES ? collectPromotedHeadPaths(root) : Set.of();
+                Map<String, SkullCubeBounds> skullByPath = target == BudTarget.HEAD_APPENDAGES ? collectHeadSkullBounds(root, promotedHeadPaths) : Map.of();
                 ModelPoint headCenterModel = target == BudTarget.HEAD_APPENDAGES
-                        ? computeHeadCenterModelSpace(root)
+                        ? computeHeadCenterModelSpace(root, promotedHeadPaths)
                         : ModelPoint.Absent.INSTANCE;
                 Map<String, MorphProportionMath.ChainSegmentWindow> headAppSegmentWindows = (target == BudTarget.HEAD_APPENDAGES && visibleFrac < 0.995f)
-                        ? collectHeadAppendageSegmentWindows(root, headCenterModel)
+                        ? collectHeadAppendageSegmentWindows(root, headCenterModel, promotedHeadPaths)
                         : Map.of();
                 InversePose basePoseInv = headCenterModel instanceof ModelPoint.At
                         ? InversePose.invert(basePose.pose())
@@ -1541,7 +1582,7 @@ public final class ClientMobModelMorpher {
                         : Map.of();
                 int color = 0xFFFFFFFF;
                 root.visit(visitStack, (partPose, partPath, idx, cube) -> {
-                    MorphProportionMath.PartRegion region = cachedRegion(partPath);
+                    MorphProportionMath.PartRegion region = effectiveRegion(partPath, promotedHeadPaths);
                     if (target == BudTarget.TAIL) {
                         if (region != MorphProportionMath.PartRegion.TAIL) {
                             return;
@@ -1599,10 +1640,10 @@ public final class ClientMobModelMorpher {
         poseStack.popPose();
     }
 
-    private static Map<String, SkullCubeBounds> collectHeadSkullBounds(ModelPart root) {
+    private static Map<String, SkullCubeBounds> collectHeadSkullBounds(ModelPart root, Set<String> promotedHeadPaths) {
         Map<String, SkullCubeBounds> skullByPath = new HashMap<>();
         root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
-            if (cachedRegion(partPath) == MorphProportionMath.PartRegion.HEAD) {
+            if (effectiveRegion(partPath, promotedHeadPaths) == MorphProportionMath.PartRegion.HEAD) {
                 recordLargestCube(skullByPath, partPath, cube);
             }
         });

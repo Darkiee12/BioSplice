@@ -613,6 +613,38 @@ public final class MorphProportionMath {
         return PartRegion.OTHER;
     }
 
+    public static boolean isCranialAppendageCandidate(String rawPath) {
+        if (rawPath.isBlank()) {
+            return false;
+        }
+        String[] segments = rawPath.toLowerCase(Locale.ROOT).split("/");
+        for (int i = segments.length - 1; i >= 0; i--) {
+            String seg = segments[i].trim();
+            if (seg.isEmpty() || "root".equals(seg) || "bone".equals(seg) || "main".equals(seg) || seg.startsWith("locator")) {
+                continue;
+            }
+            return containsAny(seg, "nose", "snout", "muzzle", "beak", "bill", "face");
+        }
+        return false;
+    }
+
+    public static boolean shouldPromoteAppendageToHead(
+            String partPath,
+            float appendageMaxCubeVolume,
+            float maxExistingHeadCubeVolume
+    ) {
+        if (!isCranialAppendageCandidate(partPath)) {
+            return false;
+        }
+        if (!Float.isFinite(appendageMaxCubeVolume) || appendageMaxCubeVolume <= 0.0f) {
+            return false;
+        }
+        if (!Float.isFinite(maxExistingHeadCubeVolume) || maxExistingHeadCubeVolume <= 0.0f) {
+            return true;
+        }
+        return appendageMaxCubeVolume > maxExistingHeadCubeVolume * 2.0f;
+    }
+
     private static boolean isNumberedPartAtLeast(String seg, String prefix, int minIndex) {
         if (!isNumberedPart(seg, prefix)) {
             return false;

@@ -691,5 +691,10 @@ class MorphProportionMathTest {
         assertEquals("orange", dev.biosplice.morph.CreativeVariantCatalog.stepVariant("sheep", "white", 1));
         assertEquals("black", dev.biosplice.morph.CreativeVariantCatalog.stepVariant("sheep", "white", -1));
         assertEquals(4, dev.biosplice.morph.CreativeVariantCatalog.parseCubeSize("large").orElseThrow());
+
+        assertTrue(MorphProportionMath.shouldPromoteAppendageToHead("head/nose", 350.0f, 6.0f));
+        assertFalse(MorphProportionMath.shouldPromoteAppendageToHead("head/left_horn", 28.0f, 6.0f));
+        assertFalse(MorphProportionMath.shouldPromoteAppendageToHead("head/nose", 16.0f, 640.0f));
+        assertTrue(MorphProportionMath.shouldPromoteAppendageToHead("head/snout", 120.0f, 0.0f));
     }
 }
