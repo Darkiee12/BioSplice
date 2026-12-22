@@ -55,6 +55,8 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private static final int YOU_BTN_W = 28;
     private static final int SEARCH_GAP = 4;
     private static final int ROW_H = 20;
+    private int panelW = MIN_PANEL_W;
+    private int panelH = MIN_PANEL_H;
     private int colW = 136;
     private int visibleRows = 5;
     private static final int SCROLLBAR_HIT_W = 8;
@@ -209,26 +211,28 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     @Override
     protected void init() {
-        this.imageWidth = Math.max(MIN_PANEL_W, this.width - 24);
-        this.imageHeight = Math.max(MIN_PANEL_H, this.height - 24);
-        this.colW = Math.max(136, (this.imageWidth - 96) / 2);
-        this.visibleRows = Math.max(5, (this.imageHeight - 116) / ROW_H);
         super.init();
+        this.panelW = Math.max(MIN_PANEL_W, this.width - 24);
+        this.panelH = Math.max(MIN_PANEL_H, this.height - 24);
+        this.leftPos = (this.width - this.panelW) / 2;
+        this.topPos = (this.height - this.panelH) / 2;
+        this.colW = Math.max(136, (this.panelW - 96) / 2);
+        this.visibleRows = Math.max(5, (this.panelH - 116) / ROW_H);
         this.catalog = buildCatalog();
 
         int colTop = topPos + 22;
         originCol.layout(leftPos + 10, colTop);
-        targetCol.layout(leftPos + imageWidth - 10 - colW, colTop);
+        targetCol.layout(leftPos + panelW - 10 - colW, colTop);
 
         this.nameBarX = leftPos + 14;
-        this.nameBarW = imageWidth - 28;
+        this.nameBarW = panelW - 28;
         this.nameBarH = 18;
         this.nameBarY = originCol.bodyY + originCol.bodyH + 6;
 
         this.btnW = 132;
         this.btnH = 18;
-        this.btnX = leftPos + (imageWidth - btnW) / 2;
-        this.btnY = topPos + imageHeight - 25;
+        this.btnX = leftPos + (panelW - btnW) / 2;
+        this.btnY = topPos + panelH - 25;
 
         String saved = subjectNameBox.valueOr(LAST_SUBJECT_NAMES.getOrDefault(cacheKey(), ""));
         EditBox nameBox = new EditBox(
@@ -600,15 +604,15 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         int x = leftPos;
         int y = topPos;
 
-        g.fill(x, y, x + imageWidth, y + imageHeight, 0xF20A111D);
-        g.fill(x + 1, y + 1, x + imageWidth - 1, y + 17, 0xFF0E1B2E);
-        g.outline(x, y, imageWidth, imageHeight, 0xFF1E3A5F);
-        g.fill(x + 1, y + 17, x + imageWidth - 1, y + 18, 0xFF22D3EE);
+        g.fill(x, y, x + panelW, y + panelH, 0xF20A111D);
+        g.fill(x + 1, y + 1, x + panelW - 1, y + 17, 0xFF0E1B2E);
+        g.outline(x, y, panelW, panelH, 0xFF1E3A5F);
+        g.fill(x + 1, y + 17, x + panelW - 1, y + 18, 0xFF22D3EE);
         g.text(font, "Creative Pod Controller", x + 10, y + 5, 0xFF67E8F9);
 
         String badge = "CREATIVE";
         int badgeW = font.width(badge) + 8;
-        int badgeX = x + imageWidth - badgeW - 8;
+        int badgeX = x + panelW - badgeW - 8;
         g.fill(badgeX, y + 3, badgeX + badgeW, y + 14, 0xFF3B1D5E);
         g.outline(badgeX, y + 3, badgeW, 11, 0xFFC084FC);
         g.text(font, badge, badgeX + 4, y + 5, 0xFFE9D5FF);
@@ -616,7 +620,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         renderColumn(g, originCol, mouseX, mouseY);
         renderColumn(g, targetCol, mouseX, mouseY);
 
-        int ax = x + (imageWidth - 52) / 2;
+        int ax = x + (panelW - 52) / 2;
         int ay = originCol.bodyY + (originCol.bodyH - 18) / 2;
         g.blit(RenderPipelines.GUI_TEXTURED, ARROW_BG, ax, ay, 0, 0, 52, 18, 52, 18);
         int fillW = (52 * menu.progressPercent()) / 100;
@@ -648,7 +652,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             statusLine = "SELECT ORIGIN & TARGET";
             statusCol = 0xFF94A3B8;
         }
-        g.centeredText(font, fitText(statusLine, imageWidth - 24), x + imageWidth / 2, btnY - 12, statusCol);
+        g.centeredText(font, fitText(statusLine, panelW - 24), x + panelW / 2, btnY - 12, statusCol);
 
         boolean canStart = (originCol.isSelected() && targetCol.isSelected()) || menu.phaseOrdinal() != 0;
         boolean hovered = canStart && mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;
