@@ -191,6 +191,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private final List<LocalAvatarDiscovery.DiscoveredAvatar> discoveredAvatars = new ArrayList<>();
     private int localFileIndex;
     private int avatarIndex;
+    private int browserScroll;
     private boolean draftRestored;
     private boolean userEditedInput;
     private boolean suppressingDraftSave;
@@ -304,7 +305,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (draft != null) {
             suppressingDraftSave = true;
             try {
-                this.activeTab = draft.activeTab();
+                this.activeTab = (draft.activeTab() == VatSourceTab.AVATAR && !FiguraCompatBootstrap.isAvatarRuntimeModLoaded()) ? VatSourceTab.MOJANG : draft.activeTab();
                 this.slimModel = draft.slimModel();
                 this.previewState = draft.previewState();
                 inputBox.setValue(draft.inputValue());
@@ -399,7 +400,19 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         drawTab(g, rightX, tabY, tabW, 16, "Player", activeTab == VatSourceTab.MOJANG, mouseX, mouseY);
         drawTab(g, rightX + (tabW + tabGap), tabY, tabW, 16, "Link", activeTab == VatSourceTab.URL, mouseX, mouseY);
         drawTab(g, rightX + (tabW + tabGap) * 2, tabY, tabW, 16, "File", activeTab == VatSourceTab.LOCAL, mouseX, mouseY);
-        drawTab(g, rightX + (tabW + tabGap) * 3, tabY, rightW - (tabW + tabGap) * 3, 16, "Avatar", activeTab == VatSourceTab.AVATAR, mouseX, mouseY);
+        int avTabX = rightX + (tabW + tabGap) * 3;
+        int avTabW = rightW - (tabW + tabGap) * 3;
+        boolean figuraLoaded = FiguraCompatBootstrap.isAvatarRuntimeModLoaded();
+        if (figuraLoaded) {
+            drawTab(g, avTabX, tabY, avTabW, 16, "Avatar", activeTab == VatSourceTab.AVATAR, mouseX, mouseY);
+        } else {
+            g.fill(avTabX, tabY, avTabX + avTabW, tabY + 16, 0xFF0A0F18);
+            g.outline(avTabX, tabY, avTabW, 16, 0xFF1E293B);
+            g.centeredText(this.font, "Avatar", avTabX + avTabW / 2, tabY + 4, 0xFF475569);
+            if (inRect(mouseX, mouseY, avTabX, tabY, avTabW, 16)) {
+                g.setComponentTooltipForNextFrame(this.font, List.of(Component.literal("Requires Figura or NoFigura mod")), mouseX, mouseY);
+            }
+        }
 
         int inputRowY = py + 46;
         if (activeTab.supportsCycling()) {
@@ -465,6 +478,12 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                         : "Available when a clone is suspended in the chamber";
                 g.setComponentTooltipForNextFrame(this.font, List.of(Component.literal(tip)), mouseX, mouseY);
             }
+        }
+
+        int listTop = actY + 32;
+        int listH = invGridY - 6 - listTop;
+        if (activeTab.supportsCycling() && listH >= 28) {
+            drawSourceBrowser(g, rightX, listTop, rightW, listH, mouseX, mouseY);
         }
 
         drawPlayerInventoryGrid(g, invGridX, invGridY);
@@ -713,8 +732,13 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             return true;
         }
         if (inRect(mx, my, rightX + (tabW + tabGap) * 3, tabY, rightW - (tabW + tabGap) * 3, 16)) {
+            if (!FiguraCompatBootstrap.isAvatarRuntimeModLoaded()) {
+                status = new VatStatus.Error("Requires Figura or NoFigura mod installed.");
+                return true;
+            }
             activeTab = VatSourceTab.AVATAR;
             previewState = VatPreviewState.Empty.INSTANCE;
+            browserScroll = 0;
             scanLocalAvatars();
             updateInputHint();
             saveDraft();
@@ -809,6 +833,26 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                     ClientPlayNetworking.send(new CloneVatActionPayload(menu.vatPos(), CloneVatActionPayload.Action.LYSE));
                 }
                 return true;
+            }
+        }
+        if (activeTab.supportsCycling()) {
+            int listTop = py + 158;
+            int listH = invGridY - 6 - listTop;
+            int total = activeTab == VatSourceTab.AVATAR ? discoveredAvatars.size() : discoveredLocalSkins.size();
+            if (listH >= 28 && total > 0 && inRect(mx, my, rightX + 2, listTop + 16, rightW - 8, listH - 18)) {
+                int row = (my - (listTop + 16)) / 14;
+                int idx = browserScroll + row;
+                if (idx >= 0 && idx < total) {
+                    if (activeTab == VatSourceTab.AVATAR) {
+                        avatarIndex = idx;
+                        inputBox.setValue(discoveredAvatars.get(idx).ref().displayLabel());
+                    } else {
+                        localFileIndex = idx;
+                        inputBox.setValue(discoveredLocalSkins.get(idx).getFileName().toString());
+                    }
+                    triggerPreviewFetch();
+                    return true;
+                }
             }
         }
         return super.mouseClicked(event, doubleClick);
@@ -1055,4 +1099,70 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private static boolean inRect(int mx, int my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
+
+    private void drawSourceBrowser(GuiGraphicsExtractor g, int x, int y, int w, int h, int mouseX, int mouseY) {
+        g.fill(x, y, x + w, y + h, 0xFF060B14);
+        g.outline(x, y, w, h, 0xFF1E293B);
+        int total = activeTab == VatSourceTab.AVATAR ? discoveredAvatars.size() : discoveredLocalSkins.size();
+        String title = activeTab == VatSourceTab.AVATAR
+                ? "Figura Avatars (" + total + ")"
+                : "Local Skins (" + total + ")";
+        g.text(this.font, title, x + 6, y + 4, 0xFF67E8F9);
+        int bodyY = y + 16;
+        int bodyH = h - 18;
+        int rowH = 14;
+        int visible = Math.max(1, bodyH / rowH);
+        int maxScroll = Math.max(0, total - visible);
+        browserScroll = Math.max(0, Math.min(browserScroll, maxScroll));
+        if (total == 0) {
+            String emptyMsg = activeTab == VatSourceTab.AVATAR
+                    ? "No avatars found — drop folders/zips in figura/avatars"
+                    : "No .png skins found — drop files in biosplice_skins";
+            g.text(this.font, fit(emptyMsg, w - 12), x + 6, bodyY + 4, 0xFF64748B);
+            return;
+        }
+        int selIdx = activeTab == VatSourceTab.AVATAR
+                ? Math.floorMod(avatarIndex, total)
+                : Math.floorMod(localFileIndex, total);
+        int textW = maxScroll > 0 ? w - 16 : w - 10;
+        for (int i = 0; i < visible && (browserScroll + i) < total; i++) {
+            int idx = browserScroll + i;
+            int ry = bodyY + i * rowH;
+            boolean sel = idx == selIdx;
+            boolean hov = inRect(mouseX, mouseY, x + 2, ry, w - (maxScroll > 0 ? 10 : 4), rowH - 1);
+            if (sel) {
+                g.fill(x + 2, ry, x + w - (maxScroll > 0 ? 8 : 2), ry + rowH - 1, 0xFF0E7490);
+            } else if (hov) {
+                g.fill(x + 2, ry, x + w - (maxScroll > 0 ? 8 : 2), ry + rowH - 1, 0xFF132238);
+            }
+            String label = activeTab == VatSourceTab.AVATAR
+                    ? discoveredAvatars.get(idx).ref().displayLabel()
+                    : discoveredLocalSkins.get(idx).getFileName().toString();
+            g.text(this.font, fit(label, textW), x + 6, ry + 3, sel ? 0xFFFFFFFF : 0xFFCBD5E1);
+        }
+        if (maxScroll > 0) {
+            int sbX = x + w - 6;
+            g.fill(sbX, bodyY, sbX + 4, bodyY + bodyH, 0xFF0F172A);
+            int thumbH = Math.max(10, (bodyH * visible) / total);
+            int thumbY = bodyY + ((bodyH - thumbH) * browserScroll) / maxScroll;
+            g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFF22D3EE);
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (activeTab.supportsCycling() && scrollY != 0) {
+            int listTop = panelY + 158;
+            int listH = invGridY - 6 - listTop;
+            if (listH >= 28 && inRect((int) mouseX, (int) mouseY, rightX, listTop, rightW, listH)) {
+                int total = activeTab == VatSourceTab.AVATAR ? discoveredAvatars.size() : discoveredLocalSkins.size();
+                int visible = Math.max(1, (listH - 18) / 14);
+                int maxScroll = Math.max(0, total - visible);
+                browserScroll = Math.max(0, Math.min(maxScroll, browserScroll + (scrollY > 0 ? -1 : 1)));
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
 }

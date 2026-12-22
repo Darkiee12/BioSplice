@@ -39,6 +39,19 @@ public class LabManualScreen extends Screen {
     private final List<String> tabLabels = new ArrayList<>();
     private final List<MobSampleRow> sampleRows = new ArrayList<>();
 
+    private int materialsScroll = 0;
+    private int notesScroll = 0;
+    private int materialsMaxScroll = 0;
+    private int notesMaxScroll = 0;
+    private int legAreaX;
+    private int legAreaY;
+    private int legAreaW;
+    private int legAreaH;
+    private int noteAreaX;
+    private int noteAreaY;
+    private int noteAreaW;
+    private int noteAreaH;
+
     public LabManualScreen() {
         super(Component.literal("BioSplice Lab Manual"));
         initLegend();
@@ -351,8 +364,8 @@ public class LabManualScreen extends Screen {
         }
 
         int bodyTop = cy + 64;
-        int noteH = 44;
-        int bodyH = Math.max(80, ch - (bodyTop - cy) - noteH - 10);
+        int noteH = 54;
+        int bodyH = Math.max(72, ch - (bodyTop - cy) - noteH - 10);
         int gridBoxW = Math.max(120, Math.min(cw - 160, Math.min((int) (cw * 0.52), bodyH)));
         int gridBoxH = bodyH;
 
@@ -412,14 +425,31 @@ public class LabManualScreen extends Screen {
         int legX = cx + gridBoxW + 18;
         int legY = bodyTop;
         int legW = Math.max(100, cw - gridBoxW - 26);
-        g.text(this.font, "Layer Materials:", legX, legY, 0xFF94A3B8);
-        int maxRows = Math.max(4, (bodyH - 16) / 19);
+        int matListY = legY + 13;
+        int matListH = Math.max(19, bodyH - 15);
+        int visibleMatRows = Math.max(1, matListH / 19);
+        int totalMats = counts.size();
+        this.materialsMaxScroll = Math.max(0, totalMats - visibleMatRows);
+        this.materialsScroll = Math.max(0, Math.min(this.materialsScroll, this.materialsMaxScroll));
+        this.legAreaX = legX;
+        this.legAreaY = legY;
+        this.legAreaW = legW;
+        this.legAreaH = bodyH;
+
+        String matHeader = materialsMaxScroll > 0
+                ? "Layer Materials (" + (materialsScroll + 1) + "-" + Math.min(totalMats, materialsScroll + visibleMatRows) + "/" + totalMats + "):"
+                : "Layer Materials:";
+        g.text(this.font, matHeader, legX, legY, 0xFF94A3B8);
+
+        int textMaxW = materialsMaxScroll > 0 ? legW - 28 : legW - 20;
         int idx = 0;
+        int drawn = 0;
         for (Map.Entry<Character, Integer> e : counts.entrySet()) {
-            if (idx >= maxRows) break;
+            if (idx++ < materialsScroll) continue;
+            if (drawn >= visibleMatRows) break;
             LegendEntry le = legend.get(e.getKey());
             if (le == null) continue;
-            int ly = legY + 13 + idx * 19;
+            int ly = matListY + drawn * 19;
             if (!le.icon().isEmpty()) {
                 g.item(le.icon(), legX, ly);
             } else {
@@ -427,23 +457,62 @@ public class LabManualScreen extends Screen {
                 g.outline(legX + 1, ly + 1, 14, 14, 0xFF0EA5E9);
             }
             String label = e.getValue() + "x " + le.name();
-            g.text(this.font, fit(label, legW - 20), legX + 19, ly + 4, 0xFFE2E8F0);
-            if (inRect(mouseX, mouseY, legX, ly, legW, 18)) {
+            g.text(this.font, fit(label, textMaxW), legX + 19, ly + 4, 0xFFE2E8F0);
+            if (inRect(mouseX, mouseY, legX, ly, legW - 6, 18)) {
                 hoveredEntry = le;
             }
-            idx++;
+            drawn++;
+        }
+        if (materialsMaxScroll > 0) {
+            int sbX = legX + legW - 5;
+            int sbH = Math.max(19, visibleMatRows * 19);
+            g.fill(sbX, matListY, sbX + 4, matListY + sbH, 0xFF0F172A);
+            int thumbH = Math.max(10, (sbH * visibleMatRows) / totalMats);
+            int thumbY = matListY + ((sbH - thumbH) * materialsScroll) / Math.max(1, materialsMaxScroll);
+            g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFF22D3EE);
         }
 
         int noteY = cy + ch - noteH - 4;
-        g.fill(cx + 8, noteY, cx + cw - 8, cy + ch - 5, 0xFF0F172A);
-        g.outline(cx + 8, noteY, cw - 16, noteH - 1, 0xFF1E293B);
-        for (int i = 0; i < Math.min(2, layer.notes().length); i++) {
-            g.text(this.font, fit(layer.notes()[i], cw - 24), cx + 13, noteY + 4 + i * 12, i == 0 ? 0xFFE2E8F0 : 0xFF94A3B8);
-        }
+        int noteBoxW = cw - 16;
+        int noteTextW = noteBoxW - 18;
+        this.noteAreaX = cx + 8;
+        this.noteAreaY = noteY;
+        this.noteAreaW = noteBoxW;
+        this.noteAreaH = noteH - 1;
+        g.fill(noteAreaX, noteY, noteAreaX + noteBoxW, noteY + noteAreaH, 0xFF0F172A);
+        g.outline(noteAreaX, noteY, noteBoxW, noteAreaH, 0xFF1E293B);
+
         String hintLine = isCreativePlayer()
                 ? "Tool: R-Click block to place/move | L-Click: rotate | Shift+R-Click: size | Alt+Scroll: nudge | Instant Build pastes at hologram"
                 : "Tool: R-Click block to place/move | L-Click: rotate | Shift+R-Click: size | Alt+Scroll: nudge | Ctrl+Scroll: layer";
-        g.text(this.font, fit(hintLine, cw - 24), cx + 13, noteY + 29, 0xFF38BDF8);
+        int visibleNoteLines = Math.max(1, (noteAreaH - 6) / 10);
+        java.util.ArrayList<net.minecraft.util.FormattedCharSequence> seqLines = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> seqColors = new java.util.ArrayList<>();
+        for (int i = 0; i < layer.notes().length; i++) {
+            int col = i == 0 ? 0xFFE2E8F0 : 0xFF94A3B8;
+            for (var seq : this.font.split(Component.literal(layer.notes()[i]), noteTextW)) {
+                seqLines.add(seq);
+                seqColors.add(col);
+            }
+        }
+        for (var seq : this.font.split(Component.literal(hintLine), noteTextW)) {
+            seqLines.add(seq);
+            seqColors.add(0xFF38BDF8);
+        }
+        this.notesMaxScroll = Math.max(0, seqLines.size() - visibleNoteLines);
+        this.notesScroll = Math.max(0, Math.min(this.notesScroll, this.notesMaxScroll));
+        for (int i = 0; i < visibleNoteLines && (notesScroll + i) < seqLines.size(); i++) {
+            g.text(this.font, seqLines.get(notesScroll + i), noteAreaX + 6, noteY + 4 + i * 10, seqColors.get(notesScroll + i), false);
+        }
+        if (notesMaxScroll > 0) {
+            int sbX = noteAreaX + noteBoxW - 6;
+            int sbY = noteY + 3;
+            int sbH = noteAreaH - 6;
+            g.fill(sbX, sbY, sbX + 4, sbY + sbH, 0xFF060B14);
+            int thumbH = Math.max(8, (sbH * visibleNoteLines) / seqLines.size());
+            int thumbY = sbY + ((sbH - thumbH) * notesScroll) / Math.max(1, notesMaxScroll);
+            g.fill(sbX, thumbY, sbX + 4, thumbY + thumbH, 0xFF38BDF8);
+        }
 
         if (hoveredEntry != null) {
             List<Component> tip = List.of(
@@ -618,4 +687,20 @@ public class LabManualScreen extends Screen {
     private record LegendEntry(ItemStack icon, String name, String hint) {}
 
     private record MobSampleRow(String mob, ItemStack icon, String sample) {}
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (activeTab >= 1 && activeTab <= blueprints.size() && scrollY != 0) {
+            int delta = scrollY > 0 ? -1 : 1;
+            if (inRect((int) mouseX, (int) mouseY, noteAreaX, noteAreaY, noteAreaW, noteAreaH) && notesMaxScroll > 0) {
+                notesScroll = Math.max(0, Math.min(notesMaxScroll, notesScroll + delta));
+                return true;
+            }
+            if (inRect((int) mouseX, (int) mouseY, legAreaX, legAreaY, legAreaW, legAreaH) && materialsMaxScroll > 0) {
+                materialsScroll = Math.max(0, Math.min(materialsMaxScroll, materialsScroll + delta));
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
 }
