@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -165,7 +166,7 @@ public final class MorphConversionHandler {
         }
     }
 
-    private static String resolveAttackerSpeciesPath(Entity attacker) {
+    private static String resolveAttackerSpeciesPath(@Nullable Entity attacker) {
         if (attacker == null) {
             return "";
         }

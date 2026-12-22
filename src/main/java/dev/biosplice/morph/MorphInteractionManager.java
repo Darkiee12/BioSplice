@@ -46,8 +46,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.NullMarked;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -55,7 +53,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-@NullMarked
 public final class MorphInteractionManager {
     private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> BRUSH_COOLDOWNS = new HashMap<>();

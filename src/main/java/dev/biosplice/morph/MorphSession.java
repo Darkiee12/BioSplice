@@ -8,11 +8,8 @@ import dev.biosplice.type.SubjectName;
 import dev.biosplice.type.UnitInterval;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.NullMarked;
-
 import java.util.List;
 
-@NullMarked
 final class MorphSession {
     sealed interface PodBinding permits PodBinding.Detached, PodBinding.Bound {
         Detached DETACHED = new Detached();

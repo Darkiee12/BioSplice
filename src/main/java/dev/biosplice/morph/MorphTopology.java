@@ -1,10 +1,8 @@
 package dev.biosplice.morph;
 
 import java.util.Optional;
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-@NullMarked
 public record MorphTopology(
         LimbLayout limbLayout,
         BodyAxis bodyAxis,

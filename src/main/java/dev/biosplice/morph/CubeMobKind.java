@@ -2,9 +2,6 @@ package dev.biosplice.morph;
 
 import java.util.Locale;
 import java.util.Optional;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public enum CubeMobKind {
     SLIME("slime", 0x885EE85B, 0xFF3E9C35, 0xFF14532D),
     MAGMA_CUBE("magma_cube", 0xCC29140E, 0xFFF97316, 0xFFFACC15),

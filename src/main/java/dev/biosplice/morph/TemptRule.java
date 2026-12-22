@@ -3,9 +3,6 @@ package dev.biosplice.morph;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record TemptRule(double pullDistance, double maxPullSpeed) {
     public static final TemptRule DEFAULT = new TemptRule(8.0, 0.14);
     public static final double VERTICAL_RANGE = 4.0;

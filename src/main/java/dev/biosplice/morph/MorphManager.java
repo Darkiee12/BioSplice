@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.block.AirlockDoorBlock;
@@ -70,7 +71,7 @@ public final class MorphManager {
 
     private MorphManager() {}
 
-    public static boolean updateShapeInternal(ServerPlayer player, LivingEntity shape) {
+    public static boolean updateShapeInternal(ServerPlayer player, @Nullable LivingEntity shape) {
         boolean prev = internalShapeUpdate;
         internalShapeUpdate = true;
         try {

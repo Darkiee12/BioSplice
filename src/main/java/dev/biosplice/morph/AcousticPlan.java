@@ -3,9 +3,6 @@ package dev.biosplice.morph;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class AcousticPlan {
     public enum WorldSound {
         PISTON_CONTRACT,

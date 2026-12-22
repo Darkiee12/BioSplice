@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.block.FusionStage;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class RestraintRigKinematics {
     public enum ClampArchetype {
         HUMANOID_ARM,

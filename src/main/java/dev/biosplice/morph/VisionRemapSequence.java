@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class VisionRemapSequence {
     public static final float CLOSE_START = 0.02f;
     public static final float BLACKOUT_START = 0.42f;

@@ -15,9 +15,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.UUID;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record ArmorStandPlayerComponent(
         UUID playerId,
         String playerName,

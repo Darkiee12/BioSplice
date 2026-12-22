@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public sealed interface CraniumVisionCue permits CraniumVisionCue.None, CraniumVisionCue.EdgeVignette, CraniumVisionCue.SensoryVignette {
     None NONE = new None();
 

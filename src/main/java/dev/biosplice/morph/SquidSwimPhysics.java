@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.squid.Squid;
@@ -25,7 +26,7 @@ public final class SquidSwimPhysics {
             float tentacleSpeed
     ) {}
 
-    public static boolean isSquidShape(LivingEntity shape) {
+    public static boolean isSquidShape(@Nullable LivingEntity shape) {
         return shape instanceof Squid;
     }
 

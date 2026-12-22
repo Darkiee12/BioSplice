@@ -4,9 +4,6 @@ import net.minecraft.resources.Identifier;
 
 import java.util.Objects;
 import java.util.Set;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class MorphConversion {
     public static final int POWDER_SNOW_CONVERT_TICKS = 300;
     public static final int PIGLIN_ZOMBIFY_TICKS = 300;

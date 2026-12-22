@@ -1,10 +1,7 @@
 package dev.biosplice.morph;
 
-import org.jspecify.annotations.NullMarked;
-
 import java.util.Locale;
 
-@NullMarked
 public final class MorphProportionMath {
     public static final float PLAYER_HEIGHT = 2.0f;
     public static final float PLAYER_RENDERED_SCALE = 0.9375f;

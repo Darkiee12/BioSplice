@@ -2,9 +2,6 @@ package dev.biosplice.morph;
 
 import java.util.Objects;
 
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public sealed interface StageCommentary permits StageCommentary.None, StageCommentary.Line {
     None NONE = new None();
 

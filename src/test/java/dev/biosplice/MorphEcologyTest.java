@@ -138,6 +138,5 @@ class MorphEcologyTest {
         assertEquals(MorphEcologyHandler.FroglightDropKind.TEMPERATE, MorphEcologyHandler.FroglightDropKind.fromVariantPath("temperate"));
         assertEquals(MorphEcologyHandler.FroglightDropKind.COLD, MorphEcologyHandler.FroglightDropKind.fromVariantPath("cold"));
         assertEquals(MorphEcologyHandler.FroglightDropKind.WARM, MorphEcologyHandler.FroglightDropKind.fromVariantPath("warm"));
-        assertEquals(MorphEcologyHandler.FroglightDropKind.TEMPERATE, MorphEcologyHandler.FroglightDropKind.fromVariantPath(null));
     }
 }

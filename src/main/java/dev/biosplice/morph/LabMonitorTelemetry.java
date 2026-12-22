@@ -6,9 +6,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class LabMonitorTelemetry {
     public enum TrafficLight {
         GREEN(0xFF22C55E),

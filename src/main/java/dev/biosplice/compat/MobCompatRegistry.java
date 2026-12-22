@@ -268,7 +268,7 @@ public final class MobCompatRegistry {
         return MobArchetype.BIPED;
     }
 
-    public static float resolveTargetScale(Identifier mobId, LivingEntity sampleEntity) {
+    public static float resolveTargetScale(Identifier mobId, @Nullable LivingEntity sampleEntity) {
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 1.0f;
         }

@@ -12,9 +12,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 final class MorphNetworkSync {
     private MorphNetworkSync() {}
 

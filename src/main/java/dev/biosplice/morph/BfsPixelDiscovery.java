@@ -3,9 +3,6 @@ package dev.biosplice.morph;
 import java.util.Arrays;
 import java.util.List;
 import java.util.PriorityQueue;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class BfsPixelDiscovery {
     private static final int ORTHOGONAL_COST = 10;
     private static final int DIAGONAL_COST = 14;

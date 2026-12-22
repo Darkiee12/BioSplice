@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
@@ -26,7 +27,7 @@ import java.util.Optional;
 final class MorphShapeApplier {
     private MorphShapeApplier() {}
 
-    static LivingEntity createSampleEntity(ServerLevel level, DnaVialComponent dna) {
+    static @Nullable LivingEntity createSampleEntity(ServerLevel level, DnaVialComponent dna) {
         if (dna == null || dna.isHuman()) {
             return null;
         }
@@ -49,7 +50,7 @@ final class MorphShapeApplier {
         return null;
     }
 
-    static LivingEntity createTransformedMob(
+    static @Nullable LivingEntity createTransformedMob(
             ServerLevel level,
             LivingEntity original,
             MobMorphSession session,

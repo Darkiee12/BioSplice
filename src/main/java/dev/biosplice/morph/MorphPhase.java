@@ -6,9 +6,6 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 
 import java.util.Set;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public enum MorphPhase {
     IDLE(0),
     LOCKING(1),

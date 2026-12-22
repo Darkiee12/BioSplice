@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.tocraft.walkers.api.PlayerShape;
@@ -99,7 +100,7 @@ final class CopperGolemMorphHandler {
         }
     }
 
-    static boolean tryWax(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, MorphSession session) {
+    static boolean tryWax(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, @Nullable MorphSession session) {
         if (session == null || session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())
                 || session.copperOxidation.isWaxed()) {
@@ -117,7 +118,7 @@ final class CopperGolemMorphHandler {
         return true;
     }
 
-    static boolean tryScrape(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, MorphSession session) {
+    static boolean tryScrape(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, @Nullable MorphSession session) {
         if (session == null || session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())) {
             return false;

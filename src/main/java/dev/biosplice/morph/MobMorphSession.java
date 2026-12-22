@@ -7,11 +7,8 @@ import dev.biosplice.type.SubjectName;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
-import org.jspecify.annotations.NullMarked;
-
 import java.util.UUID;
 
-@NullMarked
 final class MobMorphSession {
     final ResourceKey<Level> dimension;
     UUID entityId;

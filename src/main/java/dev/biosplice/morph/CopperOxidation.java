@@ -4,9 +4,6 @@ import net.minecraft.world.level.block.WeatheringCopper;
 
 import java.util.Objects;
 import java.util.Optional;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public sealed interface CopperOxidation
         permits CopperOxidation.Waxed,
                 CopperOxidation.Unscheduled,

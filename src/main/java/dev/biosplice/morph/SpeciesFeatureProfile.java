@@ -2,9 +2,6 @@ package dev.biosplice.morph;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record SpeciesFeatureProfile(
         boolean hasBodyFeatures,
         boolean hasHeadFeatures,

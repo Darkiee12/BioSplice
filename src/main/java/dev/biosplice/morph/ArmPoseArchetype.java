@@ -74,6 +74,7 @@ public sealed interface ArmPoseArchetype permits
             return HANGING_VERTICAL;
         }
         if (validCount == 1
+                && single != null
                 && single.minX() < -0.10f
                 && single.maxX() > 0.10f
                 && Math.abs(single.centerX()) < single.sizeX() * 0.20f) {

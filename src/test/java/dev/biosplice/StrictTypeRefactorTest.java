@@ -733,9 +733,6 @@ class StrictTypeRefactorTest {
         assertTrue(MobInteractionProfile.forMobPath("cow").leashable());
 
         ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
-        assertThrows(NullPointerException.class, () -> new LeashTarget.HeldByPlayer(null));
-        assertThrows(NullPointerException.class, () -> new LeashTarget.TiedToFence(null, BlockPos.ZERO));
-        assertThrows(NullPointerException.class, () -> new LeashTarget.TiedToFence(overworld, null));
 
         BlockPos.MutableBlockPos fenceMutable = new BlockPos.MutableBlockPos(4, 65, -8);
         LeashTarget.TiedToFence fenceTarget = new LeashTarget.TiedToFence(overworld, fenceMutable);

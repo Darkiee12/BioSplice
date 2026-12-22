@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import com.google.common.collect.ImmutableMap;
 import dev.biosplice.mixin.AvoidEntityGoalAccessor;
 import dev.biosplice.mixin.TemptGoalAccessor;
@@ -56,7 +57,7 @@ public final class VanillaShapeBehaviorExtractor {
         }
     }
 
-    public static SteerLure requiredSteerLure(LivingEntity shape, String mobPath) {
+    public static SteerLure requiredSteerLure(@Nullable LivingEntity shape, String mobPath) {
         if (shape instanceof Pig || "pig".equals(mobPath)) {
             return new SteerLure.Required(Items.CARROT_ON_A_STICK);
         }
@@ -72,7 +73,7 @@ public final class VanillaShapeBehaviorExtractor {
     public static List<PhobiaRule.ThreatPoint> collectAvoidThreats(
             Level level,
             Player subject,
-            LivingEntity shape,
+            @Nullable LivingEntity shape,
             String mobPath
     ) {
         List<PhobiaRule.ThreatPoint> threats = new ArrayList<>();
@@ -96,7 +97,7 @@ public final class VanillaShapeBehaviorExtractor {
             }
         }
 
-        ImmutableMap<EntityType<?>, Float> villagerHostiles = null;
+        @Nullable ImmutableMap<EntityType<?>, Float> villagerHostiles = null;
         if (shape instanceof Villager) {
             villagerHostiles = VillagerHostilesSensorAccessor.biosplice$getAcceptableDistances();
             for (Float d : villagerHostiles.values()) {
@@ -143,7 +144,7 @@ public final class VanillaShapeBehaviorExtractor {
     private static double matchThreatDistance(
             LivingEntity candidate,
             List<AvoidClassSpec> avoidSpecs,
-            ImmutableMap<EntityType<?>, Float> villagerHostiles,
+            @Nullable ImmutableMap<EntityType<?>, Float> villagerHostiles,
             boolean isPiglin,
             PhobiaRule fallback
     ) {
@@ -171,7 +172,7 @@ public final class VanillaShapeBehaviorExtractor {
         return matched;
     }
 
-    public static List<Vec3> collectTemptLures(Level level, Player subject, LivingEntity shape) {
+    public static List<Vec3> collectTemptLures(Level level, Player subject, @Nullable LivingEntity shape) {
         List<Vec3> lures = new ArrayList<>();
         if (level == null || subject == null || shape == null) {
             return lures;

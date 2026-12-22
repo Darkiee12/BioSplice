@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.biosplice.dna.DnaVialComponent;
@@ -58,6 +59,7 @@ public final class MorphPersistenceData extends SavedData {
                     .forGetter(d -> d.players)
     ).apply(instance, MorphPersistenceData::new));
 
+    @SuppressWarnings("NullAway")
     public static final SavedDataType<MorphPersistenceData> TYPE = new SavedDataType<>(
             BioSpliceRegistries.id("morph_state"),
             MorphPersistenceData::new,
@@ -79,7 +81,7 @@ public final class MorphPersistenceData extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
-    public SavedMorph getMorph(UUID playerId) {
+    public @Nullable SavedMorph getMorph(UUID playerId) {
         return players.get(playerId.toString());
     }
 

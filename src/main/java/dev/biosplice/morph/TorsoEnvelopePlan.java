@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.type.UnitInterval;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class TorsoEnvelopePlan {
     public static final float GROW_COMPLETE = 0.76f;
     public static final float CROSSFADE_START = 0.78f;

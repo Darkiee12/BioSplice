@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class FirstPersonHandPlan {
     private FirstPersonHandPlan() {
     }

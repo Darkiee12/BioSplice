@@ -4,9 +4,6 @@ import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.type.UnitInterval;
 
 import java.util.List;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class TransformProgressEngine {
     public static final float LOCK_BASE_TICKS = 90.0f;
     public static final float SCALE_BASE_TICKS = 100.0f;

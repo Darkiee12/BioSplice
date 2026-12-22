@@ -5,9 +5,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record PhobiaRule(Set<String> fearedSpecies, double keepDistance, double maxPushSpeed) {
     public static final PhobiaRule NONE = new PhobiaRule(Set.of(), 0.0, 0.0);
     public static final double DEFAULT_MAX_PUSH_SPEED = 0.42;

@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.tocraft.walkers.api.PlayerShape;
@@ -178,7 +179,7 @@ public final class ArmorStandMorphHandler {
             ServerPlayer actor,
             ServerPlayer target,
             ItemStack held,
-            Vec3 hitLocation
+            @Nullable Vec3 hitLocation
     ) {
         if (ITEMIZED.containsKey(target.getUUID())) {
             return InteractionResult.PASS;
@@ -273,7 +274,7 @@ public final class ArmorStandMorphHandler {
                 && !sp.onClimbable();
         boolean isFireAspect = direct == attacker && hasFireAspect(level, weapon);
         boolean isProjectile = direct instanceof Projectile;
-        boolean isFlamingProjectile = isProjectile && direct.isOnFire();
+        boolean isFlamingProjectile = direct instanceof Projectile && direct.isOnFire();
         boolean isMelee = direct == attacker && attacker instanceof LivingEntity;
         boolean isCactus = source.is(DamageTypes.CACTUS);
         boolean isDrownWallStarve = source.is(DamageTypes.DROWN)
@@ -448,7 +449,7 @@ public final class ArmorStandMorphHandler {
         }
     }
 
-    private static ArmorStandRules.ItemizedLocation locateItemizedPlayer(MinecraftServer server, ItemizedStand stand) {
+    private static ArmorStandRules.@Nullable ItemizedLocation locateItemizedPlayer(MinecraftServer server, ItemizedStand stand) {
         for (ServerPlayer carrier : server.getPlayerList().getPlayers()) {
             if (carrier.getUUID().equals(stand.playerId)) {
                 continue;
@@ -638,7 +639,7 @@ public final class ArmorStandMorphHandler {
         }
     }
 
-    private static EquipmentSlot resolveWearableSlot(ServerPlayer target, ItemStack stack) {
+    private static @Nullable EquipmentSlot resolveWearableSlot(ServerPlayer target, ItemStack stack) {
         if (stack.is(Items.CARVED_PUMPKIN) || stack.is(ItemTags.SKULLS)) {
             return EquipmentSlot.HEAD;
         }
@@ -649,7 +650,7 @@ public final class ArmorStandMorphHandler {
         return null;
     }
 
-    private static EquipmentSlot firstEquippedArmorSlot(ServerPlayer target) {
+    private static @Nullable EquipmentSlot firstEquippedArmorSlot(ServerPlayer target) {
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             if (!target.getItemBySlot(slot).isEmpty()) {
                 return slot;
@@ -717,7 +718,7 @@ public final class ArmorStandMorphHandler {
         return false;
     }
 
-    private static BlockPos findNearbyContainerWithStand(ServerLevel level, BlockPos center, UUID playerId) {
+    private static @Nullable BlockPos findNearbyContainerWithStand(ServerLevel level, BlockPos center, UUID playerId) {
         for (int dx = -4; dx <= 4; dx++) {
             for (int dy = -2; dy <= 2; dy++) {
                 for (int dz = -4; dz <= 4; dz++) {
@@ -731,7 +732,7 @@ public final class ArmorStandMorphHandler {
         return null;
     }
 
-    private static ItemEntity findNearbyItemEntity(ServerLevel level, BlockPos center, UUID playerId) {
+    private static @Nullable ItemEntity findNearbyItemEntity(ServerLevel level, BlockPos center, UUID playerId) {
         var box = net.minecraft.world.phys.AABB.ofSize(Vec3.atCenterOf(center), 16.0, 12.0, 16.0);
         for (ItemEntity itemEntity : level.getEntitiesOfClass(ItemEntity.class, box)) {
             if (itemEntity.isAlive() && !itemEntity.isRemoved() && matchesStandStack(itemEntity.getItem(), playerId)) {

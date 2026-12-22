@@ -2,9 +2,6 @@ package dev.biosplice.morph;
 
 import java.util.Locale;
 import java.util.Set;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record MobInteractionProfile(
         boolean leashable,
         SaddleKind saddleKind,

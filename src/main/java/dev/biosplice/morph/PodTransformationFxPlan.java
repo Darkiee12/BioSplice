@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class PodTransformationFxPlan {
     public static final int ABORT_DURATION_TICKS = 30;
     public static final int ABORT_NAUSEA_TICKS = 60;

@@ -1,9 +1,6 @@
 package dev.biosplice.morph;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record AcclimationState(int remainingTicks, int totalTicks, String mobPath, String targetName) {
     public static final int DEFAULT_DURATION_TICKS = 140;
     public static final int CAMERA_SETTLE_TICKS = 36;

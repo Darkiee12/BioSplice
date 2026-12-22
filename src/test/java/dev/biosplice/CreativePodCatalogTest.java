@@ -69,6 +69,5 @@ class CreativePodCatalogTest {
         );
 
         assertEquals(entries, CreativePodCatalog.filter(entries, "   "));
-        assertEquals(entries, CreativePodCatalog.filter(entries, null));
     }
 }

@@ -2,9 +2,6 @@ package dev.biosplice.morph;
 
 import dev.biosplice.type.RenderOpacity;
 import dev.biosplice.type.UnitInterval;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public record BodySwapPlan(
         RigAnatomy anatomy,
         LimbState arms,

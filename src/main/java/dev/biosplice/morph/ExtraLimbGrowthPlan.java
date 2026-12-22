@@ -6,9 +6,6 @@ import dev.biosplice.type.UnitInterval;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class ExtraLimbGrowthPlan {
     public static final int BASE_QUADRUPED_LEG_COUNT = 4;
     public static final float COMPLETE_THRESHOLD = 0.995f;
