@@ -42,6 +42,9 @@ import net.minecraft.world.level.Level;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -184,6 +187,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
     private VatPreviewState previewState = VatPreviewState.Empty.INSTANCE;
     private String loadedPreviewAvatarKey = "";
+    private final AtomicBoolean filePickerOpen = new AtomicBoolean(false);
     private @Nullable RemotePlayer avatarPreviewPlayer;
     private VatStatus status = VatStatus.None.INSTANCE;
 
@@ -215,6 +219,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private int previewH;
     private int invGridX;
     private int invGridY;
+    private int browserX;
+    private int browserY;
+    private int browserW;
+    private int browserH;
 
     public CloneVatScreen(CloneVatMenu menu, Inventory inv, Component title) {
         super(menu, inv, title, 348, 242);
@@ -232,8 +240,28 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         this.rightX = leftColX + leftColW + 10;
         this.rightW = panelX + panelW - 10 - rightX;
         this.previewH = Math.max(130, panelH - 110);
-        this.invGridX = rightX + Math.max(0, (rightW - 162) / 2);
         this.invGridY = panelY + panelH - 84;
+        int stackedListTop = panelY + 158;
+        int stackedListH = invGridY - 6 - stackedListTop;
+        if (stackedListH >= 44) {
+            this.invGridX = rightX + Math.max(0, (rightW - 162) / 2);
+            this.browserX = rightX;
+            this.browserY = stackedListTop;
+            this.browserW = rightW;
+            this.browserH = stackedListH;
+        } else if (rightW >= 248) {
+            this.invGridX = rightX + rightW - 162;
+            this.browserX = rightX;
+            this.browserY = invGridY;
+            this.browserW = invGridX - rightX - 6;
+            this.browserH = 76;
+        } else {
+            this.invGridX = rightX + Math.max(0, (rightW - 162) / 2);
+            this.browserX = rightX;
+            this.browserY = stackedListTop;
+            this.browserW = rightW;
+            this.browserH = Math.max(0, stackedListH);
+        }
         this.leftPos = invGridX - 93;
         this.topPos = invGridY - 157;
     }
@@ -450,7 +478,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             drawButton(g, btnBaseX, inputRowY, 16, 15, "<", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
             drawButton(g, btnBaseX + 18, inputRowY, 16, 15, ">", 0xFF1E293B, 0xFF334155, 0xFF38BDF8, mouseX, mouseY);
             drawButton(g, btnBaseX + 36, inputRowY, 40, 15, "Load", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
-            drawButton(g, btnBaseX + 78, inputRowY, 66, 15, "Open Folder", 0xFF1E3A5F, 0xFF1D4ED8, 0xFF38BDF8, mouseX, mouseY);
+            drawButton(g, btnBaseX + 78, inputRowY, 66, 15, "Choose File", 0xFF1E3A5F, 0xFF1D4ED8, 0xFF38BDF8, mouseX, mouseY);
         } else {
             drawButton(g, rightX + rightW - 80, inputRowY, 80, 15, "Preview", 0xFF0E7490, 0xFF0891B2, 0xFF67E8F9, mouseX, mouseY);
         }
@@ -510,10 +538,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
         }
 
-        int listTop = actY + 32;
-        int listH = invGridY - 6 - listTop;
-        if (activeTab.supportsCycling() && listH >= 28) {
-            drawSourceBrowser(g, rightX, listTop, rightW, listH, mouseX, mouseY);
+        if (activeTab.supportsCycling() && browserH >= 28) {
+            drawSourceBrowser(g, browserX, browserY, browserW, browserH, mouseX, mouseY);
         }
 
         drawPlayerInventoryGrid(g, invGridX, invGridY);
@@ -757,30 +783,187 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private void openActiveFolder() {
-        try {
-            Path dir = activeTab == VatSourceTab.AVATAR
-                    ? FiguraCompatBootstrap.livePort()
-                            .map(p -> p.localAvatarDirectory())
-                            .orElseGet(() -> LocalAvatarDiscovery.resolveAvatarsDirectory(null))
-                    : Minecraft.getInstance().gameDirectory.toPath().resolve("biosplice_skins");
-            Files.createDirectories(dir);
-            String os = System.getProperty("os.name", "").toLowerCase();
-            if (os.contains("win")) {
-                new ProcessBuilder("explorer", dir.toAbsolutePath().toString()).start();
-            } else if (os.contains("mac")) {
-                new ProcessBuilder("open", dir.toAbsolutePath().toString()).start();
-            } else {
-                new ProcessBuilder("xdg-open", dir.toAbsolutePath().toString()).start();
-            }
-            if (activeTab == VatSourceTab.AVATAR) {
-                scanLocalAvatars();
-            } else {
-                scanLocalSkinsFolder();
-            }
-            status = new VatStatus.Info("Opened " + dir.getFileName() + " folder.");
-        } catch (Exception ex) {
-            status = new VatStatus.Error("Could not open folder: " + ex.getMessage());
+        if (!filePickerOpen.compareAndSet(false, true)) {
+            status = new VatStatus.Info("File picker is already open.");
+            return;
         }
+        VatSourceTab targetTab = activeTab;
+        Path initialDir = targetTab == VatSourceTab.AVATAR
+                ? FiguraCompatBootstrap.livePort()
+                        .map(p -> p.localAvatarDirectory())
+                        .orElseGet(() -> LocalAvatarDiscovery.resolveAvatarsDirectory(null))
+                : Minecraft.getInstance().gameDirectory.toPath().resolve("biosplice_skins");
+        try {
+            Files.createDirectories(initialDir);
+        } catch (Exception ignored) {
+        }
+        status = new VatStatus.Info(targetTab == VatSourceTab.AVATAR
+                ? "Choose a Figura avatar (.zip, avatar.json, or .bbmodel)..."
+                : "Choose a PNG skin file...");
+        CompletableFuture.supplyAsync(() -> openNativeFileDialog(targetTab, initialDir))
+                .whenComplete((pickedPath, err) -> {
+                    filePickerOpen.set(false);
+                    Minecraft.getInstance().execute(() -> {
+                        if (err != null) {
+                            status = new VatStatus.Error("File picker failed: " + err.getMessage());
+                            return;
+                        }
+                        if (pickedPath == null) {
+                            status = new VatStatus.Info("File selection cancelled.");
+                            return;
+                        }
+                        handlePickedFile(targetTab, initialDir, pickedPath);
+                    });
+                });
+    }
+
+    private static @Nullable Path openNativeFileDialog(VatSourceTab tab, Path initialDir) {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        String initDirStr = initialDir.toAbsolutePath().normalize().toString();
+        try {
+            ProcessBuilder pb;
+            if (os.contains("win")) {
+                String escapedDir = initDirStr.replace("'", "''");
+                String filter = tab == VatSourceTab.AVATAR
+                        ? "Figura Avatars (*.zip;avatar.json;avatar.jsonc;*.bbmodel;*.moon)|*.zip;avatar.json;avatar.jsonc;*.bbmodel;*.moon|All files (*.*)|*.*"
+                        : "PNG Skins (*.png)|*.png|All files (*.*)|*.*";
+                String title = tab == VatSourceTab.AVATAR
+                        ? "Select Figura Avatar (.zip, avatar.json, or .bbmodel)"
+                        : "Select PNG Skin File";
+                String script = "Add-Type -AssemblyName System.Windows.Forms; "
+                        + "$owner = New-Object System.Windows.Forms.Form; "
+                        + "$owner.TopMost = $true; $owner.StartPosition = 'Manual'; $owner.Location = New-Object System.Drawing.Point(-32000,-32000); $owner.ShowInTaskbar = $false; "
+                        + "$dlg = New-Object System.Windows.Forms.OpenFileDialog; "
+                        + "$dlg.Title = '" + title + "'; "
+                        + "$dlg.InitialDirectory = '" + escapedDir + "'; "
+                        + "$dlg.Filter = '" + filter + "'; "
+                        + "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dlg.FileName) }; "
+                        + "$owner.Dispose()";
+                pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", script);
+            } else if (os.contains("mac")) {
+                String prompt = tab == VatSourceTab.AVATAR ? "Select Figura Avatar" : "Select PNG Skin";
+                String script = "POSIX path of (choose file with prompt \"" + prompt + "\" default location POSIX file \"" + initDirStr.replace("\"", "\\\"") + "\")";
+                pb = new ProcessBuilder("osascript", "-e", script);
+            } else {
+                String title = tab == VatSourceTab.AVATAR ? "Select Figura Avatar" : "Select PNG Skin";
+                pb = new ProcessBuilder("zenity", "--file-selection", "--title=" + title, "--filename=" + initDirStr + "/");
+            }
+            Process proc = pb.start();
+            String output = new String(proc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+            proc.waitFor();
+            if (output.isEmpty()) {
+                return null;
+            }
+            return Path.of(output).toAbsolutePath().normalize();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void handlePickedFile(VatSourceTab tab, Path targetDir, Path picked) {
+        if (!Files.exists(picked)) {
+            status = new VatStatus.Error("Selected file does not exist.");
+            return;
+        }
+        try {
+            Path normTargetDir = targetDir.toAbsolutePath().normalize();
+            Files.createDirectories(normTargetDir);
+            if (tab == VatSourceTab.LOCAL) {
+                if (!Files.isRegularFile(picked)
+                        || !picked.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
+                    status = new VatStatus.Error("Please select a .png skin file.");
+                    return;
+                }
+                Path dest = picked.startsWith(normTargetDir)
+                        ? picked
+                        : normTargetDir.resolve(picked.getFileName().toString()).normalize();
+                if (!dest.equals(picked)) {
+                    Files.copy(picked, dest, StandardCopyOption.REPLACE_EXISTING);
+                }
+                scanLocalSkinsFolder();
+                String relName = normTargetDir.relativize(dest).toString().replace('\\', '/');
+                inputBox.setValue(relName);
+                activeTab = VatSourceTab.LOCAL;
+                triggerPreviewFetch();
+                return;
+            }
+            if (tab == VatSourceTab.AVATAR) {
+                String lower = picked.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                if (Files.isRegularFile(picked) && lower.endsWith(".zip")) {
+                    if (!LocalAvatarDiscovery.isValidAvatarArchive(picked)) {
+                        status = new VatStatus.Error("Not a valid 3D Figura archive (needs avatar.json + .bbmodel/.moon).");
+                        return;
+                    }
+                    Path dest = picked.startsWith(normTargetDir)
+                            ? picked
+                            : normTargetDir.resolve(picked.getFileName().toString()).normalize();
+                    if (!dest.equals(picked)) {
+                        Files.copy(picked, dest, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    selectDiscoveredAvatarByPath(dest);
+                    return;
+                }
+                Path avatarDir = resolveAvatarRootFolder(picked);
+                if (avatarDir == null || !LocalAvatarDiscovery.isValidAvatarDirectory(avatarDir)) {
+                    status = new VatStatus.Error("Not a valid 3D Figura folder (needs avatar.json + .bbmodel/.moon).");
+                    return;
+                }
+                Path destDir = avatarDir.startsWith(normTargetDir)
+                        ? avatarDir
+                        : normTargetDir.resolve(avatarDir.getFileName().toString()).normalize();
+                if (!destDir.equals(avatarDir)) {
+                    copyDirectoryRecursive(avatarDir, destDir);
+                }
+                selectDiscoveredAvatarByPath(destDir);
+            }
+        } catch (Exception ex) {
+            status = new VatStatus.Error("Could not import file: " + ex.getMessage());
+        }
+    }
+
+    private static @Nullable Path resolveAvatarRootFolder(Path picked) {
+        Path cur = Files.isDirectory(picked) ? picked : picked.getParent();
+        for (int depth = 0; cur != null && depth < 5; depth++) {
+            if (Files.isRegularFile(cur.resolve("avatar.json"))
+                    || Files.isRegularFile(cur.resolve("avatar.jsonc"))) {
+                return cur;
+            }
+            cur = cur.getParent();
+        }
+        return null;
+    }
+
+    private static void copyDirectoryRecursive(Path srcDir, Path destDir) throws java.io.IOException {
+        try (var stream = Files.walk(srcDir)) {
+            for (Path src : stream.toList()) {
+                Path rel = srcDir.relativize(src);
+                Path dst = destDir.resolve(rel);
+                if (Files.isDirectory(src)) {
+                    Files.createDirectories(dst);
+                } else {
+                    if (dst.getParent() != null) {
+                        Files.createDirectories(dst.getParent());
+                    }
+                    Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+    }
+
+    private void selectDiscoveredAvatarByPath(Path sourcePath) {
+        scanLocalAvatars();
+        Path norm = sourcePath.toAbsolutePath().normalize();
+        for (int i = 0; i < discoveredAvatars.size(); i++) {
+            LocalAvatarDiscovery.DiscoveredAvatar entry = discoveredAvatars.get(i);
+            if (entry.sourcePath().toAbsolutePath().normalize().equals(norm)) {
+                avatarIndex = i;
+                inputBox.setValue(entry.ref().displayLabel());
+                activeTab = VatSourceTab.AVATAR;
+                triggerPreviewFetch();
+                return;
+            }
+        }
+        status = new VatStatus.Error("Avatar imported, but could not be indexed.");
     }
 
     @Override
@@ -925,11 +1108,9 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
         }
         if (activeTab.supportsCycling()) {
-            int listTop = py + 158;
-            int listH = invGridY - 6 - listTop;
             int total = activeTab == VatSourceTab.AVATAR ? discoveredAvatars.size() : discoveredLocalSkins.size();
-            if (listH >= 28 && total > 0 && inRect(mx, my, rightX + 2, listTop + 16, rightW - 8, listH - 18)) {
-                int row = (my - (listTop + 16)) / 14;
+            if (browserH >= 28 && total > 0 && inRect(mx, my, browserX + 2, browserY + 16, browserW - 8, browserH - 18)) {
+                int row = (my - (browserY + 16)) / 14;
                 int idx = browserScroll + row;
                 if (idx >= 0 && idx < total) {
                     if (activeTab == VatSourceTab.AVATAR) {
@@ -1241,11 +1422,9 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (activeTab.supportsCycling() && scrollY != 0) {
-            int listTop = panelY + 158;
-            int listH = invGridY - 6 - listTop;
-            if (listH >= 28 && inRect((int) mouseX, (int) mouseY, rightX, listTop, rightW, listH)) {
+            if (browserH >= 28 && inRect((int) mouseX, (int) mouseY, browserX, browserY, browserW, browserH)) {
                 int total = activeTab == VatSourceTab.AVATAR ? discoveredAvatars.size() : discoveredLocalSkins.size();
-                int visible = Math.max(1, (listH - 18) / 14);
+                int visible = Math.max(1, (browserH - 18) / 14);
                 int maxScroll = Math.max(0, total - visible);
                 browserScroll = Math.max(0, Math.min(maxScroll, browserScroll + (scrollY > 0 ? -1 : 1)));
                 return true;

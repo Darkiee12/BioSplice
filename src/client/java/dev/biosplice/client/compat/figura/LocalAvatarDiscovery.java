@@ -91,7 +91,7 @@ public final class LocalAvatarDiscovery {
         }
     }
 
-    private static boolean isValidAvatarDirectory(Path dir) {
+    public static boolean isValidAvatarDirectory(Path dir) {
         if (!hasAvatarManifest(dir)) {
             return false;
         }
@@ -103,7 +103,7 @@ public final class LocalAvatarDiscovery {
         }
     }
 
-    private static boolean isValidAvatarArchive(Path zipPath) {
+    public static boolean isValidAvatarArchive(Path zipPath) {
         try (ZipFile zip = new ZipFile(zipPath.toFile())) {
             boolean hasManifest = false;
             boolean hasModel = false;
