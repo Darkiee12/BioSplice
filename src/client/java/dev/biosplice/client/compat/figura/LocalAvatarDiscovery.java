@@ -16,7 +16,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Enumeration;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 public final class LocalAvatarDiscovery {
     public record DiscoveredAvatar(
@@ -47,10 +50,11 @@ public final class LocalAvatarDiscovery {
                 if (candidate.equals(avatarsDir)) {
                     continue;
                 }
-                if (Files.isDirectory(candidate) && hasAvatarManifest(candidate)) {
+                if (Files.isDirectory(candidate) && isValidAvatarDirectory(candidate)) {
                     tryBuildEntry(avatarsDir, candidate, AvatarSourceKind.HOST_LOCAL_FOLDER).ifPresent(found::add);
                 } else if (Files.isRegularFile(candidate)
-                        && candidate.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                        && candidate.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")
+                        && isValidAvatarArchive(candidate)) {
                     tryBuildEntry(avatarsDir, candidate, AvatarSourceKind.PORTABLE_ARCHIVE).ifPresent(found::add);
                 }
             }
@@ -85,6 +89,50 @@ public final class LocalAvatarDiscovery {
         } catch (IOException ignored) {
             return Optional.empty();
         }
+    }
+
+    private static boolean isValidAvatarDirectory(Path dir) {
+        if (!hasAvatarManifest(dir)) {
+            return false;
+        }
+        try (Stream<Path> walk = Files.walk(dir, 4)) {
+            return walk.filter(Files::isRegularFile)
+                    .anyMatch(p -> isModelFilename(p.getFileName().toString()));
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isValidAvatarArchive(Path zipPath) {
+        try (ZipFile zip = new ZipFile(zipPath.toFile())) {
+            boolean hasManifest = false;
+            boolean hasModel = false;
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                String lower = entry.getName().toLowerCase(Locale.ROOT);
+                String base = lower.contains("/") ? lower.substring(lower.lastIndexOf('/') + 1) : lower;
+                if (base.equals("avatar.json") || base.equals("avatar.jsonc")) {
+                    hasManifest = true;
+                } else if (isModelFilename(base)) {
+                    hasModel = true;
+                }
+                if (hasManifest && hasModel) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isModelFilename(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".bbmodel") || lower.endsWith(".moon");
     }
 
     private static boolean hasAvatarManifest(Path dir) {

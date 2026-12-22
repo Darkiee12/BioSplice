@@ -2,6 +2,8 @@ package dev.biosplice.client.screen;
 
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.authlib.GameProfile;
+import dev.biosplice.client.compat.figura.FiguraAvatarRuntimePort;
 import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
 import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
 import dev.biosplice.client.identity.ClientDisguiseCache;
@@ -19,6 +21,7 @@ import dev.biosplice.vat.CloneVatResources;
 import dev.biosplice.vat.CloneVatStage;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -47,6 +50,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
 
@@ -176,7 +180,11 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private MountedEditBox inputBox = MountedEditBox.Unmounted.INSTANCE;
     private MountedEditBox subjectBox = MountedEditBox.Unmounted.INSTANCE;
 
+    private static final UUID AVATAR_PREVIEW_UUID = UUID.fromString("b10591ce-0000-4000-8000-00000000a7a7");
+
     private VatPreviewState previewState = VatPreviewState.Empty.INSTANCE;
+    private String loadedPreviewAvatarKey = "";
+    private @Nullable RemotePlayer avatarPreviewPlayer;
     private VatStatus status = VatStatus.None.INSTANCE;
 
     private float skinRotX = -5.0f;
@@ -289,8 +297,30 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
     @Override
     public void removed() {
+        clearAvatarPreview();
         saveDraft();
         super.removed();
+    }
+
+    private void clearAvatarPreview() {
+        if (!loadedPreviewAvatarKey.isEmpty()) {
+            FiguraCompatBootstrap.livePort().ifPresent(port -> port.clearPreviewAvatar(AVATAR_PREVIEW_UUID));
+            loadedPreviewAvatarKey = "";
+        }
+        avatarPreviewPlayer = null;
+    }
+
+    private @Nullable RemotePlayer ensureAvatarPreviewPlayer() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) {
+            return null;
+        }
+        if (avatarPreviewPlayer == null || avatarPreviewPlayer.level() != mc.level) {
+            RemotePlayer dummy = new RemotePlayer(mc.level, new GameProfile(AVATAR_PREVIEW_UUID, "Preview"));
+            dummy.setId(-25000);
+            avatarPreviewPlayer = dummy;
+        }
+        return avatarPreviewPlayer;
     }
 
     private void tryRestoreDraft() {
@@ -509,12 +539,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         g.outline(x, y, w, h, 0xFF1E3A5F);
         int cx = x + w / 2;
         if (activeTab == VatSourceTab.AVATAR) {
-            g.centeredText(this.font, "Avatar", cx, y + 36, 0xFF67E8F9);
-            String avatarLabel = previewState instanceof VatPreviewState.AvatarReady ready
-                    ? ready.avatar().ref().displayLabel()
-                    : "None";
-            boolean hasAvatar = previewState instanceof VatPreviewState.AvatarReady;
-            g.centeredText(this.font, fit(avatarLabel, w - 8), cx, y + 50, hasAvatar ? 0xFF4ADE80 : 0xFF94A3B8);
+            drawAvatarPreview(g, x, y, w, cx);
         } else {
             String skinKey = previewState instanceof VatPreviewState.SkinReady ready ? ready.skinKey() : "";
             boolean useSlim = previewState instanceof VatPreviewState.SkinReady ready ? ready.slim() : slimModel;
@@ -539,6 +564,70 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (menu.isBabyMode()) {
             String babyTag = menu.hasGoldenDandelion() ? "Permanent Baby" : "Baby";
             g.centeredText(this.font, babyTag, cx, y + 121, 0xFFFACC15);
+        }
+    }
+
+    private void drawAvatarPreview(GuiGraphicsExtractor g, int x, int y, int w, int cx) {
+        if (!(previewState instanceof VatPreviewState.AvatarReady ready)) {
+            g.centeredText(this.font, "Avatar", cx, y + 36, 0xFF67E8F9);
+            g.centeredText(this.font, "None", cx, y + 50, 0xFF94A3B8);
+            return;
+        }
+        Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
+        if (portOpt.isEmpty()) {
+            g.centeredText(this.font, "Avatar", cx, y + 36, 0xFF67E8F9);
+            g.centeredText(this.font, fit(ready.avatar().ref().displayLabel(), w - 8), cx, y + 50, 0xFF4ADE80);
+            return;
+        }
+        FiguraAvatarRuntimePort port = portOpt.get();
+        String key = ready.avatar().ref().canonicalKey();
+        if (!key.equals(loadedPreviewAvatarKey)) {
+            if (port.loadPreviewAvatar(AVATAR_PREVIEW_UUID, ready.avatar().sourcePath())) {
+                loadedPreviewAvatarKey = key;
+            }
+        }
+        switch (port.previewAvatarStatus(AVATAR_PREVIEW_UUID)) {
+            case FiguraAvatarRuntimePort.PreviewStatus.Ready ignored -> {
+                RemotePlayer previewEntity = ensureAvatarPreviewPlayer();
+                if (previewEntity != null) {
+                    float scale = menu.isBabyMode() ? 24.0f : 34.0f;
+                    int x0 = x + 2;
+                    int y0 = y + 2;
+                    int x1 = x + w - 2;
+                    int y1 = y + 92;
+                    g.enableScissor(x0, y0, x1, y1);
+                    boolean drawn = port.drawPreviewEntity(
+                            g,
+                            previewEntity,
+                            cx,
+                            y + 78.0f,
+                            scale,
+                            skinRotX,
+                            skinRotY,
+                            x0,
+                            y0,
+                            x1,
+                            y1
+                    );
+                    g.disableScissor();
+                    if (drawn) {
+                        return;
+                    }
+                }
+                g.centeredText(this.font, "Avatar", cx, y + 36, 0xFF67E8F9);
+                g.centeredText(this.font, fit(ready.avatar().ref().displayLabel(), w - 8), cx, y + 50, 0xFF4ADE80);
+            }
+            case FiguraAvatarRuntimePort.PreviewStatus.Loading ignored -> {
+                g.centeredText(this.font, "Loading 3D...", cx, y + 42, 0xFF38BDF8);
+            }
+            case FiguraAvatarRuntimePort.PreviewStatus.Failed(String reason) -> {
+                g.centeredText(this.font, "Invalid Avatar", cx, y + 36, 0xFFF87171);
+                g.centeredText(this.font, fit(reason, w - 8), cx, y + 50, 0xFFFCA5A5);
+            }
+            case FiguraAvatarRuntimePort.PreviewStatus.Unavailable ignored -> {
+                g.centeredText(this.font, "Avatar", cx, y + 36, 0xFF67E8F9);
+                g.centeredText(this.font, fit(ready.avatar().ref().displayLabel(), w - 8), cx, y + 50, 0xFF4ADE80);
+            }
         }
     }
 

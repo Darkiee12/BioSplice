@@ -4,8 +4,15 @@ import dev.biosplice.BioSpliceMod;
 import dev.biosplice.domain.avatar.BodyRegion;
 import net.minecraft.nbt.CompoundTag;
 
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.LivingEntity;
+import org.joml.Vector3f;
+
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.Set;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -50,6 +57,13 @@ final class FiguraReflectionBridge {
     private final Method partSetVisibleMethod;
     private final Field customizationVisibleField;
     private final Field parentTypeIsPivotField;
+    private final Field loadedUsersField;
+    private final Field fetchedUsersField;
+    private final Method clearAvatarsMethod;
+    private final Constructor<?> userDataCtor;
+    private final Method localLoaderLoadMethod;
+    private final Method uiDrawEntityMethod;
+    private final Object figuraGuiRenderMode;
 
     private FiguraReflectionBridge() throws ReflectiveOperationException {
         Class<?> avatarManagerCls = Class.forName("org.figuramc.figura.avatar.AvatarManager");
@@ -78,6 +92,37 @@ final class FiguraReflectionBridge {
         this.partSetVisibleMethod = findOptionalMethod(modelPartCls, "setVisible", boolean.class);
         this.customizationVisibleField = findOptionalField(customizationCls, "visible");
         this.parentTypeIsPivotField = findOptionalField(parentTypeCls, "isPivot");
+        this.loadedUsersField = findOptionalDeclaredField(avatarManagerCls, "LOADED_USERS");
+        this.fetchedUsersField = findOptionalDeclaredField(avatarManagerCls, "FETCHED_USERS");
+        this.clearAvatarsMethod = findOptionalMethod(avatarManagerCls, "clearAvatars", UUID.class);
+        Class<?> userDataCls = findOptionalClass("org.figuramc.figura.avatar.UserData");
+        this.userDataCtor = userDataCls != null ? findOptionalCtor(userDataCls, UUID.class) : null;
+        Class<?> localLoaderCls = findOptionalClass("org.figuramc.figura.avatar.local.LocalAvatarLoader");
+        this.localLoaderLoadMethod = (localLoaderCls != null && userDataCls != null)
+                ? findOptionalMethod(localLoaderCls, "loadAvatar", Path.class, userDataCls)
+                : null;
+        Class<?> uiHelperCls = findOptionalClass("org.figuramc.figura.utils.ui.UIHelper");
+        Class<?> renderModeCls = findOptionalClass("org.figuramc.figura.model.rendering.EntityRenderMode");
+        this.uiDrawEntityMethod = (uiHelperCls != null && renderModeCls != null)
+                ? findOptionalMethod(
+                        uiHelperCls,
+                        "drawEntity",
+                        float.class,
+                        float.class,
+                        float.class,
+                        float.class,
+                        float.class,
+                        LivingEntity.class,
+                        GuiGraphicsExtractor.class,
+                        Vector3f.class,
+                        renderModeCls,
+                        int.class,
+                        int.class,
+                        int.class,
+                        int.class
+                )
+                : null;
+        this.figuraGuiRenderMode = resolveEnumConstant(renderModeCls, "FIGURA_GUI");
     }
 
     static Optional<FiguraReflectionBridge> tryCreate() {
@@ -102,6 +147,141 @@ final class FiguraReflectionBridge {
             return cls.getField(name);
         } catch (ReflectiveOperationException ignored) {
             return null;
+        }
+    }
+
+    private static Field findOptionalDeclaredField(Class<?> cls, String name) {
+        try {
+            Field f = cls.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    private static Class<?> findOptionalClass(String name) {
+        try {
+            return Class.forName(name);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Constructor<?> findOptionalCtor(Class<?> cls, Class<?>... params) {
+        try {
+            return cls.getConstructor(params);
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    private static Object resolveEnumConstant(Class<?> enumCls, String constantName) {
+        if (enumCls == null || !enumCls.isEnum()) {
+            return null;
+        }
+        Object[] constants = enumCls.getEnumConstants();
+        if (constants == null) {
+            return null;
+        }
+        for (Object c : constants) {
+            if (c instanceof Enum<?> e && e.name().equals(constantName)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    boolean supportsGuiPreview() {
+        return loadedUsersField != null
+                && fetchedUsersField != null
+                && clearAvatarsMethod != null
+                && userDataCtor != null
+                && localLoaderLoadMethod != null
+                && uiDrawEntityMethod != null
+                && figuraGuiRenderMode != null;
+    }
+
+    @SuppressWarnings("unchecked")
+    boolean loadPreviewAvatar(UUID previewUuid, Path sourcePath) {
+        if (!supportsGuiPreview() || previewUuid == null || sourcePath == null) {
+            return false;
+        }
+        try {
+            clearAvatarsMethod.invoke(null, previewUuid);
+            Object fetchedObj = fetchedUsersField.get(null);
+            if (fetchedObj instanceof Set<?> fetched) {
+                ((Set<UUID>) fetched).add(previewUuid);
+            }
+            Object loadedObj = loadedUsersField.get(null);
+            if (!(loadedObj instanceof Map<?, ?> rawMap)) {
+                return false;
+            }
+            Map<UUID, Object> loadedMap = (Map<UUID, Object>) rawMap;
+            Object userData = userDataCtor.newInstance(previewUuid);
+            loadedMap.put(previewUuid, userData);
+            localLoaderLoadMethod.invoke(null, sourcePath, userData);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    void clearPreviewAvatar(UUID previewUuid) {
+        if (previewUuid == null) {
+            return;
+        }
+        try {
+            if (clearAvatarsMethod != null) {
+                clearAvatarsMethod.invoke(null, previewUuid);
+            }
+            if (loadedUsersField != null && loadedUsersField.get(null) instanceof Map<?, ?> rawMap) {
+                ((Map<UUID, Object>) rawMap).remove(previewUuid);
+            }
+            if (fetchedUsersField != null && fetchedUsersField.get(null) instanceof Set<?> rawSet) {
+                ((Set<UUID>) rawSet).remove(previewUuid);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    boolean drawPreviewEntity(
+            GuiGraphicsExtractor g,
+            LivingEntity entity,
+            float centerX,
+            float centerY,
+            float scale,
+            float pitch,
+            float yaw,
+            int x0,
+            int y0,
+            int x1,
+            int y1
+    ) {
+        if (uiDrawEntityMethod == null || figuraGuiRenderMode == null || entity == null || g == null) {
+            return false;
+        }
+        try {
+            uiDrawEntityMethod.invoke(
+                    null,
+                    centerX,
+                    centerY,
+                    scale,
+                    pitch,
+                    yaw,
+                    entity,
+                    g,
+                    new Vector3f(),
+                    figuraGuiRenderMode,
+                    x0,
+                    y0,
+                    x1,
+                    y1
+            );
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 

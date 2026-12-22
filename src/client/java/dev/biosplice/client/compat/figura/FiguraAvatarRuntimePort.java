@@ -8,6 +8,8 @@ import dev.biosplice.domain.rig.AvatarRigTopology;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.tx.MorphTransactionCoordinator;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.LivingEntity;
 
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
@@ -18,6 +20,17 @@ import java.util.Optional;
 import java.util.UUID;
 
 public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinator.AvatarRuntimePort {
+    public sealed interface PreviewStatus permits
+            PreviewStatus.Unavailable,
+            PreviewStatus.Loading,
+            PreviewStatus.Ready,
+            PreviewStatus.Failed {
+        enum Unavailable implements PreviewStatus { INSTANCE }
+        enum Loading implements PreviewStatus { INSTANCE }
+        enum Ready implements PreviewStatus { INSTANCE }
+        record Failed(String reason) implements PreviewStatus {}
+    }
+
     private final FiguraReflectionBridge bridge;
     private final Map<Object, Boolean> savedPartVisibility = new IdentityHashMap<>();
     private WeakReference<Object> trackedAvatar = new WeakReference<>(null);
@@ -38,6 +51,47 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         Optional<LocalAvatarDiscovery.DiscoveredAvatar> entry =
                 LocalAvatarDiscovery.findByKey(ref.canonicalKey(), localAvatarDirectory());
         return entry.map(found -> bridge.loadLocalAvatar(found.sourcePath())).orElse(false);
+    }
+
+    public boolean loadPreviewAvatar(UUID previewUuid, Path sourcePath) {
+        return bridge.loadPreviewAvatar(previewUuid, sourcePath);
+    }
+
+    public void clearPreviewAvatar(UUID previewUuid) {
+        bridge.clearPreviewAvatar(previewUuid);
+    }
+
+    public PreviewStatus previewAvatarStatus(UUID previewUuid) {
+        if (!bridge.supportsGuiPreview() || bridge.isPanicEnabled()) {
+            return PreviewStatus.Unavailable.INSTANCE;
+        }
+        Object avatar = bridge.getLoadedAvatar(previewUuid);
+        if (avatar == null || !bridge.isAvatarLoaded(avatar)) {
+            return PreviewStatus.Loading.INSTANCE;
+        }
+        if (bridge.hasScriptError(avatar)) {
+            return new PreviewStatus.Failed("Script error");
+        }
+        if (!bridge.hasNbt(avatar) || bridge.getRendererRoot(avatar) == null) {
+            return new PreviewStatus.Failed("Invalid 3D model");
+        }
+        return PreviewStatus.Ready.INSTANCE;
+    }
+
+    public boolean drawPreviewEntity(
+            GuiGraphicsExtractor g,
+            LivingEntity entity,
+            float centerX,
+            float centerY,
+            float scale,
+            float pitch,
+            float yaw,
+            int x0,
+            int y0,
+            int x1,
+            int y1
+    ) {
+        return bridge.drawPreviewEntity(g, entity, centerX, centerY, scale, pitch, yaw, x0, y0, x1, y1);
     }
 
     @Override
