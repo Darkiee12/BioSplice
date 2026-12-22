@@ -20,6 +20,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.ContainerHelper;
@@ -68,15 +69,28 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
         @Override public int getCount() { return 2; }
     };
 
+    private sealed interface SlotVial permits SlotVial.Empty, SlotVial.Present {
+        enum Empty implements SlotVial { INSTANCE }
+        record Present(DnaVialComponent component) implements SlotVial {}
+    }
+
+    private sealed interface ConnectedPurifier permits ConnectedPurifier.None, ConnectedPurifier.Found {
+        enum None implements ConnectedPurifier { INSTANCE }
+        record Found(VialPurifierBlockEntity purifier) implements ConnectedPurifier {}
+    }
+
     public DnaSplicerBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.DNA_SPLICER_BE, pos, state, 4);
     }
 
     private int previewPurity() {
-        DnaVialComponent a = getVial(0);
-        DnaVialComponent b = getVial(1);
-        if (a == null || b == null || this.level == null) return 0;
-        long now = this.level.getGameTime();
+        Level lvl = this.level;
+        if (lvl == null
+                || !(getVial(0) instanceof SlotVial.Present(DnaVialComponent a))
+                || !(getVial(1) instanceof SlotVial.Present(DnaVialComponent b))) {
+            return 0;
+        }
+        long now = lvl.getGameTime();
         int pA = a.effectivePurity(now);
         int pB = b.effectivePurity(now);
         if (a.canRefineWith(b, now)) {
@@ -91,13 +105,17 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
         return comp != null && comp.isValid();
     }
 
-    private @Nullable DnaVialComponent getVial(int slot) {
+    private SlotVial getVial(int slot) {
         ItemStack s = items.get(slot);
-        return s.is(BioSpliceRegistries.DNA_VIAL) ? s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT) : null;
+        if (!s.is(BioSpliceRegistries.DNA_VIAL)) {
+            return SlotVial.Empty.INSTANCE;
+        }
+        DnaVialComponent comp = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
+        return comp != null ? new SlotVial.Present(comp) : SlotVial.Empty.INSTANCE;
     }
 
-    private static int colorFor(@Nullable DnaVialComponent comp, int fallback) {
-        if (comp == null) return fallback;
+    private static int colorFor(SlotVial slot, int fallback) {
+        if (!(slot instanceof SlotVial.Present(DnaVialComponent comp))) return fallback;
         if (comp.isHuman()) return 0xFFEF4444;
         return MobDnaProfile.byId(comp.mobId()).map(MobDnaProfile::accentColor).orElse(fallback);
     }
@@ -154,31 +172,42 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
                 items.set(otherSlot, new ItemStack(BioSpliceRegistries.WASTED_VIAL));
             }
             if (this.level != null) {
-                this.level.playSound(null, worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.7f, 0.9f);
+                playSplicerSound(this.level, SoundEvents.FIRE_EXTINGUISH, 0.7f, 0.9f);
             }
         }
     }
 
+    private void playSplicerSound(Level lvl, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
+        lvl.playSound(null, worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+    }
+
     public void serverTick() {
-        if (this.level == null) return;
-        if (!items.get(3).isEmpty() && this.level.getGameTime() % 20 == 0) {
-            VialPurifierBlockEntity purifier = findConnectedPurifier();
-            if (purifier != null && purifier.acceptDirtyVial(1)) {
-                items.get(3).shrink(1);
+        Level lvl = this.level;
+        if (lvl == null) return;
+        if (!items.get(3).isEmpty() && lvl.getGameTime() % 20 == 0
+                && findConnectedPurifier(lvl) instanceof ConnectedPurifier.Found(VialPurifierBlockEntity purifier)
+                && purifier.acceptDirtyVial(1)) {
+            items.get(3).shrink(1);
+            setChanged();
+            syncUpdate();
+        }
+        if (!(getVial(0) instanceof SlotVial.Present(DnaVialComponent src))
+                || !(getVial(1) instanceof SlotVial.Present(DnaVialComponent dst))) {
+            if (this.progress > 0) {
+                this.progress = 0;
                 setChanged();
                 syncUpdate();
             }
+            return;
         }
-        DnaVialComponent src = getVial(0);
-        DnaVialComponent dst = getVial(1);
-        long now = this.level.getGameTime();
-        boolean canRefine = src != null && dst != null && src.canRefineWith(dst, now);
-        boolean sameAtMax = src != null && dst != null && src.isSameTargetAs(dst) && !canRefine;
-        boolean willWaste = src != null && dst != null && (!src.isValid() || !dst.isValid());
+        long now = lvl.getGameTime();
+        boolean canRefine = src.canRefineWith(dst, now);
+        boolean sameAtMax = src.isSameTargetAs(dst) && !canRefine;
+        boolean willWaste = !src.isValid() || !dst.isValid();
         ItemStack out2 = items.get(2);
         boolean canOut2 = out2.isEmpty() || (willWaste && out2.is(BioSpliceRegistries.WASTED_VIAL) && out2.getCount() < 16);
         boolean canOutput = canOut2 && (items.get(3).isEmpty() || (items.get(3).is(BioSpliceRegistries.DIRTY_VIAL) && items.get(3).getCount() < 16));
-        if (src == null || dst == null || sameAtMax || !canOutput) {
+        if (sameAtMax || !canOutput) {
             if (this.progress > 0) {
                 this.progress = 0;
                 setChanged();
@@ -191,7 +220,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
         if (started || this.progress % 10 == 0) {
             syncUpdate();
         }
-        if (this.level instanceof ServerLevel sl && this.progress % 8 == 0) {
+        if (lvl instanceof ServerLevel sl && this.progress % 8 == 0) {
             BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK,
                     worldPosition.getX() + 0.5, worldPosition.getY() + 0.78, worldPosition.getZ() + 0.5,
                     3, 0.16, 0.08, 0.16, 0.01);
@@ -204,20 +233,21 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
                 ItemStack refined = new ItemStack(BioSpliceRegistries.DNA_VIAL);
                 refined.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, src.refineWith(dst, now));
                 items.set(2, refined);
-                this.level.playSound(null, worldPosition, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.85f, 1.35f);
+                playSplicerSound(lvl, SoundEvents.AMETHYST_BLOCK_CHIME, 0.85f, 1.35f);
             } else if (willWaste) {
                 if (out2.isEmpty()) {
                     items.set(2, new ItemStack(BioSpliceRegistries.WASTED_VIAL));
                 } else {
                     out2.grow(1);
                 }
-                this.level.playSound(null, worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.75f, 0.85f);
+                playSplicerSound(lvl, SoundEvents.FIRE_EXTINGUISH, 0.75f, 0.85f);
             } else {
                 items.set(2, SplicedVialItem.create(src, dst, now));
-                this.level.playSound(null, worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.7f, 1.5f);
+                playSplicerSound(lvl, SoundEvents.BEACON_ACTIVATE, 0.7f, 1.5f);
             }
-            VialPurifierBlockEntity purifier = findConnectedPurifier();
-            if (purifier == null || !purifier.acceptDirtyVial(1)) {
+            boolean routedDirty = findConnectedPurifier(lvl) instanceof ConnectedPurifier.Found(VialPurifierBlockEntity purifier)
+                    && purifier.acceptDirtyVial(1);
+            if (!routedDirty) {
                 if (items.get(3).isEmpty()) {
                     items.set(3, new ItemStack(BioSpliceRegistries.DIRTY_VIAL));
                 } else {
@@ -229,8 +259,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
-    private @Nullable VialPurifierBlockEntity findConnectedPurifier() {
-        if (this.level == null) return null;
+    private ConnectedPurifier findConnectedPurifier(Level lvl) {
         Queue<BlockPos> q = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
         q.add(worldPosition);
@@ -242,11 +271,13 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
             for (Direction d : Direction.values()) {
                 BlockPos next = cur.relative(d);
                 if (!seen.add(next)) continue;
-                if (this.level.getBlockEntity(next) instanceof VialPurifierBlockEntity purifier) return purifier;
-                if (this.level.getBlockState(next).getBlock() instanceof BioPipeBlock) q.add(next);
+                if (lvl.getBlockEntity(next) instanceof VialPurifierBlockEntity purifier) {
+                    return new ConnectedPurifier.Found(purifier);
+                }
+                if (lvl.getBlockState(next).getBlock() instanceof BioPipeBlock) q.add(next);
             }
         }
-        return null;
+        return ConnectedPurifier.None.INSTANCE;
     }
 
     public boolean clientHasSource() { return clientHasSource; }

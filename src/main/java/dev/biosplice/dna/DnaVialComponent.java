@@ -37,12 +37,8 @@ public record DnaVialComponent(
     public DnaVialComponent {
         sampleUnits = (!Double.isFinite(sampleUnits) || sampleUnits < 0.0) ? 0.0 : sampleUnits;
         purity = Math.clamp(purity, 0, 100);
-        variant = variant == null ? "" : variant;
-        stage = stage == null ? DnaLifeStage.ADULT : stage;
         extractedAtTick = Math.max(0L, extractedAtTick);
-        ownerName = ownerName == null ? "" : ownerName;
-        extraData = extraData == null ? new CompoundTag() : extraData.copy();
-        avatarTarget = avatarTarget == null ? Optional.empty() : avatarTarget;
+        extraData = extraData.copy();
         if (AVATAR_DNA_ID.equals(mobId) != avatarTarget.isPresent()) {
             throw new IllegalArgumentException("Avatar DNA requires AVATAR_DNA_ID and a present avatarTarget");
         }
@@ -138,7 +134,7 @@ public record DnaVialComponent(
     public static DnaVialComponent playerBlood(String ownerUuid, String ownerName, double units, long gameTime) {
         int p = PurityMath.purityPercent(units, PLAYER_TARGET_90);
         DnaLifeStage st = computeHumanStage(units, DnaLifeStage.BABY);
-        return new DnaVialComponent(HUMAN_DNA_ID, units, p, ownerUuid, st, gameTime, ownerName == null ? "" : ownerName);
+        return new DnaVialComponent(HUMAN_DNA_ID, units, p, ownerUuid, st, gameTime, ownerName);
     }
 
     public static DnaVialComponent humanBlood(String ownerUuid, long gameTime) {
@@ -151,28 +147,23 @@ public record DnaVialComponent(
 
     public static DnaVialComponent externalPlayer(String displayName, String skinUrl, boolean slim, boolean overrideName, DnaLifeStage lifeStage) {
         CompoundTag tag = new CompoundTag();
-        tag.putString(KEY_SKIN_URL, skinUrl == null ? "" : skinUrl);
+        tag.putString(KEY_SKIN_URL, skinUrl);
         tag.putBoolean(KEY_SKIN_SLIM, slim);
         tag.putBoolean(KEY_OVERRIDE_NAME, overrideName);
-        String label = (displayName != null && !displayName.isBlank()) ? displayName : "Custom Skin";
-        DnaLifeStage resolvedStage = lifeStage == null ? DnaLifeStage.HUMAN : lifeStage;
-        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl == null ? "" : skinUrl, resolvedStage, 0L, label, tag);
+        String label = !displayName.isBlank() ? displayName : "Custom Skin";
+        return new DnaVialComponent(HUMAN_DNA_ID, PLAYER_TARGET_90 * 2.0, 100, skinUrl, lifeStage, 0L, label, tag);
     }
 
     public static DnaVialComponent customAvatar(AvatarTarget target, String overrideDisplayName, DnaLifeStage lifeStage) {
-        if (target == null) {
-            throw new IllegalArgumentException("target must not be null");
-        }
-        String label = (overrideDisplayName != null && !overrideDisplayName.isBlank())
+        String label = !overrideDisplayName.isBlank()
                 ? overrideDisplayName
                 : target.ref().displayLabel();
-        DnaLifeStage resolvedStage = lifeStage == null ? DnaLifeStage.HUMAN : lifeStage;
         return new DnaVialComponent(
                 AVATAR_DNA_ID,
                 PLAYER_TARGET_90 * 2.0,
                 100,
                 target.ref().canonicalKey(),
-                resolvedStage,
+                lifeStage,
                 0L,
                 label,
                 new CompoundTag(),
@@ -185,24 +176,24 @@ public record DnaVialComponent(
     }
 
     public String customSkinUrl() {
-        if (extraData == null || !extraData.contains(KEY_SKIN_URL)) {
+        if (!extraData.contains(KEY_SKIN_URL)) {
             return "";
         }
         return extraData.getStringOr(KEY_SKIN_URL, "");
     }
 
     public boolean isCustomSkinSlim() {
-        return extraData != null && extraData.getBooleanOr(KEY_SKIN_SLIM, false);
+        return extraData.getBooleanOr(KEY_SKIN_SLIM, false);
     }
 
     public boolean overridesPlayerName() {
-        return extraData != null && extraData.getBooleanOr(KEY_OVERRIDE_NAME, false);
+        return extraData.getBooleanOr(KEY_OVERRIDE_NAME, false);
     }
 
     public static DnaVialComponent fromProfile(MobDnaProfile profile, double units, String variant) {
         int p = PurityMath.purityPercent(units, profile.target90());
         DnaLifeStage st = computeStage(profile, units, DnaLifeStage.ADULT);
-        return new DnaVialComponent(profile.mobId(), units, p, variant == null ? "" : variant, st, 0L, "", new CompoundTag());
+        return new DnaVialComponent(profile.mobId(), units, p, variant, st, 0L, "", new CompoundTag());
     }
 
     public static DnaVialComponent fromEntity(LivingEntity entity, double units, String variant, CompoundTag extraData) {
@@ -211,7 +202,7 @@ public record DnaVialComponent(
         int p = PurityMath.purityPercent(units, target90);
         boolean babySupported = MobCompatRegistry.resolveSupportsBaby(id, entity);
         DnaLifeStage st = babySupported ? (units >= target90 * 1.5 ? DnaLifeStage.ADULT : DnaLifeStage.BABY) : DnaLifeStage.ADULT;
-        return new DnaVialComponent(id, units, p, variant == null ? "" : variant, st, 0L, "", extraData == null ? new CompoundTag() : extraData);
+        return new DnaVialComponent(id, units, p, variant, st, 0L, "", extraData);
     }
 
     public boolean isHuman() {
@@ -241,7 +232,7 @@ public record DnaVialComponent(
     }
 
     public boolean isValid() {
-        if (mobId == null || mobId.getPath().isEmpty() || purity <= 0 || sampleUnits <= 0.0) {
+        if (mobId.getPath().isEmpty() || purity <= 0 || sampleUnits <= 0.0) {
             return false;
         }
         if (AVATAR_DNA_ID.equals(mobId)) {
@@ -305,13 +296,13 @@ public record DnaVialComponent(
 
     public String displayLabel() {
         if (isCustomAvatar()) {
-            if (ownerName != null && !ownerName.isBlank()) {
+            if (!ownerName.isBlank()) {
                 return ownerName;
             }
             return avatarTarget.map(t -> t.ref().displayLabel()).orElse("Avatar");
         }
         if (isHuman()) {
-            return (ownerName != null && !ownerName.isEmpty()) ? ownerName : "Player";
+            return !ownerName.isEmpty() ? ownerName : "Player";
         }
         return MobCompatRegistry.resolveDisplayName(mobId, variant, extraData);
     }
@@ -340,7 +331,7 @@ public record DnaVialComponent(
     public DnaVialComponent addSamples(MobDnaProfile profile, double addedUnits, String newVariant) {
         double nextUnits = SampleDecay.addUnits(this.sampleUnits, addedUnits);
         int nextPurity = PurityMath.purityPercent(nextUnits, profile.target90());
-        String resolvedVariant = (newVariant != null && !newVariant.isEmpty()) ? newVariant : this.variant;
+        String resolvedVariant = !newVariant.isEmpty() ? newVariant : this.variant;
         DnaLifeStage nextStage = this.stage.isBabyLocked()
                 ? DnaLifeStage.BABY_LOCKED
                 : computeStage(profile, nextUnits, this.stage);
@@ -351,8 +342,8 @@ public record DnaVialComponent(
         double nextUnits = SampleDecay.addUnits(this.sampleUnits, addedUnits);
         double target90 = MobCompatRegistry.resolveTarget90(this.mobId);
         int nextPurity = PurityMath.purityPercent(nextUnits, target90);
-        String resolvedVariant = (newVariant != null && !newVariant.isEmpty()) ? newVariant : this.variant;
-        CompoundTag resolvedExtra = (newExtraData != null && !newExtraData.isEmpty()) ? newExtraData : this.extraData;
+        String resolvedVariant = !newVariant.isEmpty() ? newVariant : this.variant;
+        CompoundTag resolvedExtra = !newExtraData.isEmpty() ? newExtraData : this.extraData;
         DnaLifeStage nextStage = this.stage.isBabyLocked()
                 ? DnaLifeStage.BABY_LOCKED
                 : (MobCompatRegistry.resolveSupportsBaby(this.mobId, entity)

@@ -1,6 +1,5 @@
 package dev.biosplice.compat;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import dev.biosplice.dna.MobDnaProfile;
@@ -39,7 +38,14 @@ public final class VanillaEntityVariantCodec {
             "cushion_color"
     );
 
-    private static volatile @Nullable List<Map.Entry<Identifier, DataComponentType<?>>> cachedBiologicalComponents;
+    private sealed interface ParsedGene permits ParsedGene.None, ParsedGene.Matched {
+        enum None implements ParsedGene { INSTANCE }
+        record Matched(Panda.Gene gene) implements ParsedGene {}
+    }
+
+    private static final class BiologicalComponentsHolder {
+        private static final List<Map.Entry<Identifier, DataComponentType<?>>> VALUE = scanBiologicalComponents();
+    }
 
     private VanillaEntityVariantCodec() {}
 
@@ -89,22 +95,21 @@ public final class VanillaEntityVariantCodec {
     }
 
     private static List<Map.Entry<Identifier, DataComponentType<?>>> biologicalComponents() {
-        List<Map.Entry<Identifier, DataComponentType<?>>> local = cachedBiologicalComponents;
-        if (local != null) {
-            return local;
-        }
+        return BiologicalComponentsHolder.VALUE;
+    }
+
+    private static List<Map.Entry<Identifier, DataComponentType<?>>> scanBiologicalComponents() {
         List<Map.Entry<Identifier, DataComponentType<?>>> found = new ArrayList<>();
         for (var entry : BuiltInRegistries.DATA_COMPONENT_TYPE.entrySet()) {
             Identifier id = entry.getKey().identifier();
             DataComponentType<?> type = entry.getValue();
-            if (type != null && type.codec() != null && isBiologicalComponent(id)) {
+            if (type.codec() != null && isBiologicalComponent(id)) {
                 found.add(Map.entry(id, type));
             }
         }
         found.sort(Comparator.comparingInt((Map.Entry<Identifier, DataComponentType<?>> e) -> primaryLabelPriority(e.getKey()))
                 .thenComparing(e -> e.getKey().toString()));
-        cachedBiologicalComponents = List.copyOf(found);
-        return cachedBiologicalComponents;
+        return List.copyOf(found);
     }
 
     public static String extractVariant(LivingEntity entity) {
@@ -151,11 +156,8 @@ public final class VanillaEntityVariantCodec {
     }
 
     public static void applyToEntity(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
-        if (entity == null) {
-            return;
-        }
-        String safeVariant = variant == null ? "" : variant;
-        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
+        String safeVariant = variant;
+        CompoundTag safeExtra = extraData;
 
         if (entity instanceof CopperGolem golem && !safeVariant.isEmpty()) {
             golem.setWeatherState(MobDnaProfile.parseCopperWeatherState(safeVariant));
@@ -163,12 +165,10 @@ public final class VanillaEntityVariantCodec {
         if (entity instanceof Panda panda) {
             String mainGene = safeExtra.getStringOr(KEY_PANDA_MAIN_GENE, safeVariant);
             String hiddenGene = safeExtra.getStringOr(KEY_PANDA_HIDDEN_GENE, mainGene);
-            Panda.Gene parsedMain = parsePandaGene(mainGene);
-            if (parsedMain != null) {
+            if (parsePandaGene(mainGene) instanceof ParsedGene.Matched(Panda.Gene parsedMain)) {
                 panda.setMainGene(parsedMain);
             }
-            Panda.Gene parsedHidden = parsePandaGene(hiddenGene);
-            if (parsedHidden != null) {
+            if (parsePandaGene(hiddenGene) instanceof ParsedGene.Matched(Panda.Gene parsedHidden)) {
                 panda.setHiddenGene(parsedHidden);
             }
         }
@@ -249,15 +249,15 @@ public final class VanillaEntityVariantCodec {
         return true;
     }
 
-    private static Panda.@Nullable Gene parsePandaGene(String name) {
+    private static ParsedGene parsePandaGene(String name) {
         if (name.isEmpty()) {
-            return null;
+            return ParsedGene.None.INSTANCE;
         }
         for (Panda.Gene gene : Panda.Gene.values()) {
             if (gene.getSerializedName().equals(name)) {
-                return gene;
+                return new ParsedGene.Matched(gene);
             }
         }
-        return null;
+        return ParsedGene.None.INSTANCE;
     }
 }

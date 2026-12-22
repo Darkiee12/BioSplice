@@ -14,6 +14,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.ContainerHelper;
@@ -133,13 +134,19 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
         }
     }
 
+    private sealed interface ConnectedVat permits ConnectedVat.None, ConnectedVat.Found {
+        enum None implements ConnectedVat { INSTANCE }
+        record Found(CloneVatControllerBlockEntity vat) implements ConnectedVat {}
+    }
+
     private void pushSterileTissueToConnectedVat() {
         ItemStack out = items.get(1);
-        if (this.level == null || out.isEmpty() || !out.is(BioSpliceRegistries.STERILE_TISSUE)) {
+        Level lvl = this.level;
+        if (lvl == null || out.isEmpty() || !out.is(BioSpliceRegistries.STERILE_TISSUE)) {
             return;
         }
-        CloneVatControllerBlockEntity vat = findConnectedVat();
-        if (vat != null && vat.feedIngredient(out)) {
+        if (findConnectedVat(lvl) instanceof ConnectedVat.Found(CloneVatControllerBlockEntity vat)
+                && vat.feedIngredient(out)) {
             if (out.isEmpty()) {
                 items.set(1, ItemStack.EMPTY);
             }
@@ -147,10 +154,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
         }
     }
 
-    private @Nullable CloneVatControllerBlockEntity findConnectedVat() {
-        if (this.level == null) {
-            return null;
-        }
+    private ConnectedVat findConnectedVat(Level lvl) {
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> visited = new HashSet<>();
         queue.add(this.worldPosition);
@@ -160,28 +164,28 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
             BlockPos cur = queue.poll();
             steps++;
             for (Direction dir : Direction.values()) {
-                if (!PipeNetwork.canTraverse(this.level, cur, dir)) {
+                if (!PipeNetwork.canTraverse(lvl, cur, dir)) {
                     continue;
                 }
                 BlockPos next = cur.relative(dir);
-                if (!visited.add(next) || !this.level.isLoaded(next)) {
+                if (!visited.add(next) || !lvl.isLoaded(next)) {
                     continue;
                 }
-                BlockEntity be = this.level.getBlockEntity(next);
+                BlockEntity be = lvl.getBlockEntity(next);
                 if (be instanceof CloneVatControllerBlockEntity vat) {
-                    return vat;
+                    return new ConnectedVat.Found(vat);
                 }
                 if (be instanceof CloneVatIntakeBlockEntity intake) {
                     CloneVatControllerBlockEntity vat = intake.findController();
                     if (vat != null) {
-                        return vat;
+                        return new ConnectedVat.Found(vat);
                     }
                 }
-                Block b = this.level.getBlockState(next).getBlock();
+                Block b = lvl.getBlockState(next).getBlock();
                 if (b instanceof LabCasingBlock || b instanceof CloneVatIntakeBlock) {
-                    CloneVatControllerBlockEntity vat = findNearbyCloneVat(next);
-                    if (vat != null) {
-                        return vat;
+                    ConnectedVat nearby = findNearbyCloneVat(lvl, next);
+                    if (nearby instanceof ConnectedVat.Found) {
+                        return nearby;
                     }
                 }
                 if (b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock) {
@@ -189,23 +193,20 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
                 }
             }
         }
-        return null;
+        return ConnectedVat.None.INSTANCE;
     }
 
-    private @Nullable CloneVatControllerBlockEntity findNearbyCloneVat(BlockPos baseBlockPos) {
-        if (this.level == null) {
-            return null;
-        }
+    private ConnectedVat findNearbyCloneVat(Level lvl, BlockPos baseBlockPos) {
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
                 BlockPos check = baseBlockPos.offset(dx, 0, dz);
-                if (this.level.isLoaded(check)
-                        && this.level.getBlockEntity(check) instanceof CloneVatControllerBlockEntity vat) {
-                    return vat;
+                if (lvl.isLoaded(check)
+                        && lvl.getBlockEntity(check) instanceof CloneVatControllerBlockEntity vat) {
+                    return new ConnectedVat.Found(vat);
                 }
             }
         }
-        return null;
+        return ConnectedVat.None.INSTANCE;
     }
 
     private void syncUpdate() {

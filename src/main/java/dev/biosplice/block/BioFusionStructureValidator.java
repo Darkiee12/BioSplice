@@ -1,6 +1,5 @@
 package dev.biosplice.block;
 
-import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -45,6 +44,11 @@ public final class BioFusionStructureValidator {
         RESTRAINT_ARM,
         STASIS_HELMET,
         CONTROLLER
+    }
+
+    private sealed interface PosLookup permits PosLookup.Missing, PosLookup.Found {
+        enum Missing implements PosLookup { INSTANCE }
+        record Found(BlockPos pos) implements PosLookup {}
     }
 
     public record LayoutMatch(
@@ -115,12 +119,13 @@ public final class BioFusionStructureValidator {
         BlockPos defaultLeftHelmet = coreFloor.relative(left, 2).above(3);
         BlockPos defaultRightHelmet = coreFloor.relative(right, 2).above(3);
 
-        BlockPos seedA = findBaySeed(controllerPos, back, left, lookup);
-        BlockPos seedB = findBaySeed(controllerPos, back, right, lookup);
-        if (seedA == null || seedB == null) {
+        PosLookup seedALookup = findBaySeed(controllerPos, back, left, lookup);
+        PosLookup seedBLookup = findBaySeed(controllerPos, back, right, lookup);
+        if (!(seedALookup instanceof PosLookup.Found(BlockPos seedA))
+                || !(seedBLookup instanceof PosLookup.Found(BlockPos seedB))) {
             List<BlockPos> gaps = new ArrayList<>();
-            if (seedA == null) gaps.add(defaultLeftBay);
-            if (seedB == null) gaps.add(defaultRightBay);
+            if (seedALookup instanceof PosLookup.Missing) gaps.add(defaultLeftBay);
+            if (seedBLookup instanceof PosLookup.Missing) gaps.add(defaultRightBay);
             return fail(STRUCT_NO_WALLS, coreFloor, defaultLeftBay, defaultRightBay, defaultLeftHelmet, defaultRightHelmet,
                     List.of(), List.of(), front, List.of(), List.of(), defaultLeftBay, defaultLeftBay, defaultRightBay, defaultRightBay, gaps);
         }
@@ -287,7 +292,7 @@ public final class BioFusionStructureValidator {
         );
     }
 
-    private static @Nullable BlockPos findBaySeed(
+    private static PosLookup findBaySeed(
             BlockPos controllerPos,
             Direction back,
             Direction sideDir,
@@ -298,12 +303,12 @@ public final class BioFusionStructureValidator {
                 for (int s = 1; s <= 4; s++) {
                     BlockPos candidate = controllerPos.relative(back, d).relative(sideDir, s).above(dy);
                     if (isPassable(lookup.apply(candidate))) {
-                        return candidate;
+                        return new PosLookup.Found(candidate);
                     }
                 }
             }
         }
-        return null;
+        return PosLookup.Missing.INSTANCE;
     }
 
     private static BayScan floodBay(
@@ -354,27 +359,20 @@ public final class BioFusionStructureValidator {
                     continue;
                 }
                 if (ndy > MAX_INTERIOR_DY) {
-                    BlockPos wallHole = findWallHoleOnPath(cur, scan.parent, lookup);
-                    if (wallHole != null) {
+                    if (findWallHoleOnPath(cur, scan.parent, lookup) instanceof PosLookup.Found(BlockPos wallHole)) {
                         if (scan.wallBreaches.size() < MAX_AIR_GAPS) {
                             scan.wallBreaches.add(wallHole);
                         }
                     } else if (scan.roofBreaches.size() < MAX_AIR_GAPS) {
-                        BlockPos roofHole = findRoofHoleOnPath(cur, scan.parent, lookup);
-                        scan.roofBreaches.add(roofHole != null ? roofHole : cur);
+                        BlockPos hole = findRoofHoleOnPath(cur, scan.parent, lookup) instanceof PosLookup.Found(BlockPos roofHole)
+                                ? roofHole
+                                : cur;
+                        scan.roofBreaches.add(hole);
                     }
                     continue;
                 }
                 if (Math.abs(ns) > MAX_HALF_WIDTH || nd < 0 || nd > MAX_DEPTH) {
-                    BlockPos wallHole = findWallHoleOnPath(cur, scan.parent, lookup);
-                    BlockPos roofHole = wallHole == null ? findRoofHoleOnPath(cur, scan.parent, lookup) : null;
-                    if (roofHole != null) {
-                        if (scan.roofBreaches.size() < MAX_AIR_GAPS) {
-                            scan.roofBreaches.add(roofHole);
-                        }
-                    } else if (scan.wallBreaches.size() < MAX_AIR_GAPS) {
-                        scan.wallBreaches.add(wallHole != null ? wallHole : traceChokePoint(cur, scan.parent, lookup));
-                    }
+                    recordEscapeBreach(scan, cur, lookup);
                     continue;
                 }
                 if (scan.interior.contains(n)) {
@@ -382,15 +380,7 @@ public final class BioFusionStructureValidator {
                 }
                 if (scan.interior.size() >= MAX_BAY_VOLUME) {
                     scan.overflow = true;
-                    BlockPos wallHole = findWallHoleOnPath(cur, scan.parent, lookup);
-                    BlockPos roofHole = wallHole == null ? findRoofHoleOnPath(cur, scan.parent, lookup) : null;
-                    if (roofHole != null) {
-                        if (scan.roofBreaches.size() < MAX_AIR_GAPS) {
-                            scan.roofBreaches.add(roofHole);
-                        }
-                    } else if (scan.wallBreaches.size() < MAX_AIR_GAPS) {
-                        scan.wallBreaches.add(wallHole != null ? wallHole : traceChokePoint(cur, scan.parent, lookup));
-                    }
+                    recordEscapeBreach(scan, cur, lookup);
                     continue;
                 }
                 scan.interior.add(n);
@@ -401,44 +391,66 @@ public final class BioFusionStructureValidator {
         return scan;
     }
 
-    private static @Nullable BlockPos findWallHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
-        BlockPos cur = escapePos;
-        int steps = 0;
-        while (cur != null && steps < 32) {
-            if (isSealing(lookup.apply(cur.above())) && isSealing(lookup.apply(cur.below()))) {
-                return cur;
+    private static void recordEscapeBreach(BayScan scan, BlockPos cur, Function<BlockPos, BlockKind> lookup) {
+        PosLookup wallLookup = findWallHoleOnPath(cur, scan.parent, lookup);
+        if (wallLookup instanceof PosLookup.Found(BlockPos wallHole)) {
+            if (scan.wallBreaches.size() < MAX_AIR_GAPS) {
+                scan.wallBreaches.add(wallHole);
             }
-            cur = parent.get(cur);
-            steps++;
+            return;
         }
-        return null;
+        if (findRoofHoleOnPath(cur, scan.parent, lookup) instanceof PosLookup.Found(BlockPos roofHole)) {
+            if (scan.roofBreaches.size() < MAX_AIR_GAPS) {
+                scan.roofBreaches.add(roofHole);
+            }
+        } else if (scan.wallBreaches.size() < MAX_AIR_GAPS) {
+            scan.wallBreaches.add(traceChokePoint(cur, scan.parent, lookup));
+        }
     }
 
-    private static @Nullable BlockPos findRoofHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
-        BlockPos cur = escapePos;
+    private static PosLookup parentOf(Map<BlockPos, BlockPos> parent, BlockPos cur) {
+        BlockPos next = parent.get(cur);
+        return next != null ? new PosLookup.Found(next) : PosLookup.Missing.INSTANCE;
+    }
+
+    private static PosLookup findWallHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
+        PosLookup step = new PosLookup.Found(escapePos);
         int steps = 0;
-        while (cur != null && steps < 32) {
-            if (!isSealing(lookup.apply(cur.above())) && countHorizontalSeals(cur, lookup) >= 2) {
-                return cur;
+        while (step instanceof PosLookup.Found(BlockPos cur) && steps < 32) {
+            if (isSealing(lookup.apply(cur.above())) && isSealing(lookup.apply(cur.below()))) {
+                return new PosLookup.Found(cur);
             }
-            cur = parent.get(cur);
+            step = parentOf(parent, cur);
             steps++;
         }
-        return null;
+        return PosLookup.Missing.INSTANCE;
+    }
+
+    private static PosLookup findRoofHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
+        PosLookup step = new PosLookup.Found(escapePos);
+        int steps = 0;
+        while (step instanceof PosLookup.Found(BlockPos cur) && steps < 32) {
+            if (!isSealing(lookup.apply(cur.above())) && countHorizontalSeals(cur, lookup) >= 2) {
+                return new PosLookup.Found(cur);
+            }
+            step = parentOf(parent, cur);
+            steps++;
+        }
+        return PosLookup.Missing.INSTANCE;
     }
 
     private static BlockPos traceChokePoint(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
-        BlockPos cur = escapePos;
+        PosLookup step = new PosLookup.Found(escapePos);
         BlockPos best = escapePos;
         int bestSeals = countAdjacentSeals(escapePos, lookup);
         int steps = 0;
-        while (cur != null && steps < 12) {
+        while (step instanceof PosLookup.Found(BlockPos cur) && steps < 12) {
             int seals = countAdjacentSeals(cur, lookup);
             if (seals > bestSeals) {
                 bestSeals = seals;
                 best = cur;
             }
-            cur = parent.get(cur);
+            step = parentOf(parent, cur);
             steps++;
         }
         return best;
@@ -495,16 +507,16 @@ public final class BioFusionStructureValidator {
             Direction right
     ) {
         Set<BlockPos> gaps = new LinkedHashSet<>();
-        BlockPos cur = otherSeed;
+        PosLookup step = new PosLookup.Found(otherSeed);
         int guard = 0;
-        while (cur != null && guard < 128) {
+        while (step instanceof PosLookup.Found(BlockPos cur) && guard < 128) {
             if (sideOffset(cur, controllerPos, right) == 0) {
                 gaps.add(cur);
                 if (gaps.size() >= MAX_AIR_GAPS) {
                     break;
                 }
             }
-            cur = scan.parent.get(cur);
+            step = parentOf(scan.parent, cur);
             guard++;
         }
         if (gaps.isEmpty()) {

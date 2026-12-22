@@ -223,14 +223,19 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
         output.putInt("coolant_ticks", coolantTicks);
     }
 
-    private static @Nullable DnaVialComponent readLegacyVial(ValueInput input, String prefix) {
+    private sealed interface LegacyVial permits LegacyVial.Missing, LegacyVial.Parsed {
+        enum Missing implements LegacyVial { INSTANCE }
+        record Parsed(DnaVialComponent component) implements LegacyVial {}
+    }
+
+    private static LegacyVial readLegacyVial(ValueInput input, String prefix) {
         String raw = input.getStringOr(prefix + "mob", "");
         if (raw.isEmpty()) {
-            return null;
+            return LegacyVial.Missing.INSTANCE;
         }
         Identifier mob = Identifier.tryParse(raw);
         if (mob == null || mob.getPath().isEmpty()) {
-            return null;
+            return LegacyVial.Missing.INSTANCE;
         }
         DnaVialComponent comp = new DnaVialComponent(
                 mob,
@@ -241,7 +246,28 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
                 input.getLongOr(prefix + "tick", 0L),
                 input.getStringOr(prefix + "owner", "")
         );
-        return comp.isValid() ? comp : null;
+        return comp.isValid() ? new LegacyVial.Parsed(comp) : LegacyVial.Missing.INSTANCE;
+    }
+
+    private static LegacyVial readFallbackLegacyVial(ValueInput input, int slotIndex) {
+        String raw = input.getStringOr("v_mob_" + slotIndex, "");
+        if (raw.isEmpty()) {
+            return LegacyVial.Missing.INSTANCE;
+        }
+        Identifier mob = Identifier.tryParse(raw);
+        if (mob == null || mob.getPath().isEmpty()) {
+            return LegacyVial.Missing.INSTANCE;
+        }
+        DnaVialComponent candidate = new DnaVialComponent(
+                mob,
+                input.getDoubleOr("v_units_" + slotIndex, 0.0),
+                input.getIntOr("v_purity_" + slotIndex, 1),
+                input.getStringOr("v_var_" + slotIndex, ""),
+                DnaLifeStage.parseOrAdult(input.getStringOr("v_stage_" + slotIndex, DnaLifeStage.ADULT.getSerializedName())),
+                input.getLongOr("v_tick_" + slotIndex, 0L),
+                input.getStringOr("v_owner_" + slotIndex, "")
+        );
+        return candidate.isValid() ? new LegacyVial.Parsed(candidate) : LegacyVial.Missing.INSTANCE;
     }
 
     @Override
@@ -265,38 +291,21 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
             if (!input.getBooleanOr("v_has_" + i, false)) {
                 continue;
             }
-            if (input.getBooleanOr("v_spliced_" + i, false)) {
-                DnaVialComponent src = readLegacyVial(input, "vs_" + i + "_");
-                DnaVialComponent tgt = readLegacyVial(input, "vt_" + i + "_");
-                if (src != null && tgt != null) {
-                    ItemStack vial = new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL);
-                    vial.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, new SplicedVialComponent(
-                            src, tgt, input.getLongOr("v_stick_" + i, 0L)
-                    ));
-                    this.items.set(i, vial);
-                    continue;
-                }
+            if (input.getBooleanOr("v_spliced_" + i, false)
+                    && readLegacyVial(input, "vs_" + i + "_") instanceof LegacyVial.Parsed(DnaVialComponent src)
+                    && readLegacyVial(input, "vt_" + i + "_") instanceof LegacyVial.Parsed(DnaVialComponent tgt)) {
+                ItemStack vial = new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL);
+                vial.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, new SplicedVialComponent(
+                        src, tgt, input.getLongOr("v_stick_" + i, 0L)
+                ));
+                this.items.set(i, vial);
+                continue;
             }
-            DnaVialComponent parsed = readLegacyVial(input, "v_" + i + "_");
-            if (parsed == null) {
-                String raw = input.getStringOr("v_mob_" + i, "");
-                Identifier mob = raw.isEmpty() ? null : Identifier.tryParse(raw);
-                if (mob != null && !mob.getPath().isEmpty()) {
-                    DnaVialComponent candidate = new DnaVialComponent(
-                            mob,
-                            input.getDoubleOr("v_units_" + i, 0.0),
-                            input.getIntOr("v_purity_" + i, 1),
-                            input.getStringOr("v_var_" + i, ""),
-                            DnaLifeStage.parseOrAdult(input.getStringOr("v_stage_" + i, DnaLifeStage.ADULT.getSerializedName())),
-                            input.getLongOr("v_tick_" + i, 0L),
-                            input.getStringOr("v_owner_" + i, "")
-                    );
-                    if (candidate.isValid()) {
-                        parsed = candidate;
-                    }
-                }
+            LegacyVial resolved = readLegacyVial(input, "v_" + i + "_");
+            if (resolved instanceof LegacyVial.Missing) {
+                resolved = readFallbackLegacyVial(input, i);
             }
-            if (parsed != null) {
+            if (resolved instanceof LegacyVial.Parsed(DnaVialComponent parsed)) {
                 ItemStack vial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
                 vial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, parsed);
                 this.items.set(i, vial);

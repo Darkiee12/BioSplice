@@ -168,23 +168,31 @@ final class MorphVisualEffects {
             SoundSource voiceSource
     ) {
         switch (cue.sound()) {
-            case PISTON_CONTRACT -> level.playSound(null, podPos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case IRON_TRAPDOOR_CLOSE -> level.playSound(null, podPos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case BEACON_ACTIVATE -> level.playSound(null, podPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case BREWING_STAND_BREW -> level.playSound(null, podPos, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case BUBBLE_COLUMN -> level.playSound(null, podPos, SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case BEACON_AMBIENT -> level.playSound(null, podPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case SLIME_SQUISH -> level.playSound(null, podPos, SoundEvents.SLIME_SQUISH_SMALL, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case BONE_MEAL -> level.playSound(null, podPos, SoundEvents.BONE_MEAL_USE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case BEACON_POWER_SELECT -> level.playSound(null, podPos, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case FIRE_EXTINGUISH -> level.playSound(null, podPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, cue.volume(), cue.pitch());
-            case IRON_DOOR_OPEN -> level.playSound(null, podPos, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case PISTON_CONTRACT -> playWorldSound(level, podPos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case IRON_TRAPDOOR_CLOSE -> playWorldSound(level, podPos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BEACON_ACTIVATE -> playWorldSound(level, podPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BREWING_STAND_BREW -> playWorldSound(level, podPos, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BUBBLE_COLUMN -> playWorldSound(level, podPos, SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BEACON_AMBIENT -> playWorldSound(level, podPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case SLIME_SQUISH -> playWorldSound(level, podPos, SoundEvents.SLIME_SQUISH_SMALL, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BONE_MEAL -> playWorldSound(level, podPos, SoundEvents.BONE_MEAL_USE, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case BEACON_POWER_SELECT -> playWorldSound(level, podPos, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case FIRE_EXTINGUISH -> playWorldSound(level, podPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, cue.volume(), cue.pitch());
+            case IRON_DOOR_OPEN -> playWorldSound(level, podPos, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, cue.volume(), cue.pitch());
             case SPECIES_VOICE_SOFT, SPECIES_VOICE_FULL -> {
                 if (speciesVoice instanceof SpeciesVoice.Clip(SoundEvent sound)) {
-                    level.playSound(null, podPos, sound, voiceSource, cue.volume(), cue.pitch());
+                    playWorldSound(level, podPos, sound, voiceSource, cue.volume(), cue.pitch());
                 }
             }
         }
+    }
+
+    private static void playWorldSound(ServerLevel level, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        level.playSound(null, pos, sound, source, volume, pitch);
+    }
+
+    private static void playCoordSound(ServerLevel level, double x, double y, double z, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        level.playSound(null, x, y, z, sound, source, volume, pitch);
     }
 
     static int speciesParticleColor(DnaVialComponent targetDna) {
@@ -255,7 +263,7 @@ final class MorphVisualEffects {
                 );
                 BioSpliceParticles.send(level, wood, c.x + rx, c.y + lift + ry, c.z + rz, 4, 0.14, 0.14, 0.14, 0.06);
                 if (t % 18 == 0) {
-                    level.playSound(null, net.minecraft.core.BlockPos.containing(c), SoundEvents.ARMOR_STAND_HIT, SoundSource.BLOCKS, 0.7f, 0.85f + (t % 3) * 0.12f);
+                    playWorldSound(level, net.minecraft.core.BlockPos.containing(c), SoundEvents.ARMOR_STAND_HIT, SoundSource.BLOCKS, 0.7f, 0.85f + (t % 3) * 0.12f);
                 }
             }
             case "chicken", "parrot", "allay", "vex" -> BioSpliceParticles.send(level, ParticleTypes.END_ROD, c.x + rx, c.y + lift + ry, c.z + rz, 2, 0.06, 0.06, 0.06, 0.01);
@@ -398,7 +406,7 @@ final class MorphVisualEffects {
                 PodTransformationFxPlan.evaluateAcousticRing(phase, headP, prevHeadP, ticks);
         if (ring.triggerVocalCry()) {
             if (speciesAmbientSound(mobPath) instanceof SpeciesVoice.Clip(SoundEvent cry)) {
-                level.playSound(null, c.x, c.y + lift + 1.5, c.z, cry, SoundSource.PLAYERS, 0.95f, 1.0f);
+                playCoordSound(level, c.x, c.y + lift + 1.5, c.z, cry, SoundSource.PLAYERS, 0.95f, 1.0f);
             }
         }
     }
@@ -409,7 +417,7 @@ final class MorphVisualEffects {
             BioSpliceParticles.send(level, ParticleTypes.POOF, c.x, c.y + 0.4, c.z, 6, 0.50, 0.35, 0.50, 0.05);
         }
         if (ticksRemaining == PodTransformationFxPlan.ABORT_DURATION_TICKS || ticksRemaining == 18 || ticksRemaining == 6) {
-            level.playSound(null, c.x, c.y + 1.0, c.z, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 1.1f, 0.55f);
+            playCoordSound(level, c.x, c.y + 1.0, c.z, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 1.1f, 0.55f);
         }
     }
 }
