@@ -54,7 +54,7 @@ public final class BioSpliceHudOverlay implements HudElement {
         }
 
         if (BlueprintHologramRenderer.isActive()) {
-            renderHologramStatus(graphics, font);
+            renderHologramStatus(graphics, font, mc, h);
         }
 
         if (mc.mouseHandler.isMouseGrabbed()) {
@@ -440,14 +440,37 @@ public final class BioSpliceHudOverlay implements HudElement {
         }
     }
 
-    private static void renderHologramStatus(GuiGraphicsExtractor g, Font font) {
-        String title = "Holo: " + BlueprintHologramRenderer.activeTitle();
-        int bw = Math.max(120, font.width(title) + 14);
-        int x = 8;
-        int y = 8;
-        g.fill(x, y, x + bw, y + 18, 0xCC091322);
-        g.outline(x, y, bw, 18, 0xFF22D3EE);
-        g.text(font, title, x + 7, y + 5, 0xFF67E8F9);
+    private static void renderHologramStatus(GuiGraphicsExtractor g, Font font, Minecraft mc, int screenH) {
+        boolean holdingBook = mc.player != null && BlueprintHologramRenderer.isHoldingManual(mc.player);
+        String facing = BlueprintHologramRenderer.activeFacing().getName().toUpperCase(Locale.ROOT);
+        String line1 = "Manual Tool: " + BlueprintHologramRenderer.activeTitle() + " [" + facing + "]";
+        String line2 = BlueprintHologramRenderer.isPlaced()
+                ? "Progress: " + BlueprintHologramRenderer.placedCount() + "/" + BlueprintHologramRenderer.totalCount()
+                        + "  |  " + BlueprintHologramRenderer.activeLayerLabel()
+                : "Armed — Right-Click a block to place hologram";
+        if (holdingBook) {
+            String line3 = "R-Click Block: Place/Move  |  L-Click: Rotate  |  Shift+R-Click: Size";
+            String line4 = "Alt+Scroll: Nudge  |  Ctrl+Scroll: Layer  |  Shift+L-Click: Clear";
+            int bw = Math.max(Math.max(font.width(line1), font.width(line2)), Math.max(font.width(line3), font.width(line4))) + 14;
+            int bh = 48;
+            int x = 8;
+            int y = screenH - bh - 8;
+            g.fill(x, y, x + bw, y + bh, 0xD8091322);
+            g.outline(x, y, bw, bh, 0xFF22D3EE);
+            g.text(font, line1, x + 7, y + 5, 0xFF67E8F9);
+            g.text(font, line2, x + 7, y + 16, 0xFFE2E8F0);
+            g.text(font, line3, x + 7, y + 27, 0xFF94A3B8);
+            g.text(font, line4, x + 7, y + 37, 0xFF94A3B8);
+        } else if (BlueprintHologramRenderer.isPlaced()) {
+            int bw = Math.max(font.width(line1), font.width(line2)) + 14;
+            int bh = 28;
+            int x = 8;
+            int y = 8;
+            g.fill(x, y, x + bw, y + bh, 0xCC091322);
+            g.outline(x, y, bw, bh, 0xFF22D3EE);
+            g.text(font, line1, x + 7, y + 5, 0xFF67E8F9);
+            g.text(font, line2, x + 7, y + 16, 0xFFCBD5E1);
+        }
     }
 
     private static void renderBioSwabReticle(GuiGraphicsExtractor g, Font font, Minecraft mc, int w, int h) {

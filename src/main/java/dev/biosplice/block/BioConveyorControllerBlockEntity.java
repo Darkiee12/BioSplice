@@ -286,25 +286,14 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
         net.minecraft.world.level.Level lvl = this.level;
         if (lvl == null) return BioConveyorStructureValidator.BlockKind.OTHER;
-        Block block = lvl.getBlockState(pos).getBlock();
-        if (block == BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK) {
-            return BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
-        }
-        if (block == BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK
-                || block == BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK
-                || block == BioSpliceRegistries.LAB_CASING_BLOCK) {
-            return BioConveyorStructureValidator.BlockKind.ENCLOSURE;
-        }
-        if (block == BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK) {
-            return BioConveyorStructureValidator.BlockKind.CONVEYOR_BELT;
-        }
-        if (block == BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK) {
-            return BioConveyorStructureValidator.BlockKind.INTAKE_GATE;
-        }
-        if (block == BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK) {
-            return BioConveyorStructureValidator.BlockKind.EMITTER_ARM;
-        }
-        return BioConveyorStructureValidator.BlockKind.OTHER;
+        return switch (lvl.getBlockState(pos).getBlock()) {
+            case DissolutionBoothCoreBlock _ -> BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
+            case ContainmentGlassBlock _, ContainmentGlassCubeBlock _, LabCasingBlock _ -> BioConveyorStructureValidator.BlockKind.ENCLOSURE;
+            case BioConveyorBeltBlock _ -> BioConveyorStructureValidator.BlockKind.CONVEYOR_BELT;
+            case BioIntakeGateBlock _ -> BioConveyorStructureValidator.BlockKind.INTAKE_GATE;
+            case BioEmitterArmBlock _ -> BioConveyorStructureValidator.BlockKind.EMITTER_ARM;
+            default -> BioConveyorStructureValidator.BlockKind.OTHER;
+        };
     }
 
     public String getStatusSummary() {

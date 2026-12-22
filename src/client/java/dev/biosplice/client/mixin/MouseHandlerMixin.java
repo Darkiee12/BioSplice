@@ -1,6 +1,7 @@
 package dev.biosplice.client.mixin;
 
-import org.jspecify.annotations.Nullable;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientMorphState;
 import net.minecraft.client.Minecraft;
@@ -28,6 +29,23 @@ public abstract class MouseHandlerMixin {
             ClientCctvController.adjustZoom((float) (yOffset * 0.35));
             ci.cancel();
             return;
+        }
+        if (this.minecraft.player != null
+                && BlueprintHologramRenderer.isPlaced()
+                && BlueprintHologramRenderer.isHoldingManual(this.minecraft.player)) {
+            int step = yOffset > 0 ? 1 : -1;
+            boolean altDown = InputConstants.isKeyDown(InputConstants.KEY_LALT)
+                    || InputConstants.isKeyDown(InputConstants.KEY_RALT);
+            boolean ctrlDown = InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
+                    || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL);
+            if (altDown && BlueprintHologramRenderer.nudgeAlongLook(this.minecraft.player, step)) {
+                ci.cancel();
+                return;
+            }
+            if (ctrlDown && BlueprintHologramRenderer.cycleLayerScroll(step)) {
+                ci.cancel();
+                return;
+            }
         }
         if (ClientMorphState.isInsideChamber() && !this.minecraft.options.getCameraType().isFirstPerson()) {
             ClientCctvController.adjustSubjectZoom((float) (-yOffset * 0.25));

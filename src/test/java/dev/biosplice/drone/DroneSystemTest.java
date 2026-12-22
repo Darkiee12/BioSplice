@@ -226,7 +226,7 @@ final class DroneSystemTest {
 
     @Test
     void manualDocumentsDroneConstructLayersAndCoreDoesNotAutoSpawnFreeDrones() throws Exception {
-        String manualSrc = Files.readString(Path.of("src/client/java/dev/biosplice/client/screen/LabManualScreen.java"));
+        String manualSrc = Files.readString(Path.of("src/main/java/dev/biosplice/blueprint/LabBlueprintCatalog.java"));
         assertTrue(manualSrc.contains("Layer 1 — Drone Pad Base (Y+0)"));
         assertTrue(manualSrc.contains("Layer 2 — Drone Frame Body (Y+1)"));
         assertTrue(manualSrc.contains("Layer 3 — Drone Frame Head (Y+2)"));

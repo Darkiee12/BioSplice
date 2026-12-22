@@ -146,6 +146,8 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.DRONE_INVENTORY_MENU, dev.biosplice.client.screen.DroneInventoryScreen::new);
         net.minecraft.client.renderer.entity.EntityRenderers.register(BioSpliceRegistries.LAB_ASSIST_DRONE_ENTITY, LabAssistDroneRenderer::new);
         LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
+        LabManualItem.clientBlockUseHandler = BlueprintHologramRenderer::handleManualBlockUse;
+        LabManualItem.clientShiftAirUseHandler = BlueprintHologramRenderer::handleManualShiftAirUse;
         DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getGameTime() : 0L;
 
         LivingEntityRenderLayerRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {

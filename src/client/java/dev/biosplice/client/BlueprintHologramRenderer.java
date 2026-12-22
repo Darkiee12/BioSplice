@@ -18,6 +18,12 @@ import dev.biosplice.block.BioPipeBlock;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
 import dev.biosplice.block.BlueprintHologramMath;
+import dev.biosplice.blueprint.LabBlueprintCatalog;
+import dev.biosplice.network.BlueprintInstantBuildPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import dev.biosplice.block.CloneVatControllerBlock;
 import dev.biosplice.block.CloneVatGlassProxyBlock;
 import dev.biosplice.block.CloneVatIntakeBlock;
@@ -74,64 +80,286 @@ import java.util.Set;
 public final class BlueprintHologramRenderer {
     private static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
 
-    private sealed interface HologramState permits HologramState.Inactive, HologramState.Active {
-        enum Inactive implements HologramState { INSTANCE }
+    public enum LayerMode {
+        ALL,
+        SINGLE_LAYER,
+        ALL_BELOW
+    }
 
-        final class Active implements HologramState {
-            final int blueprintIndex;
+    private sealed interface ToolState permits ToolState.Idle, ToolState.Armed, ToolState.Placed {
+        enum Idle implements ToolState { INSTANCE }
+
+        record Armed(String blueprintId, int variantIndex, Direction facing) implements ToolState {}
+
+        final class Placed implements ToolState {
+            final String blueprintId;
+            final int variantIndex;
             final String title;
-            final BlockPos origin;
+            final String sizeLabel;
+            final int layerCount;
+            BlockPos origin;
+            Direction facing;
             final @Nullable ResourceKey<Level> dimension;
-            final List<GhostCell> cells;
+            LayerMode layerMode;
+            int activeLayerY;
+            List<GhostCell> cells;
             int placedCount;
 
-            Active(int blueprintIndex, String title, BlockPos origin, @Nullable ResourceKey<Level> dimension, List<GhostCell> cells) {
-                this.blueprintIndex = blueprintIndex;
+            Placed(
+                    String blueprintId,
+                    int variantIndex,
+                    String title,
+                    String sizeLabel,
+                    int layerCount,
+                    BlockPos origin,
+                    Direction facing,
+                    @Nullable ResourceKey<Level> dimension,
+                    LayerMode layerMode,
+                    int activeLayerY,
+                    List<GhostCell> cells
+            ) {
+                this.blueprintId = blueprintId;
+                this.variantIndex = variantIndex;
                 this.title = title;
+                this.sizeLabel = sizeLabel;
+                this.layerCount = layerCount;
                 this.origin = origin;
+                this.facing = facing;
                 this.dimension = dimension;
+                this.layerMode = layerMode;
+                this.activeLayerY = activeLayerY;
                 this.cells = cells;
                 this.placedCount = 0;
             }
         }
     }
 
-    private static HologramState hologramState = HologramState.Inactive.INSTANCE;
+    private static ToolState toolState = ToolState.Idle.INSTANCE;
 
     private BlueprintHologramRenderer() {}
 
-    public static void project(int blueprintIdx, String title, List<String[]> layers, BlockPos anchor) {
-        project(blueprintIdx, title, layers, anchor, Direction.NORTH);
+    public static boolean isHoldingManual(Player player) {
+        return player.getMainHandItem().is(BioSpliceRegistries.LAB_MANUAL)
+                || player.getOffhandItem().is(BioSpliceRegistries.LAB_MANUAL);
     }
 
-    public static void project(int blueprintIdx, String title, List<String[]> layers, BlockPos anchor, Direction playerFacing) {
-        List<GhostCell> built = new ArrayList<>();
-        int gridH = layers.get(0).length;
-        int gridW = layers.get(0)[0].length();
-        int offX = gridW / 2;
-        int offZ = gridH / 2;
-        for (int y = 0; y < layers.size(); y++) {
-            String[] rows = layers.get(y);
-            for (int r = 0; r < rows.length; r++) {
-                for (int c = 0; c < rows[r].length(); c++) {
-                    char code = rows[r].charAt(c);
-                    if (code == '.') continue;
-                    int[] rot = BlueprintHologramMath.rotateOffset(c - offX, r - offZ, playerFacing);
-                    built.add(new GhostCell(rot[0], y, rot[1], code));
+    public static void armBlueprint(String blueprintId, int variantIndex, Direction facing) {
+        Direction safeFacing = facing.getAxis().isHorizontal() ? facing : Direction.NORTH;
+        if (toolState instanceof ToolState.Placed placed && placed.blueprintId.equals(blueprintId)) {
+            placeInternal(blueprintId, variantIndex, placed.origin, placed.facing, placed.layerMode, placed.activeLayerY);
+            return;
+        }
+        toolState = new ToolState.Armed(blueprintId, variantIndex, safeFacing);
+        LabBlueprintCatalog.byId(blueprintId).ifPresent(entry ->
+                notifyOverlay("Manual Tool: " + entry.variantAt(variantIndex).title() + " — Right-Click block to place"));
+    }
+
+    public static boolean handleManualBlockUse(Player player, BlockPos clickedAnchor) {
+        return switch (toolState) {
+            case ToolState.Idle _ -> false;
+            case ToolState.Armed armed -> {
+                Direction facing = player.getDirection();
+                placeInternal(armed.blueprintId(), armed.variantIndex(), clickedAnchor, facing, LayerMode.ALL, 0);
+                notifyOverlay("Placed " + activeTitle() + " at " + formatPos(clickedAnchor));
+                yield true;
+            }
+            case ToolState.Placed placed -> {
+                placeInternal(placed.blueprintId, placed.variantIndex, clickedAnchor, placed.facing, placed.layerMode, placed.activeLayerY);
+                notifyOverlay("Moved " + activeTitle() + " to " + formatPos(clickedAnchor));
+                yield true;
+            }
+        };
+    }
+
+    public static boolean handleManualShiftAirUse(Player player) {
+        return switch (toolState) {
+            case ToolState.Idle _ -> false;
+            case ToolState.Armed armed -> {
+                var entryOpt = LabBlueprintCatalog.byId(armed.blueprintId());
+                if (entryOpt.isEmpty()) {
+                    yield false;
                 }
+                var entry = entryOpt.get();
+                if (entry.hasMultipleSizes()) {
+                    int nextIdx = Math.floorMod(armed.variantIndex() + 1, entry.variants().size());
+                    toolState = new ToolState.Armed(armed.blueprintId(), nextIdx, armed.facing());
+                    notifyOverlay("Size: " + entry.variantAt(nextIdx).title());
+                } else {
+                    Direction nextFacing = armed.facing().getClockWise();
+                    toolState = new ToolState.Armed(armed.blueprintId(), armed.variantIndex(), nextFacing);
+                    notifyOverlay("Facing: " + nextFacing.getName().toUpperCase(java.util.Locale.ROOT));
+                }
+                yield true;
+            }
+            case ToolState.Placed placed -> {
+                var entryOpt = LabBlueprintCatalog.byId(placed.blueprintId);
+                if (entryOpt.isEmpty()) {
+                    yield false;
+                }
+                var entry = entryOpt.get();
+                if (entry.hasMultipleSizes()) {
+                    int nextIdx = Math.floorMod(placed.variantIndex + 1, entry.variants().size());
+                    placeInternal(placed.blueprintId, nextIdx, placed.origin, placed.facing, placed.layerMode, placed.activeLayerY);
+                    notifyOverlay("Size: " + activeTitle());
+                } else {
+                    rotateClockwise();
+                }
+                yield true;
+            }
+        };
+    }
+
+    public static boolean handleManualLeftClick(Player player) {
+        if (!isHoldingManual(player) || toolState instanceof ToolState.Idle) {
+            return false;
+        }
+        if (player.isShiftKeyDown()) {
+            clear();
+            notifyOverlay("Blueprint hologram cleared");
+            return true;
+        }
+        rotateClockwise();
+        return true;
+    }
+
+    public static void rotateClockwise() {
+        switch (toolState) {
+            case ToolState.Idle _ -> {}
+            case ToolState.Armed armed -> {
+                Direction nextFacing = armed.facing().getClockWise();
+                toolState = new ToolState.Armed(armed.blueprintId(), armed.variantIndex(), nextFacing);
+                notifyOverlay("Facing: " + nextFacing.getName().toUpperCase(java.util.Locale.ROOT));
+            }
+            case ToolState.Placed placed -> {
+                Direction nextFacing = placed.facing.getClockWise();
+                placeInternal(placed.blueprintId, placed.variantIndex, placed.origin, nextFacing, placed.layerMode, placed.activeLayerY);
+                notifyOverlay("Rotated " + activeTitle() + " -> " + nextFacing.getName().toUpperCase(java.util.Locale.ROOT));
             }
         }
-        if (blueprintIdx < 0 || built.isEmpty()) {
-            hologramState = HologramState.Inactive.INSTANCE;
+    }
+
+    public static void updateVariantIfSelected(String blueprintId, int variantIndex) {
+        switch (toolState) {
+            case ToolState.Armed armed when armed.blueprintId().equals(blueprintId) ->
+                    toolState = new ToolState.Armed(blueprintId, variantIndex, armed.facing());
+            case ToolState.Placed placed when placed.blueprintId.equals(blueprintId) ->
+                    placeInternal(blueprintId, variantIndex, placed.origin, placed.facing, placed.layerMode, placed.activeLayerY);
+            default -> {}
+        }
+    }
+
+    public static boolean nudgeAlongLook(Player player, int step) {
+        if (!(toolState instanceof ToolState.Placed placed)) {
+            return false;
+        }
+        Direction lookDir = Direction.orderedByNearest(player)[0];
+        BlockPos nextOrigin = placed.origin.relative(lookDir, step);
+        placed.origin = nextOrigin;
+        notifyOverlay("Nudged " + lookDir.getName().toUpperCase(java.util.Locale.ROOT) + " -> " + formatPos(nextOrigin));
+        return true;
+    }
+
+    public static boolean cycleLayerScroll(int delta) {
+        if (!(toolState instanceof ToolState.Placed placed)) {
+            return false;
+        }
+        int maxY = Math.max(0, placed.layerCount - 1);
+        if (placed.layerMode == LayerMode.ALL) {
+            placed.layerMode = LayerMode.SINGLE_LAYER;
+            placed.activeLayerY = delta > 0 ? 0 : maxY;
+        } else {
+            int nextY = placed.activeLayerY + (delta > 0 ? 1 : -1);
+            if (nextY < 0 || nextY > maxY) {
+                placed.layerMode = LayerMode.ALL;
+                placed.activeLayerY = 0;
+            } else {
+                placed.activeLayerY = nextY;
+            }
+        }
+        notifyOverlay("Render Layer: " + activeLayerLabel());
+        return true;
+    }
+
+    public static void requestCreativeInstantBuild(Minecraft mc, String blueprintId, int variantIndex) {
+        if (mc.player == null || !mc.player.isCreative()) {
+            notifyOverlay("Instant Build requires Creative Mode");
+            return;
+        }
+        var entryOpt = LabBlueprintCatalog.byId(blueprintId);
+        if (entryOpt.isEmpty()) {
+            return;
+        }
+        var variant = entryOpt.get().variantAt(variantIndex);
+        BlockPos origin;
+        Direction facing;
+        if (toolState instanceof ToolState.Placed placed && placed.blueprintId.equals(blueprintId)) {
+            origin = placed.origin;
+            facing = placed.facing;
+        } else {
+            facing = mc.player.getDirection();
+            int dist = LabBlueprintCatalog.maxHorizontalRadius(variant) + 2;
+            origin = mc.player.blockPosition().relative(facing, dist);
+        }
+        ClientPlayNetworking.send(new BlueprintInstantBuildPayload(blueprintId, variantIndex, origin, facing));
+    }
+
+    private static void placeInternal(
+            String blueprintId,
+            int variantIndex,
+            BlockPos anchor,
+            Direction facing,
+            LayerMode layerMode,
+            int activeLayerY
+    ) {
+        var entryOpt = LabBlueprintCatalog.byId(blueprintId);
+        if (entryOpt.isEmpty()) {
+            toolState = ToolState.Idle.INSTANCE;
+            return;
+        }
+        var entry = entryOpt.get();
+        int safeIdx = Math.floorMod(variantIndex, entry.variants().size());
+        var variant = entry.variantAt(safeIdx);
+        Direction safeFacing = facing.getAxis().isHorizontal() ? facing : Direction.NORTH;
+        List<LabBlueprintCatalog.BlueprintCell> catalogCells = LabBlueprintCatalog.buildPlacementCells(variant, safeFacing);
+        List<GhostCell> built = new ArrayList<>(catalogCells.size());
+        for (var cell : catalogCells) {
+            built.add(new GhostCell(cell.dx(), cell.dy(), cell.dz(), cell.code()));
+        }
+        if (built.isEmpty()) {
+            toolState = ToolState.Idle.INSTANCE;
             return;
         }
         Level currentLevel = Minecraft.getInstance().level;
         @Nullable ResourceKey<Level> dim = currentLevel != null ? currentLevel.dimension() : null;
-        hologramState = new HologramState.Active(blueprintIdx, title, anchor, dim, List.copyOf(built));
+        int clampedY = Math.max(0, Math.min(Math.max(0, variant.layers().size() - 1), activeLayerY));
+        toolState = new ToolState.Placed(
+                blueprintId,
+                safeIdx,
+                variant.title(),
+                variant.sizeLabel(),
+                variant.layers().size(),
+                anchor.immutable(),
+                safeFacing,
+                dim,
+                layerMode,
+                clampedY,
+                List.copyOf(built)
+        );
+    }
+
+    private static void notifyOverlay(String msg) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) {
+            mc.player.sendOverlayMessage(Component.literal(msg).withStyle(ChatFormatting.AQUA));
+        }
+    }
+
+    private static String formatPos(BlockPos p) {
+        return p.getX() + ", " + p.getY() + ", " + p.getZ();
     }
 
     public static void clear() {
-        hologramState = HologramState.Inactive.INSTANCE;
+        toolState = ToolState.Idle.INSTANCE;
     }
 
     public static void resetCaches() {
@@ -139,43 +367,80 @@ public final class BlueprintHologramRenderer {
     }
 
     public static boolean isActive() {
-        return hologramState instanceof HologramState.Active;
+        return !(toolState instanceof ToolState.Idle);
     }
 
-    public static int activeBlueprintIndex() {
-        return switch (hologramState) {
-            case HologramState.Inactive _ -> -1;
-            case HologramState.Active active -> active.blueprintIndex;
+    public static boolean isPlaced() {
+        return toolState instanceof ToolState.Placed;
+    }
+
+    public static boolean isBlueprintSelected(String blueprintId) {
+        return switch (toolState) {
+            case ToolState.Idle _ -> false;
+            case ToolState.Armed armed -> armed.blueprintId().equals(blueprintId);
+            case ToolState.Placed placed -> placed.blueprintId.equals(blueprintId);
+        };
+    }
+
+    public static String activeBlueprintId() {
+        return switch (toolState) {
+            case ToolState.Idle _ -> "";
+            case ToolState.Armed armed -> armed.blueprintId();
+            case ToolState.Placed placed -> placed.blueprintId;
+        };
+    }
+
+    public static int activeVariantIndex() {
+        return switch (toolState) {
+            case ToolState.Idle _ -> 0;
+            case ToolState.Armed armed -> armed.variantIndex();
+            case ToolState.Placed placed -> placed.variantIndex;
+        };
+    }
+
+    public static Direction activeFacing() {
+        return switch (toolState) {
+            case ToolState.Idle _ -> Direction.NORTH;
+            case ToolState.Armed armed -> armed.facing();
+            case ToolState.Placed placed -> placed.facing;
         };
     }
 
     public static String activeTitle() {
-        return switch (hologramState) {
-            case HologramState.Inactive _ -> "";
-            case HologramState.Active active -> active.title;
+        return switch (toolState) {
+            case ToolState.Idle _ -> "";
+            case ToolState.Armed armed -> LabBlueprintCatalog.byId(armed.blueprintId())
+                    .map(e -> e.variantAt(armed.variantIndex()).title())
+                    .orElse("");
+            case ToolState.Placed placed -> placed.title;
+        };
+    }
+
+    public static String activeLayerLabel() {
+        if (!(toolState instanceof ToolState.Placed placed)) {
+            return "All";
+        }
+        return switch (placed.layerMode) {
+            case ALL -> "All Layers";
+            case SINGLE_LAYER -> "Layer Y+" + placed.activeLayerY + " (" + (placed.activeLayerY + 1) + "/" + placed.layerCount + ")";
+            case ALL_BELOW -> "Up to Y+" + placed.activeLayerY;
         };
     }
 
     public static int placedCount() {
-        return switch (hologramState) {
-            case HologramState.Inactive _ -> 0;
-            case HologramState.Active active -> active.placedCount;
-        };
+        return toolState instanceof ToolState.Placed placed ? placed.placedCount : 0;
     }
 
     public static int totalCount() {
-        return switch (hologramState) {
-            case HologramState.Inactive _ -> 0;
-            case HologramState.Active active -> active.cells.size();
-        };
+        return toolState instanceof ToolState.Placed placed ? placed.cells.size() : 0;
     }
 
     public static @Nullable String expectedBlockNameAt(BlockPos targetPos) {
-        if (!(hologramState instanceof HologramState.Active active)) return null;
-        int dx = targetPos.getX() - active.origin.getX();
-        int dy = targetPos.getY() - active.origin.getY();
-        int dz = targetPos.getZ() - active.origin.getZ();
-        for (GhostCell cell : active.cells) {
+        if (!(toolState instanceof ToolState.Placed placed)) return null;
+        int dx = targetPos.getX() - placed.origin.getX();
+        int dy = targetPos.getY() - placed.origin.getY();
+        int dz = targetPos.getZ() - placed.origin.getZ();
+        for (GhostCell cell : placed.cells) {
             if (cell.dx == dx && cell.dy == dy && cell.dz == dz) {
                 return labelForCode(cell.code);
             }
@@ -197,12 +462,12 @@ public final class BlueprintHologramRenderer {
         renderCustomLeashes(mc.level, cam, poseStack, collector);
         renderFallbackCustomRig(mc, cam, poseStack, collector);
 
-        if (hologramState instanceof HologramState.Active active) {
-            renderHologram(mc.level, cam, poseStack, collector, active);
+        if (toolState instanceof ToolState.Placed placed) {
+            renderHologram(mc.level, cam, poseStack, collector, placed);
         }
     }
 
-    private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector, HologramState.Active active) {
+    private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector, ToolState.Placed active) {
         if (active.dimension != null && !Objects.equals(active.dimension, level.dimension())) {
             clear();
             return;
@@ -215,13 +480,20 @@ public final class BlueprintHologramRenderer {
         poseStack.translate(-cam.x, -cam.y, -cam.z);
         List<GhostRender> toRender = new ArrayList<>();
         BlockPos baseOrigin = active.origin;
-        if (baseOrigin == null) return;
         for (GhostCell cell : active.cells) {
             BlockPos pos = baseOrigin.offset(cell.dx, cell.dy, cell.dz);
             BlockState actual = level.getBlockState(pos);
             boolean matched = matches(actual, cell.code);
             if (matched) {
                 placed++;
+                continue;
+            }
+            boolean visible = switch (active.layerMode) {
+                case ALL -> true;
+                case SINGLE_LAYER -> cell.dy == active.activeLayerY;
+                case ALL_BELOW -> cell.dy <= active.activeLayerY;
+            };
+            if (!visible) {
                 continue;
             }
             boolean wrongBlock = BlueprintHologramMath.isWrongBlock(actual.isAir(), matched);

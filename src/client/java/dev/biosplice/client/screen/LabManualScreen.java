@@ -1,8 +1,11 @@
 package dev.biosplice.client.screen;
 
 import org.jspecify.annotations.Nullable;
-import dev.biosplice.block.BioFusionBlueprint;
 import dev.biosplice.block.BlueprintHologramMath;
+import dev.biosplice.blueprint.LabBlueprintCatalog;
+import dev.biosplice.blueprint.LabBlueprintCatalog.BlueprintEntry;
+import dev.biosplice.blueprint.LabBlueprintCatalog.BlueprintLayer;
+import dev.biosplice.blueprint.LabBlueprintCatalog.BlueprintVariant;
 import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
@@ -10,49 +13,40 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class LabManualScreen extends Screen {
-    private static final int PANEL_W = 352;
-    private static final int PANEL_H = 224;
-    private static final int SIDEBAR_W = 92;
-
-    private static final int TAB_STEP = 18;
-    private static final int TAB_HEIGHT = 16;
-
-    private static final String[] TABS = {
-            "Overview",
-            "DNA Extractor",
-            "Blood Rig",
-            "Transform Pod",
-            "Bio-Fusion",
-            "Conveyor",
-            "Water & Lab",
-            "Bio-Replicator",
-            "Drone Station",
-            "Mob Samples"
-    };
+    private static final int TAB_STEP = 20;
+    private static final int TAB_HEIGHT = 18;
 
     private static int activeTab = 0;
     private static int activeLayer = 0;
     private static int samplePage = 0;
+    private static final Map<String, Integer> selectedVariants = new HashMap<>();
 
     private final Map<Character, LegendEntry> legend = new LinkedHashMap<>();
-    private final List<Blueprint> blueprints = new ArrayList<>();
+    private final List<BlueprintEntry> blueprints = LabBlueprintCatalog.all();
+    private final List<String> tabLabels = new ArrayList<>();
     private final List<MobSampleRow> sampleRows = new ArrayList<>();
 
     public LabManualScreen() {
         super(Component.literal("BioSplice Lab Manual"));
         initLegend();
-        initBlueprints();
+        tabLabels.add("Overview");
+        for (BlueprintEntry entry : blueprints) {
+            tabLabels.add(entry.tabLabel());
+        }
+        tabLabels.add("Mob Samples");
         initSamples();
     }
 
@@ -83,292 +77,12 @@ public class LabManualScreen extends Screen {
         legend.put('Z', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_LINK_ROUTER_BLOCK), "Bio-Link Router", "Indoor uplink receiver. Bridges rooftop Uplink Dish to the Bio-Replicator Core."));
         legend.put('Y', new LegendEntry(new ItemStack(BioSpliceRegistries.UPLINK_DISH_BLOCK), "Phased-Array Uplink Dish", "Rooftop Starlink-style dish. Requires clear sky above; links within 12h / +32Y of Router."));
         legend.put('v', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BLOCK), "Bio-Replicator Core", "Front-center of the 5x6x5 Bio-Replicator base. Tap with Assembly Hammer to seal the curved glass cylinder."));
-        legend.put('k', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_INTAKE_BLOCK), "Bio-Replicator Port", "Place in the 5x5 base. Hopper-friendly input for Bones, Sterile Tissue, Blood, Saline, and Vials, and bottom output for DNA Vials."));
+        legend.put('k', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_INTAKE_BLOCK), "Bio-Replicator Port", "Place in the 5x5 base. Hopper-friendly input for Bones, Sterile Tissue, Blood, Saline, and Vials."));
         legend.put('s', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Lab Glass or Stained Glass", "Forms the 3-tall glass walls. Hammering the Bio-Replicator Core seals all 48 blocks into a curved cylinder."));
         legend.put('d', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_STATION_CORE_BLOCK), "Drone Station Core", "Hammer-lock 3x1x3 pad. Click with Spliced Vial to task, empty hand for GUI, Shift+Click to cancel."));
         legend.put('y', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_SUPPLY_BAY_BLOCK), "Drone Supply Bay", "Hoppers: Side/Top = Slowness Potions (any level), Bottom = recovered armor & empty bottles."));
         legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
         legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial, droplets, or growing clone render here."));
-    }
-
-    private void initBlueprints() {
-        blueprints.add(new Blueprint(
-                "DNA Extractor (3x2 Rig)",
-                List.of(
-                        new Layer("Layer 1 — Base & Pillar (Y+0)", new String[]{
-                                "...",
-                                "CEM",
-                                "..."
-                        }, new String[]{
-                                "Place Bio-Lab Casing (C) beside DNA Extractor (E) to start the 3x2 frame.",
-                                "Shift+Right-Click the Extractor with a Bio-Vial to quick-insert it."
-                        }),
-                        new Layer("Layer 2 — Pillar & Air Gap (Y+1)", new String[]{
-                                "...",
-                                "C_.",
-                                "..."
-                        }, new String[]{
-                                "Stack Casing/Glass/Pipe (C) on the pillar; keep above Extractor OPEN AIR!",
-                                "The 3D glass vial sits here and catches falling titration drops."
-                        }),
-                        new Layer("Layer 3 — Pillar & Grinder Press (Y+2)", new String[]{
-                                "...",
-                                "CB.",
-                                "..."
-                        }, new String[]{
-                                "Finish the 3-high pillar (C) and place the glass Bio-Grinder Press (B) above air.",
-                                "Right-click (Shift for stack) or toss samples into the Grinder to crush & drip."
-                        })
-                )
-        ));
-
-        blueprints.add(new Blueprint(
-                "Blood Extraction Rig",
-                List.of(
-                        new Layer("Layer 1 — Standalone Station & Reservoir (Y+0)", new String[]{
-                                "...",
-                                "Xtr",
-                                "..."
-                        }, new String[]{
-                                "Standalone: Load Empty Bio-Vial into Blood Extractor (X) & press [V] for Human DNA.",
-                                "Optional: Pipe (t) to Perfusion Reservoir (r) with no vial loaded to bank Blood."
-                        })
-                )
-        ));
-
-        blueprints.add(new Blueprint(
-                "Transformation Pod (5x5x5)",
-                List.of(
-                        new Layer("Layer 1 — Floor (Y+0)", new String[]{
-                                "CCCCC",
-                                "CCCCC",
-                                "CCCCC",
-                                "CCCCC",
-                                "CCCCC"
-                        }, new String[]{
-                                "Starter 5x5 floor of Bio-Lab Casing or Lab Glass (fully interchangeable).",
-                                "Any room size up to 9x9x9 interior (11x11 outer) and multiple Airlock Doors work."
-                        }),
-                        new Layer("Layer 2 — Lower Walls & Door (Y+1)", new String[]{
-                                "CGGGC",
-                                "G...G",
-                                "O...P",
-                                "G...G",
-                                "CCDCC"
-                        }, new String[]{
-                                "Place Pod Controller (O) & modular 1x1 Airlock Doors (D) in any size (2x2, 3x3, 3x4).",
-                                "Pipe (P) from a Water Pump so the chamber fills with fluid during transformation."
-                        }),
-                        new Layer("Layer 3 — Mid Walls & 4 Arms (Y+2)", new String[]{
-                                "CGGGC",
-                                "GA.AG",
-                                "G...G",
-                                "GA.AG",
-                                "CCDCC"
-                        }, new String[]{
-                                "Mount 4 flush Restraint Arm blocks (A) in the walls — arms extend up to 10 blocks.",
-                                "Glowing DNA fluid pulses flow through the 4 arms and helmet tether during transformation."
-                        }),
-                        new Layer("Layer 4 — Upper Walls & Helmet (Y+3)", new String[]{
-                                "CGGGC",
-                                "G...G",
-                                "G.H.G",
-                                "G...G",
-                                "CGGGC"
-                        }, new String[]{
-                                "Hang 1 Stasis Helmet Rig (H) under the center ceiling (or embed in roof).",
-                                "Keep the rest of the interior air so subjects can stand inside."
-                        }),
-                        new Layer("Layer 5 — Ceiling (Y+4)", new String[]{
-                                "CCCCC",
-                                "CGGGC",
-                                "CGGGC",
-                                "CGGGC",
-                                "CCCCC"
-                        }, new String[]{
-                                "Seal the top completely with Bio-Lab Casing or Lab Glass.",
-                                "Load a Spliced Vial in the Pod Controller, step inside, and start!"
-                        })
-                )
-        ));
-
-        List<Layer> fusionLayers = new ArrayList<>();
-        for (BioFusionBlueprint.LayerSpec spec : BioFusionBlueprint.LAYERS) {
-            fusionLayers.add(new Layer(spec.title(), spec.rows(), spec.notes()));
-        }
-        blueprints.add(new Blueprint(BioFusionBlueprint.TITLE, List.copyOf(fusionLayers)));
-
-        blueprints.add(new Blueprint(
-                "Bio-Dissolution Conveyor (5x6x4)",
-                List.of(
-                        new Layer("Layer 1 — 5x6 Solid Deck & Track (Y+0)", new String[]{
-                                "CCCCC",
-                                "CCRCC",
-                                "CCTCC",
-                                "CCTCC",
-                                "CCTCC",
-                                "CCICC"
-                        }, new String[]{
-                                "Build a solid 5x6 Bio-Lab Casing (C) deck with Booth Core (R), 3x Belt (T), and Intake Gate (I).",
-                                "Compact 3x6x3 legacy layouts are also still supported automatically."
-                        }),
-                        new Layer("Layer 2 — Side Console, Windows & Emitters (Y+1)", new String[]{
-                                "CCCCC",
-                                "GL_LG",
-                                "C___C",
-                                "K....",
-                                ".....",
-                                "....."
-                        }, new String[]{
-                                "Place Controller (K) on the left deck facing forward (toward Gate I), and 2x Emitter Arms (L) inside.",
-                                "Frame the booth with Casing (C) back wall/pillars and Lab Glass (G) side viewing bays."
-                        }),
-                        new Layer("Layer 3 — Upper Glass Bay & Portal Arch (Y+2)", new String[]{
-                                "CCCCC",
-                                "G___G",
-                                "C___C",
-                                ".....",
-                                ".....",
-                                "....."
-                        }, new String[]{
-                                "Extend the 2-tall Lab Glass (G) side windows and front Casing (C) portal pillars.",
-                                "Keep the 3-wide booth interior and portal opening clear so mobs ride smoothly into the presses."
-                        }),
-                        new Layer("Layer 4 — Armored Booth Roof & Skylight (Y+3)", new String[]{
-                                "CCCCC",
-                                "CCGCC",
-                                "CCCCC",
-                                ".....",
-                                ".....",
-                                "....."
-                        }, new String[]{
-                                "Cap the 5x3 booth roof with Bio-Lab Casing (C) and a center Lab Glass (G) skylight.",
-                                "Hydraulic presses slowly squeeze mobs or players (fatal) into random-purity DNA vials (25% baby variant if supported)."
-                        })
-                )
-        ));
-
-        blueprints.add(new Blueprint(
-                "Water Supply & Lab Bench",
-                List.of(
-                        new Layer("Layer 1 — Pump & Stations (Y+0)", new String[]{
-                                "WW...",
-                                "WWU..",
-                                ".....",
-                                "V.SXF",
-                                "....."
-                        }, new String[]{
-                                "Place Bio-Fluid Pump (U) touching Water (W) for infinite auto-refill.",
-                                "Place Vial Purifier (V), Splicer (S), Blood Extractor (X), Cryo-Freezer (F)."
-                        }),
-                        new Layer("Layer 2 — Pipe Routing (Y+1)", new String[]{
-                                ".....",
-                                "..P..",
-                                "PPP..",
-                                "P....",
-                                "....."
-                        }, new String[]{
-                                "Pipe Pump (U) to Purifier (V) & Pod, or pipe Blood Extractor (X) to DNA Extractor.",
-                                "Hoppers: Freezer (Top vials, Side ice, Bottom out) | Purifier (Top dirty, Side water bucket, Bottom out)."
-                        })
-                )
-        ));
-
-        blueprints.add(new Blueprint(
-                "Bio-Replicator (5x6x5)",
-                List.of(
-                        new Layer("Layer 1 — Base & Ports (Y+0)", new String[]{
-                                "CCCCC",
-                                "CkCkC",
-                                "CCkCC",
-                                "CkCkC",
-                                "CCvCC"
-                        }, new String[]{
-                                "5x5 base: Core (v) front-center + Casing/Ports (k).",
-                                "Pipe Autoclave, Deionizer, Reservoir, & Extractor to Ports."
-                        }),
-                        new Layer("Layer 2 — Lower Glass Wall (Y+1)", new String[]{
-                                "sssss",
-                                "s___s",
-                                "s___s",
-                                "s___s",
-                                "sssss"
-                        }, new String[]{
-                                "Lab Glass or Stained Glass perimeter (48 total).",
-                                "Keep the 3x3x3 interior (_) open for the clone."
-                        }),
-                        new Layer("Layer 3 — Mid Glass Wall (Y+2)", new String[]{
-                                "sssss",
-                                "s___s",
-                                "s___s",
-                                "s___s",
-                                "sssss"
-                        }, new String[]{
-                                "Tap Core (v) with Assembly Hammer to seal",
-                                "all 48 glass blocks into a curved cylinder."
-                        }),
-                        new Layer("Layer 4 — Upper Glass Wall (Y+3)", new String[]{
-                                "sssss",
-                                "s___s",
-                                "s___s",
-                                "s___s",
-                                "sssss"
-                        }, new String[]{
-                                "Needs: 206 Bones, 100 Sterile Tissue, 4 Blood, 4000 mL Saline.",
-                                "Lyse suspended clone to fill connected Sample Extractor vials."
-                        }),
-                        new Layer("Layer 5 — Suspension Rig Roof (Y+4)", new String[]{
-                                "CCCCC",
-                                "CACAC",
-                                "CCHCC",
-                                "CACAC",
-                                "CCCCC"
-                        }, new String[]{
-                                "Center Helmet (H) + 4 inner-corner Arms (A) + 20 Casings.",
-                                "Baby + Golden Dandelion = permanent baby."
-                        }),
-                        new Layer("Layer 6 — Roof Uplink Array (Y+5)", new String[]{
-                                ".....",
-                                "..Z..",
-                                "..Y..",
-                                ".....",
-                                "....."
-                        }, new String[]{
-                                "Mount Uplink Dish (Y) on center & Router (Z) flush behind it.",
-                                "Powers Player & Link tabs; File works offline."
-                        })
-                )
-        ));
-
-        blueprints.add(new Blueprint(
-                "Drone Station & Construct (3x3x3)",
-                List.of(
-                        new Layer("Layer 1 — Drone Pad Base (Y+0)", new String[]{
-                                "CCC",
-                                "ydy",
-                                "CCC"
-                        }, new String[]{
-                                "1+ Supply Bay + Casing. Hammer Core to lock.",
-                                "Vial=task, Shift+Click=cancel, Hand=GUI."
-                        }),
-                        new Layer("Layer 2 — Drone Frame Body (Y+1)", new String[]{
-                                "...",
-                                "ACA",
-                                "..."
-                        }, new String[]{
-                                "Place Bio-Lab Casing + 2 Restraint Arms (X or Z).",
-                                "Can be built on top of the pad or anywhere nearby."
-                        }),
-                        new Layer("Layer 3 — Drone Frame Head (Y+2)", new String[]{
-                                "...",
-                                ".H.",
-                                "..."
-                        }, new String[]{
-                                "Top with Stasis Helmet Rig to auto-assemble Drone.",
-                                "Or tap the Rig with Assembly Hammer; auto-binds to pad."
-                        })
-                )
-        ));
     }
 
     private void initSamples() {
@@ -407,6 +121,36 @@ public class LabManualScreen extends Screen {
         sampleRows.add(new MobSampleRow("Player", new ItemStack(BioSpliceRegistries.BLOOD_SAMPLE), "Blood Extractor / Syringe"));
     }
 
+    private Layout computeLayout() {
+        int margin = 12;
+        int panelW = Math.max(360, this.width - margin * 2);
+        int panelH = Math.max(220, this.height - margin * 2);
+        int x0 = (this.width - panelW) / 2;
+        int y0 = (this.height - panelH) / 2;
+        int sidebarW = Math.max(96, Math.min(132, panelW / 5));
+        int sideX = x0 + 6;
+        int sideY = y0 + 28;
+        int cx = sideX + sidebarW + 6;
+        int cy = sideY;
+        int cw = panelW - sidebarW - 18;
+        int ch = panelH - 34;
+        return new Layout(x0, y0, panelW, panelH, sidebarW, sideX, sideY, cx, cy, cw, ch);
+    }
+
+    private int variantIndexFor(BlueprintEntry entry) {
+        if (BlueprintHologramRenderer.isBlueprintSelected(entry.id())) {
+            int synced = BlueprintHologramRenderer.activeVariantIndex();
+            selectedVariants.put(entry.id(), synced);
+            return synced;
+        }
+        return selectedVariants.getOrDefault(entry.id(), 0);
+    }
+
+    private boolean isCreativePlayer() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null && mc.player.isCreative();
+    }
+
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -414,95 +158,140 @@ public class LabManualScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        int x0 = (this.width - PANEL_W) / 2;
-        int y0 = (this.height - PANEL_H) / 2;
+        Layout lay = computeLayout();
 
-        g.fill(0, 0, this.width, this.height, 0x88020617);
-        g.fill(x0, y0, x0 + PANEL_W, y0 + PANEL_H, 0xF20B1220);
-        g.outline(x0, y0, PANEL_W, PANEL_H, 0xFF22D3EE);
-        g.fill(x0 + 1, y0 + 1, x0 + PANEL_W - 1, y0 + 22, 0xFF0F1C2E);
-        g.fill(x0 + 1, y0 + 22, x0 + PANEL_W - 1, y0 + 23, 0xFF164E63);
+        g.fill(0, 0, this.width, this.height, 0xA0020617);
+        g.fill(lay.x0, lay.y0, lay.x0 + lay.panelW, lay.y0 + lay.panelH, 0xF40B1220);
+        g.outline(lay.x0, lay.y0, lay.panelW, lay.panelH, 0xFF22D3EE);
+        g.fill(lay.x0 + 1, lay.y0 + 1, lay.x0 + lay.panelW - 1, lay.y0 + 22, 0xFF0F1C2E);
+        g.fill(lay.x0 + 1, lay.y0 + 22, lay.x0 + lay.panelW - 1, lay.y0 + 23, 0xFF164E63);
 
-        g.item(new ItemStack(BioSpliceRegistries.LAB_MANUAL), x0 + 6, y0 + 3);
-        g.text(this.font, "BioSplice Lab Manual", x0 + 26, y0 + 8, 0xFF67E8F9);
+        g.item(new ItemStack(BioSpliceRegistries.LAB_MANUAL), lay.x0 + 6, lay.y0 + 3);
+        String headerTitle = "BioSplice Lab Manual";
+        if (BlueprintHologramRenderer.isActive()) {
+            headerTitle += "  |  Active Tool: " + BlueprintHologramRenderer.activeTitle();
+        }
+        g.text(this.font, fit(headerTitle, lay.panelW - 96), lay.x0 + 26, lay.y0 + 8, 0xFF67E8F9);
 
-        int cfgX = x0 + PANEL_W - 46;
-        int cfgY = y0 + 4;
-        boolean cfgHover = inRect(mouseX, mouseY, cfgX, cfgY, 24, 14);
-        g.fill(cfgX, cfgY, cfgX + 24, cfgY + 14, cfgHover ? 0xFF0E7490 : 0xFF1E293B);
-        g.outline(cfgX, cfgY, 24, 14, cfgHover ? 0xFF67E8F9 : 0xFF475569);
-        g.centeredText(this.font, "Cfg", cfgX + 12, cfgY + 3, 0xFFFFFFFF);
+        int cfgX = lay.x0 + lay.panelW - 48;
+        int cfgY = lay.y0 + 4;
+        boolean cfgHover = inRect(mouseX, mouseY, cfgX, cfgY, 26, 14);
+        g.fill(cfgX, cfgY, cfgX + 26, cfgY + 14, cfgHover ? 0xFF0E7490 : 0xFF1E293B);
+        g.outline(cfgX, cfgY, 26, 14, cfgHover ? 0xFF67E8F9 : 0xFF475569);
+        g.centeredText(this.font, "Cfg", cfgX + 13, cfgY + 3, 0xFFFFFFFF);
 
-        int closeX = x0 + PANEL_W - 18;
-        int closeY = y0 + 4;
+        int closeX = lay.x0 + lay.panelW - 18;
+        int closeY = lay.y0 + 4;
         boolean closeHover = inRect(mouseX, mouseY, closeX, closeY, 14, 14);
         g.fill(closeX, closeY, closeX + 14, closeY + 14, closeHover ? 0xFF991B1B : 0xFF1E293B);
         g.outline(closeX, closeY, 14, 14, closeHover ? 0xFFF87171 : 0xFF475569);
         g.centeredText(this.font, "X", closeX + 7, closeY + 3, 0xFFFFFFFF);
 
-        int sideX = x0 + 6;
-        int sideY = y0 + 28;
-        g.fill(sideX, sideY, sideX + SIDEBAR_W, y0 + PANEL_H - 6, 0xFF09101D);
-        g.outline(sideX, sideY, SIDEBAR_W, PANEL_H - 34, 0xFF1E293B);
+        g.fill(lay.sideX, lay.sideY, lay.sideX + lay.sidebarW, lay.y0 + lay.panelH - 6, 0xFF09101D);
+        g.outline(lay.sideX, lay.sideY, lay.sidebarW, lay.panelH - 34, 0xFF1E293B);
 
-        for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 4 + i * TAB_STEP;
+        int step = Math.min(TAB_STEP, Math.max(15, (lay.panelH - 44) / Math.max(1, tabLabels.size())));
+        int tabH = Math.max(13, step - 2);
+        for (int i = 0; i < tabLabels.size(); i++) {
+            int ty = lay.sideY + 4 + i * step;
             boolean selected = (i == activeTab);
-            boolean hover = inRect(mouseX, mouseY, sideX + 3, ty, SIDEBAR_W - 6, TAB_HEIGHT);
+            boolean hover = inRect(mouseX, mouseY, lay.sideX + 3, ty, lay.sidebarW - 6, tabH);
             int bg = selected ? 0xFF0E7490 : (hover ? 0xFF162436 : 0xFF0F172A);
             int border = selected ? 0xFF67E8F9 : 0xFF1E293B;
-            g.fill(sideX + 3, ty, sideX + SIDEBAR_W - 3, ty + TAB_HEIGHT, bg);
-            g.outline(sideX + 3, ty, SIDEBAR_W - 6, TAB_HEIGHT, border);
+            g.fill(lay.sideX + 3, ty, lay.sideX + lay.sidebarW - 3, ty + tabH, bg);
+            g.outline(lay.sideX + 3, ty, lay.sidebarW - 6, tabH, border);
             if (selected) {
-                g.fill(sideX + 3, ty + 2, sideX + 5, ty + TAB_HEIGHT - 2, 0xFF67E8F9);
+                g.fill(lay.sideX + 3, ty + 2, lay.sideX + 5, ty + tabH - 2, 0xFF67E8F9);
             }
-            g.text(this.font, TABS[i], sideX + 10, ty + 4, selected ? 0xFFFFFFFF : 0xFFCBD5E1);
+            String label = tabLabels.get(i);
+            if (i >= 1 && i <= blueprints.size() && BlueprintHologramRenderer.isBlueprintSelected(blueprints.get(i - 1).id())) {
+                label = "* " + label;
+            }
+            g.text(this.font, fit(label, lay.sidebarW - 14), lay.sideX + 9, ty + Math.max(2, (tabH - 8) / 2), selected ? 0xFFFFFFFF : 0xFFCBD5E1);
         }
 
-        int cx = sideX + SIDEBAR_W + 6;
-        int cy = sideY;
-        int cw = PANEL_W - SIDEBAR_W - 18;
-        int ch = PANEL_H - 34;
-        g.fill(cx, cy, cx + cw, cy + ch, 0xFF09101D);
-        g.outline(cx, cy, cw, ch, 0xFF1E293B);
+        g.fill(lay.cx, lay.cy, lay.cx + lay.cw, lay.cy + lay.ch, 0xFF09101D);
+        g.outline(lay.cx, lay.cy, lay.cw, lay.ch, 0xFF1E293B);
 
         if (activeTab == 0) {
-            renderOverview(g, cx, cy, cw);
+            renderOverview(g, lay.cx, lay.cy, lay.cw, lay.ch);
         } else if (activeTab >= 1 && activeTab <= blueprints.size()) {
-            renderBlueprint(g, blueprints.get(activeTab - 1), cx, cy, cw, ch, mouseX, mouseY);
+            renderBlueprint(g, blueprints.get(activeTab - 1), lay.cx, lay.cy, lay.cw, lay.ch, mouseX, mouseY);
         } else {
-            renderMobSamples(g, cx, cy, cw, ch, mouseX, mouseY);
+            renderMobSamples(g, lay.cx, lay.cy, lay.cw, lay.ch, mouseX, mouseY);
         }
     }
 
-    private void renderOverview(GuiGraphicsExtractor g, int cx, int cy, int cw) {
-        g.text(this.font, "Lab Workflow — 5 Steps to Transform", cx + 8, cy + 7, 0xFF67E8F9);
-        g.fill(cx + 8, cy + 18, cx + cw - 8, cy + 19, 0xFF164E63);
+    private void renderOverview(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch) {
+        g.text(this.font, "Lab Workflow — 5 Steps to Transform", cx + 10, cy + 8, 0xFF67E8F9);
+        g.fill(cx + 10, cy + 20, cx + cw - 10, cy + 21, 0xFF164E63);
 
         Object[][] steps = {
                 {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Empty Bio-Vial into Blood Extractor & press [V] (no DNA Extractor needed)."},
                 {new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "2. Extract Mob DNA", "Grind mob samples at Y+2 above Extractor (keep Y+1 air!)."},
                 {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Origin + Target DNA. Freeze Spliced Vials in Cryo-Freezer to stop decay."},
-                {new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "4. Build Pod + Water", "Up to 11x11 shell, tileable Airlock Doors, 4 Arms, Helmet, Water Pump."},
+                {new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "4. Build Pod + Water", "Choose 5x5x5, 7x7x7, 9x9x9, or 11x11x11 shell, Airlock Doors, 4 Arms, Helmet, Water Pump."},
                 {new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL), "5. Start Sequence", "Load Spliced Vial in Pod Controller, step inside, hit Start."}
         };
 
+        int rowH = Math.min(34, Math.max(26, (ch - 92) / steps.length));
         for (int i = 0; i < steps.length; i++) {
-            int ry = cy + 24 + i * 31;
-            g.fill(cx + 8, ry, cx + cw - 8, ry + 27, 0xFF0F172A);
-            g.outline(cx + 8, ry, cw - 16, 27, 0xFF1E293B);
-            g.item((ItemStack) steps[i][0], cx + 12, ry + 5);
-            g.text(this.font, (String) steps[i][1], cx + 33, ry + 4, 0xFF7DD3FC);
-            g.text(this.font, fit((String) steps[i][2], cw - 44), cx + 33, ry + 15, 0xFFCBD5E1);
+            int ry = cy + 26 + i * (rowH + 4);
+            g.fill(cx + 10, ry, cx + cw - 10, ry + rowH, 0xFF0F172A);
+            g.outline(cx + 10, ry, cw - 20, rowH, 0xFF1E293B);
+            g.item((ItemStack) steps[i][0], cx + 15, ry + Math.max(4, (rowH - 16) / 2));
+            g.text(this.font, (String) steps[i][1], cx + 38, ry + 5, 0xFF7DD3FC);
+            g.text(this.font, fit((String) steps[i][2], cw - 52), cx + 38, ry + 16, 0xFFCBD5E1);
         }
+
+        int boxY = cy + ch - 52;
+        g.fill(cx + 10, boxY, cx + cw - 10, cy + ch - 8, 0xFF0F1C2E);
+        g.outline(cx + 10, boxY, cw - 20, 44, 0xFF0E7490);
+        g.text(this.font, "Litematica-Style Manual Tool Controls", cx + 16, boxY + 5, 0xFF67E8F9);
+        g.text(this.font, fit("Select any blueprint -> R-Click Block: Place/Move | L-Click: Rotate | Shift+R-Click: Cycle Size | Shift+L-Click: Clear", cw - 32), cx + 16, boxY + 18, 0xFFE2E8F0);
+        g.text(this.font, fit("Alt+Scroll: Nudge along look direction | Ctrl+Scroll: Slice Render Layer | Creative Mode: Instant Build button", cw - 32), cx + 16, boxY + 30, 0xFF94A3B8);
     }
 
-    private void renderBlueprint(GuiGraphicsExtractor g, Blueprint bp, int cx, int cy, int cw, int ch, int mouseX, int mouseY) {
-        int layerCount = bp.layers().size();
-        if (activeLayer >= layerCount) activeLayer = 0;
-        Layer layer = bp.layers().get(activeLayer);
+    private ActionBarRects computeActionBar(BlueprintEntry entry, int cx, int cy, int cw) {
+        int barY = cy + 24;
+        int h = 16;
+        int x = cx + 8;
 
-        g.text(this.font, fit(layer.title(), cw - 66), cx + 8, cy + 7, 0xFF67E8F9);
+        int toolW = 94;
+        Rect toolBtn = new Rect(x, barY, toolW, h);
+        x += toolW + 5;
+
+        Rect sizeBtn = new Rect(0, 0, 0, 0);
+        if (entry.hasMultipleSizes()) {
+            int sizeW = 78;
+            sizeBtn = new Rect(x, barY, sizeW, h);
+            x += sizeW + 5;
+        }
+
+        Rect rotateBtn = new Rect(0, 0, 0, 0);
+        if (BlueprintHologramRenderer.isBlueprintSelected(entry.id())) {
+            int rotW = 64;
+            rotateBtn = new Rect(x, barY, rotW, h);
+            x += rotW + 5;
+        }
+
+        Rect buildBtn = new Rect(0, 0, 0, 0);
+        if (isCreativePlayer()) {
+            int buildW = 88;
+            buildBtn = new Rect(cx + cw - buildW - 8, barY, buildW, h);
+        }
+
+        return new ActionBarRects(toolBtn, sizeBtn, rotateBtn, buildBtn);
+    }
+
+    private void renderBlueprint(GuiGraphicsExtractor g, BlueprintEntry entry, int cx, int cy, int cw, int ch, int mouseX, int mouseY) {
+        int vIdx = variantIndexFor(entry);
+        BlueprintVariant variant = entry.variantAt(vIdx);
+        int layerCount = variant.layers().size();
+        if (activeLayer >= layerCount) activeLayer = 0;
+        BlueprintLayer layer = variant.layers().get(activeLayer);
+
+        g.text(this.font, fit(variant.title() + " — " + layer.title(), cw - 68), cx + 8, cy + 7, 0xFF67E8F9);
 
         int prevX = cx + cw - 52;
         int nextX = cx + cw - 28;
@@ -510,34 +299,71 @@ public class LabManualScreen extends Screen {
         drawMiniBtn(g, prevX, btnY, 20, 14, "<", mouseX, mouseY, activeLayer > 0);
         drawMiniBtn(g, nextX, btnY, 20, 14, ">", mouseX, mouseY, activeLayer < layerCount - 1);
 
-        int pillY = cy + 21;
-        for (int i = 0; i < layerCount; i++) {
-            int px = cx + 8 + i * 24;
-            boolean sel = (i == activeLayer);
-            boolean hov = inRect(mouseX, mouseY, px, pillY, 21, 13);
-            g.fill(px, pillY, px + 21, pillY + 13, sel ? 0xFF0E7490 : (hov ? 0xFF1E293B : 0xFF0F172A));
-            g.outline(px, pillY, 21, 13, sel ? 0xFF67E8F9 : 0xFF334155);
-            g.centeredText(this.font, "L" + (i + 1), px + 11, pillY + 3, sel ? 0xFFFFFFFF : 0xFF94A3B8);
+        ActionBarRects bar = computeActionBar(entry, cx, cy, cw);
+        boolean isSelected = BlueprintHologramRenderer.isBlueprintSelected(entry.id());
+        drawStyledBtn(
+                g, bar.toolBtn,
+                isSelected ? "Clear Tool" : "Select Tool",
+                mouseX, mouseY,
+                isSelected ? 0xFF7F1D1D : 0xFF164E63,
+                isSelected ? 0xFF991B1B : 0xFF0E7490,
+                isSelected ? 0xFFF87171 : 0xFF22D3EE
+        );
+
+        if (bar.sizeBtn.w > 0) {
+            drawStyledBtn(
+                    g, bar.sizeBtn,
+                    "Size: " + variant.sizeLabel(),
+                    mouseX, mouseY,
+                    0xFF1E293B, 0xFF334155, 0xFF38BDF8
+            );
         }
 
-        int projW = 68;
-        int projX = cx + cw - projW - 8;
-        boolean isThisProjected = BlueprintHologramRenderer.isActive() && BlueprintHologramRenderer.activeBlueprintIndex() == (activeTab - 1);
-        boolean projHov = inRect(mouseX, mouseY, projX, pillY, projW, 13);
-        int projBg = isThisProjected ? (projHov ? 0xFF991B1B : 0xFF7F1D1D) : (projHov ? 0xFF0E7490 : 0xFF164E63);
-        int projBorder = isThisProjected ? 0xFFF87171 : 0xFF22D3EE;
-        g.fill(projX, pillY, projX + projW, pillY + 13, projBg);
-        g.outline(projX, pillY, projW, 13, projBorder);
-        g.centeredText(this.font, isThisProjected ? "Clear Holo" : "Project 3D", projX + projW / 2, pillY + 3, 0xFFFFFFFF);
+        if (bar.rotateBtn.w > 0) {
+            String dirTag = BlueprintHologramRenderer.activeFacing().getName().toUpperCase(Locale.ROOT);
+            drawStyledBtn(
+                    g, bar.rotateBtn,
+                    "Rot: " + dirTag.charAt(0),
+                    mouseX, mouseY,
+                    0xFF1E293B, 0xFF334155, 0xFF67E8F9
+            );
+        }
+
+        if (bar.buildBtn.w > 0) {
+            drawStyledBtn(
+                    g, bar.buildBtn,
+                    "Instant Build",
+                    mouseX, mouseY,
+                    0xFF14532D, 0xFF166534, 0xFF4ADE80
+            );
+        }
+
+        int pillY = cy + 45;
+        int pillW = Math.min(24, Math.max(18, (cw - 20) / Math.max(1, layerCount) - 3));
+        for (int i = 0; i < layerCount; i++) {
+            int px = cx + 8 + i * (pillW + 3);
+            if (px + pillW > cx + cw - 8) break;
+            boolean sel = (i == activeLayer);
+            boolean hov = inRect(mouseX, mouseY, px, pillY, pillW, 13);
+            g.fill(px, pillY, px + pillW, pillY + 13, sel ? 0xFF0E7490 : (hov ? 0xFF1E293B : 0xFF0F172A));
+            g.outline(px, pillY, pillW, 13, sel ? 0xFF67E8F9 : 0xFF334155);
+            g.centeredText(this.font, "L" + (i + 1), px + pillW / 2, pillY + 3, sel ? 0xFFFFFFFF : 0xFF94A3B8);
+        }
+
+        int bodyTop = cy + 64;
+        int noteH = 44;
+        int bodyH = Math.max(80, ch - (bodyTop - cy) - noteH - 10);
+        int gridBoxW = Math.max(120, Math.min(cw - 160, Math.min((int) (cw * 0.52), bodyH)));
+        int gridBoxH = bodyH;
 
         String[] rows = layer.grid();
         int gridH = rows.length;
         int gridW = rows[0].length();
-        int cell = BlueprintHologramMath.computeManualGridCellSize(gridW, gridH, 116, 106);
+        int cell = BlueprintHologramMath.computeManualGridCellSize(gridW, gridH, gridBoxW - 10, gridBoxH - 10);
         int gridPxW = gridW * cell;
         int gridPxH = gridH * cell;
-        int gx = cx + 10 + Math.max(0, (116 - gridPxW) / 2);
-        int gy = cy + 40 + Math.max(0, (106 - gridPxH) / 2);
+        int gx = cx + 10 + Math.max(0, (gridBoxW - gridPxW) / 2);
+        int gy = bodyTop + Math.max(0, (gridBoxH - gridPxH) / 2);
 
         g.fill(gx - 3, gy - 3, gx + gridPxW + 3, gy + gridPxH + 3, 0xFF060B14);
         g.outline(gx - 3, gy - 3, gridPxW + 6, gridPxH + 6, 0xFF1E293B);
@@ -563,13 +389,13 @@ public class LabManualScreen extends Screen {
                 g.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, cellBg);
                 g.outline(x, y, cell, cell, cellBorder);
 
-                LegendEntry entry = legend.get(chCode);
-                if (entry != null) {
+                LegendEntry le = legend.get(chCode);
+                if (le != null) {
                     counts.merge(chCode, 1, Integer::sum);
-                    if (!entry.icon().isEmpty()) {
+                    if (!le.icon().isEmpty()) {
                         if (cell >= 16) {
                             int off = (cell - 16) / 2;
-                            g.item(entry.icon(), x + off, y + off);
+                            g.item(le.icon(), x + off, y + off);
                         } else {
                             g.centeredText(this.font, String.valueOf(chCode), x + cell / 2, y + Math.max(1, (cell - 8) / 2), 0xFFE2E8F0);
                         }
@@ -577,22 +403,23 @@ public class LabManualScreen extends Screen {
                         g.centeredText(this.font, cell >= 16 ? "AIR" : "_", x + cell / 2, y + Math.max(1, (cell - 8) / 2), 0xFF38BDF8);
                     }
                     if (hov) {
-                        hoveredEntry = entry;
+                        hoveredEntry = le;
                     }
                 }
             }
         }
 
-        int legX = cx + 132;
-        int legY = cy + 39;
-        int legW = cw - 138;
+        int legX = cx + gridBoxW + 18;
+        int legY = bodyTop;
+        int legW = Math.max(100, cw - gridBoxW - 26);
         g.text(this.font, "Layer Materials:", legX, legY, 0xFF94A3B8);
+        int maxRows = Math.max(4, (bodyH - 16) / 19);
         int idx = 0;
         for (Map.Entry<Character, Integer> e : counts.entrySet()) {
-            if (idx >= 5) break;
+            if (idx >= maxRows) break;
             LegendEntry le = legend.get(e.getKey());
             if (le == null) continue;
-            int ly = legY + 12 + idx * 19;
+            int ly = legY + 13 + idx * 19;
             if (!le.icon().isEmpty()) {
                 g.item(le.icon(), legX, ly);
             } else {
@@ -607,12 +434,16 @@ public class LabManualScreen extends Screen {
             idx++;
         }
 
-        int noteY = cy + ch - 34;
-        g.fill(cx + 8, noteY - 3, cx + cw - 8, cy + ch - 5, 0xFF0F172A);
-        g.outline(cx + 8, noteY - 3, cw - 16, 32, 0xFF1E293B);
+        int noteY = cy + ch - noteH - 4;
+        g.fill(cx + 8, noteY, cx + cw - 8, cy + ch - 5, 0xFF0F172A);
+        g.outline(cx + 8, noteY, cw - 16, noteH - 1, 0xFF1E293B);
         for (int i = 0; i < Math.min(2, layer.notes().length); i++) {
-            g.text(this.font, fit(layer.notes()[i], cw - 24), cx + 13, noteY + 2 + i * 12, i == 0 ? 0xFFE2E8F0 : 0xFF94A3B8);
+            g.text(this.font, fit(layer.notes()[i], cw - 24), cx + 13, noteY + 4 + i * 12, i == 0 ? 0xFFE2E8F0 : 0xFF94A3B8);
         }
+        String hintLine = isCreativePlayer()
+                ? "Tool: R-Click block to place/move | L-Click: rotate | Shift+R-Click: size | Alt+Scroll: nudge | Instant Build pastes at hologram"
+                : "Tool: R-Click block to place/move | L-Click: rotate | Shift+R-Click: size | Alt+Scroll: nudge | Ctrl+Scroll: layer";
+        g.text(this.font, fit(hintLine, cw - 24), cx + 13, noteY + 29, 0xFF38BDF8);
 
         if (hoveredEntry != null) {
             List<Component> tip = List.of(
@@ -624,8 +455,9 @@ public class LabManualScreen extends Screen {
     }
 
     private void renderMobSamples(GuiGraphicsExtractor g, int cx, int cy, int cw, int ch, int mouseX, int mouseY) {
-        int perPage = 10;
-        int totalPages = (sampleRows.size() + perPage - 1) / perPage;
+        int rowsPerCol = Math.max(5, (ch - 52) / 28);
+        int perPage = rowsPerCol * 2;
+        int totalPages = Math.max(1, (sampleRows.size() + perPage - 1) / perPage);
         if (samplePage >= totalPages) samplePage = 0;
 
         g.text(this.font, "Mob Bio-Samples (" + (samplePage + 1) + "/" + totalPages + ")", cx + 8, cy + 7, 0xFF67E8F9);
@@ -658,83 +490,104 @@ public class LabManualScreen extends Screen {
         g.centeredText(this.font, label, x + w / 2, y + 3, enabled ? 0xFFFFFFFF : 0xFF475569);
     }
 
+    private void drawStyledBtn(GuiGraphicsExtractor g, Rect r, String label, int mx, int my, int bg, int hoverBg, int border) {
+        boolean hov = inRect(mx, my, r.x, r.y, r.w, r.h);
+        g.fill(r.x, r.y, r.x + r.w, r.y + r.h, hov ? hoverBg : bg);
+        g.outline(r.x, r.y, r.w, r.h, border);
+        g.centeredText(this.font, label, r.x + r.w / 2, r.y + (r.h - 8) / 2, 0xFFFFFFFF);
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x();
         double my = event.y();
-        int x0 = (this.width - PANEL_W) / 2;
-        int y0 = (this.height - PANEL_H) / 2;
+        Layout lay = computeLayout();
 
-        if (inRect(mx, my, x0 + PANEL_W - 46, y0 + 4, 24, 14)) {
+        if (inRect(mx, my, lay.x0 + lay.panelW - 48, lay.y0 + 4, 26, 14)) {
             Minecraft.getInstance().setScreenAndShow(new BioSpliceConfigScreen(this));
             return true;
         }
-        if (inRect(mx, my, x0 + PANEL_W - 18, y0 + 4, 14, 14)) {
+        if (inRect(mx, my, lay.x0 + lay.panelW - 18, lay.y0 + 4, 14, 14)) {
             onClose();
             return true;
         }
 
-        int sideX = x0 + 6;
-        int sideY = y0 + 28;
-        for (int i = 0; i < TABS.length; i++) {
-            int ty = sideY + 4 + i * TAB_STEP;
-            if (inRect(mx, my, sideX + 3, ty, SIDEBAR_W - 6, TAB_HEIGHT)) {
+        int step = Math.min(TAB_STEP, Math.max(15, (lay.panelH - 44) / Math.max(1, tabLabels.size())));
+        int tabH = Math.max(13, step - 2);
+        for (int i = 0; i < tabLabels.size(); i++) {
+            int ty = lay.sideY + 4 + i * step;
+            if (inRect(mx, my, lay.sideX + 3, ty, lay.sidebarW - 6, tabH)) {
                 activeTab = i;
                 activeLayer = 0;
                 return true;
             }
         }
 
-        int cx = sideX + SIDEBAR_W + 6;
-        int cy = sideY;
-        int cw = PANEL_W - SIDEBAR_W - 18;
-
         if (activeTab >= 1 && activeTab <= blueprints.size()) {
-            Blueprint bp = blueprints.get(activeTab - 1);
-            int count = bp.layers().size();
-            if (inRect(mx, my, cx + cw - 52, cy + 4, 20, 14) && activeLayer > 0) {
+            BlueprintEntry entry = blueprints.get(activeTab - 1);
+            int vIdx = variantIndexFor(entry);
+            BlueprintVariant variant = entry.variantAt(vIdx);
+            int count = variant.layers().size();
+
+            if (inRect(mx, my, lay.cx + lay.cw - 52, lay.cy + 4, 20, 14) && activeLayer > 0) {
                 activeLayer--;
                 return true;
             }
-            if (inRect(mx, my, cx + cw - 28, cy + 4, 20, 14) && activeLayer < count - 1) {
+            if (inRect(mx, my, lay.cx + lay.cw - 28, lay.cy + 4, 20, 14) && activeLayer < count - 1) {
                 activeLayer++;
                 return true;
             }
-            int pillY = cy + 21;
-            int projW = 68;
-            int projX = cx + cw - projW - 8;
-            if (inRect(mx, my, projX, pillY, projW, 13)) {
-                int bpIdx = activeTab - 1;
-                if (BlueprintHologramRenderer.isActive() && BlueprintHologramRenderer.activeBlueprintIndex() == bpIdx) {
+
+            ActionBarRects bar = computeActionBar(entry, lay.cx, lay.cy, lay.cw);
+            if (bar.toolBtn.contains(mx, my)) {
+                if (BlueprintHologramRenderer.isBlueprintSelected(entry.id())) {
                     BlueprintHologramRenderer.clear();
                 } else {
                     Minecraft mc = Minecraft.getInstance();
-                    if (mc.player != null) {
-                        BlockPos anchor = mc.player.blockPosition().relative(mc.player.getDirection(), 3);
-                        List<String[]> grids = new ArrayList<>();
-                        for (Layer l : bp.layers()) {
-                            grids.add(l.grid());
-                        }
-                        BlueprintHologramRenderer.project(bpIdx, bp.title(), grids, anchor, mc.player.getDirection());
-                        onClose();
-                    }
+                    Direction facing = mc.player != null ? mc.player.getDirection() : Direction.NORTH;
+                    BlueprintHologramRenderer.armBlueprint(entry.id(), vIdx, facing);
+                    onClose();
                 }
                 return true;
             }
+
+            if (bar.sizeBtn.w > 0 && bar.sizeBtn.contains(mx, my)) {
+                int nextIdx = Math.floorMod(vIdx + 1, entry.variants().size());
+                selectedVariants.put(entry.id(), nextIdx);
+                activeLayer = 0;
+                BlueprintHologramRenderer.updateVariantIfSelected(entry.id(), nextIdx);
+                return true;
+            }
+
+            if (bar.rotateBtn.w > 0 && bar.rotateBtn.contains(mx, my)) {
+                BlueprintHologramRenderer.rotateClockwise();
+                return true;
+            }
+
+            if (bar.buildBtn.w > 0 && bar.buildBtn.contains(mx, my)) {
+                BlueprintHologramRenderer.requestCreativeInstantBuild(Minecraft.getInstance(), entry.id(), vIdx);
+                onClose();
+                return true;
+            }
+
+            int pillY = lay.cy + 45;
+            int pillW = Math.min(24, Math.max(18, (lay.cw - 20) / Math.max(1, count) - 3));
             for (int i = 0; i < count; i++) {
-                int px = cx + 8 + i * 24;
-                if (inRect(mx, my, px, pillY, 21, 13)) {
+                int px = lay.cx + 8 + i * (pillW + 3);
+                if (inRect(mx, my, px, pillY, pillW, 13)) {
                     activeLayer = i;
                     return true;
                 }
             }
         } else if (activeTab == blueprints.size() + 1) {
-            int totalPages = (sampleRows.size() + 9) / 10;
-            if (inRect(mx, my, cx + cw - 52, cy + 4, 20, 14) && samplePage > 0) {
+            int rowsPerCol = Math.max(5, (lay.ch - 52) / 28);
+            int perPage = rowsPerCol * 2;
+            int totalPages = Math.max(1, (sampleRows.size() + perPage - 1) / perPage);
+            if (inRect(mx, my, lay.cx + lay.cw - 52, lay.cy + 4, 20, 14) && samplePage > 0) {
                 samplePage--;
                 return true;
             }
-            if (inRect(mx, my, cx + cw - 28, cy + 4, 20, 14) && samplePage < totalPages - 1) {
+            if (inRect(mx, my, lay.cx + lay.cw - 28, lay.cy + 4, 20, 14) && samplePage < totalPages - 1) {
                 samplePage++;
                 return true;
             }
@@ -752,8 +605,17 @@ public class LabManualScreen extends Screen {
         return this.font.plainSubstrByWidth(s, Math.max(10, maxW - 6)) + "...";
     }
 
+    private record Rect(int x, int y, int w, int h) {
+        boolean contains(double mx, double my) {
+            return w > 0 && h > 0 && mx >= x && mx < x + w && my >= y && my < y + h;
+        }
+    }
+
+    private record ActionBarRects(Rect toolBtn, Rect sizeBtn, Rect rotateBtn, Rect buildBtn) {}
+
+    private record Layout(int x0, int y0, int panelW, int panelH, int sidebarW, int sideX, int sideY, int cx, int cy, int cw, int ch) {}
+
     private record LegendEntry(ItemStack icon, String name, String hint) {}
-    private record Layer(String title, String[] grid, String[] notes) {}
-    private record Blueprint(String title, List<Layer> layers) {}
+
     private record MobSampleRow(String mob, ItemStack icon, String sample) {}
 }

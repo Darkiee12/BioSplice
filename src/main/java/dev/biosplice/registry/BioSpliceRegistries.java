@@ -99,6 +99,8 @@ import dev.biosplice.network.MountSteerInputPayload;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseRequestPayload;
 import dev.biosplice.network.PlayerDisguiseSyncPayload;
+import dev.biosplice.blueprint.LabBlueprintCatalog;
+import dev.biosplice.network.BlueprintInstantBuildPayload;
 import dev.biosplice.network.CreativePodSelectPayload;
 import dev.biosplice.network.PodStartPayload;
 import dev.biosplice.network.UseMobAbilityPayload;
@@ -417,6 +419,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.serverboundPlay().register(CloneVatSynthesizePayload.TYPE, CloneVatSynthesizePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CloneVatActionPayload.TYPE, CloneVatActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(MountSteerInputPayload.TYPE, MountSteerInputPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(BlueprintInstantBuildPayload.TYPE, BlueprintInstantBuildPayload.STREAM_CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
@@ -526,6 +529,13 @@ public final class BioSpliceRegistries {
                 })
         );
 
+        ServerPlayNetworking.registerGlobalReceiver(BlueprintInstantBuildPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    net.minecraft.server.level.ServerPlayer player = context.player();
+                    if (player.level() instanceof net.minecraft.server.level.ServerLevel sl) {
+                        LabBlueprintCatalog.placeInWorld(sl, player, payload.blueprintId(), payload.variantIndex(), payload.origin(), payload.facing());
+                    }
+                }));
         ServerPlayNetworking.registerGlobalReceiver(UseMobAbilityPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
                     var player = context.player();

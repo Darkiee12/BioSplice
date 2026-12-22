@@ -1,7 +1,9 @@
 package dev.biosplice.client.mixin;
 
 import org.jspecify.annotations.Nullable;
+import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.client.ClientCctvController;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.network.UseMobAbilityPayload;
 import dev.tocraft.walkers.ability.AbilityRegistry;
@@ -36,6 +38,13 @@ public abstract class MinecraftMixin {
     private void biosplice$exitCctvOnScreenOpen(Screen screen, CallbackInfo ci) {
         if (screen != null && ClientCctvController.isActive()) {
             ClientCctvController.exitFeed((Minecraft) (Object) this);
+        }
+    }
+
+    @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
+    private void biosplice$handleManualLeftClick(CallbackInfoReturnable<Boolean> cir) {
+        if (this.player != null && BlueprintHologramRenderer.handleManualLeftClick(this.player)) {
+            cir.setReturnValue(false);
         }
     }
 
