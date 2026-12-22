@@ -32,6 +32,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
@@ -58,6 +59,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 
 public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity implements LockedStructureController {
@@ -296,7 +298,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
 
     public boolean insertGoldenDandelion(ItemStack source) {
         if (!(this.vatState instanceof CloneVatState.AcceptingInput) || !babyMode
-                || source == null || source.isEmpty() || !source.is(Items.GOLDEN_DANDELION)) {
+                || source.isEmpty() || !source.is(Items.GOLDEN_DANDELION)) {
             return false;
         }
         if (!items.get(2).isEmpty()) {
@@ -366,7 +368,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         syncUpdate();
         if (this.level instanceof ServerLevel sl) {
             BlockPos center = centerBasePos();
-            sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, 0.45f, pitch);
+            playVatSound(sl, sound, 0.45f, pitch);
             BioSpliceParticles.send(sl, ParticleTypes.HAPPY_VILLAGER,
                     center.getX() + 0.5, center.getY() + 1.5, center.getZ() + 0.5,
                     4, 0.25, 0.25, 0.25, 0.01);
@@ -465,12 +467,12 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (this.formed || AssemblyLockManager.isAssemblyLocked(serverLevel, this.worldPosition)) {
             if (this.vatState instanceof CloneVatState.Synthesizing || this.vatState instanceof CloneVatState.Lysing || this.lookupInFlight) {
                 player.sendOverlayMessage(Component.literal("Wait for the active cycle to finish before unlocking.").withStyle(ChatFormatting.RED));
-                serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.9f);
+                playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.8f, 0.9f);
                 return InteractionResult.FAIL;
             }
             if (this.vatState instanceof CloneVatState.Suspended) {
                 player.sendOverlayMessage(Component.literal("Lyse the suspended clone before unlocking.").withStyle(ChatFormatting.YELLOW));
-                serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.9f);
+                playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.8f, 0.9f);
                 return InteractionResult.FAIL;
             }
             restoreGlassWalls(serverLevel);
@@ -480,7 +482,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             setChanged();
             syncUpdate();
             player.sendOverlayMessage(Component.literal("Bio-Replicator assembly unlocked").withStyle(ChatFormatting.AQUA));
-            serverLevel.playSound(null, this.worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.9f, 1.15f);
+            playVatSound(serverLevel, SoundEvents.IRON_TRAPDOOR_OPEN, 0.9f, 1.15f);
             BlockPos center = centerBasePos();
             BioSpliceParticles.send(serverLevel, ParticleTypes.CLOUD,
                     center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
@@ -494,7 +496,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (!validation.isValid()) {
             player.sendOverlayMessage(Component.literal("Cannot form Bio-Replicator: " + shortSealLabel(validation.status())).withStyle(ChatFormatting.RED));
             player.sendSystemMessage(Component.literal("[Bio-Replicator] " + validation.status().message()).withStyle(ChatFormatting.RED));
-            serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
             DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.4f);
             for (BlockPos err : validation.errorPositions()) {
                 BioSpliceParticles.send(serverLevel, red, err.getX() + 0.5, err.getY() + 0.5, err.getZ() + 0.5, 8, 0.25, 0.25, 0.25, 0.01);
@@ -508,7 +510,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         this.uplinkStatus = uplink.status();
         if (!uplink.valid()) {
             player.sendOverlayMessage(Component.literal("Cannot form Bio-Replicator: " + uplink.status().displayText()).withStyle(ChatFormatting.RED));
-            serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
             BlockPos errPos = uplink.dishPos() != null ? uplink.dishPos() : this.worldPosition;
             DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.4f);
             BioSpliceParticles.send(serverLevel, red, errPos.getX() + 0.5, errPos.getY() + 0.5, errPos.getZ() + 0.5, 10, 0.3, 0.3, 0.3, 0.01);
@@ -558,7 +560,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 serverLevel, "clone_vat", this.worldPosition, exclusive, shell);
         if (!lockResult.locked()) {
             player.sendOverlayMessage(Component.literal(lockResult.message()).withStyle(ChatFormatting.RED));
-            serverLevel.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
             return InteractionResult.FAIL;
         }
 
@@ -576,7 +578,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         setChanged();
         syncUpdate();
         player.sendOverlayMessage(Component.literal("Bio-Replicator assembly locked").withStyle(ChatFormatting.GREEN));
-        serverLevel.playSound(null, this.worldPosition, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.7f, 1.3f);
+        playVatSound(serverLevel, SoundEvents.ANVIL_USE, 0.7f, 1.3f);
         BlockPos center = validation.centerBasePos();
         BioSpliceParticles.send(serverLevel, ParticleTypes.ELECTRIC_SPARK,
                 center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
@@ -646,35 +648,48 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         };
     }
 
+    private void playVatSound(ServerLevel sl, SoundEvent sound, float volume, float pitch) {
+        playVatSound(sl, sound, volume, pitch);
+    }
+
+    private void refreshTubingNetwork() {
+        if (this.level != null) {
+            PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+        }
+    }
+
+    private void withRequester(ServerLevel sl, RequesterRef ref, Consumer<ServerPlayer> action) {
+        if (ref instanceof RequesterRef.PlayerRef(UUID notifyId)) {
+            ServerPlayer online = sl.getServer().getPlayerList().getPlayer(notifyId);
+            if (online != null) {
+                action.accept(online);
+            }
+        }
+    }
+
     private void triggerLyse(ServerPlayer player) {
         if (!this.formed || !(this.vatState instanceof CloneVatState.Suspended suspended)) {
-            if (player != null) {
-                sendStatus(player, false, "No suspended clone ready to lyse.", "", "", false);
-            }
+            sendStatus(player, false, "No suspended clone ready to lyse.", "", "", false);
             return;
         }
         if (!(buildDnaComponent(suspended.subject()) instanceof DnaExtraction.Ready(DnaVialComponent probe))
                 || !hasReadySampleExtractor(probe)) {
-            if (player != null) {
-                sendStatus(player, false, "Connect a Sample Extractor loaded with Empty Bio-Vials via Perfusion Tubing first.", "", "", false);
-            }
+            sendStatus(player, false, "Connect a Sample Extractor loaded with Empty Bio-Vials via Perfusion Tubing first.", "", "", false);
             if (this.level instanceof ServerLevel sl) {
-                sl.playSound(null, this.worldPosition, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.7f, 0.9f);
+                playVatSound(sl, SoundEvents.VILLAGER_NO, 0.7f, 0.9f);
             }
             return;
         }
         this.vatState = suspended.beginLysis();
-        this.requester = player != null ? new RequesterRef.PlayerRef(player.getUUID()) : RequesterRef.None.INSTANCE;
+        this.requester = new RequesterRef.PlayerRef(player.getUUID());
         setChanged();
         syncUpdate();
-        if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+        refreshTubingNetwork();
         if (this.level instanceof ServerLevel sl) {
-            sl.playSound(null, this.worldPosition, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.7f, 1.35f);
+            playVatSound(sl, SoundEvents.BEACON_DEACTIVATE, 0.7f, 1.35f);
         }
-        if (player != null) {
-            CloneVatState.SubjectProfile subj = suspended.subject();
-            sendStatus(player, true, "Lysing suspended clone...", subj.subjectName(), subj.skinSource(), subj.slim());
-        }
+        CloneVatState.SubjectProfile subj = suspended.subject();
+        sendStatus(player, true, "Lysing suspended clone...", subj.subjectName(), subj.skinSource(), subj.slim());
     }
 
     private void ejectGoldenDandelion(ServerPlayer player) {
@@ -683,13 +698,8 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             return;
         }
         items.set(2, ItemStack.EMPTY);
-        if (player != null) {
-            if (!player.getInventory().add(dandelion) && this.level != null) {
-                Containers.dropItemStack(this.level, player.getX(), player.getY() + 0.5, player.getZ(), dandelion);
-            }
-        } else if (this.level != null) {
-            Containers.dropItemStack(this.level, this.worldPosition.getX() + 0.5,
-                    this.worldPosition.getY() + 1.0, this.worldPosition.getZ() + 0.5, dandelion);
+        if (!player.getInventory().add(dandelion) && this.level != null) {
+            Containers.dropItemStack(this.level, player.getX(), player.getY() + 0.5, player.getZ(), dandelion);
         }
     }
 
@@ -714,7 +724,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                     resetActiveCycleState();
                     setChanged();
                     syncUpdate();
-                    if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                    refreshTubingNetwork();
                     return;
                 }
                 CloneVatState.Lysing next = lysing.advance();
@@ -790,8 +800,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                         }
                     }
                     if (stageChanged) {
-                        sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 0.45f,
-                                nextPhase == CloneVatStage.SKIN_SPREAD ? 1.4f : 1.0f);
+                        playVatSound(sl, SoundEvents.BEACON_AMBIENT, 0.45f, nextPhase == CloneVatStage.SKIN_SPREAD ? 1.4f : 1.0f);
                         setChanged();
                         syncUpdate();
                     } else if (nextTicks % (nextPhase == CloneVatStage.SKIN_SPREAD ? 4 : 10) == 0) {
@@ -955,7 +964,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 SkinUplinkService.resolveUrlAsync(server, normalizedUrl, cleanSubject, payload.slim(), outcome -> onSkinResolved(server, playerId, token, outcome));
             }
             case LOCAL -> {
-                if (payload.pngBytes() == null || payload.pngBytes().length == 0 || payload.pngBytes().length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
+                if (payload.pngBytes().length == 0 || payload.pngBytes().length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
                     sendStatus(player, false, "Pick a valid PNG skin file first.", "", "", false);
                     return;
                 }
@@ -1009,16 +1018,14 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         CloneVatState.SubjectProfile profile = new CloneVatState.SubjectProfile(
                 subjectName, skinSource, slim, overrideName, this.babyMode, lockBaby);
         this.vatState = input.startSynthesis(profile, BioSpliceConfig.get().cloneVatDurationTicks());
-        this.requester = player != null ? new RequesterRef.PlayerRef(player.getUUID()) : RequesterRef.None.INSTANCE;
+        this.requester = new RequesterRef.PlayerRef(player.getUUID());
         setChanged();
         syncUpdate();
 
         if (this.level instanceof ServerLevel sl) {
-            sl.playSound(null, this.worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.65f, 1.25f);
+            playVatSound(sl, SoundEvents.BEACON_ACTIVATE, 0.65f, 1.25f);
         }
-        if (player != null) {
-            sendStatus(player, true, "Replicating " + subjectName + "...", subjectName, skinSource, slim);
-        }
+        sendStatus(player, true, "Replicating " + subjectName + "...", subjectName, skinSource, slim);
     }
 
     private void completeSynthesis(CloneVatState.Synthesizing synth) {
@@ -1031,18 +1038,14 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         syncUpdate();
 
         if (this.level instanceof ServerLevel sl) {
-            sl.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.85f, 1.2f);
+            playVatSound(sl, SoundEvents.BREWING_STAND_BREW, 0.85f, 1.2f);
             BlockPos center = centerBasePos();
             BioSpliceParticles.send(sl, ParticleTypes.GLOW,
                     center.getX() + 0.5, center.getY() + 2.0, center.getZ() + 0.5,
                     18, 0.45, 0.7, 0.45, 0.02);
-            if (notifyRef instanceof RequesterRef.PlayerRef(UUID notifyId) && sl.getServer() != null) {
-                ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
-                if (player != null) {
-                    sendStatus(player, true, subject.subjectName() + " suspended in chamber — click Lyse to extract.",
-                            subject.subjectName(), subject.skinSource(), subject.slim());
-                }
-            }
+            withRequester(sl, notifyRef, player -> sendStatus(player, true,
+                    subject.subjectName() + " suspended in chamber — click Lyse to extract.",
+                    subject.subjectName(), subject.skinSource(), subject.slim()));
         }
     }
 
@@ -1078,7 +1081,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 this.requester = RequesterRef.None.INSTANCE;
                 setChanged();
                 syncUpdate();
-                if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                refreshTubingNetwork();
                 notifyLysisOutcome(notifyRef, true,
                         "Lysed " + label + " — filled " + filled + "x DNA Vials in Sample Extractor.",
                         SoundEvents.BREWING_STAND_BREW, 1.4f, true);
@@ -1088,7 +1091,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 this.requester = RequesterRef.None.INSTANCE;
                 setChanged();
                 syncUpdate();
-                if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                refreshTubingNetwork();
                 notifyLysisOutcome(notifyRef, true,
                         "Filled " + filled + "x DNA Vials — " + remaining + "x lysate remaining. Load more Empty Bio-Vials and Lyse again.",
                         SoundEvents.BREWING_STAND_BREW, 1.15f, false);
@@ -1098,7 +1101,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 this.requester = RequesterRef.None.INSTANCE;
                 setChanged();
                 syncUpdate();
-                if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                refreshTubingNetwork();
                 notifyLysisOutcome(notifyRef, false, reason, SoundEvents.VILLAGER_NO, 0.9f, false);
             }
         }
@@ -1111,19 +1114,14 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
 
     private void notifyLysisOutcome(RequesterRef notifyRef, boolean success, String msg, net.minecraft.sounds.SoundEvent sound, float pitch, boolean emitEndRod) {
         if (this.level instanceof ServerLevel sl) {
-            sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, 0.85f, pitch);
+            playVatSound(sl, sound, 0.85f, pitch);
             if (emitEndRod) {
                 BlockPos center = centerBasePos();
                 BioSpliceParticles.send(sl, ParticleTypes.END_ROD,
                         center.getX() + 0.5, center.getY() + 2.6, center.getZ() + 0.5,
                         14, 0.4, 0.35, 0.4, 0.02);
             }
-            if (notifyRef instanceof RequesterRef.PlayerRef(UUID notifyId) && sl.getServer() != null) {
-                ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
-                if (player != null) {
-                    sendStatus(player, success, msg, "", "", false);
-                }
-            }
+            withRequester(sl, notifyRef, player -> sendStatus(player, success, msg, "", "", false));
         }
     }
 

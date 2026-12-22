@@ -21,6 +21,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
@@ -86,7 +87,31 @@ public final class ArmorStandMorphHandler {
         }
     }
 
+    private sealed interface SlotChoice permits SlotChoice.None, SlotChoice.Selected {
+        enum None implements SlotChoice { INSTANCE }
+        record Selected(EquipmentSlot slot) implements SlotChoice {}
+    }
+
+    private sealed interface ItemizedSearch permits ItemizedSearch.NotFound, ItemizedSearch.Found {
+        enum NotFound implements ItemizedSearch { INSTANCE }
+        record Found(ArmorStandRules.ItemizedLocation location) implements ItemizedSearch {}
+    }
+
+    private sealed interface ContainerLookup permits ContainerLookup.Missing, ContainerLookup.Found {
+        enum Missing implements ContainerLookup { INSTANCE }
+        record Found(BlockPos pos) implements ContainerLookup {}
+    }
+
+    private sealed interface DroppedStandLookup permits DroppedStandLookup.Missing, DroppedStandLookup.Found {
+        enum Missing implements DroppedStandLookup { INSTANCE }
+        record Found(ItemEntity itemEntity) implements DroppedStandLookup {}
+    }
+
     private ArmorStandMorphHandler() {}
+
+    private static void playWorldSound(ServerLevel level, BlockPos pos, SoundEvent sound, float volume, float pitch) {
+        level.playSound(null, pos, sound, SoundSource.PLAYERS, volume, pitch);
+    }
 
     public static void init() {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(ArmorStandMorphHandler::onAllowDamage);
@@ -145,7 +170,7 @@ public final class ArmorStandMorphHandler {
     }
 
     public static boolean isItemized(UUID playerId) {
-        return playerId != null && ITEMIZED.containsKey(playerId);
+        return ITEMIZED.containsKey(playerId);
     }
 
     static void tickArmorStand(ServerLevel level, ServerPlayer player, MorphSession session) {
@@ -182,8 +207,7 @@ public final class ArmorStandMorphHandler {
             return InteractionResult.PASS;
         }
         if (!held.isEmpty()) {
-            EquipmentSlot targetSlot = resolveWearableSlot(target, held);
-            if (targetSlot != null) {
+            if (resolveWearableSlot(target, held) instanceof SlotChoice.Selected(EquipmentSlot targetSlot)) {
                 ItemStack existing = target.getItemBySlot(targetSlot).copy();
                 ItemStack toEquip = held.copyWithCount(1);
                 target.setItemSlot(targetSlot, toEquip);
@@ -198,7 +222,7 @@ public final class ArmorStandMorphHandler {
                     }
                 }
                 syncArmorToShape(target);
-                level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_EQUIP_GENERIC.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_EQUIP_GENERIC.value(), 1.0f, 1.0f);
                 return InteractionResult.SUCCESS;
             }
             return InteractionResult.PASS;
@@ -206,15 +230,17 @@ public final class ArmorStandMorphHandler {
 
         double relY = hitLocation != null ? (hitLocation.y - target.getY()) : 1.0;
         EquipmentSlot clickedSlot = ArmorStandRules.slotForClickHeight(relY);
-        EquipmentSlot stripSlot = !target.getItemBySlot(clickedSlot).isEmpty() ? clickedSlot : firstEquippedArmorSlot(target);
-        if (stripSlot == null) {
+        SlotChoice stripChoice = !target.getItemBySlot(clickedSlot).isEmpty()
+                ? new SlotChoice.Selected(clickedSlot)
+                : firstEquippedArmorSlot(target);
+        if (!(stripChoice instanceof SlotChoice.Selected(EquipmentSlot stripSlot))) {
             return InteractionResult.PASS;
         }
         ItemStack removed = target.getItemBySlot(stripSlot).copy();
         target.setItemSlot(stripSlot, ItemStack.EMPTY);
         actor.setItemInHand(InteractionHand.MAIN_HAND, removed);
         syncArmorToShape(target);
-        level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_STAND_HIT, SoundSource.PLAYERS, 0.85f, 1.1f);
+        playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_HIT, 0.85f, 1.1f);
         return InteractionResult.SUCCESS;
     }
 
@@ -232,9 +258,6 @@ public final class ArmorStandMorphHandler {
     }
 
     static void onPlayerUnmorphed(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
         removeImmobilityModifiers(player);
         LAST_HIT_TICK.remove(player.getUUID());
         ItemizedStand removed = ITEMIZED.remove(player.getUUID());
@@ -255,8 +278,8 @@ public final class ArmorStandMorphHandler {
             return true;
         }
         long gameTime = level.getGameTime();
-        Long lastHit = LAST_HIT_TICK.get(target.getUUID());
-        long ticksSinceLast = lastHit == null ? -1L : (gameTime - lastHit);
+        long lastHit = LAST_HIT_TICK.getOrDefault(target.getUUID(), -1L);
+        long ticksSinceLast = lastHit < 0L ? -1L : (gameTime - lastHit);
 
         Entity direct = source.getDirectEntity();
         Entity attacker = source.getEntity();
@@ -302,7 +325,7 @@ public final class ArmorStandMorphHandler {
             case WOBBLE_ONLY -> {
                 LAST_HIT_TICK.put(target.getUUID(), gameTime);
                 emitWoodChips(level, target, 8);
-                level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_STAND_HIT, SoundSource.PLAYERS, 1.0f, 1.0f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_HIT, 1.0f, 1.0f);
                 target.needsSync = true;
                 level.broadcastEntityEvent(target, (byte) 32);
                 target.sendOverlayMessage(Component.literal("*clack*").withStyle(ChatFormatting.GOLD));
@@ -323,7 +346,7 @@ public final class ArmorStandMorphHandler {
                 }
                 emitWoodChips(level, target, 6);
                 BioSpliceParticles.send(level, ParticleTypes.FLAME, target.getX(), target.getY() + 1.0, target.getZ(), 8, 0.3, 0.5, 0.3, 0.03);
-                level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_STAND_HIT, SoundSource.PLAYERS, 0.9f, 0.85f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_HIT, 0.9f, 0.85f);
                 if (amount >= target.getHealth()) {
                     destroyStandWithoutItem(level, target, true);
                 }
@@ -336,7 +359,7 @@ public final class ArmorStandMorphHandler {
     private static void itemizePlayer(ServerLevel level, ServerPlayer target) {
         dropEquippedArmor(level, target);
         emitWoodChips(level, target, 18);
-        level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_STAND_BREAK, SoundSource.PLAYERS, 1.0f, 1.0f);
+        playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_BREAK, 1.0f, 1.0f);
 
         ItemStack standStack = ArmorStandPlayerComponent.createStack(target, level.getGameTime());
         ItemEntity dropped = new ItemEntity(level, target.getX(), target.getY() + 0.5, target.getZ(), standStack);
@@ -370,9 +393,9 @@ public final class ArmorStandMorphHandler {
         BioSpliceParticles.send(level, ParticleTypes.LARGE_SMOKE, target.getX(), target.getY() + 1.0, target.getZ(), 14, 0.35, 0.6, 0.35, 0.04);
         if (burned) {
             BioSpliceParticles.send(level, ParticleTypes.FLAME, target.getX(), target.getY() + 1.0, target.getZ(), 14, 0.35, 0.6, 0.35, 0.05);
-            level.playSound(null, target.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.8f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.FIRE_EXTINGUISH, 0.8f, 1.0f);
         }
-        level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_STAND_BREAK, SoundSource.PLAYERS, 1.0f, 0.8f);
+        playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_BREAK, 1.0f, 0.8f);
     }
 
     private static boolean placeItemizedPlayer(
@@ -411,7 +434,7 @@ public final class ArmorStandMorphHandler {
         subject.setYBodyRot(yaw);
         applyImmobilityModifiers(subject);
         syncArmorToShape(subject);
-        targetLevel.playSound(null, placePos, SoundEvents.ARMOR_STAND_PLACE, SoundSource.PLAYERS, 1.0f, 1.0f);
+        playWorldSound(targetLevel, placePos, SoundEvents.ARMOR_STAND_PLACE, 1.0f, 1.0f);
         emitWoodChips(targetLevel, subject, 10);
         subject.sendOverlayMessage(Component.literal("Placed back down as an Armor Stand").withStyle(ChatFormatting.AQUA));
         return true;
@@ -431,8 +454,7 @@ public final class ArmorStandMorphHandler {
             if (subject.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
                 subject.setGameMode(GameType.SPECTATOR);
             }
-            ArmorStandRules.ItemizedLocation found = locateItemizedPlayer(server, stand);
-            if (found != null) {
+            if (locateItemizedPlayer(server, stand) instanceof ItemizedSearch.Found(ArmorStandRules.ItemizedLocation found)) {
                 stand.location = found;
                 stand.missingGraceTicks = 0;
                 syncSpectatorToLocation(server, subject, stand, found);
@@ -446,17 +468,17 @@ public final class ArmorStandMorphHandler {
         }
     }
 
-    private static ArmorStandRules.@Nullable ItemizedLocation locateItemizedPlayer(MinecraftServer server, ItemizedStand stand) {
+    private static ItemizedSearch locateItemizedPlayer(MinecraftServer server, ItemizedStand stand) {
         for (ServerPlayer carrier : server.getPlayerList().getPlayers()) {
             if (carrier.getUUID().equals(stand.playerId)) {
                 continue;
             }
             if (inventoryContainsPlayerStand(carrier.getInventory(), stand.playerId)
                     || matchesStandStack(carrier.containerMenu.getCarried(), stand.playerId)) {
-                return new ArmorStandRules.ItemizedLocation.CarriedByPlayer(
+                return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.CarriedByPlayer(
                         carrier.getUUID(),
                         carrier.getName().getString()
-                );
+                ));
             }
         }
 
@@ -467,17 +489,17 @@ public final class ArmorStandMorphHandler {
                 if (entity instanceof ItemEntity itemEntity && itemEntity.isAlive() && !itemEntity.isRemoved()
                         && matchesStandStack(itemEntity.getItem(), stand.playerId)) {
                     stand.groundAgeTicks = itemEntity.getAge();
-                    return new ArmorStandRules.ItemizedLocation.GroundItem(
+                    return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
                             ground.dimension(),
                             itemEntity.getUUID(),
                             itemEntity.getX(),
                             itemEntity.getY(),
                             itemEntity.getZ()
-                    );
+                    ));
                 }
-                BlockPos containerPos = findNearbyContainerWithStand(lvl, BlockPos.containing(ground.x(), ground.y(), ground.z()), stand.playerId);
-                if (containerPos != null) {
-                    return new ArmorStandRules.ItemizedLocation.StoredInContainer(ground.dimension(), containerPos);
+                if (findNearbyContainerWithStand(lvl, BlockPos.containing(ground.x(), ground.y(), ground.z()), stand.playerId)
+                        instanceof ContainerLookup.Found(BlockPos containerPos)) {
+                    return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.StoredInContainer(ground.dimension(), containerPos));
                 }
             }
         }
@@ -486,22 +508,22 @@ public final class ArmorStandMorphHandler {
             ServerLevel lvl = server.getLevel(stored.dimension());
             if (lvl != null) {
                 if (containerContainsPlayerStand(lvl, stored.containerPos(), stand.playerId)) {
-                    return stored;
+                    return new ItemizedSearch.Found(stored);
                 }
-                BlockPos moved = findNearbyContainerWithStand(lvl, stored.containerPos(), stand.playerId);
-                if (moved != null) {
-                    return new ArmorStandRules.ItemizedLocation.StoredInContainer(stored.dimension(), moved);
+                if (findNearbyContainerWithStand(lvl, stored.containerPos(), stand.playerId)
+                        instanceof ContainerLookup.Found(BlockPos moved)) {
+                    return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.StoredInContainer(stored.dimension(), moved));
                 }
-                ItemEntity droppedNearby = findNearbyItemEntity(lvl, stored.containerPos(), stand.playerId);
-                if (droppedNearby != null) {
+                if (findNearbyItemEntity(lvl, stored.containerPos(), stand.playerId)
+                        instanceof DroppedStandLookup.Found(ItemEntity droppedNearby)) {
                     stand.groundAgeTicks = droppedNearby.getAge();
-                    return new ArmorStandRules.ItemizedLocation.GroundItem(
+                    return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
                             stored.dimension(),
                             droppedNearby.getUUID(),
                             droppedNearby.getX(),
                             droppedNearby.getY(),
                             droppedNearby.getZ()
-                    );
+                    ));
                 }
             }
         }
@@ -509,25 +531,25 @@ public final class ArmorStandMorphHandler {
         if (stand.location instanceof ArmorStandRules.ItemizedLocation.CarriedByPlayer carried) {
             ServerPlayer prevCarrier = server.getPlayerList().getPlayer(carried.carrierId());
             if (prevCarrier != null && prevCarrier.level() instanceof ServerLevel lvl) {
-                ItemEntity dropped = findNearbyItemEntity(lvl, prevCarrier.blockPosition(), stand.playerId);
-                if (dropped != null) {
+                if (findNearbyItemEntity(lvl, prevCarrier.blockPosition(), stand.playerId)
+                        instanceof DroppedStandLookup.Found(ItemEntity dropped)) {
                     stand.groundAgeTicks = dropped.getAge();
-                    return new ArmorStandRules.ItemizedLocation.GroundItem(
+                    return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
                             lvl.dimension(),
                             dropped.getUUID(),
                             dropped.getX(),
                             dropped.getY(),
                             dropped.getZ()
-                    );
+                    ));
                 }
-                BlockPos placedInContainer = findNearbyContainerWithStand(lvl, prevCarrier.blockPosition(), stand.playerId);
-                if (placedInContainer != null) {
-                    return new ArmorStandRules.ItemizedLocation.StoredInContainer(lvl.dimension(), placedInContainer);
+                if (findNearbyContainerWithStand(lvl, prevCarrier.blockPosition(), stand.playerId)
+                        instanceof ContainerLookup.Found(BlockPos placedInContainer)) {
+                    return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.StoredInContainer(lvl.dimension(), placedInContainer));
                 }
             }
         }
 
-        return null;
+        return ItemizedSearch.NotFound.INSTANCE;
     }
 
     private static void syncSpectatorToLocation(
@@ -636,24 +658,24 @@ public final class ArmorStandMorphHandler {
         }
     }
 
-    private static @Nullable EquipmentSlot resolveWearableSlot(ServerPlayer target, ItemStack stack) {
+    private static SlotChoice resolveWearableSlot(ServerPlayer target, ItemStack stack) {
         if (stack.is(Items.CARVED_PUMPKIN) || stack.is(ItemTags.SKULLS)) {
-            return EquipmentSlot.HEAD;
+            return new SlotChoice.Selected(EquipmentSlot.HEAD);
         }
         EquipmentSlot slot = target.getEquipmentSlotForItem(stack);
         if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR) {
-            return slot;
+            return new SlotChoice.Selected(slot);
         }
-        return null;
+        return SlotChoice.None.INSTANCE;
     }
 
-    private static @Nullable EquipmentSlot firstEquippedArmorSlot(ServerPlayer target) {
+    private static SlotChoice firstEquippedArmorSlot(ServerPlayer target) {
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             if (!target.getItemBySlot(slot).isEmpty()) {
-                return slot;
+                return new SlotChoice.Selected(slot);
             }
         }
-        return null;
+        return SlotChoice.None.INSTANCE;
     }
 
     private static void dropEquippedArmor(ServerLevel level, ServerPlayer target) {
@@ -715,28 +737,28 @@ public final class ArmorStandMorphHandler {
         return false;
     }
 
-    private static @Nullable BlockPos findNearbyContainerWithStand(ServerLevel level, BlockPos center, UUID playerId) {
+    private static ContainerLookup findNearbyContainerWithStand(ServerLevel level, BlockPos center, UUID playerId) {
         for (int dx = -4; dx <= 4; dx++) {
             for (int dy = -2; dy <= 2; dy++) {
                 for (int dz = -4; dz <= 4; dz++) {
                     BlockPos p = center.offset(dx, dy, dz);
                     if (containerContainsPlayerStand(level, p, playerId)) {
-                        return p.immutable();
+                        return new ContainerLookup.Found(p.immutable());
                     }
                 }
             }
         }
-        return null;
+        return ContainerLookup.Missing.INSTANCE;
     }
 
-    private static @Nullable ItemEntity findNearbyItemEntity(ServerLevel level, BlockPos center, UUID playerId) {
+    private static DroppedStandLookup findNearbyItemEntity(ServerLevel level, BlockPos center, UUID playerId) {
         var box = net.minecraft.world.phys.AABB.ofSize(Vec3.atCenterOf(center), 16.0, 12.0, 16.0);
         for (ItemEntity itemEntity : level.getEntitiesOfClass(ItemEntity.class, box)) {
             if (itemEntity.isAlive() && !itemEntity.isRemoved() && matchesStandStack(itemEntity.getItem(), playerId)) {
-                return itemEntity;
+                return new DroppedStandLookup.Found(itemEntity);
             }
         }
-        return null;
+        return DroppedStandLookup.Missing.INSTANCE;
     }
 
     private static void purgePlayerStandItems(MinecraftServer server, UUID playerId) {

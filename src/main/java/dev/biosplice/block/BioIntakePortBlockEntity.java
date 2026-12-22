@@ -89,7 +89,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
         }
         this.liquidColor = colorForStack(this.buffer);
         if (this.level instanceof ServerLevel sl) {
-            sl.playSound(null, this.worldPosition, SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, 0.55f, 1.2f);
+            playPortSound(sl, this.worldPosition, SoundEvents.ITEM_PICKUP, 0.55f, 1.2f);
         }
         setChanged();
         syncUpdate();
@@ -151,13 +151,8 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
             }
             return;
         }
-        ReconfigRoute reconfigRoute = RawProteinRegistry.isRawProtein(this.buffer)
-                ? findConnectedReconfigurator()
-                : null;
-        boolean useReconfig = reconfigRoute != null && reconfigRoute.reconfigurator().canAcceptProtein(this.buffer);
-        PipeRoute route = !useReconfig ? findConnectedAnalyzer() : null;
-        boolean useAnalyzer = route != null && route.analyzer().canAcceptSample(this.buffer);
-        if (!useAnalyzer && !useReconfig) {
+        IntakeTarget target = resolveIntakeTarget();
+        if (target instanceof IntakeTarget.None) {
             if (this.grinding || this.grindTicks != 0) {
                 this.grinding = false;
                 this.grindTicks = 0;
@@ -180,20 +175,24 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
             boolean fed;
             List<BlockPos> pipePath;
             BlockPos targetPos;
-            if (useAnalyzer && route != null) {
-                if (this.buffer.is(Items.GOLDEN_DANDELION)) {
-                    fed = route.analyzer().applyGoldenDandelion(this.buffer);
-                } else {
-                    fed = route.analyzer().feedSample(this.buffer, false);
+            switch (target) {
+                case IntakeTarget.Analyzer(PipeRoute route) -> {
+                    if (this.buffer.is(Items.GOLDEN_DANDELION)) {
+                        fed = route.analyzer().applyGoldenDandelion(this.buffer);
+                    } else {
+                        fed = route.analyzer().feedSample(this.buffer, false);
+                    }
+                    pipePath = route.pipePath();
+                    targetPos = route.analyzer().getBlockPos();
                 }
-                pipePath = route.pipePath();
-                targetPos = route.analyzer().getBlockPos();
-            } else if (reconfigRoute != null) {
-                fed = reconfigRoute.reconfigurator().feedRawProtein(this.buffer);
-                pipePath = reconfigRoute.pipePath();
-                targetPos = reconfigRoute.reconfigurator().getBlockPos();
-            } else {
-                return;
+                case IntakeTarget.Reconfigurator(ReconfigRoute reconfigRoute) -> {
+                    fed = reconfigRoute.reconfigurator().feedRawProtein(this.buffer);
+                    pipePath = reconfigRoute.pipePath();
+                    targetPos = reconfigRoute.reconfigurator().getBlockPos();
+                }
+                case IntakeTarget.None ignored -> {
+                    return;
+                }
             }
             if (fed) {
                 if ((returnsBucket || returnsBottle) && this.level instanceof ServerLevel sl) {
@@ -210,8 +209,8 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 setChanged();
                 syncUpdate();
                 if (this.level instanceof ServerLevel sl) {
-                    sl.playSound(null, this.worldPosition, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.35f, 1.55f);
-                    sl.playSound(null, this.worldPosition, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.45f, 1.45f);
+                    playPortSound(sl, this.worldPosition, SoundEvents.PISTON_EXTEND, 0.35f, 1.55f);
+                    playPortSound(sl, this.worldPosition, SoundEvents.GRINDSTONE_USE, 0.45f, 1.45f);
                     BioSpliceParticles.send(sl, ParticleTypes.CRIT,
                             this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.35, this.worldPosition.getZ() + 0.5,
                             5, 0.14, 0.06, 0.14, 0.02);
@@ -235,14 +234,28 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
         }
     }
 
-    private @Nullable PipeRoute findConnectedAnalyzer() {
+    private IntakeTarget resolveIntakeTarget() {
+        if (RawProteinRegistry.isRawProtein(this.buffer)) {
+            var reconfig = findConnectedReconfigurator();
+            if (reconfig.isPresent() && reconfig.get().reconfigurator().canAcceptProtein(this.buffer)) {
+                return new IntakeTarget.Reconfigurator(reconfig.get());
+            }
+        }
+        var analyzer = findConnectedAnalyzer();
+        if (analyzer.isPresent() && analyzer.get().analyzer().canAcceptSample(this.buffer)) {
+            return new IntakeTarget.Analyzer(analyzer.get());
+        }
+        return IntakeTarget.None.INSTANCE;
+    }
+
+    private java.util.Optional<PipeRoute> findConnectedAnalyzer() {
         if (this.level == null) {
-            return null;
+            return java.util.Optional.empty();
         }
         Queue<BlockPos> queue = new ArrayDeque<>();
         Map<BlockPos, BlockPos> parent = new HashMap<>();
         queue.add(this.worldPosition);
-        parent.put(this.worldPosition, null);
+        parent.put(this.worldPosition, this.worldPosition);
         int steps = 0;
         while (!queue.isEmpty() && steps < 64) {
             BlockPos cur = queue.poll();
@@ -251,11 +264,11 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                     && this.level.getBlockEntity(cur.below(2)) instanceof DnaAnalyzerBlockEntity analyzer) {
                 List<BlockPos> path = new ArrayList<>();
                 BlockPos step = cur;
-                while (step != null && !step.equals(this.worldPosition)) {
+                while (!step.equals(this.worldPosition)) {
                     path.add(step);
-                    step = parent.get(step);
+                    step = parent.getOrDefault(step, this.worldPosition);
                 }
-                return new PipeRoute(analyzer, path);
+                return java.util.Optional.of(new PipeRoute(analyzer, path));
             }
             for (Direction dir : Direction.values()) {
                 BlockPos next = cur.relative(dir);
@@ -269,24 +282,24 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 }
             }
         }
-        return null;
+        return java.util.Optional.empty();
     }
 
-    private @Nullable ReconfigRoute findConnectedReconfigurator() {
+    private java.util.Optional<ReconfigRoute> findConnectedReconfigurator() {
         if (this.level == null) {
-            return null;
+            return java.util.Optional.empty();
         }
         Queue<BlockPos> queue = new ArrayDeque<>();
         Map<BlockPos, BlockPos> parent = new HashMap<>();
         queue.add(this.worldPosition);
-        parent.put(this.worldPosition, null);
+        parent.put(this.worldPosition, this.worldPosition);
         int steps = 0;
         while (!queue.isEmpty() && steps < 64) {
             BlockPos cur = queue.poll();
             steps++;
             if (this.level.getBlockState(cur.below()).isAir()
                     && this.level.getBlockEntity(cur.below(2)) instanceof DnaReconfiguratorBlockEntity reconfig) {
-                return buildReconfigRoute(reconfig, cur, parent);
+                return java.util.Optional.of(buildReconfigRoute(reconfig, cur, parent));
             }
             for (Direction dir : Direction.values()) {
                 BlockPos next = cur.relative(dir);
@@ -295,7 +308,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 }
                 parent.put(next, cur);
                 if (this.level.getBlockEntity(next) instanceof DnaReconfiguratorBlockEntity reconfig) {
-                    return buildReconfigRoute(reconfig, cur, parent);
+                    return java.util.Optional.of(buildReconfigRoute(reconfig, cur, parent));
                 }
                 BlockState st = this.level.getBlockState(next);
                 if (st.getBlock() instanceof BioPipeBlock
@@ -307,7 +320,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 }
             }
         }
-        DnaReconfiguratorBlockEntity nearest = null;
+        java.util.Optional<DnaReconfiguratorBlockEntity> nearest = java.util.Optional.empty();
         double bestDistSq = Double.MAX_VALUE;
         for (int dx = -6; dx <= 6; dx++) {
             for (int dy = -4; dy <= 4; dy++) {
@@ -317,32 +330,39 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                         double d = p.distSqr(this.worldPosition);
                         if (d < bestDistSq) {
                             bestDistSq = d;
-                            nearest = reconfig;
+                            nearest = java.util.Optional.of(reconfig);
                         }
                     }
                 }
             }
         }
-        if (nearest != null) {
-            return new ReconfigRoute(nearest, List.of());
-        }
-        return null;
+        return nearest.map(r -> new ReconfigRoute(r, List.of()));
     }
 
     private ReconfigRoute buildReconfigRoute(DnaReconfiguratorBlockEntity reconfig, BlockPos end, Map<BlockPos, BlockPos> parent) {
         List<BlockPos> path = new ArrayList<>();
         BlockPos step = end;
-        while (step != null && !step.equals(this.worldPosition)) {
+        while (!step.equals(this.worldPosition)) {
             path.add(step);
-            step = parent.get(step);
+            step = parent.getOrDefault(step, this.worldPosition);
         }
         return new ReconfigRoute(reconfig, path);
+    }
+
+    private static void playPortSound(ServerLevel sl, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
+        sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     private void syncUpdate() {
         if (this.level != null) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
+    }
+
+    private sealed interface IntakeTarget permits IntakeTarget.None, IntakeTarget.Analyzer, IntakeTarget.Reconfigurator {
+        enum None implements IntakeTarget { INSTANCE }
+        record Analyzer(PipeRoute route) implements IntakeTarget {}
+        record Reconfigurator(ReconfigRoute route) implements IntakeTarget {}
     }
 
     private record PipeRoute(DnaAnalyzerBlockEntity analyzer, List<BlockPos> pipePath) {}

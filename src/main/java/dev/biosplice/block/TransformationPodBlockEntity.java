@@ -182,8 +182,11 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
 
     private void syncFromSlot() {
         ItemStack s = slots.get(0);
-        SplicedVialComponent comp = isValidSplicedStack(s) ? s.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT) : null;
-        this.loadedVial = comp != null ? new LoadedVial.Loaded(comp) : LoadedVial.Empty.INSTANCE;
+        this.loadedVial = isValidSplicedStack(s)
+                ? java.util.Optional.ofNullable(s.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT))
+                        .<LoadedVial>map(LoadedVial.Loaded::new)
+                        .orElse(LoadedVial.Empty.INSTANCE)
+                : LoadedVial.Empty.INSTANCE;
         if (this.activePhase == MorphPhase.IDLE) {
             if (this.loadedVial instanceof LoadedVial.Loaded) {
                 this.statusText = "READY";
@@ -216,9 +219,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (comp == null) return false;
         this.slots.set(0, stack.split(1));
         syncFromSlot();
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.7f, 1.5f);
-        }
+        playPodSound(SoundEvents.PISTON_CONTRACT, 0.7f, 1.5f);
         return true;
     }
 
@@ -227,9 +228,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         ItemStack out = this.slots.get(0).copy();
         this.slots.set(0, ItemStack.EMPTY);
         syncFromSlot();
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.6f, 1.4f);
-        }
+        playPodSound(SoundEvents.PISTON_EXTEND, 0.6f, 1.4f);
         return out;
     }
 
@@ -448,9 +447,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     private void failStart(String text, PodStatus status, float pitch) {
         this.statusText = text;
         this.status = status;
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.75f, pitch);
-        }
+        playPodSound(SoundEvents.NOTE_BLOCK_BASS.value(), 0.75f, pitch);
         setChanged();
     }
 
@@ -1312,5 +1309,11 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                 yield new LockValidation.Ready(exclusive, shell);
             }
         };
+    }
+
+    private void playPodSound(net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
+        if (this.level != null) {
+            this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+        }
     }
 }

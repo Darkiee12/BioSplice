@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,7 +62,12 @@ public final class ClientDisguiseCache {
 
     private static volatile String lastFeedbackMessage = "";
     private static volatile boolean lastFeedbackSuccess = true;
-    private static volatile @Nullable GlobalBioLinkStatusPayload lastBioLinkStatus = null;
+    private sealed interface BioLinkStatusSlot permits BioLinkStatusSlot.Empty, BioLinkStatusSlot.Received {
+        enum Empty implements BioLinkStatusSlot { INSTANCE }
+        record Received(GlobalBioLinkStatusPayload payload) implements BioLinkStatusSlot {}
+    }
+
+    private static volatile BioLinkStatusSlot lastBioLinkStatus = BioLinkStatusSlot.Empty.INSTANCE;
 
     private ClientDisguiseCache() {}
 
@@ -73,10 +79,7 @@ public final class ClientDisguiseCache {
         SUPPRESS_DISGUISE.set(suppressed);
     }
 
-    public static @Nullable PlayerSkin getOriginalSkin(net.minecraft.client.multiplayer.PlayerInfo info) {
-        if (info == null) {
-            return null;
-        }
+    public static PlayerSkin getOriginalSkin(net.minecraft.client.multiplayer.PlayerInfo info) {
         boolean prev = isDisguiseSuppressed();
         SUPPRESS_DISGUISE.set(true);
         try {
@@ -99,7 +102,7 @@ public final class ClientDisguiseCache {
                 payload.overrideName()
         );
         ACTIVE.put(payload.playerUuid(), state);
-        if (state.skinUrl() != null && !state.skinUrl().isBlank()) {
+        if (!state.skinUrl().isBlank()) {
             FAILED_URLS.remove(state.skinUrl());
             ensureSkinDownloaded(state.skinUrl());
         }
@@ -107,10 +110,10 @@ public final class ClientDisguiseCache {
 
     public static void onFeedback(PlayerDisguiseFeedbackPayload payload) {
         lastFeedbackSuccess = payload.success();
-        lastFeedbackMessage = payload.message() == null ? "" : payload.message();
+        lastFeedbackMessage = payload.message();
     }
 
-    public static @Nullable String lastFeedbackMessage() {
+    public static String lastFeedbackMessage() {
         return lastFeedbackMessage;
     }
 
@@ -120,11 +123,11 @@ public final class ClientDisguiseCache {
 
     public static void setLocalFeedback(boolean success, String message) {
         lastFeedbackSuccess = success;
-        lastFeedbackMessage = message == null ? "" : message;
+        lastFeedbackMessage = message;
     }
 
     public static @Nullable PlayerDisguiseState getActiveDisguise(UUID playerUuid) {
-        return playerUuid == null ? null : ACTIVE.get(playerUuid);
+        return ACTIVE.get(playerUuid);
     }
 
     public static @Nullable String getOverrideName(UUID playerUuid) {
@@ -133,7 +136,7 @@ public final class ClientDisguiseCache {
     }
 
     public static @Nullable Identifier getOrDownloadSkinTexture(String skinUrl) {
-        if (skinUrl == null || skinUrl.isBlank()) {
+        if (skinUrl.isBlank()) {
             return null;
         }
         Identifier texId = SKIN_TEXTURES.get(skinUrl);
@@ -144,7 +147,7 @@ public final class ClientDisguiseCache {
     }
 
     public static int @Nullable [] getSkinPixels(String skinUrl) {
-        if (skinUrl == null || skinUrl.isBlank()) {
+        if (skinUrl.isBlank()) {
             return null;
         }
         int[] pixels = SKIN_PIXELS.get(skinUrl);
@@ -155,7 +158,7 @@ public final class ClientDisguiseCache {
     }
 
     public static void registerPreviewSkin(UUID previewUuid, String skinUrl, boolean slim) {
-        if (skinUrl == null || skinUrl.isBlank()) {
+        if (skinUrl.isBlank()) {
             return;
         }
         PREVIEW_SKINS.put(previewUuid, new PlayerDisguiseState(previewUuid, "", skinUrl, slim, false));
@@ -166,10 +169,10 @@ public final class ClientDisguiseCache {
 
     public static @Nullable PlayerSkin getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
         PlayerDisguiseState state = getActiveDisguise(playerUuid);
-        if (state == null && playerUuid != null) {
+        if (state == null) {
             state = PREVIEW_SKINS.get(playerUuid);
         }
-        if (state == null || state.skinUrl() == null || state.skinUrl().isBlank()) {
+        if (state == null || state.skinUrl().isBlank()) {
             return null;
         }
         Identifier texId = SKIN_TEXTURES.get(state.skinUrl());
@@ -180,23 +183,21 @@ public final class ClientDisguiseCache {
             return null;
         }
         ClientAsset.ResourceTexture body = new ClientAsset.ResourceTexture(texId, texId);
-        ClientAsset.Texture cape = baseSkin != null ? baseSkin.cape() : null;
-        ClientAsset.Texture elytra = baseSkin != null ? baseSkin.elytra() : null;
         PlayerModelType model = state.slim() ? PlayerModelType.SLIM : PlayerModelType.WIDE;
-        return PlayerSkin.insecure(body, cape, elytra, model);
+        return PlayerSkin.insecure(body, baseSkin.cape(), baseSkin.elytra(), model);
     }
 
     public static @Nullable String getDownloadError(String skinUrl) {
-        return skinUrl == null ? null : FAILED_URLS.get(skinUrl);
+        return FAILED_URLS.get(skinUrl);
     }
 
     public static boolean isDownloading(String skinUrl) {
-        return skinUrl != null && IN_FLIGHT.contains(skinUrl);
+        return IN_FLIGHT.contains(skinUrl);
     }
 
     public static void onBioLinkStatus(GlobalBioLinkStatusPayload payload) {
-        lastBioLinkStatus = payload;
-        if (payload != null && payload.resolvedSkinSource() != null && !payload.resolvedSkinSource().isBlank()) {
+        lastBioLinkStatus = new BioLinkStatusSlot.Received(payload);
+        if (!payload.resolvedSkinSource().isBlank()) {
             FAILED_URLS.remove(payload.resolvedSkinSource());
             if (!payload.resolvedSkinSource().startsWith("local:")) {
                 ensureSkinDownloaded(payload.resolvedSkinSource());
@@ -205,15 +206,17 @@ public final class ClientDisguiseCache {
     }
 
     public static @Nullable GlobalBioLinkStatusPayload lastBioLinkStatus() {
-        return lastBioLinkStatus;
+        return lastBioLinkStatus instanceof BioLinkStatusSlot.Received(GlobalBioLinkStatusPayload payload)
+                ? payload
+                : null;
     }
 
     public static void clearBioLinkStatus() {
-        lastBioLinkStatus = null;
+        lastBioLinkStatus = BioLinkStatusSlot.Empty.INSTANCE;
     }
 
     public static void registerLocalSkinBytes(String localKey, byte[] rawOrSanitizedPng) {
-        if (localKey.isBlank() || rawOrSanitizedPng == null || rawOrSanitizedPng.length == 0) {
+        if (localKey.isBlank() || rawOrSanitizedPng.length == 0) {
             return;
         }
         try {
@@ -234,7 +237,7 @@ public final class ClientDisguiseCache {
                 FAILED_URLS.remove(localKey);
             });
         } catch (Exception ex) {
-            String err = ex.getMessage() != null ? ex.getMessage() : SkinPngSanitizer.INVALID_DNA_MESSAGE;
+            String err = Objects.requireNonNullElse(ex.getMessage(), SkinPngSanitizer.INVALID_DNA_MESSAGE);
             FAILED_URLS.put(localKey, err);
             BioSpliceMod.LOGGER.warn("Rejected local skin {}: {}", localKey, err);
         }
@@ -249,14 +252,11 @@ public final class ClientDisguiseCache {
         IN_FLIGHT.clear();
         lastFeedbackMessage = "";
         lastFeedbackSuccess = true;
-        lastBioLinkStatus = null;
+        lastBioLinkStatus = BioLinkStatusSlot.Empty.INSTANCE;
     }
 
     private static void releaseSkinTexture(Identifier id) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getTextureManager() == null) {
-            return;
-        }
         Runnable releaseTask = () -> {
             try {
                 mc.getTextureManager().release(id);
@@ -294,7 +294,7 @@ public final class ClientDisguiseCache {
                     FAILED_URLS.remove(skinUrl);
                 });
             } catch (Exception ex) {
-                String err = ex.getMessage() != null ? ex.getMessage() : "Could not load skin image.";
+                String err = Objects.requireNonNullElse(ex.getMessage(), "Could not load skin image.");
                 FAILED_URLS.put(skinUrl, err);
                 BioSpliceMod.LOGGER.warn("Failed to load disguise skin from {}: {}", skinUrl, err);
                 Minecraft mc = Minecraft.getInstance();

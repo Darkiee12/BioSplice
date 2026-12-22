@@ -405,7 +405,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
                 entry.stage = ConveyorStage.CONVEYING;
                 if (entry.progressTicks % 8 == 0) {
                     BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, curX, curY + 0.1, curZ, 3, 0.2, 0.05, 0.2, 0.02);
-                    sl.playSound(null, BlockPos.containing(curX, curY, curZ), SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.25f, 1.8f);
+                    playConveyorSound(sl, BlockPos.containing(curX, curY, curZ), SoundEvents.PISTON_EXTEND, 0.25f, 1.8f);
                 }
             } else if (entry.progressTicks < DISSOLVE_START) {
                 entry.stage = ConveyorStage.BEAM;
@@ -424,17 +424,17 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
                     BioSpliceParticles.send(sl, ParticleTypes.ELECTRIC_SPARK, entry.curX, entry.curY, entry.curZ, 4, 0.22, 0.32, 0.22, 0.04);
                 }
                 if (entry.progressTicks == BEAM_START) {
-                    sl.playSound(null, boothPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.75f, 1.35f);
+                    playConveyorSound(sl, boothPos, SoundEvents.BEACON_ACTIVATE, 0.75f, 1.35f);
                 } else if ((entry.progressTicks - BEAM_START) % 14 == 0) {
                     float pitch = 0.65f + squeezeT * 0.65f;
-                    sl.playSound(null, boothPos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, pitch);
+                    playConveyorSound(sl, boothPos, SoundEvents.PISTON_EXTEND, 0.55f, pitch);
                 }
             } else {
                 entry.stage = ConveyorStage.DISSOLVING;
                 if (!entry.shrinkApplied) {
                     entry.shrinkApplied = true;
                     applyPehkuiScale(subject, 0.06f, TOTAL_TICKS - DISSOLVE_START - 3);
-                    sl.playSound(null, boothPos, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 0.9f, 1.6f);
+                    playConveyorSound(sl, boothPos, SoundEvents.BEACON_AMBIENT, 0.9f, 1.6f);
                 }
                 if (entry.progressTicks % 3 == 0) {
                     DustParticleOptions dust = new DustParticleOptions(entry.accentColor & 0x00FFFFFF, 1.25f);
@@ -563,7 +563,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         this.activeSubjects.add(entry);
         ACTIVE_CONTROLLERS.add(this);
         refreshLeadSubjectSnapshot();
-        sl.playSound(null, anchor, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.75f, 1.35f);
+        playConveyorSound(sl, anchor, SoundEvents.IRON_DOOR_CLOSE, 0.75f, 1.35f);
         setChanged();
         syncUpdate();
     }
@@ -621,8 +621,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         BioSpliceParticles.send(sl, dust, entry.curX, boothPos.getY() + 0.9, entry.curZ, 36, 0.38, 0.55, 0.38, 0.05);
         BioSpliceParticles.send(sl, ParticleTypes.CLOUD, entry.curX, boothPos.getY() + 1.0, entry.curZ, 22, 0.35, 0.45, 0.35, 0.03);
         BioSpliceParticles.send(sl, ParticleTypes.END_ROD, entry.curX, boothPos.getY() + 0.9, entry.curZ, 18, 0.3, 0.5, 0.3, 0.06);
-        sl.playSound(null, boothPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.85f, 1.35f);
-        sl.playSound(null, worldPosition, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.85f, 1.15f);
+        playConveyorSound(sl, boothPos, SoundEvents.FIRE_EXTINGUISH, 0.85f, 1.35f);
+        playConveyorSound(sl, worldPosition, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.85f, 1.15f);
 
         if (subject instanceof ServerPlayer sp) {
             Optional<Holder.Reference<DamageType>> holder = sl.registryAccess()
@@ -854,23 +854,30 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
+    private static void playConveyorSound(ServerLevel sl, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
+        sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
+    }
+
+    private static void saveOptionalPos(ValueOutput output, String hasKey, String posKey, @Nullable BlockPos pos) {
+        if (pos != null) {
+            output.putBoolean(hasKey, true);
+            output.putLong(posKey, pos.asLong());
+        } else {
+            output.putBoolean(hasKey, false);
+        }
+    }
+
+    private static @Nullable BlockPos loadOptionalPos(ValueInput input, String hasKey, String posKey) {
+        return input.getBooleanOr(hasKey, false) ? BlockPos.of(input.getLongOr(posKey, 0L)) : null;
+    }
+
     @Override
     protected void saveMachineData(ValueOutput output) {
         output.putInt("structure_code", structureCode);
         output.putBoolean("large_booth", largeBooth);
         output.putInt("track_dir", trackDirection.get2DDataValue());
-        if (boothCorePos != null) {
-            output.putBoolean("has_booth_core", true);
-            output.putLong("booth_core", boothCorePos.asLong());
-        } else {
-            output.putBoolean("has_booth_core", false);
-        }
-        if (gatePos != null) {
-            output.putBoolean("has_gate_pos", true);
-            output.putLong("gate_pos", gatePos.asLong());
-        } else {
-            output.putBoolean("has_gate_pos", false);
-        }
+        saveOptionalPos(output, "has_booth_core", "booth_core", boothCorePos);
+        saveOptionalPos(output, "has_gate_pos", "gate_pos", gatePos);
         output.putInt("active_count", activeSubjects.size());
         for (int i = 0; i < activeSubjects.size(); i++) {
             ActiveSubject entry = activeSubjects.get(i);
@@ -889,18 +896,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         output.putDouble("subj_x", subjectX);
         output.putDouble("subj_y", subjectY);
         output.putDouble("subj_z", subjectZ);
-        if (leftArmPos != null) {
-            output.putBoolean("has_left_arm", true);
-            output.putLong("left_arm", leftArmPos.asLong());
-        } else {
-            output.putBoolean("has_left_arm", false);
-        }
-        if (rightArmPos != null) {
-            output.putBoolean("has_right_arm", true);
-            output.putLong("right_arm", rightArmPos.asLong());
-        } else {
-            output.putBoolean("has_right_arm", false);
-        }
+        saveOptionalPos(output, "has_left_arm", "left_arm", leftArmPos);
+        saveOptionalPos(output, "has_right_arm", "right_arm", rightArmPos);
     }
 
     @Override
@@ -908,8 +905,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         this.structureCode = input.getIntOr("structure_code", STRUCT_NO_BOOTH_CORE);
         this.largeBooth = input.getBooleanOr("large_booth", false);
         this.trackDirection = Direction.from2DDataValue(input.getIntOr("track_dir", Direction.SOUTH.get2DDataValue()));
-        this.boothCorePos = input.getBooleanOr("has_booth_core", false) ? BlockPos.of(input.getLongOr("booth_core", 0L)) : null;
-        this.gatePos = input.getBooleanOr("has_gate_pos", false) ? BlockPos.of(input.getLongOr("gate_pos", 0L)) : null;
+        this.boothCorePos = loadOptionalPos(input, "has_booth_core", "booth_core");
+        this.gatePos = loadOptionalPos(input, "has_gate_pos", "gate_pos");
         this.stage = ConveyorStage.fromId(input.getIntOr("stage", ConveyorStage.IDLE.id()));
         this.progressTicks = Math.max(0, Math.min(TOTAL_TICKS, input.getIntOr("progress", 0)));
         this.estimatedYield = Math.max(0, Math.min(OUTPUT_SLOTS, input.getIntOr("est_yield", 0)));
@@ -966,8 +963,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
             } catch (IllegalArgumentException ignored) {
             }
         }
-        this.leftArmPos = input.getBooleanOr("has_left_arm", false) ? BlockPos.of(input.getLongOr("left_arm", 0L)) : null;
-        this.rightArmPos = input.getBooleanOr("has_right_arm", false) ? BlockPos.of(input.getLongOr("right_arm", 0L)) : null;
+        this.leftArmPos = loadOptionalPos(input, "has_left_arm", "left_arm");
+        this.rightArmPos = loadOptionalPos(input, "has_right_arm", "right_arm");
     }
 
     private static double sanitizeFinite(double value, double fallback) {

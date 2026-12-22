@@ -17,8 +17,6 @@ import net.minecraft.server.packs.resources.Resource;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -38,75 +36,113 @@ public final class BfsFeatureTextureCache {
             float windowEnd
     ) {}
 
+    private sealed interface DecodedTexture permits DecodedTexture.Unavailable, DecodedTexture.Ready {
+        enum Unavailable implements DecodedTexture { INSTANCE }
+        record Ready(int width, int height, int[] argb) implements DecodedTexture {}
+    }
+
+    private sealed interface PixelRegionLookup permits PixelRegionLookup.Empty, PixelRegionLookup.Found {
+        enum Empty implements PixelRegionLookup { INSTANCE }
+        record Found(BfsPixelDiscovery.PixelRegion region) implements PixelRegionLookup {}
+    }
+
+    private sealed interface CachedFeatureTexture permits CachedFeatureTexture.Unreadable, CachedFeatureTexture.Ready {
+        enum Unreadable implements CachedFeatureTexture { INSTANCE }
+
+        final class Ready implements CachedFeatureTexture {
+            final Identifier id;
+            final DynamicTexture texture;
+            final NativeImage image;
+            final int width;
+            final int height;
+            final int[] sourceArgb;
+            final BfsPixelDiscovery.DiscoveryMap discoveryMap;
+            int lastQuantizedStep = -1;
+
+            Ready(
+                    Identifier id,
+                    DynamicTexture texture,
+                    NativeImage image,
+                    int width,
+                    int height,
+                    int[] sourceArgb,
+                    BfsPixelDiscovery.DiscoveryMap discoveryMap
+            ) {
+                this.id = id;
+                this.texture = texture;
+                this.image = image;
+                this.width = width;
+                this.height = height;
+                this.sourceArgb = sourceArgb;
+                this.discoveryMap = discoveryMap;
+            }
+        }
+    }
+
     public static @Nullable Identifier getMaskedTexture(
             Identifier sourceTexture,
             String cacheKey,
             List<WingPolygonInput> polygons,
             float progress
     ) {
-        if (sourceTexture == null || cacheKey == null || polygons == null || polygons.isEmpty()) {
+        if (polygons.isEmpty()) {
             return null;
         }
         CachedFeatureTexture entry = CACHE.get(cacheKey);
         if (entry == null) {
             entry = buildEntry(sourceTexture, polygons);
-            if (entry != null) CACHE.put(cacheKey, entry);
+            CACHE.put(cacheKey, entry);
         }
-        if (entry == null || entry.unreadable || entry.sourceArgb == null || entry.discoveryMap == null || entry.image == null || entry.texture == null) {
+        if (!(entry instanceof CachedFeatureTexture.Ready ready)) {
             return null;
         }
         int qStep = Math.max(0, Math.min(PROGRESS_STEPS, Math.round(progress * PROGRESS_STEPS)));
-        if (entry.lastQuantizedStep != qStep) {
+        if (ready.lastQuantizedStep != qStep) {
             float effectiveProgress = qStep / (float) PROGRESS_STEPS;
-            int w = entry.width;
-            int h = entry.height;
-            BfsPixelDiscovery.DiscoveryMap map = entry.discoveryMap;
-            int[] src = entry.sourceArgb;
-            net.minecraft.client.renderer.texture.DynamicTexture tex = entry.texture;
-            com.mojang.blaze3d.platform.NativeImage img = entry.image;
+            int w = ready.width;
+            int h = ready.height;
+            BfsPixelDiscovery.DiscoveryMap map = ready.discoveryMap;
+            int[] src = ready.sourceArgb;
+            DynamicTexture tex = ready.texture;
+            NativeImage img = ready.image;
             for (int y = 0; y < h; y++) {
                 int row = y * w;
                 for (int x = 0; x < w; x++) {
                     int idx = row + x;
                     int argb = src[idx];
-                    if (map.isVisible(x, y, effectiveProgress)) {
-                        img.setPixel(x, y, argb);
-                    } else {
-                        img.setPixel(x, y, 0x00000000);
-                    }
+                    img.setPixel(x, y, map.isVisible(x, y, effectiveProgress) ? argb : 0x00000000);
                 }
             }
             tex.upload();
-            entry.lastQuantizedStep = qStep;
+            ready.lastQuantizedStep = qStep;
         }
-        return entry.id;
+        return ready.id;
     }
 
     public static void reset() {
         CACHE.clear();
     }
 
-    private static @Nullable CachedFeatureTexture buildEntry(Identifier sourceTexture, List<WingPolygonInput> polygons) {
-        DecodedTexture decoded = decodeTexture(sourceTexture);
-        if (decoded == null) {
-            return CachedFeatureTexture.UNREADABLE;
+    private static CachedFeatureTexture buildEntry(Identifier sourceTexture, List<WingPolygonInput> polygons) {
+        if (!(decodeTexture(sourceTexture) instanceof DecodedTexture.Ready decoded)) {
+            return CachedFeatureTexture.Unreadable.INSTANCE;
         }
-        int w = decoded.width;
-        int h = decoded.height;
+        int w = decoded.width();
+        int h = decoded.height();
         boolean[] opaqueMask = new boolean[w * h];
-        for (int i = 0; i < decoded.argb.length; i++) {
-            int alpha = (decoded.argb[i] >>> 24) & 0xFF;
+        for (int i = 0; i < decoded.argb().length; i++) {
+            int alpha = (decoded.argb()[i] >>> 24) & 0xFF;
             opaqueMask[i] = alpha > ALPHA_OPAQUE_THRESHOLD;
         }
         List<BfsPixelDiscovery.PixelRegion> regions = new ArrayList<>(polygons.size());
         for (WingPolygonInput input : polygons) {
-            BfsPixelDiscovery.PixelRegion region = polygonToRegion(input, w, h);
-            if (region != null && !region.isEmpty()) {
+            if (polygonToRegion(input, w, h) instanceof PixelRegionLookup.Found(BfsPixelDiscovery.PixelRegion region)
+                    && !region.isEmpty()) {
                 regions.add(region);
             }
         }
         if (regions.isEmpty()) {
-            return CachedFeatureTexture.UNREADABLE;
+            return CachedFeatureTexture.Unreadable.INSTANCE;
         }
         BfsPixelDiscovery.DiscoveryMap discoveryMap = BfsPixelDiscovery.compute(w, h, opaqueMask, regions);
         NativeImage dynamicImage = new NativeImage(w, h, false);
@@ -119,15 +155,14 @@ public final class BfsFeatureTextureCache {
         Identifier id = BioSpliceRegistries.id("dynamic/bfs_feature_" + seq);
         DynamicTexture dynamicTexture = new DynamicTexture(() -> "biosplice_bfs_feature_" + seq, dynamicImage);
         Minecraft.getInstance().getTextureManager().register(id, dynamicTexture);
-        return new CachedFeatureTexture(false, id, dynamicTexture, dynamicImage, w, h, decoded.argb, discoveryMap);
+        return new CachedFeatureTexture.Ready(id, dynamicTexture, dynamicImage, w, h, decoded.argb(), discoveryMap);
     }
 
-    private static BfsPixelDiscovery.@Nullable PixelRegion polygonToRegion(WingPolygonInput input, int texW, int texH) {
-        ModelPart.Polygon poly = input.polygon();
-        if (poly == null || poly.vertices() == null || poly.vertices().length < 4) {
-            return null;
+    private static PixelRegionLookup polygonToRegion(WingPolygonInput input, int texW, int texH) {
+        ModelPart.Vertex[] verts = input.polygon().vertices();
+        if (verts.length < 4) {
+            return PixelRegionLookup.Empty.INSTANCE;
         }
-        ModelPart.Vertex[] verts = poly.vertices();
         float minU = Float.POSITIVE_INFINITY;
         float maxU = Float.NEGATIVE_INFINITY;
         float minV = Float.POSITIVE_INFINITY;
@@ -143,14 +178,13 @@ public final class BfsFeatureTextureCache {
         int y0 = Math.max(0, Math.min(texH, (int) Math.floor(minV * texH)));
         int y1 = Math.max(y0, Math.min(texH, (int) Math.ceil(maxV * texH)));
         if (x1 <= x0 || y1 <= y0) {
-            return null;
+            return PixelRegionLookup.Empty.INSTANCE;
         }
         BfsPixelDiscovery.SeedEdge seedEdge = resolveSeedEdge(verts, input.direction(), (minU + maxU) * 0.5f, (minV + maxV) * 0.5f);
-        if (seedEdge == null) seedEdge = BfsPixelDiscovery.SeedEdge.MIN_Y;
-        return new BfsPixelDiscovery.PixelRegion(x0, y0, x1, y1, seedEdge, input.windowStart(), input.windowEnd());
+        return new PixelRegionLookup.Found(new BfsPixelDiscovery.PixelRegion(x0, y0, x1, y1, seedEdge, input.windowStart(), input.windowEnd()));
     }
 
-    private static BfsPixelDiscovery.@Nullable SeedEdge resolveSeedEdge(
+    private static BfsPixelDiscovery.SeedEdge resolveSeedEdge(
             ModelPart.Vertex[] verts,
             MorphProportionMath.ClipDirection dir,
             float centerU,
@@ -194,11 +228,8 @@ public final class BfsFeatureTextureCache {
         return dv <= 0.0f ? BfsPixelDiscovery.SeedEdge.MIN_Y : BfsPixelDiscovery.SeedEdge.MAX_Y;
     }
 
-    private static @Nullable DecodedTexture decodeTexture(Identifier tex) {
+    private static DecodedTexture decodeTexture(Identifier tex) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null) {
-            return null;
-        }
         try {
             AbstractTexture existing = mc.getTextureManager().getTexture(tex);
             if (existing instanceof DynamicTexture dt) {
@@ -212,21 +243,21 @@ public final class BfsFeatureTextureCache {
         try {
             Optional<Resource> resOpt = mc.getResourceManager().getResource(tex);
             if (resOpt.isEmpty()) {
-                return null;
+                return DecodedTexture.Unavailable.INSTANCE;
             }
             try (InputStream in = resOpt.get().open(); NativeImage src = NativeImage.read(in)) {
                 return copyFromNativeImage(src);
             }
         } catch (Throwable ignored) {
-            return null;
+            return DecodedTexture.Unavailable.INSTANCE;
         }
     }
 
-    private static @Nullable DecodedTexture copyFromNativeImage(NativeImage src) {
+    private static DecodedTexture copyFromNativeImage(NativeImage src) {
         int w = src.getWidth();
         int h = src.getHeight();
         if (w <= 0 || h <= 0 || w > 1024 || h > 1024) {
-            return null;
+            return DecodedTexture.Unavailable.INSTANCE;
         }
         int[] argb = new int[w * h];
         for (int y = 0; y < h; y++) {
@@ -235,62 +266,20 @@ public final class BfsFeatureTextureCache {
                 argb[row + x] = src.getPixel(x, y);
             }
         }
-        return new DecodedTexture(w, h, argb);
+        return new DecodedTexture.Ready(w, h, argb);
     }
 
     private static void dispose(CachedFeatureTexture entry) {
-        if (entry.unreadable) {
+        if (!(entry instanceof CachedFeatureTexture.Ready ready)) {
             return;
         }
         try {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc != null && mc.getTextureManager() != null && entry.id != null) {
-                mc.getTextureManager().release(entry.id);
-            }
+            Minecraft.getInstance().getTextureManager().release(ready.id);
         } catch (Throwable ignored) {
         }
         try {
-            if (entry.texture != null) {
-                entry.texture.close();
-            }
+            ready.texture.close();
         } catch (Throwable ignored) {
-        }
-    }
-
-    private record DecodedTexture(int width, int height, int[] argb) {}
-
-    private static final class CachedFeatureTexture {
-        static final CachedFeatureTexture UNREADABLE =
-                new CachedFeatureTexture(true, null, null, null, 0, 0, null, null);
-
-        final boolean unreadable;
-        final @Nullable Identifier id;
-        final @Nullable DynamicTexture texture;
-        final @Nullable NativeImage image;
-        final int width;
-        final int height;
-        final int @Nullable [] sourceArgb;
-        final BfsPixelDiscovery.@Nullable DiscoveryMap discoveryMap;
-        int lastQuantizedStep = -1;
-
-        CachedFeatureTexture(
-                boolean unreadable,
-                @Nullable Identifier id,
-                @Nullable DynamicTexture texture,
-                @Nullable NativeImage image,
-                int width,
-                int height,
-                int @Nullable [] sourceArgb,
-                BfsPixelDiscovery.@Nullable DiscoveryMap discoveryMap
-        ) {
-            this.unreadable = unreadable;
-            this.id = id;
-            this.texture = texture;
-            this.image = image;
-            this.width = width;
-            this.height = height;
-            this.sourceArgb = sourceArgb;
-            this.discoveryMap = discoveryMap;
         }
     }
 }

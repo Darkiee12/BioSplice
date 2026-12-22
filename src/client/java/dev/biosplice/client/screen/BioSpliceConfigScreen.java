@@ -28,13 +28,39 @@ public class BioSpliceConfigScreen extends Screen {
     private final Screen parent;
     private BioSpliceConfig working;
 
-    private Button presetButton;
-    private CycleButton<Boolean> hudLabelToggle;
-    private CycleButton<Boolean> liquidPulseToggle;
-    private CycleButton<Boolean> podCommentaryToggle;
-    private CycleButton<Boolean> visionTransitionsToggle;
-    private CycleButton<Boolean> podAcousticsToggle;
-    private CycleButton<Boolean> acclimationEffectToggle;
+    private sealed interface MountedWidget<W> permits MountedWidget.Unmounted, MountedWidget.Mounted {
+        enum Unmounted implements MountedWidget<Object> { INSTANCE }
+        record Mounted<W>(W widget) implements MountedWidget<W> {}
+
+        @SuppressWarnings("unchecked")
+        static <W> MountedWidget<W> unmounted() {
+            return (MountedWidget<W>) Unmounted.INSTANCE;
+        }
+
+        default void ifMounted(java.util.function.Consumer<W> action) {
+            if (this instanceof Mounted<W>(W w)) {
+                action.accept(w);
+            }
+        }
+    }
+
+    private sealed interface ParsedDouble permits ParsedDouble.Invalid, ParsedDouble.Valid {
+        enum Invalid implements ParsedDouble { INSTANCE }
+        record Valid(double value) implements ParsedDouble {}
+    }
+
+    private sealed interface ParsedInt permits ParsedInt.Invalid, ParsedInt.Valid {
+        enum Invalid implements ParsedInt { INSTANCE }
+        record Valid(int value) implements ParsedInt {}
+    }
+
+    private MountedWidget<Button> presetButton = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> hudLabelToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> liquidPulseToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> podCommentaryToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> visionTransitionsToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> podAcousticsToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> acclimationEffectToggle = MountedWidget.unmounted();
     private final List<NumericControlBinding> numericBindings = new ArrayList<>();
 
     private boolean syncingWidgets = false;
@@ -76,11 +102,12 @@ public class BioSpliceConfigScreen extends Screen {
                 .build();
         addRenderableWidget(prevPresetBtn);
 
-        presetButton = Button.builder(presetLabel(), btn -> cyclePreset(true))
+        Button builtPreset = Button.builder(presetLabel(), btn -> cyclePreset(true))
                 .bounds(leftX + arrowW + arrowGap, y, centerW, widgetH)
                 .tooltip(Tooltip.create(Component.literal("Click or use < / > to cycle presets, or tune sliders / numbers below.")))
                 .build();
-        addRenderableWidget(presetButton);
+        presetButton = new MountedWidget.Mounted<>(builtPreset);
+        addRenderableWidget(builtPreset);
 
         Button nextPresetBtn = Button.builder(Component.literal(">"), btn -> cyclePreset(true))
                 .bounds(leftX + fullW - arrowW, y, arrowW, widgetH)
@@ -194,37 +221,43 @@ public class BioSpliceConfigScreen extends Screen {
         );
 
         y += rowH;
-        hudLabelToggle = CycleButton.onOffBuilder(working.showStageLabelInHud)
+        CycleButton<Boolean> hudLabelToggleWidget = CycleButton.onOffBuilder(working.showStageLabelInHud)
                 .withTooltip(v -> Tooltip.create(Component.literal("Show the active transformation stage label on the visor HUD.")))
                 .create(leftX, y, colW, widgetH, Component.literal("HUD Stage Label"), (btn, val) -> working.showStageLabelInHud = val);
-        addRenderableWidget(hudLabelToggle);
+        hudLabelToggle = new MountedWidget.Mounted<>(hudLabelToggleWidget);
+        addRenderableWidget(hudLabelToggleWidget);
 
-        liquidPulseToggle = CycleButton.onOffBuilder(working.enableLiquidPulses)
+        CycleButton<Boolean> liquidPulseToggleWidget = CycleButton.onOffBuilder(working.enableLiquidPulses)
                 .withTooltip(v -> Tooltip.create(Component.literal("Animate target-colored liquid pulses through restraint arms and helmet pipe.")))
                 .create(rightX, y, colW, widgetH, Component.literal("Liquid Pulses"), (btn, val) -> working.enableLiquidPulses = val);
-        addRenderableWidget(liquidPulseToggle);
+        liquidPulseToggle = new MountedWidget.Mounted<>(liquidPulseToggleWidget);
+        addRenderableWidget(liquidPulseToggleWidget);
 
         y += rowH;
-        podCommentaryToggle = CycleButton.onOffBuilder(working.enablePodCommentary)
+        CycleButton<Boolean> podCommentaryToggleWidget = CycleButton.onOffBuilder(working.enablePodCommentary)
                 .withTooltip(v -> Tooltip.create(Component.literal("Emit [Pod] transformation commentary in chat for the subject and CCTV viewers.")))
                 .create(leftX, y, colW, widgetH, Component.literal("Pod Chat Log"), (btn, val) -> working.enablePodCommentary = val);
-        addRenderableWidget(podCommentaryToggle);
+        podCommentaryToggle = new MountedWidget.Mounted<>(podCommentaryToggleWidget);
+        addRenderableWidget(podCommentaryToggleWidget);
 
-        visionTransitionsToggle = CycleButton.onOffBuilder(working.enableVisionTransitions)
+        CycleButton<Boolean> visionTransitionsToggleWidget = CycleButton.onOffBuilder(working.enableVisionTransitions)
                 .withTooltip(v -> Tooltip.create(Component.literal("Show peripheral visor vignette transitions during head remapping.")))
                 .create(rightX, y, colW, widgetH, Component.literal("Vision Transitions"), (btn, val) -> working.enableVisionTransitions = val);
-        addRenderableWidget(visionTransitionsToggle);
+        visionTransitionsToggle = new MountedWidget.Mounted<>(visionTransitionsToggleWidget);
+        addRenderableWidget(visionTransitionsToggleWidget);
 
         y += rowH;
-        podAcousticsToggle = CycleButton.onOffBuilder(working.enablePodAcoustics)
+        CycleButton<Boolean> podAcousticsToggleWidget = CycleButton.onOffBuilder(working.enablePodAcoustics)
                 .withTooltip(v -> Tooltip.create(Component.literal("Play subject-only ramping heartbeat acoustics inside the transformation pod.")))
                 .create(leftX, y, colW, widgetH, Component.literal("Pod Acoustics"), (btn, val) -> working.enablePodAcoustics = val);
-        addRenderableWidget(podAcousticsToggle);
+        podAcousticsToggle = new MountedWidget.Mounted<>(podAcousticsToggleWidget);
+        addRenderableWidget(podAcousticsToggleWidget);
 
-        acclimationEffectToggle = CycleButton.onOffBuilder(working.enableAcclimationEffect)
+        CycleButton<Boolean> acclimationEffectToggleWidget = CycleButton.onOffBuilder(working.enableAcclimationEffect)
                 .withTooltip(v -> Tooltip.create(Component.literal("Enable cosmetic post-morph calibration HUD and brief camera settle.")))
                 .create(rightX, y, colW, widgetH, Component.literal("Acclimation"), (btn, val) -> working.enableAcclimationEffect = val);
-        addRenderableWidget(acclimationEffectToggle);
+        acclimationEffectToggle = new MountedWidget.Mounted<>(acclimationEffectToggleWidget);
+        addRenderableWidget(acclimationEffectToggleWidget);
 
         int minFooterY = y + widgetH + 4;
         int footerY = Math.max(minFooterY, Math.min(this.height - footerH - 6, y + rowH + 10));
@@ -299,8 +332,7 @@ public class BioSpliceConfigScreen extends Screen {
             if (syncingWidgets) {
                 return;
             }
-            Double parsed = tryParseFiniteDouble(raw);
-            if (parsed == null || parsed < min || parsed > max) {
+            if (!(tryParseFiniteDouble(raw) instanceof ParsedDouble.Valid(double parsed)) || parsed < min || parsed > max) {
                 box.setTextColor(COLOR_PENDING);
                 return;
             }
@@ -329,8 +361,7 @@ public class BioSpliceConfigScreen extends Screen {
 
             @Override
             public void commitInput() {
-                Double parsed = tryParseFiniteDouble(box.getValue());
-                if (parsed != null) {
+                if (tryParseFiniteDouble(box.getValue()) instanceof ParsedDouble.Valid(double parsed)) {
                     double clamped = Math.max(min, Math.min(max, Math.round(parsed * 100.0) / 100.0));
                     setter.accept(clamped);
                 }
@@ -375,8 +406,7 @@ public class BioSpliceConfigScreen extends Screen {
             if (syncingWidgets) {
                 return;
             }
-            Integer parsed = tryParseInt(raw);
-            if (parsed == null || parsed < min || parsed > max) {
+            if (!(tryParseInt(raw) instanceof ParsedInt.Valid(int parsed)) || parsed < min || parsed > max) {
                 box.setTextColor(COLOR_PENDING);
                 return;
             }
@@ -404,8 +434,7 @@ public class BioSpliceConfigScreen extends Screen {
 
             @Override
             public void commitInput() {
-                Integer parsed = tryParseInt(box.getValue());
-                if (parsed != null) {
+                if (tryParseInt(box.getValue()) instanceof ParsedInt.Valid(int parsed)) {
                     int clamped = Math.max(min, Math.min(max, parsed));
                     setter.accept(clamped);
                 }
@@ -424,38 +453,22 @@ public class BioSpliceConfigScreen extends Screen {
             return;
         }
         working.preset = working.detectPreset();
-        if (presetButton != null) {
-            presetButton.setMessage(presetLabel());
-        }
+        presetButton.ifMounted(btn -> btn.setMessage(presetLabel()));
     }
 
     private void syncWidgetsFromConfig() {
         syncingWidgets = true;
         try {
-            if (presetButton != null) {
-                presetButton.setMessage(presetLabel());
-            }
+            presetButton.ifMounted(btn -> btn.setMessage(presetLabel()));
             for (NumericControlBinding binding : numericBindings) {
                 binding.syncFromConfig();
             }
-            if (hudLabelToggle != null) {
-                hudLabelToggle.setValue(working.showStageLabelInHud);
-            }
-            if (liquidPulseToggle != null) {
-                liquidPulseToggle.setValue(working.enableLiquidPulses);
-            }
-            if (podCommentaryToggle != null) {
-                podCommentaryToggle.setValue(working.enablePodCommentary);
-            }
-            if (visionTransitionsToggle != null) {
-                visionTransitionsToggle.setValue(working.enableVisionTransitions);
-            }
-            if (podAcousticsToggle != null) {
-                podAcousticsToggle.setValue(working.enablePodAcoustics);
-            }
-            if (acclimationEffectToggle != null) {
-                acclimationEffectToggle.setValue(working.enableAcclimationEffect);
-            }
+            hudLabelToggle.ifMounted(btn -> btn.setValue(working.showStageLabelInHud));
+            liquidPulseToggle.ifMounted(btn -> btn.setValue(working.enableLiquidPulses));
+            podCommentaryToggle.ifMounted(btn -> btn.setValue(working.enablePodCommentary));
+            visionTransitionsToggle.ifMounted(btn -> btn.setValue(working.enableVisionTransitions));
+            podAcousticsToggle.ifMounted(btn -> btn.setValue(working.enablePodAcoustics));
+            acclimationEffectToggle.ifMounted(btn -> btn.setValue(working.enableAcclimationEffect));
         } finally {
             syncingWidgets = false;
         }
@@ -465,40 +478,34 @@ public class BioSpliceConfigScreen extends Screen {
         return String.format(Locale.ROOT, "%.2f", val);
     }
 
-    private static @Nullable Double tryParseFiniteDouble(String raw) {
-        if (raw == null) {
-            return null;
-        }
+    private static ParsedDouble tryParseFiniteDouble(String raw) {
         String trimmed = raw.trim().replace(',', '.');
         if (trimmed.endsWith("x") || trimmed.endsWith("X")) {
             trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
         }
         if (trimmed.isEmpty() || ".".equals(trimmed)) {
-            return null;
+            return ParsedDouble.Invalid.INSTANCE;
         }
         try {
             double val = Double.parseDouble(trimmed);
-            return Double.isFinite(val) ? val : null;
+            return Double.isFinite(val) ? new ParsedDouble.Valid(val) : ParsedDouble.Invalid.INSTANCE;
         } catch (NumberFormatException ignored) {
-            return null;
+            return ParsedDouble.Invalid.INSTANCE;
         }
     }
 
-    private static @Nullable Integer tryParseInt(String raw) {
-        if (raw == null) {
-            return null;
-        }
+    private static ParsedInt tryParseInt(String raw) {
         String trimmed = raw.trim();
         if (trimmed.endsWith("%")) {
             trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
         }
         if (trimmed.isEmpty()) {
-            return null;
+            return ParsedInt.Invalid.INSTANCE;
         }
         try {
-            return Integer.parseInt(trimmed);
+            return new ParsedInt.Valid(Integer.parseInt(trimmed));
         } catch (NumberFormatException ignored) {
-            return null;
+            return ParsedInt.Invalid.INSTANCE;
         }
     }
 

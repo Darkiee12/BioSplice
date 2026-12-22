@@ -23,6 +23,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
@@ -51,6 +52,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class MorphInteractionManager {
@@ -104,8 +106,7 @@ public final class MorphInteractionManager {
     }
 
     private static ItemStack takeEquippedSaddle(UUID playerId) {
-        ItemStack removed = EQUIPPED_SADDLES.remove(playerId);
-        return removed == null ? ItemStack.EMPTY : removed;
+        return Objects.requireNonNullElse(EQUIPPED_SADDLES.remove(playerId), ItemStack.EMPTY);
     }
 
     private static ItemStack equippedBodyArmor(UUID playerId) {
@@ -113,8 +114,25 @@ public final class MorphInteractionManager {
     }
 
     private static ItemStack takeEquippedBodyArmor(UUID playerId) {
-        ItemStack removed = EQUIPPED_BODY_ARMOR.remove(playerId);
-        return removed == null ? ItemStack.EMPTY : removed;
+        return Objects.requireNonNullElse(EQUIPPED_BODY_ARMOR.remove(playerId), ItemStack.EMPTY);
+    }
+
+    private static void playWorldSound(ServerLevel level, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) {
+        level.playSound(null, pos, sound, source, volume, pitch);
+    }
+
+    private static void dropLeadAtFence(MinecraftServer server, LeashTarget.TiedToFence fence) {
+        ServerLevel fenceLevel = server.getLevel(fence.dimension());
+        if (fenceLevel != null) {
+            Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
+        }
+    }
+
+    private static void returnLeadToHolder(MinecraftServer server, LeashTarget.HeldByPlayer held) {
+        ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
+        if (holder != null && holder.level() instanceof ServerLevel sl) {
+            returnLead(sl, holder);
+        }
     }
 
     private MorphInteractionManager() {}
@@ -262,7 +280,7 @@ public final class MorphInteractionManager {
             if (!actor.isCreative()) {
                 held.shrink(1);
             }
-            level.playSound(null, target.blockPosition(), SoundEvents.LEAD_TIED, SoundSource.PLAYERS, 0.8f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.LEAD_TIED, SoundSource.PLAYERS, 0.8f, 1.0f);
             target.sendOverlayMessage(Component.literal("Leashed by " + actor.getName().getString()).withStyle(ChatFormatting.YELLOW));
             broadcastLeashes(level);
             return InteractionResult.SUCCESS;
@@ -297,7 +315,7 @@ public final class MorphInteractionManager {
             if (!actor.getInventory().add(scute)) {
                 actor.spawnAtLocation(level, scute);
             }
-            level.playSound(null, target.blockPosition(), SoundEvents.ARMADILLO_BRUSH, SoundSource.PLAYERS, 1.0f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.ARMADILLO_BRUSH, SoundSource.PLAYERS, 1.0f, 1.0f);
             BioSpliceParticles.send(level, ParticleTypes.CRIT, target.getX(), target.getY() + 0.4, target.getZ(), 8, 0.25, 0.2, 0.25, 0.04);
             return InteractionResult.SUCCESS;
         }
@@ -318,10 +336,10 @@ public final class MorphInteractionManager {
             if (!actor.getInventory().add(milk)) {
                 actor.spawnAtLocation(level, milk);
             }
-            level.playSound(null, target.blockPosition(), SoundEvents.COW_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.COW_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
             var cowSound = SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC);
             if (cowSound != null) {
-                level.playSound(null, target.blockPosition(), cowSound.ambientSound().value(), SoundSource.PLAYERS, 0.7f, 1.0f);
+                playWorldSound(level, target.blockPosition(), cowSound.ambientSound().value(), SoundSource.PLAYERS, 0.7f, 1.0f);
             }
             return InteractionResult.SUCCESS;
         }
@@ -351,7 +369,7 @@ public final class MorphInteractionManager {
                     (id, inv, p) -> ChestMenu.threeRows(id, inv, bag),
                     Component.literal(title)
             ));
-            level.playSound(null, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.7f, 1.1f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.7f, 1.1f);
             return InteractionResult.SUCCESS;
         }
 
@@ -370,7 +388,7 @@ public final class MorphInteractionManager {
                     releaseLeashTarget(level.getServer(), level, target, existingTarget);
                 }
                 actor.startRiding(target, true, true);
-                level.playSound(null, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.7f, 1.0f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.7f, 1.0f);
                 if (saddled && target.getFirstPassenger() == actor) {
                     ACTIVE_STEER_TICKS.put(target.getUUID(), level.getGameTime());
                     ServerPlayNetworking.send(target, new MountSteerApplyPayload(
@@ -386,7 +404,7 @@ public final class MorphInteractionManager {
         if ("parrot".equals(mob) && held.isEmpty() && !actor.isShiftKeyDown()) {
             if (!actor.getPassengers().contains(target) && actor.getPassengers().isEmpty()) {
                 target.startRiding(actor, true, true);
-                level.playSound(null, target.blockPosition(), SoundEvents.PARROT_AMBIENT, SoundSource.PLAYERS, 0.8f, 1.2f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.PARROT_AMBIENT, SoundSource.PLAYERS, 0.8f, 1.2f);
                 return InteractionResult.SUCCESS;
             }
         }
@@ -411,11 +429,8 @@ public final class MorphInteractionManager {
         LEASHES.remove(target.getUUID());
         switch (existingTarget) {
             case LeashTarget.TiedToFence fence -> {
-                ServerLevel fenceLevel = server.getLevel(fence.dimension());
-                if (fenceLevel != null) {
-                    Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
-                }
-                fallbackLevel.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                dropLeadAtFence(server, fence);
+                playWorldSound(fallbackLevel, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
             }
             case LeashTarget.HeldByPlayer held -> {
                 ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
@@ -424,7 +439,7 @@ public final class MorphInteractionManager {
                 } else {
                     Block.popResource(fallbackLevel, target.blockPosition(), new ItemStack(Items.LEAD));
                 }
-                fallbackLevel.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                playWorldSound(fallbackLevel, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
             }
         }
         broadcastLeashes(fallbackLevel);
@@ -461,7 +476,7 @@ public final class MorphInteractionManager {
             target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, false, true));
         }
         BioSpliceParticles.send(level, ParticleTypes.HEART, target.getX(), target.getY() + target.getBbHeight() + 0.2, target.getZ(), 5, 0.35, 0.25, 0.35, 0.02);
-        level.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EAT.value(), SoundSource.PLAYERS, 0.8f, 1.1f);
+        playWorldSound(level, target.blockPosition(), SoundEvents.GENERIC_EAT.value(), SoundSource.PLAYERS, 0.8f, 1.1f);
         return true;
     }
 
@@ -495,7 +510,7 @@ public final class MorphInteractionManager {
                 rider.setItemInHand(hand, new ItemStack(Items.FISHING_ROD));
             }
         }
-        level.playSound(null, mount.blockPosition(), lure.boostSound(), SoundSource.PLAYERS, 0.85f, 1.2f);
+        playWorldSound(level, mount.blockPosition(), lure.boostSound(), SoundSource.PLAYERS, 0.85f, 1.2f);
         return true;
     }
 
@@ -535,10 +550,7 @@ public final class MorphInteractionManager {
         if (takeLeash(id) instanceof LeashState.Leashed(var ownLeash)) {
             switch (ownLeash) {
                 case LeashTarget.TiedToFence fence -> {
-                    ServerLevel fenceLevel = server.getLevel(fence.dimension());
-                    if (fenceLevel != null) {
-                        Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
-                    }
+                    dropLeadAtFence(server, fence);
                 }
                 case LeashTarget.HeldByPlayer held -> {
                     ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
@@ -561,7 +573,7 @@ public final class MorphInteractionManager {
                 }
                 ServerPlayer leashed = server.getPlayerList().getPlayer(entry.getKey());
                 if (leashed != null && leashed.level() instanceof ServerLevel leashedLevel) {
-                    leashedLevel.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                    playWorldSound(leashedLevel, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
                     leashed.sendOverlayMessage(Component.literal("Leash released — holder disconnected").withStyle(ChatFormatting.AQUA));
                 }
                 leashChanged = true;
@@ -642,16 +654,10 @@ public final class MorphInteractionManager {
                     || leashed.isVehicle() || leashed.isPassenger()) {
                 switch (target) {
                     case LeashTarget.TiedToFence fence -> {
-                        ServerLevel fenceLevel = server.getLevel(fence.dimension());
-                        if (fenceLevel != null) {
-                            Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
-                        }
+                        dropLeadAtFence(server, fence);
                     }
                     case LeashTarget.HeldByPlayer held -> {
-                        ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
-                        if (holder != null && holder.level() instanceof ServerLevel sl) {
-                            returnLead(sl, holder);
-                        }
+                        returnLeadToHolder(server, held);
                     }
                 }
                 it.remove();
@@ -663,11 +669,8 @@ public final class MorphInteractionManager {
                 case LeashTarget.TiedToFence fence -> {
                     if (!level.dimension().equals(fence.dimension())
                             || !level.getBlockState(fence.fencePos()).is(BlockTags.FENCES)) {
-                        ServerLevel fenceLevel = server.getLevel(fence.dimension());
-                        if (fenceLevel != null) {
-                            Block.popResource(fenceLevel, fence.fencePos(), new ItemStack(Items.LEAD));
-                        }
-                        level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                        dropLeadAtFence(server, fence);
+                        playWorldSound(level, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
                         leashed.sendOverlayMessage(Component.literal("Leash released").withStyle(ChatFormatting.AQUA));
                         it.remove();
                         changed = true;
@@ -697,7 +700,7 @@ public final class MorphInteractionManager {
                         } else {
                             Block.popResource(level, leashed.blockPosition(), new ItemStack(Items.LEAD));
                         }
-                        level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                        playWorldSound(level, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
                         leashed.sendOverlayMessage(Component.literal("Leash released — you have control again").withStyle(ChatFormatting.AQUA));
                         it.remove();
                         changed = true;
@@ -708,7 +711,7 @@ public final class MorphInteractionManager {
                     if (dist > LeashTarget.MAX_HOLDER_SNAP_DISTANCE) {
                         it.remove();
                         returnLead(level, holder);
-                        level.playSound(null, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+                        playWorldSound(level, leashed.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
                         leashed.sendOverlayMessage(Component.literal("Leash snapped — you have control again").withStyle(ChatFormatting.AQUA));
                         changed = true;
                     } else if (dist > LeashTarget.ELASTIC_PULL_START) {
@@ -749,7 +752,7 @@ public final class MorphInteractionManager {
                     leashed.sendOverlayMessage(Component.literal("Tied to a fence").withStyle(ChatFormatting.YELLOW));
                 }
             }
-            level.playSound(null, immutable, SoundEvents.LEAD_TIED, SoundSource.BLOCKS, 0.85f, 1.0f);
+            playWorldSound(level, immutable, SoundEvents.LEAD_TIED, SoundSource.BLOCKS, 0.85f, 1.0f);
             actor.sendOverlayMessage(Component.literal("Tied leash to fence").withStyle(ChatFormatting.AQUA));
             broadcastLeashes(level);
             return InteractionResult.SUCCESS;
@@ -785,7 +788,7 @@ public final class MorphInteractionManager {
                     }
                 }
             }
-            level.playSound(null, immutable, releaseCompletely ? SoundEvents.LEAD_BREAK : SoundEvents.LEAD_TIED, SoundSource.BLOCKS, 0.85f, 1.0f);
+            playWorldSound(level, immutable, releaseCompletely ? SoundEvents.LEAD_BREAK : SoundEvents.LEAD_TIED, SoundSource.BLOCKS, 0.85f, 1.0f);
             actor.sendOverlayMessage(Component.literal(releaseCompletely ? "Untied from fence" : "Picked up leash from fence").withStyle(ChatFormatting.AQUA));
             broadcastLeashes(level);
             return InteractionResult.SUCCESS;
@@ -811,7 +814,7 @@ public final class MorphInteractionManager {
             }
         }
         if (changed) {
-            level.playSound(null, pos, SoundEvents.LEAD_BREAK, SoundSource.BLOCKS, 0.8f, 1.0f);
+            playWorldSound(level, pos, SoundEvents.LEAD_BREAK, SoundSource.BLOCKS, 0.8f, 1.0f);
             broadcastLeashes(level);
         }
     }
@@ -819,7 +822,7 @@ public final class MorphInteractionManager {
     private static void releaseLeash(ServerLevel level, ServerPlayer target, ServerPlayer holder) {
         LEASHES.remove(target.getUUID());
         returnLead(level, holder);
-        level.playSound(null, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
+        playWorldSound(level, target.blockPosition(), SoundEvents.LEAD_BREAK, SoundSource.PLAYERS, 0.8f, 1.0f);
         broadcastLeashes(level);
     }
 
@@ -989,7 +992,7 @@ public final class MorphInteractionManager {
             }
             EQUIPPED_SADDLES.put(id, equipped);
             syncShapeEquipment(target);
-            level.playSound(null, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.85f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.HORSE_SADDLE.value(), SoundSource.PLAYERS, 0.85f, 1.0f);
             target.sendOverlayMessage(Component.literal("Saddle equipped").withStyle(ChatFormatting.AQUA));
             return true;
         }
@@ -1002,7 +1005,7 @@ public final class MorphInteractionManager {
             }
             EQUIPPED_BODY_ARMOR.put(id, equipped);
             syncShapeEquipment(target);
-            level.playSound(null, target.blockPosition(), SoundEvents.HORSE_ARMOR.value(), SoundSource.PLAYERS, 0.85f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.HORSE_ARMOR.value(), SoundSource.PLAYERS, 0.85f, 1.0f);
             target.sendOverlayMessage(Component.literal("Horse armor equipped").withStyle(ChatFormatting.AQUA));
             return true;
         }
@@ -1015,7 +1018,7 @@ public final class MorphInteractionManager {
             }
             EQUIPPED_BODY_ARMOR.put(id, equipped);
             syncShapeEquipment(target);
-            level.playSound(null, target.blockPosition(), SoundEvents.ARMOR_EQUIP_WOLF.value(), SoundSource.PLAYERS, 0.85f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_EQUIP_WOLF.value(), SoundSource.PLAYERS, 0.85f, 1.0f);
             target.sendOverlayMessage(Component.literal("Wolf armor equipped").withStyle(ChatFormatting.AQUA));
             return true;
         }
@@ -1028,7 +1031,7 @@ public final class MorphInteractionManager {
             if (!armor.isEmpty()) {
                 syncShapeEquipment(target);
                 returnItem(level, actor, armor);
-                level.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
                 target.sendOverlayMessage(Component.literal("Mob armor removed").withStyle(ChatFormatting.YELLOW));
                 return true;
             }
@@ -1044,7 +1047,7 @@ public final class MorphInteractionManager {
                 }
                 syncShapeEquipment(target);
                 returnItem(level, actor, saddle);
-                level.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
+                playWorldSound(level, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
                 target.sendOverlayMessage(Component.literal("Saddle removed").withStyle(ChatFormatting.YELLOW));
                 return true;
             }
@@ -1077,7 +1080,7 @@ public final class MorphInteractionManager {
         }
         if (removed > 0) {
             syncShapeEquipment(target);
-            level.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
+            playWorldSound(level, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.8f, 1.0f);
             target.sendOverlayMessage(Component.literal("Attached mob gear removed").withStyle(ChatFormatting.YELLOW));
         }
         return removed;

@@ -113,9 +113,7 @@ public final class ClientMobTextureCache {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getTextureManager() == null) {
-            return;
-        }
+
         try {
             mc.getTextureManager().release(id);
         } catch (Throwable ignored) {
@@ -160,7 +158,7 @@ public final class ClientMobTextureCache {
             return PreviewEntityResult.Unavailable.INSTANCE;
         }
         syncCachedLevel(mc.level);
-        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return getHumanPreviewEntity(mc, variant);
         }
         String extraKey = extraData.isEmpty() ? "" : "#" + extraData;
@@ -520,7 +518,7 @@ public final class ClientMobTextureCache {
                 }
                 for (ModelPart.Polygon poly : cube.polygons) {
                     ModelPart.Vertex[] verts = poly.vertices();
-                    if (verts == null || verts.length == 0) {
+                    if (verts.length == 0) {
                         continue;
                     }
                     float minU = Float.POSITIVE_INFINITY;
@@ -550,7 +548,7 @@ public final class ClientMobTextureCache {
             return FilledPixelsResult.Unavailable.INSTANCE;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId != null && DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             String hKey = "human#" + humanSkinUuid;
             int[] cached = FILLED_PIXELS_CACHE.get(hKey);
             if (cached != null) {
@@ -593,7 +591,7 @@ public final class ClientMobTextureCache {
             return new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId != null && DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             String hKey = "human#" + humanSkinUuid;
             if (!PALETTE_CACHE.containsKey(hKey)) {
                 resolveFilledMobPixels(mobIdStr, isBaby, variant, humanSkinUuid);

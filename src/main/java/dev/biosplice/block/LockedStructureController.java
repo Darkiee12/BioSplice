@@ -62,11 +62,9 @@ public sealed interface LockedStructureController
         }
 
         public static AssemblyKind fromId(String raw) {
-            if (raw != null) {
-                for (AssemblyKind kind : values()) {
-                    if (kind.serializedId.equals(raw)) {
-                        return kind;
-                    }
+            for (AssemblyKind kind : values()) {
+                if (kind.serializedId.equals(raw)) {
+                    return kind;
                 }
             }
             return TRANSFORMATION_POD;
@@ -83,8 +81,7 @@ public sealed interface LockedStructureController
 
         record Invalid(String errorMessage, List<BlockPos> errorPositions) implements LockValidation {
             public Invalid {
-                errorMessage = errorMessage == null ? "Invalid structure" : errorMessage;
-                errorPositions = errorPositions == null ? List.of() : List.copyOf(errorPositions);
+                errorPositions = List.copyOf(errorPositions);
             }
 
             public Invalid(String errorMessage) {
@@ -119,17 +116,14 @@ public sealed interface LockedStructureController
         }
 
         public boolean contains(BlockPos pos) {
-            return pos != null && allBlocks.contains(pos);
+            return allBlocks.contains(pos);
         }
 
         public boolean ownsExclusively(BlockPos pos) {
-            return pos != null && exclusiveBlocks.contains(pos);
+            return exclusiveBlocks.contains(pos);
         }
 
         public List<BlockPos> findMembers(Level level, Predicate<BlockState> predicate) {
-            if (predicate == null) {
-                return List.of();
-            }
             List<BlockPos> matched = new ArrayList<>();
             for (BlockPos pos : allBlocks) {
                 if (level.isLoaded(pos) && predicate.test(level.getBlockState(pos))) {
@@ -140,16 +134,10 @@ public sealed interface LockedStructureController
         }
 
         public <B extends Block> List<BlockPos> findBlocks(Level level, Class<B> blockClass) {
-            if (blockClass == null) {
-                return List.of();
-            }
             return findMembers(level, state -> blockClass.isInstance(state.getBlock()));
         }
 
         public <BE extends BlockEntity> List<BE> findBlockEntities(Level level, Class<BE> beClass) {
-            if (beClass == null) {
-                return List.of();
-            }
             List<BE> matched = new ArrayList<>();
             for (BlockPos pos : allBlocks) {
                 if (!level.isLoaded(pos)) {
@@ -214,19 +202,23 @@ public sealed interface LockedStructureController
         return lockedManifest().map(m -> m.findMembers(level, predicate)).orElse(List.of());
     }
 
+    private static void playLockSound(ServerLevel level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
+        level.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
+    }
+
     default InteractionResult toggleHammerLock(ServerLevel level, ServerPlayer player) {
         BlockPos pos = structureControllerPos();
         if (AssemblyLockManager.isAssemblyLocked(level, pos)) {
             UnlockCheck check = checkCanUnlock(level);
             if (check instanceof UnlockCheck.Blocked(String reason, ChatFormatting color)) {
                 player.sendOverlayMessage(Component.literal(reason).withStyle(color));
-                level.playSound(null, pos, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.8f, 0.9f);
+                playLockSound(level, pos, SoundEvents.VILLAGER_NO, 0.8f, 0.9f);
                 return InteractionResult.FAIL;
             }
             AssemblyLockManager.unlock(level, pos);
             onAssemblyUnlocked(level);
             player.sendOverlayMessage(Component.literal(assemblyKind().displayName() + " assembly unlocked").withStyle(ChatFormatting.AQUA));
-            level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.9f, 1.15f);
+            playLockSound(level, pos, SoundEvents.IRON_TRAPDOOR_OPEN, 0.9f, 1.15f);
             BioSpliceParticles.send(level, ParticleTypes.CLOUD, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 10, 0.35, 0.35, 0.35, 0.02);
             return InteractionResult.SUCCESS;
         }
@@ -235,7 +227,7 @@ public sealed interface LockedStructureController
         if (validation instanceof LockValidation.Invalid invalid) {
             onLockValidationFailed(level, player, invalid);
             player.sendOverlayMessage(Component.literal("Cannot form " + assemblyKind().displayName() + ": " + invalid.errorMessage()).withStyle(ChatFormatting.RED));
-            level.playSound(null, pos, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            playLockSound(level, pos, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
             emitErrorParticles(level, invalid.errorPositions());
             return InteractionResult.FAIL;
         }
@@ -250,13 +242,13 @@ public sealed interface LockedStructureController
         );
         if (!result.locked()) {
             player.sendOverlayMessage(Component.literal(result.message()).withStyle(ChatFormatting.RED));
-            level.playSound(null, pos, SoundEvents.VILLAGER_NO, SoundSource.BLOCKS, 0.85f, 0.8f);
+            playLockSound(level, pos, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
             emitErrorParticles(level, result.conflicts());
             return InteractionResult.FAIL;
         }
         AssemblyLockManager.getManifest(level, pos).ifPresent(manifest -> onAssemblyLocked(level, manifest));
         player.sendOverlayMessage(Component.literal(result.message()).withStyle(ChatFormatting.GREEN));
-        level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.7f, 1.35f);
+        playLockSound(level, pos, SoundEvents.ANVIL_USE, 0.7f, 1.35f);
         BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 18, 0.45, 0.45, 0.45, 0.04);
         return InteractionResult.SUCCESS;
     }

@@ -102,17 +102,14 @@ public final class AssemblyLockManager {
         }
 
         private void pruneMissingControllers(ServerLevel level) {
-            List<String> stale = null;
+            List<String> stale = new ArrayList<>();
             for (LockedAssembly a : assemblies.values()) {
                 BlockPos cpos = BlockPos.of(a.controllerPos());
                 if (level.isLoaded(cpos) && !isControllerBlock(level.getBlockState(cpos))) {
-                    if (stale == null) {
-                        stale = new ArrayList<>();
-                    }
                     stale.add(a.assemblyId());
                 }
             }
-            if (stale != null) {
+            if (!stale.isEmpty()) {
                 for (String id : stale) {
                     assemblies.remove(id);
                 }
@@ -121,31 +118,19 @@ public final class AssemblyLockManager {
             }
         }
 
+        private Optional<String> resolveOwnerId(long key) {
+            return Optional.ofNullable(exclusiveOwners.get(key))
+                    .or(() -> shellOwners.getOrDefault(key, Set.of()).stream().findFirst());
+        }
+
         boolean isProtected(ServerLevel level, BlockPos pos) {
             pruneMissingControllers(level);
             long key = pos.asLong();
-            if (exclusiveOwners.containsKey(key)) {
-                return true;
-            }
-            Set<String> shells = shellOwners.get(key);
-            return shells != null && !shells.isEmpty();
+            return exclusiveOwners.containsKey(key) || !shellOwners.getOrDefault(key, Set.of()).isEmpty();
         }
 
-        @Nullable BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
-            pruneMissingControllers(level);
-            long key = pos.asLong();
-            String id = exclusiveOwners.get(key);
-            if (id == null) {
-                Set<String> shells = shellOwners.get(key);
-                if (shells != null && !shells.isEmpty()) {
-                    id = shells.iterator().next();
-                }
-            }
-            if (id == null) {
-                return null;
-            }
-            LockedAssembly a = assemblies.get(id);
-            return a == null ? null : BlockPos.of(a.controllerPos());
+        Optional<BlockPos> findOwnerController(ServerLevel level, BlockPos pos) {
+            return findOwnerAssembly(level, pos).map(a -> BlockPos.of(a.controllerPos()));
         }
 
         boolean isAssemblyLocked(ServerLevel level, BlockPos controllerPos) {
@@ -155,31 +140,22 @@ public final class AssemblyLockManager {
 
         Optional<LockedAssembly> getAssembly(ServerLevel level, BlockPos controllerPos) {
             pruneMissingControllers(level);
-            String id = controllerToId.get(controllerPos.asLong());
-            return id == null ? Optional.empty() : Optional.ofNullable(assemblies.get(id));
+            return Optional.ofNullable(controllerToId.get(controllerPos.asLong()))
+                    .flatMap(id -> Optional.ofNullable(assemblies.get(id)));
         }
 
         Optional<LockedAssembly> findOwnerAssembly(ServerLevel level, BlockPos pos) {
             pruneMissingControllers(level);
-            long key = pos.asLong();
-            String id = exclusiveOwners.get(key);
-            if (id == null) {
-                Set<String> shells = shellOwners.get(key);
-                if (shells != null && !shells.isEmpty()) {
-                    id = shells.iterator().next();
-                }
-            }
-            return id == null ? Optional.empty() : Optional.ofNullable(assemblies.get(id));
+            return resolveOwnerId(pos.asLong())
+                    .flatMap(id -> Optional.ofNullable(assemblies.get(id)));
         }
 
         boolean isOwnedExclusivelyByOther(ServerLevel level, BlockPos pos, BlockPos controllerPos) {
             pruneMissingControllers(level);
-            String ownerId = exclusiveOwners.get(pos.asLong());
-            if (ownerId == null) {
-                return false;
-            }
-            LockedAssembly owner = assemblies.get(ownerId);
-            return owner != null && owner.controllerPos() != controllerPos.asLong();
+            return Optional.ofNullable(exclusiveOwners.get(pos.asLong()))
+                    .flatMap(id -> Optional.ofNullable(assemblies.get(id)))
+                    .map(owner -> owner.controllerPos() != controllerPos.asLong())
+                    .orElse(false);
         }
 
         LockResult tryLock(
@@ -191,8 +167,7 @@ public final class AssemblyLockManager {
         ) {
             pruneMissingControllers(level);
             long cKey = controllerPos.asLong();
-            String existingId = controllerToId.get(cKey);
-            String assemblyId = existingId != null ? existingId : UUID.randomUUID().toString();
+            String assemblyId = Optional.ofNullable(controllerToId.get(cKey)).orElseGet(() -> UUID.randomUUID().toString());
 
             List<BlockPos> conflicts = new ArrayList<>();
             for (BlockPos p : exclusiveSet) {
@@ -225,14 +200,12 @@ public final class AssemblyLockManager {
 
         boolean unlock(ServerLevel level, BlockPos controllerPos) {
             pruneMissingControllers(level);
-            String id = controllerToId.get(controllerPos.asLong());
-            if (id == null) {
-                return false;
-            }
-            assemblies.remove(id);
-            rebuildIndices();
-            setDirty();
-            return true;
+            return Optional.ofNullable(controllerToId.get(controllerPos.asLong())).map(id -> {
+                assemblies.remove(id);
+                rebuildIndices();
+                setDirty();
+                return true;
+            }).orElse(false);
         }
     }
 
@@ -248,10 +221,9 @@ public final class AssemblyLockManager {
                 return true;
             }
             if (player instanceof ServerPlayer sp) {
-                BlockPos owner = data.findOwnerController(serverLevel, pos);
-                String loc = owner != null
-                        ? " (" + owner.getX() + ", " + owner.getY() + ", " + owner.getZ() + ")"
-                        : "";
+                String loc = data.findOwnerController(serverLevel, pos)
+                        .map(owner -> " (" + owner.getX() + ", " + owner.getY() + ", " + owner.getZ() + ")")
+                        .orElse("");
                 sp.sendOverlayMessage(Component.literal("Locked assembly — use Assembly Hammer on controller" + loc + " to unlock")
                         .withStyle(ChatFormatting.RED));
                 serverLevel.playSound(null, pos, SoundEvents.ANVIL_PLACE, SoundSource.BLOCKS, 0.35f, 1.85f);
@@ -273,7 +245,7 @@ public final class AssemblyLockManager {
     }
 
     public static @Nullable BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
-        return get(level).findOwnerController(level, pos);
+        return get(level).findOwnerController(level, pos).orElse(null);
     }
 
     public static Optional<LockedStructureController.LockedStructureManifest> getManifest(ServerLevel level, BlockPos controllerPos) {

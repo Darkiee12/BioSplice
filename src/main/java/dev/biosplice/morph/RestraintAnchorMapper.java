@@ -4,14 +4,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public interface RestraintAnchorMapper {
 
     record AnchorPose(float x, float y, float z, float cuffHalf, RestraintRigKinematics.CuffOrientation orientation) {
         public AnchorPose {
-            Objects.requireNonNull(orientation, "orientation must not be null");
         }
 
         public AnchorPose(float x, float y, float z, float cuffHalf, boolean verticalCuff) {
@@ -25,7 +23,6 @@ public interface RestraintAnchorMapper {
         }
 
         public AnchorPose lerpTo(AnchorPose target, float t) {
-            Objects.requireNonNull(target, "target must not be null");
             if (t <= 0.0f) {
                 return this;
             }
@@ -42,7 +39,6 @@ public interface RestraintAnchorMapper {
         }
 
         public AnchorPose scaled(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
-            Objects.requireNonNull(norm, "norm must not be null");
             float normScale = norm.normScale();
             float ux = x * normScale;
             float uy = norm.mapY(y, modelBottomY);
@@ -59,10 +55,6 @@ public interface RestraintAnchorMapper {
             AnchorPose leftLower
     ) {
         public AnchorSet {
-            Objects.requireNonNull(rightUpper, "rightUpper must not be null");
-            Objects.requireNonNull(leftUpper, "leftUpper must not be null");
-            Objects.requireNonNull(rightLower, "rightLower must not be null");
-            Objects.requireNonNull(leftLower, "leftLower must not be null");
         }
     }
 
@@ -73,7 +65,6 @@ public interface RestraintAnchorMapper {
 
         record Anchored(AnchorPose pose) implements AnchorSlot {
             public Anchored {
-                Objects.requireNonNull(pose, "pose must not be null");
             }
         }
 
@@ -108,10 +99,6 @@ public interface RestraintAnchorMapper {
                 AnchorSlot leftLower
         ) implements TargetLimbLayout {
             public Measured {
-                Objects.requireNonNull(rightUpper, "rightUpper must not be null");
-                Objects.requireNonNull(leftUpper, "leftUpper must not be null");
-                Objects.requireNonNull(rightLower, "rightLower must not be null");
-                Objects.requireNonNull(leftLower, "leftLower must not be null");
                 if (!rightUpper.isAnchored() && !leftUpper.isAnchored() && !rightLower.isAnchored() && !leftLower.isAnchored()) {
                     throw new IllegalArgumentException("Measured TargetLimbLayout requires at least one anchored slot");
                 }
@@ -127,7 +114,6 @@ public interface RestraintAnchorMapper {
         }
 
         default TargetLimbLayout scaledToUpright(float modelBottomY, MorphProportionMath.ModelNormalization norm) {
-            Objects.requireNonNull(norm, "norm must not be null");
             return switch (this) {
                 case Unmeasured _ -> EMPTY;
                 case Measured(var ru, var lu, var rl, var ll) -> new Measured(
@@ -147,7 +133,7 @@ public interface RestraintAnchorMapper {
 
         record Found(MorphProportionMath.PartBounds bounds) implements LimbBoundsSlot {
             public Found {
-                if (bounds == null || !bounds.isValid()) {
+                if (!bounds.isValid()) {
                     throw new IllegalArgumentException("Found LimbBoundsSlot requires valid PartBounds");
                 }
             }
@@ -197,8 +183,6 @@ public interface RestraintAnchorMapper {
         public static final LimbPair EMPTY = new LimbPair(LimbBoundsSlot.MISSING, LimbBoundsSlot.MISSING);
 
         public LimbPair {
-            Objects.requireNonNull(right, "right must not be null");
-            Objects.requireNonNull(left, "left must not be null");
         }
 
         public boolean isEmpty() {
@@ -212,8 +196,6 @@ public interface RestraintAnchorMapper {
 
     record QuadrupedPairs(LimbPair front, LimbPair hind) {
         public QuadrupedPairs {
-            Objects.requireNonNull(front, "front must not be null");
-            Objects.requireNonNull(hind, "hind must not be null");
         }
     }
 
@@ -226,14 +208,12 @@ public interface RestraintAnchorMapper {
     List<RestraintAnchorMapper> CUSTOM_MAPPERS = new CopyOnWriteArrayList<>();
 
     static void register(RestraintAnchorMapper mapper) {
-        Objects.requireNonNull(mapper, "mapper must not be null");
         if (!CUSTOM_MAPPERS.contains(mapper)) {
             CUSTOM_MAPPERS.add(mapper);
         }
     }
 
     static void unregister(RestraintAnchorMapper mapper) {
-        Objects.requireNonNull(mapper, "mapper must not be null");
         CUSTOM_MAPPERS.remove(mapper);
     }
 
@@ -243,10 +223,7 @@ public interface RestraintAnchorMapper {
             TargetLimbLayout targetLayout,
             BodySwapPlan swapPlan
     ) {
-        Objects.requireNonNull(playerAnchors, "playerAnchors must not be null");
-        Objects.requireNonNull(targetLayout, "targetLayout must not be null");
-        Objects.requireNonNull(swapPlan, "swapPlan must not be null");
-        String normPath = mobPath == null ? "" : mobPath.toLowerCase(Locale.ROOT);
+        String normPath = mobPath.toLowerCase(Locale.ROOT);
         for (RestraintAnchorMapper custom : CUSTOM_MAPPERS) {
             if (custom.supports(normPath, swapPlan.anatomy())) {
                 return custom.resolve(playerAnchors, targetLayout, swapPlan);
@@ -267,9 +244,9 @@ public interface RestraintAnchorMapper {
             Map<String, MorphProportionMath.PartBounds> legParts,
             ArmPoseArchetype armPose
     ) {
-        Map<String, MorphProportionMath.PartBounds> safeArms = armParts != null ? armParts : Map.of();
-        Map<String, MorphProportionMath.PartBounds> safeLegs = legParts != null ? legParts : Map.of();
-        ArmPoseArchetype resolvedPose = armPose != null ? armPose : ArmPoseArchetype.classify(safeArms);
+        Map<String, MorphProportionMath.PartBounds> safeArms = armParts;
+        Map<String, MorphProportionMath.PartBounds> safeLegs = legParts;
+        ArmPoseArchetype resolvedPose = armPose;
         LimbPair upperPair = pickLeftRightPair(safeArms);
         LimbPair lowerPair;
         if (upperPair.isEmpty() && safeLegs.size() >= 4) {
@@ -297,10 +274,10 @@ public interface RestraintAnchorMapper {
         LimbBoundsSlot left = LimbBoundsSlot.MISSING;
         for (Map.Entry<String, MorphProportionMath.PartBounds> entry : parts.entrySet()) {
             MorphProportionMath.PartBounds b = entry.getValue();
-            if (b == null || !b.isValid()) {
+            if (!b.isValid()) {
                 continue;
             }
-            String key = entry.getKey() == null ? "" : entry.getKey().toLowerCase(Locale.ROOT);
+            String key = entry.getKey().toLowerCase(Locale.ROOT);
             boolean namedRight = key.contains("right");
             boolean namedLeft = key.contains("left");
             if (namedRight && !namedLeft) {
@@ -311,7 +288,7 @@ public interface RestraintAnchorMapper {
         }
         if (!right.isFound() || !left.isFound()) {
             for (MorphProportionMath.PartBounds b : parts.values()) {
-                if (b == null || !b.isValid()) {
+                if (!b.isValid()) {
                     continue;
                 }
                 if (b.centerX() < 0.0f) {
@@ -346,10 +323,10 @@ public interface RestraintAnchorMapper {
         Map<String, MorphProportionMath.PartBounds> hind = new HashMap<>();
         for (Map.Entry<String, MorphProportionMath.PartBounds> entry : legParts.entrySet()) {
             MorphProportionMath.PartBounds b = entry.getValue();
-            if (b == null || !b.isValid()) {
+            if (!b.isValid()) {
                 continue;
             }
-            String key = entry.getKey() == null ? "" : entry.getKey().toLowerCase(Locale.ROOT);
+            String key = entry.getKey().toLowerCase(Locale.ROOT);
             if (ExtraLimbGrowthPlan.isExplicitMiddleLeg(key)) {
                 continue;
             }
@@ -368,10 +345,10 @@ public interface RestraintAnchorMapper {
             LimbBoundsSlot lHind = hindPair.left();
             for (Map.Entry<String, MorphProportionMath.PartBounds> entry : legParts.entrySet()) {
                 MorphProportionMath.PartBounds b = entry.getValue();
-                if (b == null || !b.isValid()) {
+                if (!b.isValid()) {
                     continue;
                 }
-                String key = entry.getKey() == null ? "" : entry.getKey().toLowerCase(Locale.ROOT);
+                String key = entry.getKey().toLowerCase(Locale.ROOT);
                 if (ExtraLimbGrowthPlan.isExplicitMiddleLeg(key)) {
                     continue;
                 }

@@ -21,21 +21,67 @@ final class CobblemonPartyBridge {
     private static final String POKEMON_CLASS = "com.cobblemon.mod.common.pokemon.Pokemon";
     private static final String POKEMON_SPECIES_CLASS = "com.cobblemon.mod.common.api.pokemon.PokemonSpecies";
     private static final String POKEBALL_CLASS = "com.cobblemon.mod.common.pokeball.PokeBall";
+    private static final Class<?>[] NO_TYPES = new Class<?>[0];
+    private static final Object[] NO_ARGS = new Object[0];
 
     private CobblemonPartyBridge() {}
 
-    sealed interface PartyAddResult permits PartyAddResult.Added, PartyAddResult.Unavailable {
-        enum Unavailable implements PartyAddResult {
-            INSTANCE
+    sealed interface ReflectedHandle permits ReflectedHandle.Absent, ReflectedHandle.Present {
+        enum Absent implements ReflectedHandle { INSTANCE }
+        record Present(Object value) implements ReflectedHandle {}
+
+        static ReflectedHandle of(@Nullable Object raw) {
+            return raw == null ? Absent.INSTANCE : new Present(raw);
         }
 
+        static ReflectedHandle readStatic(Class<?> cls, String fieldName) throws ReflectiveOperationException {
+            return of(cls.getField(fieldName).get(null));
+        }
+
+        static ReflectedHandle invokeStatic(Method method, Object... args) throws ReflectiveOperationException {
+            return of(method.invoke(null, args));
+        }
+
+        default ReflectedHandle call(String name, Class<?>[] paramTypes, Object[] args) throws ReflectiveOperationException {
+            return switch (this) {
+                case Absent _ -> Absent.INSTANCE;
+                case Present(Object target) -> of(target.getClass().getMethod(name, paramTypes).invoke(target, args));
+            };
+        }
+
+        default ReflectedHandle callNoArg(String name) throws ReflectiveOperationException {
+            return call(name, NO_TYPES, NO_ARGS);
+        }
+
+        default <T> Optional<T> as(Class<T> type) {
+            return this instanceof Present(Object v) && type.isInstance(v)
+                    ? Optional.of(type.cast(v))
+                    : Optional.empty();
+        }
+    }
+
+    sealed interface SavedPokemonData permits SavedPokemonData.Fresh, SavedPokemonData.Restored {
+        enum Fresh implements SavedPokemonData { INSTANCE }
+        record Restored(CompoundTag tag) implements SavedPokemonData {}
+    }
+
+    sealed interface PokeBallSource permits PokeBallSource.None, PokeBallSource.Thrown {
+        enum None implements PokeBallSource { INSTANCE }
+        record Thrown(Entity entity) implements PokeBallSource {}
+    }
+
+    sealed interface LiveProxyEntity permits LiveProxyEntity.InBall, LiveProxyEntity.Deployed {
+        enum InBall implements LiveProxyEntity { INSTANCE }
+        record Deployed(Entity entity) implements LiveProxyEntity {}
+    }
+
+    sealed interface PartyAddResult permits PartyAddResult.Added, PartyAddResult.Unavailable {
+        enum Unavailable implements PartyAddResult { INSTANCE }
         record Added(UUID pokemonUuid, String speciesPath) implements PartyAddResult {}
     }
 
     sealed interface ProxyLookup permits ProxyLookup.Missing, ProxyLookup.Found {
-        enum Missing implements ProxyLookup {
-            INSTANCE
-        }
+        enum Missing implements ProxyLookup { INSTANCE }
 
         record Found(
                 UUID ownerId,
@@ -43,8 +89,13 @@ final class CobblemonPartyBridge {
                 String speciesPath,
                 float healthRatio,
                 boolean fainted,
-                @Nullable Entity liveEntity
+                LiveProxyEntity liveEntity
         ) implements ProxyLookup {}
+    }
+
+    private sealed interface StoreMatch permits StoreMatch.Missing, StoreMatch.Found {
+        enum Missing implements StoreMatch { INSTANCE }
+        record Found(ReflectedHandle pokemon) implements StoreMatch {}
     }
 
     static PartyAddResult createAndAddToParty(
@@ -52,95 +103,92 @@ final class CobblemonPartyBridge {
             ServerPlayer capturedPlayer,
             String speciesToken,
             boolean shiny,
-            @Nullable CompoundTag savedPokemonNbt,
-            @Nullable Entity pokeBallEntity
+            SavedPokemonData savedPokemon,
+            PokeBallSource pokeBallSource
     ) {
         try {
             ClassLoader cl = trainer.getClass().getClassLoader();
-            Object storage = getStorageManager(cl);
-            if (storage == null) {
-                return PartyAddResult.Unavailable.INSTANCE;
-            }
-            Object party = invokeMethod(storage, "getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{trainer});
-            if (party == null) {
+            ReflectedHandle storage = getStorageManager(cl);
+            ReflectedHandle party = storage.call("getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{trainer});
+            if (party instanceof ReflectedHandle.Absent) {
                 return PartyAddResult.Unavailable.INSTANCE;
             }
 
-            Object pokemon = null;
-            RegistryAccess registryAccess = trainer.level().registryAccess();
-            if (savedPokemonNbt != null && !savedPokemonNbt.isEmpty()) {
-                Class<?> pokemonCls = Class.forName(POKEMON_CLASS, false, cl);
-                Object fresh = pokemonCls.getDeclaredConstructor().newInstance();
-                Method load = pokemonCls.getMethod("loadFromNBT", RegistryAccess.class, CompoundTag.class);
-                pokemon = load.invoke(fresh, registryAccess, savedPokemonNbt.copy());
-            }
-            if (pokemon == null) {
-                Object species = resolveSpecies(cl, speciesToken);
-                if (species == null) {
-                    return PartyAddResult.Unavailable.INSTANCE;
-                }
-                Method create = species.getClass().getMethod("create", int.class);
-                pokemon = create.invoke(species, 5);
-                if (pokemon == null) {
-                    return PartyAddResult.Unavailable.INSTANCE;
-                }
-                if (shiny) {
-                    invokeMethod(pokemon, "setShiny", new Class<?>[]{boolean.class}, new Object[]{true});
-                }
+            ReflectedHandle pokemon = loadOrCreatePokemon(cl, trainer.level().registryAccess(), speciesToken, shiny, savedPokemon);
+            if (!(pokemon instanceof ReflectedHandle.Present(Object pokemonObj))) {
+                return PartyAddResult.Unavailable.INSTANCE;
             }
 
-            Object pdata = invokeMethod(pokemon, "getPersistentData", new Class<?>[0], new Object[0]);
-            if (pdata instanceof CompoundTag tag) {
-                tag.putString(CAPTURED_PLAYER_TAG, capturedPlayer.getUUID().toString());
-            }
+            pokemon.callNoArg("getPersistentData").as(CompoundTag.class)
+                    .ifPresent(tag -> tag.putString(CAPTURED_PLAYER_TAG, capturedPlayer.getUUID().toString()));
             MutableComponent nick = Component.literal(capturedPlayer.getName().getString());
-            invokeMethod(pokemon, "setNickname", new Class<?>[]{MutableComponent.class}, new Object[]{nick});
+            pokemon.call("setNickname", new Class<?>[]{MutableComponent.class}, new Object[]{nick});
 
-            if (pokeBallEntity != null) {
-                Object pokeBall = invokeMethod(pokeBallEntity, "getPokeBall", new Class<?>[0], new Object[0]);
-                if (pokeBall != null) {
-                    Class<?> pbCls = Class.forName(POKEBALL_CLASS, false, cl);
-                    invokeMethod(pokemon, "setCaughtBall", new Class<?>[]{pbCls}, new Object[]{pokeBall});
-                }
+            if (pokeBallSource instanceof PokeBallSource.Thrown(Entity ballEntity)
+                    && ReflectedHandle.of(ballEntity).callNoArg("getPokeBall") instanceof ReflectedHandle.Present(Object pokeBall)) {
+                Class<?> pbCls = Class.forName(POKEBALL_CLASS, false, cl);
+                pokemon.call("setCaughtBall", new Class<?>[]{pbCls}, new Object[]{pokeBall});
             }
 
             Class<?> pokemonCls = Class.forName(POKEMON_CLASS, false, cl);
-            Object addedObj = invokeMethod(party, "add", new Class<?>[]{pokemonCls}, new Object[]{pokemon});
-            boolean added = addedObj instanceof Boolean b && b;
+            boolean added = party.call("add", new Class<?>[]{pokemonCls}, new Object[]{pokemonObj})
+                    .as(Boolean.class)
+                    .orElse(false);
             if (!added) {
                 return PartyAddResult.Unavailable.INSTANCE;
             }
-            Object uuidObj = invokeMethod(pokemon, "getUuid", new Class<?>[0], new Object[0]);
-            if (!(uuidObj instanceof UUID pokemonUuid)) {
+            Optional<UUID> uuidOpt = pokemon.callNoArg("getUuid").as(UUID.class);
+            if (uuidOpt.isEmpty()) {
                 return PartyAddResult.Unavailable.INSTANCE;
             }
             String resolvedSpecies = readSpeciesPath(pokemon);
-            return new PartyAddResult.Added(pokemonUuid, resolvedSpecies.isEmpty() ? speciesToken : resolvedSpecies);
+            return new PartyAddResult.Added(uuidOpt.get(), resolvedSpecies.isEmpty() ? speciesToken : resolvedSpecies);
         } catch (ReflectiveOperationException ignored) {
             return PartyAddResult.Unavailable.INSTANCE;
         }
     }
 
+    private static ReflectedHandle loadOrCreatePokemon(
+            ClassLoader cl,
+            RegistryAccess registryAccess,
+            String speciesToken,
+            boolean shiny,
+            SavedPokemonData savedPokemon
+    ) throws ReflectiveOperationException {
+        if (savedPokemon instanceof SavedPokemonData.Restored(CompoundTag tag) && !tag.isEmpty()) {
+            Class<?> pokemonCls = Class.forName(POKEMON_CLASS, false, cl);
+            Object fresh = pokemonCls.getDeclaredConstructor().newInstance();
+            Method load = pokemonCls.getMethod("loadFromNBT", RegistryAccess.class, CompoundTag.class);
+            ReflectedHandle loaded = ReflectedHandle.of(load.invoke(fresh, registryAccess, tag.copy()));
+            if (loaded instanceof ReflectedHandle.Present) {
+                return loaded;
+            }
+        }
+        ReflectedHandle species = resolveSpecies(cl, speciesToken);
+        ReflectedHandle created = species.call("create", new Class<?>[]{int.class}, new Object[]{5});
+        if (shiny && created instanceof ReflectedHandle.Present) {
+            created.call("setShiny", new Class<?>[]{boolean.class}, new Object[]{true});
+        }
+        return created;
+    }
+
     static ProxyLookup findProxyAcrossOnlineTrainers(MinecraftServer server, UUID ownerHint, UUID proxyPokemonUuid) {
         try {
             ClassLoader cl = server.getClass().getClassLoader();
-            Object storage = getStorageManager(cl);
-            if (storage == null) {
+            ReflectedHandle storage = getStorageManager(cl);
+            if (storage instanceof ReflectedHandle.Absent) {
                 return ProxyLookup.Missing.INSTANCE;
             }
             ServerPlayer hintPlayer = server.getPlayerList().getPlayer(ownerHint);
-            if (hintPlayer != null) {
-                ProxyLookup direct = findInPlayerStores(storage, hintPlayer, proxyPokemonUuid);
-                if (direct instanceof ProxyLookup.Found) {
-                    return direct;
-                }
+            if (hintPlayer != null
+                    && findInPlayerStores(storage, hintPlayer, proxyPokemonUuid) instanceof ProxyLookup.Found direct) {
+                return direct;
             }
             for (ServerPlayer candidate : server.getPlayerList().getPlayers()) {
                 if (candidate.getUUID().equals(ownerHint)) {
                     continue;
                 }
-                ProxyLookup found = findInPlayerStores(storage, candidate, proxyPokemonUuid);
-                if (found instanceof ProxyLookup.Found) {
+                if (findInPlayerStores(storage, candidate, proxyPokemonUuid) instanceof ProxyLookup.Found found) {
                     return found;
                 }
             }
@@ -152,8 +200,8 @@ final class CobblemonPartyBridge {
     static Optional<CompoundTag> snapshotAndRemoveProxy(MinecraftServer server, UUID ownerHint, UUID proxyPokemonUuid) {
         try {
             ClassLoader cl = server.getClass().getClassLoader();
-            Object storage = getStorageManager(cl);
-            if (storage == null) {
+            ReflectedHandle storage = getStorageManager(cl);
+            if (storage instanceof ReflectedHandle.Absent) {
                 return Optional.empty();
             }
             Class<?> pokemonCls = Class.forName(POKEMON_CLASS, false, cl);
@@ -178,127 +226,108 @@ final class CobblemonPartyBridge {
         return Optional.empty();
     }
 
-    private static ProxyLookup findInPlayerStores(Object storage, ServerPlayer owner, UUID targetUuid) throws ReflectiveOperationException {
-        Object party = invokeMethod(storage, "getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
-        ProxyLookup inParty = scanStore(party, owner.getUUID(), targetUuid);
-        if (inParty instanceof ProxyLookup.Found) {
+    private static ProxyLookup findInPlayerStores(ReflectedHandle storage, ServerPlayer owner, UUID targetUuid) throws ReflectiveOperationException {
+        ReflectedHandle party = storage.call("getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
+        if (scanStore(party, owner.getUUID(), targetUuid) instanceof ProxyLookup.Found inParty) {
             return inParty;
         }
-        Object pc = invokeMethod(storage, "getPC", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
+        ReflectedHandle pc = storage.call("getPC", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
         return scanStore(pc, owner.getUUID(), targetUuid);
     }
 
-    private static ProxyLookup scanStore(@Nullable Object store, UUID ownerId, UUID targetUuid) throws ReflectiveOperationException {
-        if (!(store instanceof Iterable<?> iterable)) {
+    private static ProxyLookup scanStore(ReflectedHandle store, UUID ownerId, UUID targetUuid) throws ReflectiveOperationException {
+        if (!(findInStore(store, targetUuid) instanceof StoreMatch.Found(ReflectedHandle pokemon))) {
             return ProxyLookup.Missing.INSTANCE;
         }
-        for (Object pokemon : iterable) {
-            if (pokemon == null) {
-                continue;
-            }
-            Object uuidObj = invokeMethod(pokemon, "getUuid", new Class<?>[0], new Object[0]);
-            if (targetUuid.equals(uuidObj)) {
-                String speciesPath = readSpeciesPath(pokemon);
-                int curHp = invokeMethod(pokemon, "getCurrentHealth", new Class<?>[0], new Object[0]) instanceof Integer i ? i : 1;
-                int maxHp = invokeMethod(pokemon, "getMaxHealth", new Class<?>[0], new Object[0]) instanceof Integer m ? Math.max(1, m) : 1;
-                boolean fainted = invokeMethod(pokemon, "isFainted", new Class<?>[0], new Object[0]) instanceof Boolean b && b;
-                Object entObj = invokeMethod(pokemon, "getEntity", new Class<?>[0], new Object[0]);
-                Entity live = entObj instanceof Entity e && e.isAlive() ? e : null;
-                float hpRatio = Math.max(0.0f, Math.min(1.0f, curHp / (float) maxHp));
-                return new ProxyLookup.Found(ownerId, targetUuid, speciesPath, hpRatio, fainted, live);
-            }
-        }
-        return ProxyLookup.Missing.INSTANCE;
+        String speciesPath = readSpeciesPath(pokemon);
+        int curHp = pokemon.callNoArg("getCurrentHealth").as(Integer.class).orElse(1);
+        int maxHp = Math.max(1, pokemon.callNoArg("getMaxHealth").as(Integer.class).orElse(1));
+        boolean fainted = pokemon.callNoArg("isFainted").as(Boolean.class).orElse(false);
+        LiveProxyEntity live = pokemon.callNoArg("getEntity").as(Entity.class)
+                .filter(Entity::isAlive)
+                .<LiveProxyEntity>map(LiveProxyEntity.Deployed::new)
+                .orElse(LiveProxyEntity.InBall.INSTANCE);
+        float hpRatio = Math.max(0.0f, Math.min(1.0f, curHp / (float) maxHp));
+        return new ProxyLookup.Found(ownerId, targetUuid, speciesPath, hpRatio, fainted, live);
     }
 
     private static Optional<CompoundTag> snapshotAndRemoveFromPlayer(
-            Object storage,
+            ReflectedHandle storage,
             ServerPlayer owner,
             UUID targetUuid,
             Class<?> pokemonCls
     ) throws ReflectiveOperationException {
-        Object party = invokeMethod(storage, "getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
+        ReflectedHandle party = storage.call("getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
         Optional<CompoundTag> fromParty = snapshotAndRemoveFromStore(party, owner.level().registryAccess(), targetUuid, pokemonCls);
         if (fromParty.isPresent()) {
             return fromParty;
         }
-        Object pc = invokeMethod(storage, "getPC", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
+        ReflectedHandle pc = storage.call("getPC", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
         return snapshotAndRemoveFromStore(pc, owner.level().registryAccess(), targetUuid, pokemonCls);
     }
 
     private static Optional<CompoundTag> snapshotAndRemoveFromStore(
-            @Nullable Object store,
+            ReflectedHandle store,
             RegistryAccess registryAccess,
             UUID targetUuid,
             Class<?> pokemonCls
     ) throws ReflectiveOperationException {
-        if (!(store instanceof Iterable<?> iterable)) {
-            return Optional.empty();
-        }
-        Object matched = null;
-        for (Object pokemon : iterable) {
-            if (pokemon == null) {
-                continue;
-            }
-            Object uuidObj = invokeMethod(pokemon, "getUuid", new Class<?>[0], new Object[0]);
-            if (targetUuid.equals(uuidObj)) {
-                matched = pokemon;
-                break;
-            }
-        }
-        if (matched == null) {
+        if (!(findInStore(store, targetUuid) instanceof StoreMatch.Found(ReflectedHandle pokemon))
+                || !(pokemon instanceof ReflectedHandle.Present(Object pokemonObj))) {
             return Optional.empty();
         }
         CompoundTag snapshot = new CompoundTag();
-        Object saved = invokeMethod(matched, "saveToNBT", new Class<?>[]{RegistryAccess.class, CompoundTag.class}, new Object[]{registryAccess, snapshot});
-        CompoundTag resultTag = saved instanceof CompoundTag ct ? ct : snapshot;
-        Object entObj = invokeMethod(matched, "getEntity", new Class<?>[0], new Object[0]);
-        if (entObj instanceof Entity live && live.isAlive()) {
-            live.discard();
-        }
-        invokeMethod(store, "remove", new Class<?>[]{pokemonCls}, new Object[]{matched});
+        CompoundTag resultTag = pokemon.call(
+                "saveToNBT",
+                new Class<?>[]{RegistryAccess.class, CompoundTag.class},
+                new Object[]{registryAccess, snapshot}
+        ).as(CompoundTag.class).orElse(snapshot);
+        pokemon.callNoArg("getEntity").as(Entity.class).filter(Entity::isAlive).ifPresent(Entity::discard);
+        store.call("remove", new Class<?>[]{pokemonCls}, new Object[]{pokemonObj});
         return Optional.of(resultTag);
     }
 
-    private static @Nullable Object getStorageManager(ClassLoader cl) throws ReflectiveOperationException {
-        Class<?> cobblemonCls = Class.forName(COBBLEMON_CLASS, false, cl);
-        Object instance = cobblemonCls.getField("INSTANCE").get(null);
-        if (instance == null) {
-            return null;
+    private static StoreMatch findInStore(ReflectedHandle store, UUID targetUuid) throws ReflectiveOperationException {
+        if (!(store instanceof ReflectedHandle.Present(Object raw)) || !(raw instanceof Iterable<?> iterable)) {
+            return StoreMatch.Missing.INSTANCE;
         }
-        return invokeMethod(instance, "getStorage", new Class<?>[0], new Object[0]);
+        for (Object item : iterable) {
+            ReflectedHandle handle = ReflectedHandle.of(item);
+            if (handle.callNoArg("getUuid").as(UUID.class).filter(targetUuid::equals).isPresent()) {
+                return new StoreMatch.Found(handle);
+            }
+        }
+        return StoreMatch.Missing.INSTANCE;
     }
 
-    private static @Nullable Object resolveSpecies(ClassLoader cl, String speciesToken) throws ReflectiveOperationException {
+    private static ReflectedHandle getStorageManager(ClassLoader cl) throws ReflectiveOperationException {
+        Class<?> cobblemonCls = Class.forName(COBBLEMON_CLASS, false, cl);
+        return ReflectedHandle.readStatic(cobblemonCls, "INSTANCE").callNoArg("getStorage");
+    }
+
+    private static ReflectedHandle resolveSpecies(ClassLoader cl, String speciesToken) throws ReflectiveOperationException {
         String clean = PokeBallCaptureState.normalizeSpeciesPath(speciesToken);
         if (clean.isEmpty()) {
-            return null;
+            return ReflectedHandle.Absent.INSTANCE;
         }
         Class<?> speciesRegistryCls = Class.forName(POKEMON_SPECIES_CLASS, false, cl);
         Method byName = speciesRegistryCls.getMethod("getByName", String.class);
-        Object found = byName.invoke(null, clean);
-        if (found != null) {
+        ReflectedHandle found = ReflectedHandle.invokeStatic(byName, clean);
+        if (found instanceof ReflectedHandle.Present) {
             return found;
         }
         Method byId = speciesRegistryCls.getMethod("getByIdentifier", Identifier.class);
-        return byId.invoke(null, Identifier.fromNamespaceAndPath("cobblemon", clean));
+        return ReflectedHandle.invokeStatic(byId, Identifier.fromNamespaceAndPath("cobblemon", clean));
     }
 
-    private static String readSpeciesPath(Object pokemon) throws ReflectiveOperationException {
-        Object species = invokeMethod(pokemon, "getSpecies", new Class<?>[0], new Object[0]);
-        if (species == null) {
-            return "";
+    private static String readSpeciesPath(ReflectedHandle pokemon) throws ReflectiveOperationException {
+        ReflectedHandle species = pokemon.callNoArg("getSpecies");
+        Optional<Identifier> idOpt = species.callNoArg("getResourceIdentifier").as(Identifier.class);
+        if (idOpt.isPresent()) {
+            return idOpt.get().getPath();
         }
-        Object idObj = invokeMethod(species, "getResourceIdentifier", new Class<?>[0], new Object[0]);
-        if (idObj instanceof Identifier id) {
-            return id.getPath();
-        }
-        Object nameObj = invokeMethod(species, "getName", new Class<?>[0], new Object[0]);
-        return nameObj == null ? "" : PokeBallCaptureState.normalizeSpeciesPath(nameObj.toString());
-    }
-
-    private static @Nullable Object invokeMethod(Object target, String name, Class<?>[] paramTypes, Object[] args) throws ReflectiveOperationException {
-        Method method = target.getClass().getMethod(name, paramTypes);
-        return method.invoke(target, args);
+        return species.callNoArg("getName") instanceof ReflectedHandle.Present(Object nameObj)
+                ? PokeBallCaptureState.normalizeSpeciesPath(nameObj.toString())
+                : "";
     }
 }
