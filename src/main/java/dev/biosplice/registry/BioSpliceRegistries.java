@@ -446,7 +446,10 @@ public final class BioSpliceRegistries {
                             && level.isLoaded(pos)
                             && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod
                             && pod.isCreativeController()) {
-                        pod.setCreativeSelection(payload.source().orElse(null), payload.target().orElse(null));
+                        pod.setCreativeSelection(
+                                TransformationPodBlockEntity.CreativeDnaChoice.fromOptional(payload.source()),
+                                TransformationPodBlockEntity.CreativeDnaChoice.fromOptional(payload.target())
+                        );
                     }
                 })
         );

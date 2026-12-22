@@ -131,8 +131,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
             nextMode = "ARM";
             TransformationPodBlockEntity pod = findLinkedPodFrom(adjacentArmPos);
             if (pod != null) {
-                TransformationPodBlockEntity.ChamberLayout layout = pod.validateChamberCached();
-                LabMonitorTelemetry.ArmRole role = layout != null
+                LabMonitorTelemetry.ArmRole role = pod.validateChamberCached() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var layout)
                         ? LabMonitorTelemetry.classifyArmRole(
                                 adjacentArmPos,
                                 layout.restraintArms(),
@@ -211,8 +210,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 nextLimbs = Math.min(100, Math.round(pod.limbsProgress() * 100.0f));
                 nextTorso = Math.min(100, Math.round(pod.torsoProgress() * 100.0f));
                 nextHead = Math.min(100, Math.round(pod.headProgress() * 100.0f));
-                SplicedVialComponent vial = pod.splicedVial();
-                if (vial != null) {
+                if (pod.loadedVial() instanceof TransformationPodBlockEntity.LoadedVial.Loaded(SplicedVialComponent vial)) {
                     DnaVialComponent src = vial.source();
                     DnaVialComponent dst = vial.target();
                     nextSourceMobId = src.mobId().toString();

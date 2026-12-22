@@ -283,8 +283,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             return;
         }
         if (mc.level.getBlockEntity(menu.podPos()) instanceof TransformationPodBlockEntity pod) {
-            originCol.selected = pod.creativeSource();
-            targetCol.selected = pod.creativeTarget();
+            originCol.selected = switch (pod.creativeSource()) {
+                case TransformationPodBlockEntity.CreativeDnaChoice.Selected(DnaVialComponent dna) -> dna;
+                case TransformationPodBlockEntity.CreativeDnaChoice.Unset _ -> null;
+            };
+            targetCol.selected = switch (pod.creativeTarget()) {
+                case TransformationPodBlockEntity.CreativeDnaChoice.Selected(DnaVialComponent dna) -> dna;
+                case TransformationPodBlockEntity.CreativeDnaChoice.Unset _ -> null;
+            };
             initializedFromPod = true;
         }
     }

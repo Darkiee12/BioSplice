@@ -544,8 +544,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         syncVisualState(target.getId(), resolveGripFor(target), dropProgress, 0.0f);
         if (ticks >= CAPTURE_DURATION_TICKS) {
             TransformationPodBlockEntity pod = getPod(level, podPos);
-            TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-            if (chamber == null) {
+            if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
                 abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
                 return;
             }
@@ -626,8 +625,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -702,8 +700,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -759,8 +756,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -802,8 +798,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -841,8 +836,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return;
         }
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -886,8 +880,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             DroneMissionState.FlightProgress progress
     ) {
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, null, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -918,8 +911,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     private void tickLoadingVial(ServerLevel level, BlockPos podPos, int delayTicks, DroneMissionState.VialTransfer transfer) {
         TransformationPodBlockEntity pod = getPod(level, podPos);
-        TransformationPodBlockEntity.ChamberLayout chamber = pod != null ? pod.validateChamber() : null;
-        if (pod == null || chamber == null) {
+        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
             abortMission(level, null, DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
@@ -1240,7 +1232,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 dnaMatches = !expectedSource.isHuman()
                         && EntityType.getKey(candidate.getType()).equals(expectedSource.mobId());
             }
-            boolean chamberFits = pod != null && pod.validateChamber() != null;
+            boolean chamberFits = pod != null && pod.validateChamber().isValid();
             var eligibility = DronePolicy.evaluateTargetEligibility(
                     isBoss,
                     hasName,
@@ -1317,7 +1309,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private BlockPos resolveTargetPod(ServerLevel level) {
-        if (boundPodPos != null && level.getBlockEntity(boundPodPos) instanceof TransformationPodBlockEntity pod && pod.validateChamber() != null) {
+        if (boundPodPos != null && level.getBlockEntity(boundPodPos) instanceof TransformationPodBlockEntity pod && pod.validateChamber().isValid()) {
             return boundPodPos;
         }
         BlockPos origin = homeStationPos != null ? homeStationPos : blockPosition();
@@ -1327,7 +1319,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             for (int dy = -6; dy <= 6; dy++) {
                 for (int dz = -16; dz <= 16; dz++) {
                     BlockPos p = origin.offset(dx, dy, dz);
-                    if (level.getBlockEntity(p) instanceof TransformationPodBlockEntity pod && pod.validateChamber() != null) {
+                    if (level.getBlockEntity(p) instanceof TransformationPodBlockEntity pod && pod.validateChamber().isValid()) {
                         double d = p.distSqr(origin);
                         if (d < bestDistSq) {
                             bestDistSq = d;
@@ -1459,11 +1451,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     ) {
         if (boundPodPos != null) {
             TransformationPodBlockEntity pod = getPod(level, boundPodPos);
-            if (pod != null) {
-                TransformationPodBlockEntity.ChamberLayout chamber = pod.validateChamber();
-                if (chamber != null) {
-                    openPodDoors(level, chamber, true);
-                }
+            if (pod != null && pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber)) {
+                openPodDoors(level, chamber, true);
             }
         }
         if (targetId != null) {

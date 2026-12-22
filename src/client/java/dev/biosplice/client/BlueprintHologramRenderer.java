@@ -243,8 +243,8 @@ public final class BlueprintHologramRenderer {
             }
             if (level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
                 float fill = pod.fluidFillLevel();
-                var bounds = pod.activeChamberBounds();
-                if (fill > 0.005f && bounds != null) {
+                if (fill > 0.005f
+                        && pod.activeChamberBounds() instanceof TransformationPodBlockEntity.ChamberBoundsState.Active(var bounds)) {
                     fluids.add(new ChamberFluidRender(bounds, fill));
                 }
             }
@@ -306,8 +306,7 @@ public final class BlueprintHologramRenderer {
                 continue;
             }
             if (level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
-                var bounds = pod.activeChamberBounds();
-                if (bounds == null) {
+                if (!(pod.activeChamberBounds() instanceof TransformationPodBlockEntity.ChamberBoundsState.Active(var bounds))) {
                     continue;
                 }
                 float stabP = pod.activePhase() == dev.biosplice.morph.MorphPhase.STABILIZING
