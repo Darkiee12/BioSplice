@@ -1,10 +1,10 @@
 package dev.biosplice.client.screen;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.PodStatus;
 import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.block.TransformationPodBlockEntity.CreativeDnaChoice;
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
 import dev.biosplice.dna.DnaEligibility;
@@ -86,11 +86,11 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         int clearY;
         int clearW;
         int clearH;
-        EditBox searchBox;
+        MountedEditBox searchBox = MountedEditBox.Unmounted.INSTANCE;
         boolean listOpen;
         boolean draggingScrollbar;
         int scrollOffset;
-        @Nullable DnaVialComponent selected;
+        CreativeDnaChoice selected = CreativeDnaChoice.Unset.INSTANCE;
 
         PickerColumn(String title, String emptyLabel, int accentColor) {
             this.title = title;
@@ -114,16 +114,26 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             this.clearY = y + 1;
         }
 
+        boolean isSelected() {
+            return selected instanceof CreativeDnaChoice.Selected;
+        }
+
+        Optional<DnaVialComponent> selectedOptional() {
+            return switch (selected) {
+                case CreativeDnaChoice.Unset _ -> Optional.empty();
+                case CreativeDnaChoice.Selected(DnaVialComponent dna) -> Optional.of(dna);
+            };
+        }
+
         boolean isListVisible() {
-            if (searchBox != null && (searchBox.isFocused() || !searchBox.getValue().isBlank())) {
+            if (searchBox.isFocused() || !searchBox.valueOrEmpty().isBlank()) {
                 return true;
             }
             return listOpen;
         }
 
         List<CreativePodCatalog.Entry> filteredEntries() {
-            String query = searchBox != null ? searchBox.getValue() : "";
-            return CreativePodCatalog.filter(catalog, query);
+            return CreativePodCatalog.filter(catalog, searchBox.valueOrEmpty());
         }
 
         void clampScroll(int total) {
@@ -136,7 +146,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
 
         boolean inClearButton(double mx, double my) {
-            return selected != null && mx >= clearX && mx <= clearX + clearW && my >= clearY && my <= clearY + clearH;
+            return isSelected() && mx >= clearX && mx <= clearX + clearW && my >= clearY && my <= clearY + clearH;
         }
 
         boolean inBody(double mx, double my) {
@@ -167,18 +177,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
 
         boolean inSearchBox(double mx, double my) {
-            return searchBox != null
-                    && mx >= searchBox.getX()
-                    && mx <= searchBox.getX() + searchBox.getWidth()
-                    && my >= searchBox.getY()
-                    && my <= searchBox.getY() + searchBox.getHeight();
+            return searchBox.contains(mx, my);
         }
     }
 
     private final PickerColumn originCol = new PickerColumn("ORIGIN", "No origin selected", 0xFF7DD3FC);
     private final PickerColumn targetCol = new PickerColumn("TARGET", "No target selected", 0xFF4ADE80);
     private List<CreativePodCatalog.Entry> catalog = List.of();
-    private EditBox subjectNameBox;
+    private MountedEditBox subjectNameBox = MountedEditBox.Unmounted.INSTANCE;
     private int nameBarX;
     private int nameBarY;
     private int nameBarW;
@@ -197,7 +203,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     private PodCacheKey cacheKey() {
         Minecraft mc = Minecraft.getInstance();
-        String dim = mc != null && mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "default";
         return new PodCacheKey(dim, menu.podPos().immutable());
     }
 
@@ -220,10 +226,8 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         this.btnX = leftPos + (imageWidth - btnW) / 2;
         this.btnY = topPos + imageHeight - 25;
 
-        String saved = subjectNameBox != null
-                ? subjectNameBox.getValue()
-                : LAST_SUBJECT_NAMES.getOrDefault(cacheKey(), "");
-        subjectNameBox = new EditBox(
+        String saved = subjectNameBox.valueOr(LAST_SUBJECT_NAMES.getOrDefault(cacheKey(), ""));
+        EditBox nameBox = new EditBox(
                 this.font,
                 nameBarX + 40,
                 nameBarY + 2,
@@ -231,22 +235,23 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
                 14,
                 Component.literal("Subject Name")
         );
-        subjectNameBox.setMaxLength(SubjectName.MAX_LENGTH);
-        subjectNameBox.setHint(Component.literal("Mob name (optional)"));
-        subjectNameBox.setValue(SubjectName.sanitize(saved).wireValue());
-        subjectNameBox.setResponder(v -> {
+        nameBox.setMaxLength(SubjectName.MAX_LENGTH);
+        nameBox.setHint(Component.literal("Mob name (optional)"));
+        nameBox.setValue(SubjectName.sanitize(saved).wireValue());
+        nameBox.setResponder(v -> {
             if (!SubjectName.isAllowedInput(v)) {
-                int cursor = Math.max(0, Math.min(subjectNameBox.getCursorPosition(), v.length()));
+                int cursor = Math.max(0, Math.min(nameBox.getCursorPosition(), v.length()));
                 String clean = SubjectName.filterPreservingSpaces(v);
                 int nextCursor = Math.min(SubjectName.filterPreservingSpaces(v.substring(0, cursor)).length(), clean.length());
-                subjectNameBox.setValue(clean);
-                subjectNameBox.setCursorPosition(nextCursor);
+                nameBox.setValue(clean);
+                nameBox.setCursorPosition(nextCursor);
                 LAST_SUBJECT_NAMES.put(cacheKey(), clean);
                 return;
             }
             LAST_SUBJECT_NAMES.put(cacheKey(), v);
         });
-        addRenderableWidget(subjectNameBox);
+        this.subjectNameBox = new MountedEditBox.Mounted(nameBox);
+        addRenderableWidget(nameBox);
 
         setupSearchBox(originCol);
         setupSearchBox(targetCol);
@@ -254,7 +259,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     }
 
     private void setupSearchBox(PickerColumn col) {
-        String prior = col.searchBox != null ? col.searchBox.getValue() : "";
+        String prior = col.searchBox.valueOrEmpty();
         EditBox box = new EditBox(
                 this.font,
                 col.innerX,
@@ -272,7 +277,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
                 col.listOpen = true;
             }
         });
-        col.searchBox = box;
+        col.searchBox = new MountedEditBox.Mounted(box);
         addRenderableWidget(box);
     }
 
@@ -280,19 +285,13 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         if (!force && initializedFromPod) {
             return;
         }
-        Minecraft mc = this.minecraft;
-        if (mc == null || mc.level == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) {
             return;
         }
         if (mc.level.getBlockEntity(menu.podPos()) instanceof TransformationPodBlockEntity pod) {
-            originCol.selected = switch (pod.creativeSource()) {
-                case TransformationPodBlockEntity.CreativeDnaChoice.Selected(DnaVialComponent dna) -> dna;
-                case TransformationPodBlockEntity.CreativeDnaChoice.Unset _ -> null;
-            };
-            targetCol.selected = switch (pod.creativeTarget()) {
-                case TransformationPodBlockEntity.CreativeDnaChoice.Selected(DnaVialComponent dna) -> dna;
-                case TransformationPodBlockEntity.CreativeDnaChoice.Unset _ -> null;
-            };
+            originCol.selected = pod.creativeSource();
+            targetCol.selected = pod.creativeTarget();
             initializedFromPod = true;
         }
     }
@@ -304,19 +303,17 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         List<CreativePodCatalog.Entry> players = new ArrayList<>();
         Set<UUID> seenPlayers = new HashSet<>();
-        if (mc != null && mc.player != null) {
+        if (mc.player != null) {
             GameProfile self = mc.player.getGameProfile();
             seenPlayers.add(self.id());
             players.add(CreativePodCatalog.Entry.player(self.id(), self.name()));
         }
-        if (mc != null && mc.getConnection() != null) {
+        var connection = mc.getConnection();
+        if (connection != null) {
             List<CreativePodCatalog.Entry> others = new ArrayList<>();
-            for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
-                if (info == null) {
-                    continue;
-                }
+            for (PlayerInfo info : connection.getOnlinePlayers()) {
                 GameProfile profile = info.getProfile();
-                if (profile != null && seenPlayers.add(profile.id())) {
+                if (seenPlayers.add(profile.id())) {
                     others.add(CreativePodCatalog.Entry.player(profile.id(), profile.name()));
                 }
             }
@@ -331,7 +328,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         List<CreativePodCatalog.Entry> mobs = new ArrayList<>();
         for (EntityType<?> rawType : BuiltInRegistries.ENTITY_TYPE) {
             Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(rawType);
-            if (id == null || !DnaEligibility.isBiologicalId(id)) {
+            if (!DnaEligibility.isBiologicalId(id)) {
                 continue;
             }
             if (hasCobblemonSpecies && CreativePodCatalog.COBBLEMON_POKEMON_ID.equals(id)) {
@@ -347,7 +344,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
                 continue;
             }
             String name = rawType.getDescription().getString();
-            if (name == null || name.isBlank() || name.startsWith("entity.")) {
+            if (name.isBlank() || name.startsWith("entity.")) {
                 name = CreativePodCatalog.prettifyPath(id.getPath());
             }
             mobs.add(CreativePodCatalog.Entry.entity(id, name));
@@ -363,22 +360,18 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     }
 
     private void selectEntry(PickerColumn col, CreativePodCatalog.Entry entry) {
-        long gameTime = (this.minecraft != null && this.minecraft.level != null)
-                ? this.minecraft.level.getGameTime()
-                : 0L;
-        col.selected = entry.toDnaComponent(gameTime);
+        Minecraft mc = Minecraft.getInstance();
+        long gameTime = mc.level != null ? mc.level.getGameTime() : 0L;
+        col.selected = new CreativeDnaChoice.Selected(entry.toDnaComponent(gameTime));
         col.listOpen = false;
         col.scrollOffset = 0;
-        if (col.searchBox != null) {
-            col.searchBox.setValue("");
-            col.searchBox.setFocused(false);
-        }
+        col.searchBox.clearAndBlur();
         sendSelectionToServer();
     }
 
     private void selectSelf(PickerColumn col) {
-        Minecraft mc = this.minecraft;
-        if (mc == null || mc.player == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
             return;
         }
         GameProfile self = mc.player.getGameProfile();
@@ -386,26 +379,23 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     }
 
     private void clearSelection(PickerColumn col) {
-        col.selected = null;
+        col.selected = CreativeDnaChoice.Unset.INSTANCE;
         col.listOpen = false;
         col.scrollOffset = 0;
-        if (col.searchBox != null) {
-            col.searchBox.setValue("");
-            col.searchBox.setFocused(false);
-        }
+        col.searchBox.clearAndBlur();
         sendSelectionToServer();
     }
 
     private void sendSelectionToServer() {
         ClientPlayNetworking.send(new CreativePodSelectPayload(
                 menu.podPos(),
-                Optional.ofNullable(originCol.selected),
-                Optional.ofNullable(targetCol.selected)
+                originCol.selectedOptional(),
+                targetCol.selectedOptional()
         ));
     }
 
     private void triggerStartSequence() {
-        String raw = subjectNameBox != null ? subjectNameBox.getValue() : "";
+        String raw = subjectNameBox.valueOrEmpty();
         LAST_SUBJECT_NAMES.put(cacheKey(), raw);
         SubjectName validated = SubjectName.sanitize(raw);
         ClientPlayNetworking.send(new PodStartPayload(menu.podPos(), validated));
@@ -414,9 +404,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     @Override
     public void onClose() {
-        if (subjectNameBox != null) {
-            LAST_SUBJECT_NAMES.put(cacheKey(), subjectNameBox.getValue());
-        }
+        subjectNameBox.ifMounted(box -> LAST_SUBJECT_NAMES.put(cacheKey(), box.getValue()));
         super.onClose();
     }
 
@@ -426,7 +414,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         double my = event.y();
 
         if (mx >= btnX && mx <= btnX + btnW && my >= btnY && my <= btnY + btnH) {
-            if (originCol.selected != null && targetCol.selected != null || menu.phaseOrdinal() != 0) {
+            if ((originCol.isSelected() && targetCol.isSelected()) || menu.phaseOrdinal() != 0) {
                 triggerStartSequence();
             }
             return true;
@@ -439,20 +427,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             return true;
         }
 
-        if (subjectNameBox != null) {
-            boolean clickedName = mx >= subjectNameBox.getX()
-                    && mx <= subjectNameBox.getX() + subjectNameBox.getWidth()
-                    && my >= subjectNameBox.getY()
-                    && my <= subjectNameBox.getY() + subjectNameBox.getHeight();
-            if (!clickedName && subjectNameBox.isFocused()) {
-                subjectNameBox.setFocused(false);
-            }
+        if (!subjectNameBox.contains(mx, my) && subjectNameBox.isFocused()) {
+            subjectNameBox.setFocused(false);
         }
-        if (!originCol.inSearchBox(mx, my) && originCol.searchBox != null && originCol.searchBox.isFocused()) {
+        if (!originCol.inSearchBox(mx, my) && originCol.searchBox.isFocused()) {
             originCol.searchBox.setFocused(false);
             originCol.listOpen = false;
         }
-        if (!targetCol.inSearchBox(mx, my) && targetCol.searchBox != null && targetCol.searchBox.isFocused()) {
+        if (!targetCol.inSearchBox(mx, my) && targetCol.searchBox.isFocused()) {
             targetCol.searchBox.setFocused(false);
             targetCol.listOpen = false;
         }
@@ -461,12 +443,8 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     private boolean handleColumnClick(PickerColumn col, PickerColumn other, double mx, double my) {
         if (col.inYouButton(mx, my)) {
-            if (subjectNameBox != null) {
-                subjectNameBox.setFocused(false);
-            }
-            if (other.searchBox != null) {
-                other.searchBox.setFocused(false);
-            }
+            subjectNameBox.setFocused(false);
+            other.searchBox.setFocused(false);
             other.listOpen = false;
             selectSelf(col);
             return true;
@@ -476,23 +454,15 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             return true;
         }
         if (col.inSearchBox(mx, my)) {
-            if (subjectNameBox != null) {
-                subjectNameBox.setFocused(false);
-            }
-            if (other.searchBox != null) {
-                other.searchBox.setFocused(false);
-            }
+            subjectNameBox.setFocused(false);
+            other.searchBox.setFocused(false);
             other.listOpen = false;
             col.listOpen = true;
             return false;
         }
         if (col.inBody(mx, my)) {
-            if (subjectNameBox != null) {
-                subjectNameBox.setFocused(false);
-            }
-            if (other.searchBox != null) {
-                other.searchBox.setFocused(false);
-            }
+            subjectNameBox.setFocused(false);
+            other.searchBox.setFocused(false);
             other.listOpen = false;
             if (col.isListVisible()) {
                 List<CreativePodCatalog.Entry> list = col.filteredEntries();
@@ -516,10 +486,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             } else {
                 col.listOpen = true;
                 col.scrollOffset = 0;
-                if (col.searchBox != null) {
-                    setFocused(col.searchBox);
-                    col.searchBox.setFocused(true);
-                }
+                col.searchBox.ifMounted(box -> {
+                    setFocused(box);
+                    box.setFocused(true);
+                });
                 return true;
             }
         }
@@ -571,14 +541,8 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             if (originCol.isListVisible() || targetCol.isListVisible()) {
                 originCol.listOpen = false;
                 targetCol.listOpen = false;
-                if (originCol.searchBox != null) {
-                    originCol.searchBox.setValue("");
-                    originCol.searchBox.setFocused(false);
-                }
-                if (targetCol.searchBox != null) {
-                    targetCol.searchBox.setValue("");
-                    targetCol.searchBox.setFocused(false);
-                }
+                originCol.searchBox.clearAndBlur();
+                targetCol.searchBox.clearAndBlur();
                 return true;
             }
             onClose();
@@ -590,9 +554,9 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         if (handleSearchKey(targetCol, event)) {
             return true;
         }
-        if (subjectNameBox != null && subjectNameBox.isFocused()) {
+        if (subjectNameBox.isFocused()) {
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
-                if (originCol.selected != null && targetCol.selected != null) {
+                if (originCol.isSelected() && targetCol.isSelected()) {
                     triggerStartSequence();
                 }
                 return true;
@@ -600,7 +564,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             if (subjectNameBox.keyPressed(event)) {
                 return true;
             }
-            if (this.minecraft != null && this.minecraft.options.keyInventory.matches(event)) {
+            if (Minecraft.getInstance().options.keyInventory.matches(event)) {
                 return true;
             }
         }
@@ -608,7 +572,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     }
 
     private boolean handleSearchKey(PickerColumn col, KeyEvent event) {
-        if (col.searchBox == null || !col.searchBox.isFocused()) {
+        if (!col.searchBox.isFocused()) {
             return false;
         }
         int key = event.key();
@@ -622,7 +586,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         if (col.searchBox.keyPressed(event)) {
             return true;
         }
-        return this.minecraft != null && this.minecraft.options.keyInventory.matches(event);
+        return Minecraft.getInstance().options.keyInventory.matches(event);
     }
 
     @Override
@@ -656,7 +620,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             g.blit(RenderPipelines.GUI_TEXTURED, ARROW_FILL, ax, ay, 0, 0, fillW, 18, 52, 18);
         }
 
-        String currentRaw = subjectNameBox != null ? subjectNameBox.getValue() : "";
+        String currentRaw = subjectNameBox.valueOrEmpty();
         SubjectName.ParseResult parseResult = SubjectName.parse(currentRaw);
         int barBorder = parseResult.isValid() ? 0xFF1E3A5F : 0xFFF87171;
         g.fill(nameBarX, nameBarY, nameBarX + nameBarW, nameBarY + nameBarH, 0xFF070D17);
@@ -673,7 +637,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         if (menu.phaseOrdinal() != 0) {
             statusLine = podStatus.displayText();
             statusCol = podStatus.hudColor();
-        } else if (originCol.selected != null && targetCol.selected != null) {
+        } else if (originCol.isSelected() && targetCol.isSelected()) {
             statusLine = podStatus == PodStatus.STANDBY ? "READY" : podStatus.displayText();
             statusCol = podStatus == PodStatus.STANDBY ? 0xFF4ADE80 : podStatus.hudColor();
         } else {
@@ -682,7 +646,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
         g.centeredText(font, fitText(statusLine, imageWidth - 24), x + imageWidth / 2, btnY - 12, statusCol);
 
-        boolean canStart = (originCol.selected != null && targetCol.selected != null) || menu.phaseOrdinal() != 0;
+        boolean canStart = (originCol.isSelected() && targetCol.isSelected()) || menu.phaseOrdinal() != 0;
         boolean hovered = canStart && mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;
         int btnBg = !canStart ? 0xFF1E293B : (hovered ? 0xFF0E7490 : 0xFF0B4666);
         int btnBorder = !canStart ? 0xFF334155 : (hovered ? 0xFF67E8F9 : 0xFF22D3EE);
@@ -698,7 +662,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private void renderColumn(GuiGraphicsExtractor g, PickerColumn col, int mouseX, int mouseY) {
         g.text(font, col.title, col.innerX, col.colY + 2, col.accentColor);
 
-        if (col.selected != null) {
+        if (col.isSelected()) {
             boolean clearHov = col.inClearButton(mouseX, mouseY);
             g.text(font, "Clear", col.clearX + 2, col.clearY + 1, clearHov ? 0xFFF87171 : 0xFF64748B);
         }
@@ -719,14 +683,17 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         if (col.isListVisible()) {
             renderPickerList(g, col, mouseX, mouseY);
-        } else if (col.selected == null) {
-            int centerX = bx + bw / 2;
-            int centerY = by + bh / 2;
-            g.centeredText(font, fitText(col.emptyLabel, bw - 8), centerX, centerY - 14, 0xFF94A3B8);
-            g.centeredText(font, "Choose an entity", centerX, centerY - 1, 0xFF64748B);
-            g.centeredText(font, "to preview", centerX, centerY + 9, 0xFF64748B);
         } else {
-            renderSelectedPreview(g, col, mouseX, mouseY);
+            switch (col.selected) {
+                case CreativeDnaChoice.Unset _ -> {
+                    int centerX = bx + bw / 2;
+                    int centerY = by + bh / 2;
+                    g.centeredText(font, fitText(col.emptyLabel, bw - 8), centerX, centerY - 14, 0xFF94A3B8);
+                    g.centeredText(font, "Choose an entity", centerX, centerY - 1, 0xFF64748B);
+                    g.centeredText(font, "to preview", centerX, centerY + 9, 0xFF64748B);
+                }
+                case CreativeDnaChoice.Selected(DnaVialComponent dna) -> renderSelectedPreview(g, col, dna, mouseX, mouseY);
+            }
         }
     }
 
@@ -784,13 +751,11 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
     }
 
-    private void renderSelectedPreview(GuiGraphicsExtractor g, PickerColumn col, int mouseX, int mouseY) {
+    private void renderSelectedPreview(GuiGraphicsExtractor g, PickerColumn col, DnaVialComponent dna, int mouseX, int mouseY) {
         int bx = col.innerX;
         int by = col.bodyY;
         int bw = col.innerW;
         int bh = col.bodyH;
-        DnaVialComponent dna = col.selected;
-        if (dna == null) return;
         if (ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
             float maxDim = Math.max(0.6f, Math.max(preview.getBbHeight(), preview.getBbWidth() * 1.15f));
             int scale = Math.clamp(Math.round(52.0f / maxDim), 10, 44);

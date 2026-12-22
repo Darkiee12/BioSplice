@@ -17,6 +17,7 @@ import net.minecraft.world.level.Level;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +29,83 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 public final class CobblemonCompatAdapter implements MobCompatAdapter {
+    private sealed interface ReflectedValue permits ReflectedValue.Empty, ReflectedValue.Present {
+        enum Empty implements ReflectedValue { INSTANCE }
+        record Present(Object value) implements ReflectedValue {}
+
+        static ReflectedValue of(@Nullable Object value) {
+            return value == null ? Empty.INSTANCE : new Present(value);
+        }
+
+        default ReflectedValue call(Method method, Object... args) throws ReflectiveOperationException {
+            return switch (this) {
+                case Empty _ -> Empty.INSTANCE;
+                case Present(Object v) -> of(method.invoke(v, args));
+            };
+        }
+
+        default ReflectedValue callIfInstance(OptionalMethod binding, Object... args) throws ReflectiveOperationException {
+            return switch (this) {
+                case Empty _ -> Empty.INSTANCE;
+                case Present(Object v) -> binding.invokeIfInstance(v, args);
+            };
+        }
+
+        default ReflectedValue orElse(ReflectedValue fallback) {
+            return this instanceof Present ? this : fallback;
+        }
+
+        default boolean isTrue() {
+            return this instanceof Present(Object v) && Boolean.TRUE.equals(v);
+        }
+    }
+
+    private sealed interface OptionalMethod permits OptionalMethod.Absent, OptionalMethod.Bound {
+        enum Absent implements OptionalMethod { INSTANCE }
+        record Bound(Method method) implements OptionalMethod {}
+
+        static OptionalMethod find(Class<?> owner, String name, Class<?>... params) {
+            try {
+                return new Bound(owner.getMethod(name, params));
+            } catch (Throwable ignored) {
+                return Absent.INSTANCE;
+            }
+        }
+
+        default boolean supports(Object target) {
+            return this instanceof Bound(Method m) && m.getDeclaringClass().isInstance(target);
+        }
+
+        default ReflectedValue invokeIfInstance(Object target, Object... args) throws ReflectiveOperationException {
+            if (this instanceof Bound(Method m) && m.getDeclaringClass().isInstance(target)) {
+                return ReflectedValue.of(m.invoke(target, args));
+            }
+            return ReflectedValue.Empty.INSTANCE;
+        }
+
+        default ReflectedValue invokeStatic(Object... args) throws ReflectiveOperationException {
+            if (this instanceof Bound(Method m)) {
+                return CobblemonCompatAdapter.invokeStatic(m, args);
+            }
+            return ReflectedValue.Empty.INSTANCE;
+        }
+    }
+
+    private sealed interface SpeciesName permits SpeciesName.Unknown, SpeciesName.Resolved {
+        enum Unknown implements SpeciesName { INSTANCE }
+        record Resolved(String text) implements SpeciesName {}
+    }
+
+    private sealed interface SyncedAspects permits SyncedAspects.Missing, SyncedAspects.Present {
+        enum Missing implements SyncedAspects { INSTANCE }
+        record Present(Set<String> aspects) implements SyncedAspects {}
+    }
+
+    private sealed interface PoseName permits PoseName.Unknown, PoseName.Named {
+        enum Unknown implements PoseName { INSTANCE }
+        record Named(String name) implements PoseName {}
+    }
+
     private static final Identifier POKEMON_ID = Identifier.fromNamespaceAndPath("cobblemon", "pokemon");
     private static final String KEY_PROPS = "pokemon_props";
     private static final String KEY_SPECIES_ID = "species_id";
@@ -60,14 +138,14 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Method entityGetScaleAccessor;
     private final Method entityGetHideLabelAccessor;
     private final Method entityGetShouldRenderNameAccessor;
-    private final @Nullable Method entityGetNicknameVisibleAccessor;
+    private final OptionalMethod entityGetNicknameVisibleAccessor;
     private final Method entityGetMovingAccessor;
     private final Method entityGetPoseTypeAccessor;
-    private final @Nullable Method entityGetBeamModeAccessor;
-    private final @Nullable Method entityGetDyingAccessor;
+    private final OptionalMethod entityGetBeamModeAccessor;
+    private final OptionalMethod entityGetDyingAccessor;
     private final Method entityGetDelegate;
-    private final @Nullable Method entitySetEnablePoseRecalc;
-    private final @Nullable Method entitySetBehaviourFlag;
+    private final OptionalMethod entitySetEnablePoseRecalc;
+    private final OptionalMethod entitySetBehaviourFlag;
 
     private final Method pokemonGetSpecies;
     private final Method pokemonGetForm;
@@ -83,37 +161,37 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Object poseFloat;
     private final Object poseFly;
     private final Object poseHover;
-    private final @Nullable Object poseGlide;
+    private final Object poseGlide;
     private final Object poseSleep;
-    private final @Nullable Object flagFlying;
-    private final @Nullable Object flagLooking;
-    private final @Nullable Method delegateUpdateAge;
-    private final @Nullable Method delegateUpdatePartialTicks;
-    private final @Nullable Method delegateSetCurrentAspects;
-    private final @Nullable Method delegateIncrementAge;
-    private final @Nullable Method delegateGetAnimationSeconds;
-    private final @Nullable Method delegateGetPrimaryAnimation;
-    private final @Nullable Method delegateSetPrimaryAnimation;
-    private final @Nullable Method delegateGetCurrentEntity;
-    private final @Nullable Method delegateInitialize;
-    private final @Nullable Method delegateGetCurrentModel;
-    private final @Nullable Method delegateGetCurrentPose;
-    private final @Nullable Method delegateSetPoseToFirstSuitable;
-    private final @Nullable Method posableModelGetPose;
-    private final @Nullable Method posableModelGetFirstSuitablePose;
-    private final @Nullable Method poseGetName;
-    private final @Nullable Method primaryAnimGetStarted;
-    private final @Nullable Method primaryAnimGetDuration;
-    private final @Nullable Method primaryAnimIsTransition;
-    private final @Nullable Method primaryAnimGetAfterAction;
-    private final @Nullable Object kotlinUnitInstance;
-    private final @Nullable Method delegateTick;
+    private final ReflectedValue flagFlying;
+    private final ReflectedValue flagLooking;
+    private final OptionalMethod delegateUpdateAge;
+    private final OptionalMethod delegateUpdatePartialTicks;
+    private final OptionalMethod delegateSetCurrentAspects;
+    private final OptionalMethod delegateIncrementAge;
+    private final OptionalMethod delegateGetAnimationSeconds;
+    private final OptionalMethod delegateGetPrimaryAnimation;
+    private final OptionalMethod delegateSetPrimaryAnimation;
+    private final OptionalMethod delegateGetCurrentEntity;
+    private final OptionalMethod delegateInitialize;
+    private final OptionalMethod delegateGetCurrentModel;
+    private final OptionalMethod delegateGetCurrentPose;
+    private final OptionalMethod delegateSetPoseToFirstSuitable;
+    private final OptionalMethod posableModelGetPose;
+    private final OptionalMethod posableModelGetFirstSuitablePose;
+    private final OptionalMethod poseGetName;
+    private final OptionalMethod primaryAnimGetStarted;
+    private final OptionalMethod primaryAnimGetDuration;
+    private final OptionalMethod primaryAnimIsTransition;
+    private final OptionalMethod primaryAnimGetAfterAction;
+    private final ReflectedValue kotlinUnitInstance;
+    private final OptionalMethod delegateTick;
 
     private final Map<LivingEntity, CachedClientPokemon> clientCache = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<LivingEntity, Integer> lastTickedMap = Collections.synchronizedMap(new WeakHashMap<>());
     private final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
 
-    private record CachedClientPokemon(String key, String speciesId, Object pokemon, Set<String> aspects, float scaleModifier) {}
+    private record CachedClientPokemon(String key, String speciesId, Object pokemon, SyncedAspects aspects, float scaleModifier) {}
 
     private final List<Object> visualExtractors;
 
@@ -159,63 +237,64 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         Class<?> swimClass = Class.forName("com.cobblemon.mod.common.pokemon.ai.SwimBehaviour");
         Class<?> walkClass = Class.forName("com.cobblemon.mod.common.pokemon.ai.WalkBehaviour");
         Class<?> poseTypeClass = Class.forName("com.cobblemon.mod.common.entity.PoseType");
-        Method updateAgeMethod = null;
-        Method updatePartialMethod = null;
-        Method setAspectsMethod = null;
-        Method incrementAgeMethod = null;
-        Method getAnimationSecondsMethod = null;
-        Method getPrimaryAnimMethod = null;
-        Method setPrimaryAnimMethod = null;
-        Method getCurrentEntityMethod = null;
-        Method initializeDelegateMethod = null;
-        Method getCurrentModelMethod = null;
-        Method getCurrentPoseMethod = null;
-        Method setPoseToFirstSuitableMethod = null;
-        Method modelGetPoseMethod = null;
-        Method modelGetFirstSuitablePoseMethod = null;
-        Method getPoseNameMethod = null;
-        Method animGetStartedMethod = null;
-        Method animGetDurationMethod = null;
-        Method animIsTransitionMethod = null;
-        Method animGetAfterActionMethod = null;
-        Object unitInstanceObj = null;
-        Method tickMethod = null;
+
+        OptionalMethod updateAgeMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod updatePartialMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod setAspectsMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod incrementAgeMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod getAnimationSecondsMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod getPrimaryAnimMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod setPrimaryAnimMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod getCurrentEntityMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod initializeDelegateMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod getCurrentModelMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod getCurrentPoseMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod setPoseToFirstSuitableMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod modelGetPoseMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod modelGetFirstSuitablePoseMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod getPoseNameMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod animGetStartedMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod animGetDurationMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod animIsTransitionMethod = OptionalMethod.Absent.INSTANCE;
+        OptionalMethod animGetAfterActionMethod = OptionalMethod.Absent.INSTANCE;
+        ReflectedValue unitInstanceObj = ReflectedValue.Empty.INSTANCE;
+        OptionalMethod tickMethod = OptionalMethod.Absent.INSTANCE;
         try {
             Class<?> posableStateClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableState");
-            updateAgeMethod = findOptionalMethod(posableStateClass, "updateAge", int.class);
-            updatePartialMethod = findOptionalMethod(posableStateClass, "updatePartialTicks", float.class);
-            setAspectsMethod = findOptionalMethod(posableStateClass, "setCurrentAspects", Set.class);
-            incrementAgeMethod = findOptionalMethod(posableStateClass, "incrementAge", Entity.class);
-            getAnimationSecondsMethod = findOptionalMethod(posableStateClass, "getAnimationSeconds");
-            getPrimaryAnimMethod = findOptionalMethod(posableStateClass, "getPrimaryAnimation");
-            getCurrentModelMethod = findOptionalMethod(posableStateClass, "getCurrentModel");
-            getCurrentPoseMethod = findOptionalMethod(posableStateClass, "getCurrentPose");
-            setPoseToFirstSuitableMethod = findOptionalMethod(posableStateClass, "setPoseToFirstSuitable", poseTypeClass);
+            updateAgeMethod = OptionalMethod.find(posableStateClass, "updateAge", int.class);
+            updatePartialMethod = OptionalMethod.find(posableStateClass, "updatePartialTicks", float.class);
+            setAspectsMethod = OptionalMethod.find(posableStateClass, "setCurrentAspects", Set.class);
+            incrementAgeMethod = OptionalMethod.find(posableStateClass, "incrementAge", Entity.class);
+            getAnimationSecondsMethod = OptionalMethod.find(posableStateClass, "getAnimationSeconds");
+            getPrimaryAnimMethod = OptionalMethod.find(posableStateClass, "getPrimaryAnimation");
+            getCurrentModelMethod = OptionalMethod.find(posableStateClass, "getCurrentModel");
+            getCurrentPoseMethod = OptionalMethod.find(posableStateClass, "getCurrentPose");
+            setPoseToFirstSuitableMethod = OptionalMethod.find(posableStateClass, "setPoseToFirstSuitable", poseTypeClass);
             try {
                 Class<?> posableModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableModel");
-                modelGetPoseMethod = findOptionalMethod(posableModelClass, "getPose", poseTypeClass);
-                modelGetFirstSuitablePoseMethod = findOptionalMethod(posableModelClass, "getFirstSuitablePose", posableStateClass, poseTypeClass);
+                modelGetPoseMethod = OptionalMethod.find(posableModelClass, "getPose", poseTypeClass);
+                modelGetFirstSuitablePoseMethod = OptionalMethod.find(posableModelClass, "getFirstSuitablePose", posableStateClass, poseTypeClass);
             } catch (Throwable ex) {
                 BioSpliceMod.LOGGER.debug("Cobblemon PosableModel methods not available", ex);
             }
             try {
                 Class<?> poseClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.pose.Pose");
-                getPoseNameMethod = findOptionalMethod(poseClass, "getPoseName");
+                getPoseNameMethod = OptionalMethod.find(poseClass, "getPoseName");
             } catch (Throwable ex) {
                 BioSpliceMod.LOGGER.debug("Cobblemon Pose methods not available", ex);
             }
             try {
                 Class<?> primaryAnimClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.animation.PrimaryAnimation");
-                setPrimaryAnimMethod = findOptionalMethod(posableStateClass, "setPrimaryAnimation", primaryAnimClass);
-                animGetStartedMethod = findOptionalMethod(primaryAnimClass, "getStarted");
-                animGetDurationMethod = findOptionalMethod(primaryAnimClass, "getDuration");
-                animIsTransitionMethod = findOptionalMethod(primaryAnimClass, "isTransition");
-                animGetAfterActionMethod = findOptionalMethod(primaryAnimClass, "getAfterAction");
+                setPrimaryAnimMethod = OptionalMethod.find(posableStateClass, "setPrimaryAnimation", primaryAnimClass);
+                animGetStartedMethod = OptionalMethod.find(primaryAnimClass, "getStarted");
+                animGetDurationMethod = OptionalMethod.find(primaryAnimClass, "getDuration");
+                animIsTransitionMethod = OptionalMethod.find(primaryAnimClass, "isTransition");
+                animGetAfterActionMethod = OptionalMethod.find(primaryAnimClass, "getAfterAction");
             } catch (Throwable ex) {
                 BioSpliceMod.LOGGER.debug("Cobblemon PrimaryAnimation methods not available", ex);
             }
             try {
-                unitInstanceObj = Class.forName("kotlin.Unit").getField("INSTANCE").get(null);
+                unitInstanceObj = optionalStaticField(Class.forName("kotlin.Unit"), "INSTANCE");
             } catch (Throwable ex) {
                 BioSpliceMod.LOGGER.debug("kotlin.Unit.INSTANCE not available", ex);
             }
@@ -224,16 +303,16 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
         try {
             Class<?> clientDelegateClass = Class.forName("com.cobblemon.mod.common.client.entity.PokemonClientDelegate");
-            tickMethod = findOptionalMethod(clientDelegateClass, "tick", pokemonEntityClass);
-            getCurrentEntityMethod = findOptionalMethod(clientDelegateClass, "getCurrentEntity");
-            initializeDelegateMethod = findOptionalMethod(clientDelegateClass, "initialize", pokemonEntityClass);
+            tickMethod = OptionalMethod.find(clientDelegateClass, "tick", pokemonEntityClass);
+            getCurrentEntityMethod = OptionalMethod.find(clientDelegateClass, "getCurrentEntity");
+            initializeDelegateMethod = OptionalMethod.find(clientDelegateClass, "initialize", pokemonEntityClass);
         } catch (Throwable ex) {
             BioSpliceMod.LOGGER.debug("Cobblemon PokemonClientDelegate.tick lookup fallback", ex);
             try {
                 Class<?> sideDelegateClass = Class.forName("com.cobblemon.mod.common.api.entity.EntitySideDelegate");
                 for (Method m : sideDelegateClass.getMethods()) {
                     if ("tick".equals(m.getName()) && m.getParameterCount() == 1) {
-                        tickMethod = m;
+                        tickMethod = new OptionalMethod.Bound(m);
                         break;
                     }
                 }
@@ -249,22 +328,22 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.entityGetScaleAccessor = pokemonEntityClass.getMethod("getSCALE_MODIFIER");
         this.entityGetHideLabelAccessor = pokemonEntityClass.getMethod("getHIDE_LABEL");
         this.entityGetShouldRenderNameAccessor = pokemonEntityClass.getMethod("getSHOULD_RENDER_NAME");
-        this.entityGetNicknameVisibleAccessor = findOptionalMethod(pokemonEntityClass, "getNICKNAME_VISIBLE");
+        this.entityGetNicknameVisibleAccessor = OptionalMethod.find(pokemonEntityClass, "getNICKNAME_VISIBLE");
         this.entityGetMovingAccessor = pokemonEntityClass.getMethod("getMOVING");
         this.entityGetPoseTypeAccessor = pokemonEntityClass.getMethod("getPOSE_TYPE");
-        this.entityGetBeamModeAccessor = findOptionalMethod(pokemonEntityClass, "getBEAM_MODE");
-        this.entityGetDyingAccessor = findOptionalMethod(pokemonEntityClass, "getDYING_EFFECTS_STARTED");
+        this.entityGetBeamModeAccessor = OptionalMethod.find(pokemonEntityClass, "getBEAM_MODE");
+        this.entityGetDyingAccessor = OptionalMethod.find(pokemonEntityClass, "getDYING_EFFECTS_STARTED");
         this.entityGetDelegate = pokemonEntityClass.getMethod("getDelegate");
-        this.entitySetEnablePoseRecalc = findOptionalMethod(pokemonEntityClass, "setEnablePoseTypeRecalculation", boolean.class);
+        this.entitySetEnablePoseRecalc = OptionalMethod.find(pokemonEntityClass, "setEnablePoseTypeRecalculation", boolean.class);
 
-        Method setFlagMethod = null;
-        Object flyingFlagObj = null;
-        Object lookingFlagObj = null;
+        OptionalMethod setFlagMethod = OptionalMethod.Absent.INSTANCE;
+        ReflectedValue flyingFlagObj = ReflectedValue.Empty.INSTANCE;
+        ReflectedValue lookingFlagObj = ReflectedValue.Empty.INSTANCE;
         try {
             Class<?> flagClass = Class.forName("com.cobblemon.mod.common.entity.pokemon.PokemonBehaviourFlag");
-            setFlagMethod = pokemonEntityClass.getMethod("setBehaviourFlag", flagClass, boolean.class);
-            flyingFlagObj = flagClass.getField("FLYING").get(null);
-            lookingFlagObj = flagClass.getField("LOOKING").get(null);
+            setFlagMethod = OptionalMethod.find(pokemonEntityClass, "setBehaviourFlag", flagClass, boolean.class);
+            flyingFlagObj = optionalStaticField(flagClass, "FLYING");
+            lookingFlagObj = optionalStaticField(flagClass, "LOOKING");
         } catch (Throwable ignored) {
         }
         this.entitySetBehaviourFlag = setFlagMethod;
@@ -279,14 +358,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.pokemonSetScaleModifier = pokemonClass.getMethod("setScaleModifier", float.class);
         this.pokemonCreateProperties = pokemonClass.getMethod("createPokemonProperties", List.class);
 
-        this.poseStand = poseTypeClass.getField("STAND").get(null);
-        this.poseWalk = poseTypeClass.getField("WALK").get(null);
-        this.poseSwim = poseTypeClass.getField("SWIM").get(null);
-        this.poseFloat = poseTypeClass.getField("FLOAT").get(null);
-        this.poseFly = poseTypeClass.getField("FLY").get(null);
-        this.poseHover = poseTypeClass.getField("HOVER").get(null);
-        this.poseGlide = findOptionalStaticField(poseTypeClass, "GLIDE", this.poseFly);
-        this.poseSleep = poseTypeClass.getField("SLEEP").get(null);
+        this.poseStand = requireStaticField(poseTypeClass, "STAND");
+        this.poseWalk = requireStaticField(poseTypeClass, "WALK");
+        this.poseSwim = requireStaticField(poseTypeClass, "SWIM");
+        this.poseFloat = requireStaticField(poseTypeClass, "FLOAT");
+        this.poseFly = requireStaticField(poseTypeClass, "FLY");
+        this.poseHover = requireStaticField(poseTypeClass, "HOVER");
+        this.poseGlide = switch (optionalStaticField(poseTypeClass, "GLIDE")) {
+            case ReflectedValue.Present(Object v) -> v;
+            case ReflectedValue.Empty _ -> this.poseFly;
+        };
+        this.poseSleep = requireStaticField(poseTypeClass, "SLEEP");
         this.delegateUpdateAge = updateAgeMethod;
         this.delegateUpdatePartialTicks = updatePartialMethod;
         this.delegateSetCurrentAspects = setAspectsMethod;
@@ -310,18 +392,16 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.delegateTick = tickMethod;
 
         java.util.ArrayList<Object> extractors = new java.util.ArrayList<>();
-        extractors.add(extractorClass.getField("SPECIES").get(null));
-        extractors.add(extractorClass.getField("FORM").get(null));
-        extractors.add(extractorClass.getField("SHINY").get(null));
-        extractors.add(extractorClass.getField("ASPECTS").get(null));
-        Object genderExt = findOptionalStaticField(extractorClass, "GENDER", null);
-        if (genderExt != null) {
+        extractors.add(requireStaticField(extractorClass, "SPECIES"));
+        extractors.add(requireStaticField(extractorClass, "FORM"));
+        extractors.add(requireStaticField(extractorClass, "SHINY"));
+        extractors.add(requireStaticField(extractorClass, "ASPECTS"));
+        if (optionalStaticField(extractorClass, "GENDER") instanceof ReflectedValue.Present(Object genderExt)) {
             extractors.add(genderExt);
         }
         this.visualExtractors = List.copyOf(extractors);
 
-        Field companionField = propsClass.getField("Companion");
-        this.propsCompanion = companionField.get(null);
+        this.propsCompanion = requireStaticField(propsClass, "Companion");
         this.propsParse = propsCompanionClass.getMethod("parse", String.class);
         this.propsCreate = propsClass.getMethod("create");
         this.propsApplyEntity = propsClass.getMethod("apply", pokemonEntityClass);
@@ -348,20 +428,65 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.walkGetCanWalk = walkClass.getMethod("getCanWalk");
     }
 
-    private static @Nullable Method findOptionalMethod(Class<?> owner, String name, Class<?>... params) {
+    private static Object requireStaticField(Class<?> owner, String name) throws ReflectiveOperationException {
+        Field field = owner.getField(name);
+        Object value = field.get(null);
+        if (value == null) {
+            throw new NoSuchFieldException(owner.getName() + "." + name + " evaluated to null");
+        }
+        return value;
+    }
+
+    private static ReflectedValue optionalStaticField(Class<?> owner, String name) {
         try {
-            return owner.getMethod(name, params);
+            return ReflectedValue.of(owner.getField(name).get(null));
         } catch (Throwable ignored) {
-            return null;
+            return ReflectedValue.Empty.INSTANCE;
         }
     }
 
-    private static @Nullable Object findOptionalStaticField(Class<?> owner, String name, @Nullable Object fallback) {
-        try {
-            return owner.getField(name).get(null);
-        } catch (Throwable ignored) {
-            return fallback;
+    private static ReflectedValue invokeStatic(Method method, Object... args) throws ReflectiveOperationException {
+        return ReflectedValue.of(method.invoke(null, args));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> EntityDataAccessor<T> requireStaticAccessor(Method getter) throws ReflectiveOperationException {
+        if (invokeStatic(getter) instanceof ReflectedValue.Present(Object acc)) {
+            return (EntityDataAccessor<T>) acc;
         }
+        throw new IllegalStateException("Missing EntityDataAccessor from " + getter.getName());
+    }
+
+    private static void invokeWithSingleNull(OptionalMethod binding, Object target) throws ReflectiveOperationException {
+        if (binding instanceof OptionalMethod.Bound(Method m) && m.getDeclaringClass().isInstance(target)) {
+            m.invoke(target, new Object[]{null});
+        }
+    }
+
+    private static final CompoundTag EMPTY_TAG = new CompoundTag();
+
+    private static CompoundTag safeTag(@Nullable CompoundTag tag) {
+        return tag != null ? tag : EMPTY_TAG;
+    }
+
+    private static String resolvePropsString(String variant, @Nullable CompoundTag extraData) {
+        CompoundTag tag = safeTag(extraData);
+        String propsString = tag.contains(KEY_PROPS) ? tag.getStringOr(KEY_PROPS, "") : "";
+        if (propsString.isBlank() && !variant.isBlank()) {
+            propsString = variant.trim();
+        }
+        return propsString;
+    }
+
+    private static float resolveScaleModifier(@Nullable CompoundTag extraData) {
+        CompoundTag tag = safeTag(extraData);
+        if (tag.contains(KEY_SCALE_MODIFIER)) {
+            float raw = tag.getFloatOr(KEY_SCALE_MODIFIER, 1.0f);
+            if (raw > 0.05f) {
+                return Math.max(0.5f, Math.min(2.0f, raw));
+            }
+        }
+        return 1.0f;
     }
 
     public record SpeciesEntry(Identifier speciesId, String speciesKey, String displayName) {}
@@ -372,54 +497,47 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
         try {
             Class<?> registryClass = Class.forName("com.cobblemon.mod.common.api.pokemon.PokemonSpecies");
-            Object instance = null;
-            try {
-                instance = registryClass.getField("INSTANCE").get(null);
-            } catch (Throwable ignored) {
+            ReflectedValue instance = optionalStaticField(registryClass, "INSTANCE");
+            OptionalMethod listMethod = OptionalMethod.find(registryClass, "getImplemented");
+            if (listMethod instanceof OptionalMethod.Absent) {
+                listMethod = OptionalMethod.find(registryClass, "getSpecies");
             }
-            Method listMethod = findOptionalMethod(registryClass, "getImplemented");
-            if (listMethod == null) {
-                listMethod = findOptionalMethod(registryClass, "getSpecies");
-            }
-            if (listMethod == null) {
+            if (!(listMethod instanceof OptionalMethod.Bound(Method lm))) {
                 return List.of();
             }
-            Object raw = listMethod.invoke(java.lang.reflect.Modifier.isStatic(listMethod.getModifiers()) ? null : instance);
-            if (!(raw instanceof Iterable<?> iterable)) {
+            ReflectedValue raw = Modifier.isStatic(lm.getModifiers())
+                    ? invokeStatic(lm)
+                    : instance.call(lm);
+            if (!(raw instanceof ReflectedValue.Present(Object rawObj)) || !(rawObj instanceof Iterable<?> iterable)) {
                 return List.of();
             }
             Class<?> speciesClass = Class.forName("com.cobblemon.mod.common.pokemon.Species");
             Method getResId = speciesClass.getMethod("getResourceIdentifier");
             Method getName = speciesClass.getMethod("getName");
-            Method getTranslated = findOptionalMethod(speciesClass, "getTranslatedName");
+            OptionalMethod getTranslated = OptionalMethod.find(speciesClass, "getTranslatedName");
             java.util.ArrayList<SpeciesEntry> result = new java.util.ArrayList<>();
             for (Object species : iterable) {
                 if (species == null) {
                     continue;
                 }
-                Object idObj = getResId.invoke(species);
-                if (!(idObj instanceof Identifier speciesId)) {
+                if (!(getResId.invoke(species) instanceof Identifier speciesId)) {
                     continue;
                 }
-                String display = null;
-                if (getTranslated != null) {
-                    Object tr = getTranslated.invoke(species);
-                    if (tr instanceof Component comp) {
-                        String s = comp.getString();
-                        if (s != null && !s.isBlank() && !s.startsWith("cobblemon.species.")) {
-                            display = s;
-                        }
+                SpeciesName display = SpeciesName.Unknown.INSTANCE;
+                if (getTranslated.invokeIfInstance(species) instanceof ReflectedValue.Present(Object tr)
+                        && tr instanceof Component comp) {
+                    String s = comp.getString();
+                    if (!s.isBlank() && !s.startsWith("cobblemon.species.")) {
+                        display = new SpeciesName.Resolved(s);
                     }
                 }
-                if (display == null) {
-                    Object rawName = getName.invoke(species);
-                    if (rawName instanceof String s && !s.isBlank()) {
-                        display = s;
-                    } else {
-                        display = prettifyToken(speciesId.getPath());
-                    }
-                }
-                result.add(new SpeciesEntry(speciesId, speciesId.getPath(), display));
+                String resolvedDisplay = switch (display) {
+                    case SpeciesName.Resolved(String text) -> text;
+                    case SpeciesName.Unknown _ -> (getName.invoke(species) instanceof String s && !s.isBlank())
+                            ? s
+                            : prettifyToken(speciesId.getPath());
+                };
+                result.add(new SpeciesEntry(speciesId, speciesId.getPath(), resolvedDisplay));
             }
             result.sort(java.util.Comparator.comparing(SpeciesEntry::displayName, String.CASE_INSENSITIVE_ORDER));
             return List.copyOf(result);
@@ -452,21 +570,20 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             return Optional.empty();
         }
         try {
-            Object pokemon = entityGetPokemon.invoke(entity);
-            if (pokemon == null) {
+            ReflectedValue pokemon = ReflectedValue.of(entityGetPokemon.invoke(entity));
+            if (pokemon instanceof ReflectedValue.Empty) {
                 return Optional.empty();
             }
-            Object props = pokemonCreateProperties.invoke(pokemon, visualExtractors);
-            String propString = (String) propsAsString.invoke(props, " ");
-            if (propString != null && !propString.isBlank()) {
+            if (pokemon.call(pokemonCreateProperties, visualExtractors).call(propsAsString, " ")
+                    instanceof ReflectedValue.Present(Object rawProps)
+                    && rawProps instanceof String propString
+                    && !propString.isBlank()) {
                 return Optional.of(propString.trim());
             }
-            Object species = pokemonGetSpecies.invoke(pokemon);
-            if (species != null) {
-                Identifier id = (Identifier) speciesGetResourceId.invoke(species);
-                if (id != null) {
-                    return Optional.of(id.getPath());
-                }
+            if (pokemon.call(pokemonGetSpecies).call(speciesGetResourceId)
+                    instanceof ReflectedValue.Present(Object rawId)
+                    && rawId instanceof Identifier id) {
+                return Optional.of(id.getPath());
             }
         } catch (Throwable t) {
             BioSpliceMod.LOGGER.debug("Failed to extract Cobblemon variant", t);
@@ -480,38 +597,33 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             return Optional.empty();
         }
         try {
-            Object pokemon = entityGetPokemon.invoke(entity);
-            if (pokemon == null) {
+            ReflectedValue pokemon = ReflectedValue.of(entityGetPokemon.invoke(entity));
+            if (pokemon instanceof ReflectedValue.Empty) {
                 return Optional.empty();
             }
             CompoundTag tag = new CompoundTag();
-            Object props = pokemonCreateProperties.invoke(pokemon, visualExtractors);
-            String propString = (String) propsAsString.invoke(props, " ");
-            if (propString != null && !propString.isBlank()) {
+            if (pokemon.call(pokemonCreateProperties, visualExtractors).call(propsAsString, " ")
+                    instanceof ReflectedValue.Present(Object rawProps)
+                    && rawProps instanceof String propString
+                    && !propString.isBlank()) {
                 tag.putString(KEY_PROPS, propString.trim());
             }
-            Object species = pokemonGetSpecies.invoke(pokemon);
-            boolean shiny = Boolean.TRUE.equals(pokemonGetShiny.invoke(pokemon));
-            if (species != null) {
-                Identifier speciesId = (Identifier) speciesGetResourceId.invoke(species);
-                if (speciesId != null) {
+            boolean shiny = pokemon.call(pokemonGetShiny).isTrue();
+            if (pokemon.call(pokemonGetSpecies) instanceof ReflectedValue.Present(Object species)) {
+                if (speciesGetResourceId.invoke(species) instanceof Identifier speciesId) {
                     tag.putString(KEY_SPECIES_ID, speciesId.toString());
                 }
-                String baseName = resolveSpeciesName(species);
-                if (baseName != null && !baseName.isBlank()) {
+                if (resolveSpeciesName(species) instanceof SpeciesName.Resolved(String baseName)) {
                     tag.putString(KEY_DISPLAY_NAME, shiny ? "Shiny " + baseName : baseName);
                 }
             }
-            Object form = pokemonGetForm.invoke(pokemon);
-            if (form != null) {
-                Object primaryType = formGetPrimaryType.invoke(form);
-                if (primaryType != null) {
-                    int hue = (Integer) typeGetHue.invoke(primaryType);
-                    tag.putInt(KEY_TYPE_HUE, hue);
-                }
+            if (pokemon.call(pokemonGetForm).call(formGetPrimaryType).call(typeGetHue)
+                    instanceof ReflectedValue.Present(Object hueObj)
+                    && hueObj instanceof Integer hue) {
+                tag.putInt(KEY_TYPE_HUE, hue);
             }
-            Object rawScale = pokemonGetScaleModifier.invoke(pokemon);
-            if (rawScale instanceof Float f && f > 0.05f) {
+            if (pokemon.call(pokemonGetScaleModifier) instanceof ReflectedValue.Present(Object rawScale)
+                    && rawScale instanceof Float f && f > 0.05f) {
                 tag.putFloat(KEY_SCALE_MODIFIER, Math.max(0.5f, Math.min(2.0f, f)));
             }
             return tag.isEmpty() ? Optional.empty() : Optional.of(tag);
@@ -523,125 +635,107 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
 
     @Override
     @SuppressWarnings("unchecked")
-    public void applyToEntity(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
+    public void applyToEntity(Level level, LivingEntity entity, String variant, @Nullable CompoundTag extraData) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
         }
-        String propsString = "";
-        if (extraData != null && extraData.contains(KEY_PROPS)) {
-            propsString = extraData.getStringOr(KEY_PROPS, "");
-        }
-        if (propsString.isBlank() && variant != null) {
-            propsString = variant.trim();
-        }
+        String propsString = resolvePropsString(variant, extraData);
         if (propsString.isBlank()) {
             return;
         }
-        float scaleMod = 1.0f;
-        if (extraData != null && extraData.contains(KEY_SCALE_MODIFIER)) {
-            float raw = extraData.getFloatOr(KEY_SCALE_MODIFIER, 1.0f);
-            if (raw > 0.05f) {
-                scaleMod = Math.max(0.5f, Math.min(2.0f, raw));
-            }
-        }
+        float scaleMod = resolveScaleModifier(extraData);
         try {
             Object props = propsParse.invoke(propsCompanion, propsString);
-            Object createdPokemon = propsCreate.invoke(props);
-            if (createdPokemon != null) {
-                pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
-                entitySetPokemon.invoke(entity, createdPokemon);
-                propsApplyEntity.invoke(props, entity);
-                Object species = pokemonGetSpecies.invoke(createdPokemon);
-                EntityDataAccessor<String> speciesAccessor = null;
-                if (species != null) {
-                    Identifier speciesId = (Identifier) speciesGetResourceId.invoke(species);
-                    if (speciesId != null) {
-                        speciesAccessor = (EntityDataAccessor<String>) entityGetSpeciesAccessor.invoke(null);
-                        entity.getEntityData().set(speciesAccessor, speciesId.toString());
-                    }
+            if (!(ReflectedValue.of(propsCreate.invoke(props)) instanceof ReflectedValue.Present(Object createdPokemon))) {
+                return;
+            }
+            pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
+            entitySetPokemon.invoke(entity, createdPokemon);
+            propsApplyEntity.invoke(props, entity);
+            boolean updatedSpecies = false;
+            EntityDataAccessor<String> speciesAccessor = requireStaticAccessor(entityGetSpeciesAccessor);
+            if (ReflectedValue.of(createdPokemon).call(pokemonGetSpecies).call(speciesGetResourceId)
+                    instanceof ReflectedValue.Present(Object rawId)
+                    && rawId instanceof Identifier speciesId) {
+                entity.getEntityData().set(speciesAccessor, speciesId.toString());
+                updatedSpecies = true;
+            }
+            SyncedAspects syncedAspects = SyncedAspects.Missing.INSTANCE;
+            EntityDataAccessor<Set<String>> aspectsAccessor = requireStaticAccessor(entityGetAspectsAccessor);
+            if (pokemonGetAspects.invoke(createdPokemon) instanceof Set<?> rawAspects) {
+                Set<String> aspects = (Set<String>) rawAspects;
+                entity.getEntityData().set(aspectsAccessor, aspects);
+                syncedAspects = new SyncedAspects.Present(aspects);
+            }
+            EntityDataAccessor<Float> scaleAccessor = requireStaticAccessor(entityGetScaleAccessor);
+            entity.getEntityData().set(scaleAccessor, scaleMod);
+            if (level.isClientSide()) {
+                if (updatedSpecies) {
+                    entity.onSyncedDataUpdated(speciesAccessor);
                 }
-                Set<String> aspects = (Set<String>) pokemonGetAspects.invoke(createdPokemon);
-                EntityDataAccessor<Set<String>> aspectsAccessor = null;
-                if (aspects != null) {
-                    aspectsAccessor = (EntityDataAccessor<Set<String>>) entityGetAspectsAccessor.invoke(null);
-                    entity.getEntityData().set(aspectsAccessor, aspects);
-                }
-                EntityDataAccessor<Float> scaleAccessor = (EntityDataAccessor<Float>) entityGetScaleAccessor.invoke(null);
-                entity.getEntityData().set(scaleAccessor, scaleMod);
-                if (level != null && level.isClientSide()) {
-                    if (speciesAccessor != null) {
-                        entity.onSyncedDataUpdated(speciesAccessor);
-                    }
-                    if (aspectsAccessor != null) {
-                        entity.onSyncedDataUpdated(aspectsAccessor);
-                    }
+                if (syncedAspects instanceof SyncedAspects.Present(Set<String> aspects)) {
+                    entity.onSyncedDataUpdated(aspectsAccessor);
                     applyDelegateAspects(entity, aspects);
                 }
-                entity.refreshDimensions();
             }
+            entity.refreshDimensions();
         } catch (Throwable t) {
             BioSpliceMod.LOGGER.debug("Failed to apply Cobblemon properties '{}'", propsString, t);
         }
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
-        syncClientShape(level, entity, null, variant, extraData, 1.0f);
+    public void syncClientShape(Level level, LivingEntity entity, String variant, @Nullable CompoundTag extraData) {
+        syncClientShapeInternal(level, entity, ReflectedValue.Empty.INSTANCE, variant, extraData, 1.0f);
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
-        syncClientShape(level, entity, sourcePlayer, variant, extraData, 1.0f);
+    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, @Nullable CompoundTag extraData) {
+        syncClientShapeInternal(level, entity, ReflectedValue.of(sourcePlayer), variant, extraData, 1.0f);
     }
 
     @Override
+    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, @Nullable CompoundTag extraData, float partialTicks) {
+        syncClientShapeInternal(level, entity, ReflectedValue.of(sourcePlayer), variant, extraData, partialTicks);
+    }
+
     @SuppressWarnings("unchecked")
-    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
+    private void syncClientShapeInternal(Level level, LivingEntity entity, ReflectedValue sourcePlayerRef, String variant, @Nullable CompoundTag extraData, float partialTicks) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
         }
-        String propsString = "";
-        if (extraData != null && extraData.contains(KEY_PROPS)) {
-            propsString = extraData.getStringOr(KEY_PROPS, "");
-        }
-        if (propsString.isBlank() && variant != null) {
-            propsString = variant.trim();
-        }
-        float scaleMod = 1.0f;
-        if (extraData != null && extraData.contains(KEY_SCALE_MODIFIER)) {
-            float raw = extraData.getFloatOr(KEY_SCALE_MODIFIER, 1.0f);
-            if (raw > 0.05f) {
-                scaleMod = Math.max(0.5f, Math.min(2.0f, raw));
-            }
-        }
+        String propsString = resolvePropsString(variant, extraData);
+        float scaleMod = resolveScaleModifier(extraData);
         try {
             if (!propsString.isBlank()) {
-                EntityDataAccessor<String> speciesAccessor = (EntityDataAccessor<String>) entityGetSpeciesAccessor.invoke(null);
-                EntityDataAccessor<Set<String>> aspectsAccessor = (EntityDataAccessor<Set<String>>) entityGetAspectsAccessor.invoke(null);
-                EntityDataAccessor<Float> scaleAccessor = (EntityDataAccessor<Float>) entityGetScaleAccessor.invoke(null);
+                EntityDataAccessor<String> speciesAccessor = requireStaticAccessor(entityGetSpeciesAccessor);
+                EntityDataAccessor<Set<String>> aspectsAccessor = requireStaticAccessor(entityGetAspectsAccessor);
+                EntityDataAccessor<Float> scaleAccessor = requireStaticAccessor(entityGetScaleAccessor);
 
                 CachedClientPokemon cached = clientCache.get(entity);
                 if (cached == null || !cached.key().equals(propsString) || Math.abs(cached.scaleModifier() - scaleMod) > 0.001f) {
                     Object props = propsParse.invoke(propsCompanion, propsString);
-                    Object createdPokemon = propsCreate.invoke(props);
-                    Object desiredSpecies = lookupSpecies(propsString, extraData);
-                    if (createdPokemon != null && desiredSpecies != null) {
-                        Object createdSpecies = pokemonGetSpecies.invoke(createdPokemon);
+                    ReflectedValue createdRef = ReflectedValue.of(propsCreate.invoke(props));
+                    ReflectedValue desiredSpeciesRef = lookupSpecies(propsString, extraData);
+                    if (createdRef instanceof ReflectedValue.Present(Object created)
+                            && desiredSpeciesRef instanceof ReflectedValue.Present(Object desiredSpecies)) {
+                        Object createdSpecies = pokemonGetSpecies.invoke(created);
                         if (!desiredSpecies.equals(createdSpecies)) {
-                            Identifier desiredId = (Identifier) speciesGetResourceId.invoke(desiredSpecies);
-                            String fallbackProps = desiredId != null ? desiredId.getPath() : extractSpeciesToken(propsString);
+                            String fallbackProps = (speciesGetResourceId.invoke(desiredSpecies) instanceof Identifier desiredId)
+                                    ? desiredId.getPath()
+                                    : extractSpeciesToken(propsString);
                             if (isShinyVariant(propsString)) {
                                 fallbackProps = fallbackProps + " shiny";
                             }
                             Object fallbackParsed = propsParse.invoke(propsCompanion, fallbackProps);
-                            Object fallbackCreated = propsCreate.invoke(fallbackParsed);
-                            if (fallbackCreated != null) {
+                            ReflectedValue fallbackCreated = ReflectedValue.of(propsCreate.invoke(fallbackParsed));
+                            if (fallbackCreated instanceof ReflectedValue.Present) {
                                 props = fallbackParsed;
-                                createdPokemon = fallbackCreated;
+                                createdRef = fallbackCreated;
                             }
                         }
                     }
-                    if (createdPokemon != null) {
+                    if (createdRef instanceof ReflectedValue.Present(Object createdPokemon)) {
                         try {
                             pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
                         } catch (Throwable ignored) {
@@ -655,33 +749,30 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                         } catch (Throwable ignored) {
                         }
                         String speciesIdStr = "";
-                        Object species = pokemonGetSpecies.invoke(createdPokemon);
-                        if (species == null) {
-                            species = desiredSpecies;
+                        ReflectedValue speciesRef = ReflectedValue.of(pokemonGetSpecies.invoke(createdPokemon)).orElse(desiredSpeciesRef);
+                        if (speciesRef.call(speciesGetResourceId) instanceof ReflectedValue.Present(Object rawId)
+                                && rawId instanceof Identifier speciesId) {
+                            speciesIdStr = speciesId.toString();
+                            entity.getEntityData().set(speciesAccessor, speciesIdStr);
                         }
-                        if (species != null) {
-                            Identifier speciesId = (Identifier) speciesGetResourceId.invoke(species);
-                            if (speciesId != null) {
-                                speciesIdStr = speciesId.toString();
-                                entity.getEntityData().set(speciesAccessor, speciesIdStr);
-                            }
-                        }
-                        Set<String> aspects = (Set<String>) pokemonGetAspects.invoke(createdPokemon);
-                        if (aspects != null) {
+                        SyncedAspects syncedAspects = SyncedAspects.Missing.INSTANCE;
+                        if (pokemonGetAspects.invoke(createdPokemon) instanceof Set<?> rawAspects) {
+                            Set<String> aspects = (Set<String>) rawAspects;
                             entity.getEntityData().set(aspectsAccessor, aspects);
+                            syncedAspects = new SyncedAspects.Present(aspects);
                         }
                         entity.getEntityData().set(scaleAccessor, scaleMod);
-                        cached = new CachedClientPokemon(propsString, speciesIdStr, createdPokemon, aspects, scaleMod);
+                        cached = new CachedClientPokemon(propsString, speciesIdStr, createdPokemon, syncedAspects, scaleMod);
                         clientCache.put(entity, cached);
-                        if (level != null && level.isClientSide()) {
+                        if (level.isClientSide()) {
                             try {
                                 if (!speciesIdStr.isEmpty()) {
                                     entity.onSyncedDataUpdated(speciesAccessor);
                                 }
-                                if (aspects != null) {
+                                if (syncedAspects instanceof SyncedAspects.Present(Set<String> aspects)) {
                                     entity.onSyncedDataUpdated(aspectsAccessor);
+                                    applyDelegateAspects(entity, aspects);
                                 }
-                                applyDelegateAspects(entity, aspects);
                             } catch (Throwable ignored) {
                             }
                         }
@@ -701,28 +792,28 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     String currentSpecies = entity.getEntityData().get(speciesAccessor);
                     if (!cached.speciesId().isEmpty() && !cached.speciesId().equals(currentSpecies)) {
                         entity.getEntityData().set(speciesAccessor, cached.speciesId());
-                        if (level != null && level.isClientSide()) {
+                        if (level.isClientSide()) {
                             try {
                                 entity.onSyncedDataUpdated(speciesAccessor);
                             } catch (Throwable ignored) {
                             }
                         }
                     }
-                    if (cached.aspects() != null) {
+                    if (cached.aspects() instanceof SyncedAspects.Present(Set<String> aspects)) {
                         Set<String> currentAspects = entity.getEntityData().get(aspectsAccessor);
-                        if (!cached.aspects().equals(currentAspects)) {
-                            entity.getEntityData().set(aspectsAccessor, cached.aspects());
-                            if (level != null && level.isClientSide()) {
+                        if (!aspects.equals(currentAspects)) {
+                            entity.getEntityData().set(aspectsAccessor, aspects);
+                            if (level.isClientSide()) {
                                 try {
                                     entity.onSyncedDataUpdated(aspectsAccessor);
                                 } catch (Throwable ignored) {
                                 }
                             }
                         }
-                        applyDelegateAspects(entity, cached.aspects());
+                        applyDelegateAspects(entity, aspects);
                     }
                     Float currentScale = entity.getEntityData().get(scaleAccessor);
-                    if (currentScale == null || Math.abs(currentScale - cached.scaleModifier()) > 0.001f) {
+                    if (Math.abs(currentScale - cached.scaleModifier()) > 0.001f) {
                         entity.getEntityData().set(scaleAccessor, cached.scaleModifier());
                     }
                 }
@@ -733,37 +824,35 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
 
         syncDisplayFlags(entity);
 
-        if (sourcePlayer != null) {
+        if (sourcePlayerRef instanceof ReflectedValue.Present(Object spObj) && spObj instanceof LivingEntity sourcePlayer) {
             syncClientDelegate(entity, sourcePlayer, partialTicks);
-            syncMotionPose(level, entity, sourcePlayer, partialTicks);
+            syncMotionPose(entity, sourcePlayer, partialTicks);
         }
     }
 
     @SuppressWarnings("unchecked")
     private void syncDisplayFlags(LivingEntity entity) {
         try {
-            if (entitySetEnablePoseRecalc != null) {
-                entitySetEnablePoseRecalc.invoke(entity, false);
-            }
+            entitySetEnablePoseRecalc.invokeIfInstance(entity, false);
         } catch (Throwable ignored) {
         }
         try {
-            EntityDataAccessor<Boolean> hideLabelAccessor = (EntityDataAccessor<Boolean>) entityGetHideLabelAccessor.invoke(null);
+            EntityDataAccessor<Boolean> hideLabelAccessor = requireStaticAccessor(entityGetHideLabelAccessor);
             if (!Boolean.TRUE.equals(entity.getEntityData().get(hideLabelAccessor))) {
                 entity.getEntityData().set(hideLabelAccessor, true);
             }
         } catch (Throwable ignored) {
         }
         try {
-            EntityDataAccessor<Boolean> renderNameAccessor = (EntityDataAccessor<Boolean>) entityGetShouldRenderNameAccessor.invoke(null);
+            EntityDataAccessor<Boolean> renderNameAccessor = requireStaticAccessor(entityGetShouldRenderNameAccessor);
             if (Boolean.TRUE.equals(entity.getEntityData().get(renderNameAccessor))) {
                 entity.getEntityData().set(renderNameAccessor, false);
             }
         } catch (Throwable ignored) {
         }
         try {
-            if (entityGetNicknameVisibleAccessor != null) {
-                EntityDataAccessor<Boolean> nickVisAccessor = (EntityDataAccessor<Boolean>) entityGetNicknameVisibleAccessor.invoke(null);
+            if (entityGetNicknameVisibleAccessor.invokeStatic() instanceof ReflectedValue.Present(Object acc)) {
+                EntityDataAccessor<Boolean> nickVisAccessor = (EntityDataAccessor<Boolean>) acc;
                 if (Boolean.TRUE.equals(entity.getEntityData().get(nickVisAccessor))) {
                     entity.getEntityData().set(nickVisAccessor, false);
                 }
@@ -771,10 +860,9 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         } catch (Throwable ignored) {
         }
         try {
-            if (entityGetBeamModeAccessor != null) {
-                EntityDataAccessor<Byte> beamAccessor = (EntityDataAccessor<Byte>) entityGetBeamModeAccessor.invoke(null);
-                Byte beamMode = entity.getEntityData().get(beamAccessor);
-                if (beamMode != null && beamMode != 0) {
+            if (entityGetBeamModeAccessor.invokeStatic() instanceof ReflectedValue.Present(Object acc)) {
+                EntityDataAccessor<Byte> beamAccessor = (EntityDataAccessor<Byte>) acc;
+                if (entity.getEntityData().get(beamAccessor) != 0) {
                     entity.getEntityData().set(beamAccessor, (byte) 0);
                 }
             }
@@ -783,10 +871,10 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @SuppressWarnings("unchecked")
-    private void syncMotionPose(Level level, LivingEntity entity, LivingEntity sourcePlayer, float partialTicks) {
+    private void syncMotionPose(LivingEntity entity, LivingEntity sourcePlayer, float partialTicks) {
         try {
-            if (entityGetDyingAccessor != null) {
-                EntityDataAccessor<Boolean> dyingAccessor = (EntityDataAccessor<Boolean>) entityGetDyingAccessor.invoke(null);
+            if (entityGetDyingAccessor.invokeStatic() instanceof ReflectedValue.Present(Object acc)) {
+                EntityDataAccessor<Boolean> dyingAccessor = (EntityDataAccessor<Boolean>) acc;
                 boolean dead = sourcePlayer.isDeadOrDying();
                 if (!Boolean.valueOf(dead).equals(entity.getEntityData().get(dyingAccessor))) {
                     entity.getEntityData().set(dyingAccessor, dead);
@@ -800,17 +888,14 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         double dz = sourcePlayer.getZ() - sourcePlayer.zo;
         boolean creativeAirborne = !sourcePlayer.onGround()
                 && (sourcePlayer instanceof Player p && p.getAbilities().flying);
-        Object delegate = null;
-        Object currentModel = null;
+        ReflectedValue delegateRef = ReflectedValue.Empty.INSTANCE;
+        ReflectedValue modelRef = ReflectedValue.Empty.INSTANCE;
         try {
-            delegate = entityGetDelegate.invoke(entity);
-            if (delegate != null && delegateGetCurrentModel != null
-                    && delegateGetCurrentModel.getDeclaringClass().isInstance(delegate)) {
-                currentModel = delegateGetCurrentModel.invoke(delegate);
-            }
+            delegateRef = ReflectedValue.of(entityGetDelegate.invoke(entity));
+            modelRef = delegateRef.callIfInstance(delegateGetCurrentModel);
         } catch (Throwable ignored) {
         }
-        final Object resolvedModel = currentModel;
+        final ReflectedValue resolvedModelRef = modelRef;
 
         CobblemonMotionPose.Resolution resolution = CobblemonMotionPose.resolve(
                 new CobblemonMotionPose.MotionSnapshot(
@@ -825,7 +910,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         );
         CobblemonMotionPose effectivePose = CobblemonMotionPose.resolveSupported(
                 resolution.pose(),
-                candidate -> isPoseSupported(entity, resolvedModel, candidate)
+                candidate -> isPoseSupported(entity, resolvedModelRef, candidate)
         );
         Object targetPose = toCobblemonPose(effectivePose);
         boolean effectiveFlying = resolution.flying()
@@ -834,7 +919,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 || effectivePose == CobblemonMotionPose.GLIDE);
 
         try {
-            EntityDataAccessor<Boolean> movingAccessor = (EntityDataAccessor<Boolean>) entityGetMovingAccessor.invoke(null);
+            EntityDataAccessor<Boolean> movingAccessor = requireStaticAccessor(entityGetMovingAccessor);
             if (!Boolean.valueOf(resolution.moving()).equals(entity.getEntityData().get(movingAccessor))) {
                 entity.getEntityData().set(movingAccessor, resolution.moving());
             }
@@ -843,39 +928,36 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
 
         try {
-            EntityDataAccessor<Object> poseAccessor = (EntityDataAccessor<Object>) entityGetPoseTypeAccessor.invoke(null);
-            if (targetPose != null && targetPose != entity.getEntityData().get(poseAccessor)) {
+            EntityDataAccessor<Object> poseAccessor = requireStaticAccessor(entityGetPoseTypeAccessor);
+            if (targetPose != entity.getEntityData().get(poseAccessor)) {
                 entity.getEntityData().set(poseAccessor, targetPose);
             }
         } catch (Throwable t) {
             warnOnce("sync_pose_type", "Cobblemon pose type sync failed", t);
         }
 
-        applyImmediateLocomotionPose(delegate, resolvedModel, targetPose);
+        if (delegateRef instanceof ReflectedValue.Present(Object delegate)
+                && resolvedModelRef instanceof ReflectedValue.Present(Object currentModel)) {
+            applyImmediateLocomotionPose(delegate, currentModel, targetPose);
+        }
 
         try {
-            if (entitySetBehaviourFlag != null) {
-                if (flagFlying != null) {
-                    entitySetBehaviourFlag.invoke(entity, flagFlying, effectiveFlying);
-                }
-                if (flagLooking != null) {
-                    float headDelta = Math.abs(net.minecraft.util.Mth.wrapDegrees(sourcePlayer.yHeadRot - sourcePlayer.yBodyRot));
-                    entitySetBehaviourFlag.invoke(entity, flagLooking, headDelta > 8.0f);
-                }
+            if (flagFlying instanceof ReflectedValue.Present(Object flyingFlag)) {
+                entitySetBehaviourFlag.invokeIfInstance(entity, flyingFlag, effectiveFlying);
+            }
+            if (flagLooking instanceof ReflectedValue.Present(Object lookingFlag)) {
+                float headDelta = Math.abs(net.minecraft.util.Mth.wrapDegrees(sourcePlayer.yHeadRot - sourcePlayer.yBodyRot));
+                entitySetBehaviourFlag.invokeIfInstance(entity, lookingFlag, headDelta > 8.0f);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private boolean isPoseSupported(LivingEntity entity, @Nullable Object currentModel, CobblemonMotionPose candidate) {
-        if (currentModel != null && posableModelGetPose != null
-                && posableModelGetPose.getDeclaringClass().isInstance(currentModel)) {
-            Object cobblePose = toCobblemonPose(candidate);
-            if (cobblePose == null) {
-                return false;
-            }
+    private boolean isPoseSupported(LivingEntity entity, ReflectedValue currentModelRef, CobblemonMotionPose candidate) {
+        if (currentModelRef instanceof ReflectedValue.Present(Object currentModel)
+                && posableModelGetPose.supports(currentModel)) {
             try {
-                return posableModelGetPose.invoke(currentModel, cobblePose) != null;
+                return posableModelGetPose.invokeIfInstance(currentModel, toCobblemonPose(candidate)) instanceof ReflectedValue.Present;
             } catch (Throwable ignored) {
                 return false;
             }
@@ -888,70 +970,47 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
 
     private boolean canFormFly(LivingEntity entity) {
         try {
-            Object pokemon = entityGetPokemon.invoke(entity);
-            if (pokemon == null) {
-                return false;
-            }
-            Object form = pokemonGetForm.invoke(pokemon);
-            if (form == null) {
-                return false;
-            }
-            Object behaviour = formGetBehaviour.invoke(form);
-            if (behaviour == null) {
-                return false;
-            }
-            Object moving = behaviourGetMoving.invoke(behaviour);
-            if (moving == null) {
-                return false;
-            }
-            Object fly = movingGetFly.invoke(moving);
-            return fly != null && Boolean.TRUE.equals(flyGetCanFly.invoke(fly));
+            return ReflectedValue.of(entityGetPokemon.invoke(entity))
+                    .call(pokemonGetForm)
+                    .call(formGetBehaviour)
+                    .call(behaviourGetMoving)
+                    .call(movingGetFly)
+                    .call(flyGetCanFly)
+                    .isTrue();
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    private void applyImmediateLocomotionPose(@Nullable Object delegate, @Nullable Object currentModel, @Nullable Object targetPose) {
-        if (delegate == null || currentModel == null || targetPose == null
-                || delegateSetPoseToFirstSuitable == null
-                || !delegateSetPoseToFirstSuitable.getDeclaringClass().isInstance(delegate)) {
+    private void applyImmediateLocomotionPose(Object delegate, Object currentModel, Object targetPose) {
+        if (!delegateSetPoseToFirstSuitable.supports(delegate)) {
             return;
         }
         try {
-            Object primary = (delegateGetPrimaryAnimation != null
-                    && delegateGetPrimaryAnimation.getDeclaringClass().isInstance(delegate))
-                    ? delegateGetPrimaryAnimation.invoke(delegate)
-                    : null;
-            if (primary != null && !isTransitionPrimaryAnimation(primary)) {
+            ReflectedValue primaryRef = delegateGetPrimaryAnimation.invokeIfInstance(delegate);
+            if (primaryRef instanceof ReflectedValue.Present(Object primary) && !isTransitionPrimaryAnimation(primary)) {
                 return;
             }
-            String desiredPoseName = null;
-            if (posableModelGetFirstSuitablePose != null && poseGetName != null
-                    && posableModelGetFirstSuitablePose.getDeclaringClass().isInstance(currentModel)) {
-                Object suitable = posableModelGetFirstSuitablePose.invoke(currentModel, delegate, targetPose);
-                if (suitable != null && poseGetName.getDeclaringClass().isInstance(suitable)) {
-                    Object nameObj = poseGetName.invoke(suitable);
-                    if (nameObj instanceof String s) {
-                        desiredPoseName = s;
-                    }
-                }
+            PoseName desiredPose = PoseName.Unknown.INSTANCE;
+            if (posableModelGetFirstSuitablePose.invokeIfInstance(currentModel, delegate, targetPose)
+                    .callIfInstance(poseGetName) instanceof ReflectedValue.Present(Object nameObj)
+                    && nameObj instanceof String s) {
+                desiredPose = new PoseName.Named(s);
             }
-            String currentPoseName = null;
-            if (delegateGetCurrentPose != null && delegateGetCurrentPose.getDeclaringClass().isInstance(delegate)) {
-                Object curObj = delegateGetCurrentPose.invoke(delegate);
-                if (curObj instanceof String s) {
-                    currentPoseName = s;
-                }
+            PoseName currentPose = PoseName.Unknown.INSTANCE;
+            if (delegateGetCurrentPose.invokeIfInstance(delegate) instanceof ReflectedValue.Present(Object curObj)
+                    && curObj instanceof String s) {
+                currentPose = new PoseName.Named(s);
             }
-            if (desiredPoseName != null && !desiredPoseName.equals(currentPoseName)) {
-                if (primary != null && delegateSetPrimaryAnimation != null
-                        && delegateSetPrimaryAnimation.getDeclaringClass().isInstance(delegate)) {
-                    delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
+            boolean poseChanged = desiredPose instanceof PoseName.Named(String desired)
+                    && !(currentPose instanceof PoseName.Named(String cur) && desired.equals(cur));
+            if (poseChanged) {
+                if (primaryRef instanceof ReflectedValue.Present) {
+                    invokeWithSingleNull(delegateSetPrimaryAnimation, delegate);
                 }
-                delegateSetPoseToFirstSuitable.invoke(delegate, targetPose);
-            } else if (primary != null && delegateSetPrimaryAnimation != null
-                    && delegateSetPrimaryAnimation.getDeclaringClass().isInstance(delegate)) {
-                delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
+                delegateSetPoseToFirstSuitable.invokeIfInstance(delegate, targetPose);
+            } else if (primaryRef instanceof ReflectedValue.Present) {
+                invokeWithSingleNull(delegateSetPrimaryAnimation, delegate);
             }
         } catch (Throwable t) {
             warnOnce("delegate_immediate_pose", "Cobblemon immediate locomotion pose switch failed", t);
@@ -959,11 +1018,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     private boolean isTransitionPrimaryAnimation(Object primary) {
-        if (primaryAnimIsTransition == null || !primaryAnimIsTransition.getDeclaringClass().isInstance(primary)) {
-            return false;
-        }
         try {
-            return Boolean.TRUE.equals(primaryAnimIsTransition.invoke(primary));
+            return primaryAnimIsTransition.invokeIfInstance(primary).isTrue();
         } catch (Throwable ignored) {
             return false;
         }
@@ -971,14 +1027,11 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
 
     @SuppressWarnings("unchecked")
     private void invokePrimaryAfterAction(Object primary) {
-        if (primaryAnimGetAfterAction == null
-                || !primaryAnimGetAfterAction.getDeclaringClass().isInstance(primary)) {
-            return;
-        }
         try {
-            Object consumerObj = primaryAnimGetAfterAction.invoke(primary);
-            if (consumerObj instanceof Consumer<?> rawConsumer) {
-                ((Consumer<Object>) rawConsumer).accept(kotlinUnitInstance);
+            if (primaryAnimGetAfterAction.invokeIfInstance(primary) instanceof ReflectedValue.Present(Object consumerObj)
+                    && consumerObj instanceof Consumer<?> rawConsumer
+                    && kotlinUnitInstance instanceof ReflectedValue.Present(Object unit)) {
+                ((Consumer<Object>) rawConsumer).accept(unit);
             }
         } catch (Throwable t) {
             warnOnce("delegate_primary_after_action", "Cobblemon primary animation afterAction failed", t);
@@ -993,29 +1046,26 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             case FLOAT -> poseFloat;
             case FLY -> poseFly;
             case HOVER -> poseHover;
-            case GLIDE -> poseGlide != null ? poseGlide : poseFly;
+            case GLIDE -> poseGlide;
             case SLEEP -> poseSleep;
         };
     }
 
     private void syncClientDelegate(LivingEntity entity, LivingEntity sourcePlayer, float partialTicks) {
         try {
-            Object delegate = entityGetDelegate.invoke(entity);
-            if (delegate == null) {
+            if (!(ReflectedValue.of(entityGetDelegate.invoke(entity)) instanceof ReflectedValue.Present(Object delegate))) {
                 return;
             }
-            if (delegateGetCurrentEntity != null && delegateInitialize != null
-                    && delegateGetCurrentEntity.getDeclaringClass().isInstance(delegate)
-                    && delegateInitialize.getDeclaringClass().isInstance(delegate)) {
+            if (delegateGetCurrentEntity.supports(delegate) && delegateInitialize.supports(delegate)) {
                 boolean needsInit;
                 try {
-                    needsInit = delegateGetCurrentEntity.invoke(delegate) == null;
+                    needsInit = delegateGetCurrentEntity.invokeIfInstance(delegate) instanceof ReflectedValue.Empty;
                 } catch (Throwable ignored) {
                     needsInit = true;
                 }
                 if (needsInit) {
                     try {
-                        delegateInitialize.invoke(delegate, entity);
+                        delegateInitialize.invokeIfInstance(delegate, entity);
                     } catch (Throwable t) {
                         warnOnce("delegate_init", "Cobblemon delegate.initialize failed", t);
                     }
@@ -1027,25 +1077,25 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 lastTickedMap.put(entity, sourcePlayer.tickCount);
                 invokeUpdatePartialTicks(delegate, 0.0f);
                 boolean ticked = false;
-                if (delegateIncrementAge != null && delegateIncrementAge.getDeclaringClass().isInstance(delegate)) {
+                if (delegateIncrementAge.supports(delegate)) {
                     try {
-                        delegateIncrementAge.invoke(delegate, entity);
+                        delegateIncrementAge.invokeIfInstance(delegate, entity);
                         ticked = true;
                     } catch (Throwable t) {
                         warnOnce("delegate_increment_age", "Cobblemon PosableState.incrementAge failed", t);
                     }
                 }
-                if (!ticked && delegateTick != null && delegateTick.getDeclaringClass().isInstance(delegate)) {
+                if (!ticked && delegateTick.supports(delegate)) {
                     try {
-                        delegateTick.invoke(delegate, entity);
+                        delegateTick.invokeIfInstance(delegate, entity);
                         ticked = true;
                     } catch (Throwable t) {
                         warnOnce("delegate_tick", "Cobblemon delegate.tick failed", t);
                     }
                 }
-                if (!ticked && delegateUpdateAge != null && delegateUpdateAge.getDeclaringClass().isInstance(delegate)) {
+                if (!ticked && delegateUpdateAge.supports(delegate)) {
                     try {
-                        delegateUpdateAge.invoke(delegate, sourcePlayer.tickCount);
+                        delegateUpdateAge.invokeIfInstance(delegate, sourcePlayer.tickCount);
                     } catch (Throwable t) {
                         warnOnce("delegate_update_age", "Cobblemon delegate.updateAge failed", t);
                     }
@@ -1059,38 +1109,38 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     private void invokeUpdatePartialTicks(Object delegate, float partialTicks) {
-        if (delegateUpdatePartialTicks == null || !delegateUpdatePartialTicks.getDeclaringClass().isInstance(delegate)) {
-            return;
-        }
         try {
-            delegateUpdatePartialTicks.invoke(delegate, partialTicks);
+            delegateUpdatePartialTicks.invokeIfInstance(delegate, partialTicks);
         } catch (Throwable t) {
             warnOnce("delegate_partial_ticks", "Cobblemon delegate.updatePartialTicks failed", t);
         }
     }
 
     private void clearStuckPrimaryAnimation(Object delegate) {
-        if (delegateGetPrimaryAnimation == null
-                || delegateSetPrimaryAnimation == null
-                || delegateGetAnimationSeconds == null
-                || primaryAnimGetStarted == null
-                || primaryAnimGetDuration == null
-                || !delegateGetPrimaryAnimation.getDeclaringClass().isInstance(delegate)) {
+        if (!delegateGetPrimaryAnimation.supports(delegate)
+                || delegateSetPrimaryAnimation instanceof OptionalMethod.Absent
+                || delegateGetAnimationSeconds instanceof OptionalMethod.Absent
+                || primaryAnimGetStarted instanceof OptionalMethod.Absent
+                || primaryAnimGetDuration instanceof OptionalMethod.Absent) {
             return;
         }
         try {
-            Object primary = delegateGetPrimaryAnimation.invoke(delegate);
-            if (primary == null) {
+            if (!(delegateGetPrimaryAnimation.invokeIfInstance(delegate) instanceof ReflectedValue.Present(Object primary))) {
                 return;
             }
-            float animSeconds = (Float) delegateGetAnimationSeconds.invoke(delegate);
-            float started = (Float) primaryAnimGetStarted.invoke(primary);
-            float duration = (Float) primaryAnimGetDuration.invoke(primary);
+            if (!(delegateGetAnimationSeconds.invokeIfInstance(delegate) instanceof ReflectedValue.Present(Object sObj))
+                    || !(sObj instanceof Float animSeconds)
+                    || !(primaryAnimGetStarted.invokeIfInstance(primary) instanceof ReflectedValue.Present(Object stObj))
+                    || !(stObj instanceof Float started)
+                    || !(primaryAnimGetDuration.invokeIfInstance(primary) instanceof ReflectedValue.Present(Object dObj))
+                    || !(dObj instanceof Float duration)) {
+                return;
+            }
             if (!Float.isFinite(animSeconds) || !Float.isFinite(started) || !Float.isFinite(duration)
                     || started > animSeconds + 0.50f
                     || started + duration <= animSeconds) {
                 invokePrimaryAfterAction(primary);
-                delegateSetPrimaryAnimation.invoke(delegate, new Object[]{null});
+                invokeWithSingleNull(delegateSetPrimaryAnimation, delegate);
             }
         } catch (Throwable t) {
             warnOnce("delegate_clear_primary", "Cobblemon primary animation expiry check failed", t);
@@ -1104,14 +1154,11 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     private void applyDelegateAspects(LivingEntity entity, Set<String> aspects) {
-        if (delegateSetCurrentAspects == null) {
+        if (delegateSetCurrentAspects instanceof OptionalMethod.Absent) {
             return;
         }
         try {
-            Object delegate = entityGetDelegate.invoke(entity);
-            if (delegate != null && delegateSetCurrentAspects.getDeclaringClass().isInstance(delegate)) {
-                delegateSetCurrentAspects.invoke(delegate, aspects);
-            }
+            ReflectedValue.of(entityGetDelegate.invoke(entity)).callIfInstance(delegateSetCurrentAspects, aspects);
         } catch (Throwable ignored) {
         }
     }
@@ -1122,43 +1169,29 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             return Optional.empty();
         }
         try {
-            Object pokemon = entityGetPokemon.invoke(entity);
-            if (pokemon == null) {
+            ReflectedValue pokemon = ReflectedValue.of(entityGetPokemon.invoke(entity));
+            ReflectedValue form = pokemon.call(pokemonGetForm);
+            if (form instanceof ReflectedValue.Empty) {
                 return Optional.empty();
             }
-            Object form = pokemonGetForm.invoke(pokemon);
-            if (form == null) {
-                return Optional.empty();
+            ReflectedValue moving = form.call(formGetBehaviour).call(behaviourGetMoving);
+            if (moving.call(movingGetFly).call(flyGetCanFly).isTrue()) {
+                return Optional.of(MobArchetype.WINGED);
             }
-            Object behaviour = formGetBehaviour.invoke(form);
-            if (behaviour != null) {
-                Object moving = behaviourGetMoving.invoke(behaviour);
-                if (moving != null) {
-                    Object fly = movingGetFly.invoke(moving);
-                    if (fly != null && Boolean.TRUE.equals(flyGetCanFly.invoke(fly))) {
-                        return Optional.of(MobArchetype.WINGED);
-                    }
-                    Object swim = movingGetSwim.invoke(moving);
-                    Object walk = movingGetWalk.invoke(moving);
-                    boolean canSwim = swim != null && Boolean.TRUE.equals(swimGetCanBreatheUnderwater.invoke(swim));
-                    boolean canWalk = walk != null && Boolean.TRUE.equals(walkGetCanWalk.invoke(walk));
-                    if (canSwim && !canWalk) {
-                        return Optional.of(MobArchetype.AQUATIC);
-                    }
+            boolean canSwim = moving.call(movingGetSwim).call(swimGetCanBreatheUnderwater).isTrue();
+            boolean canWalk = moving.call(movingGetWalk).call(walkGetCanWalk).isTrue();
+            if (canSwim && !canWalk) {
+                return Optional.of(MobArchetype.AQUATIC);
+            }
+            if (pokemon.call(pokemonGetSpecies).call(speciesGetName) instanceof ReflectedValue.Present(Object rawName)
+                    && rawName instanceof String name) {
+                String normalized = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                if (QUADRUPED_POKEMON.contains(normalized)) {
+                    return Optional.of(MobArchetype.QUADRUPED);
                 }
             }
-            Object species = pokemonGetSpecies.invoke(pokemon);
-            if (species != null) {
-                Object rawName = speciesGetName.invoke(species);
-                if (rawName instanceof String name) {
-                    String normalized = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
-                    if (QUADRUPED_POKEMON.contains(normalized)) {
-                        return Optional.of(MobArchetype.QUADRUPED);
-                    }
-                }
-            }
-            Object hitbox = formGetHitbox.invoke(form);
-            if (hitbox instanceof net.minecraft.world.entity.EntityDimensions dims) {
+            if (form.call(formGetHitbox) instanceof ReflectedValue.Present(Object hitbox)
+                    && hitbox instanceof net.minecraft.world.entity.EntityDimensions dims) {
                 if (dims.width() >= dims.height() * 1.05f) {
                     return Optional.of(MobArchetype.QUADRUPED);
                 }
@@ -1176,19 +1209,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             return Optional.empty();
         }
         try {
-            Object pokemon = entityGetPokemon.invoke(entity);
-            if (pokemon != null) {
-                Object form = pokemonGetForm.invoke(pokemon);
-                if (form != null) {
-                    Object hitbox = formGetHitbox.invoke(form);
-                    float baseScale = (Float) formGetBaseScale.invoke(form);
-                    float scaleMod = (Float) pokemonGetScaleModifier.invoke(pokemon);
-                    if (hitbox instanceof net.minecraft.world.entity.EntityDimensions dims) {
-                        float realHeight = dims.height() * baseScale * scaleMod;
-                        if (realHeight > 0.05f) {
-                            return Optional.of(Math.max(0.35f, Math.min(2.5f, realHeight / 1.8f)));
-                        }
-                    }
+            ReflectedValue pokemon = ReflectedValue.of(entityGetPokemon.invoke(entity));
+            ReflectedValue form = pokemon.call(pokemonGetForm);
+            if (form.call(formGetHitbox) instanceof ReflectedValue.Present(Object hitbox)
+                    && hitbox instanceof net.minecraft.world.entity.EntityDimensions dims
+                    && form.call(formGetBaseScale) instanceof ReflectedValue.Present(Object bsObj)
+                    && bsObj instanceof Float baseScale
+                    && pokemon.call(pokemonGetScaleModifier) instanceof ReflectedValue.Present(Object smObj)
+                    && smObj instanceof Float scaleMod) {
+                float realHeight = dims.height() * baseScale * scaleMod;
+                if (realHeight > 0.05f) {
+                    return Optional.of(Math.max(0.35f, Math.min(2.5f, realHeight / 1.8f)));
                 }
             }
         } catch (Throwable ex) {
@@ -1198,46 +1229,41 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public Optional<Integer> accentColor(Identifier mobId, String variant, CompoundTag extraData) {
-        if (extraData != null && extraData.contains(KEY_TYPE_HUE)) {
-            int hue = extraData.getIntOr(KEY_TYPE_HUE, -1);
+    public Optional<Integer> accentColor(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
+        CompoundTag tag = safeTag(extraData);
+        if (tag.contains(KEY_TYPE_HUE)) {
+            int hue = tag.getIntOr(KEY_TYPE_HUE, -1);
             if (hue >= 0) {
                 return Optional.of(0xFF000000 | (hue & 0xFFFFFF));
             }
         }
-        Object species = lookupSpecies(variant, extraData);
-        if (species != null) {
-            try {
-                Object form = speciesGetStandardForm.invoke(species);
-                if (form != null) {
-                    Object primaryType = formGetPrimaryType.invoke(form);
-                    if (primaryType != null) {
-                        int hue = (Integer) typeGetHue.invoke(primaryType);
-                        return Optional.of(0xFF000000 | (hue & 0xFFFFFF));
-                    }
-                }
-            } catch (Throwable ex) {
-                BioSpliceMod.LOGGER.debug("Cobblemon accentColor lookup failed", ex);
+        try {
+            if (lookupSpecies(variant, extraData)
+                    .call(speciesGetStandardForm)
+                    .call(formGetPrimaryType)
+                    .call(typeGetHue) instanceof ReflectedValue.Present(Object hueObj)
+                    && hueObj instanceof Integer hue) {
+                return Optional.of(0xFF000000 | (hue & 0xFFFFFF));
             }
+        } catch (Throwable ex) {
+            BioSpliceMod.LOGGER.debug("Cobblemon accentColor lookup failed", ex);
         }
         return Optional.empty();
     }
 
     @Override
-    public Optional<String> displayName(Identifier mobId, String variant, CompoundTag extraData) {
-        if (extraData != null && extraData.contains(KEY_DISPLAY_NAME)) {
-            String stored = extraData.getStringOr(KEY_DISPLAY_NAME, "");
+    public Optional<String> displayName(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
+        CompoundTag tag = safeTag(extraData);
+        if (tag.contains(KEY_DISPLAY_NAME)) {
+            String stored = tag.getStringOr(KEY_DISPLAY_NAME, "");
             if (!stored.isBlank()) {
                 return Optional.of(stored);
             }
         }
-        Object species = lookupSpecies(variant, extraData);
         boolean shiny = isShinyVariant(variant);
-        if (species != null) {
-            String name = resolveSpeciesName(species);
-            if (name != null && !name.isBlank()) {
-                return Optional.of(shiny ? "Shiny " + name : name);
-            }
+        if (lookupSpecies(variant, extraData) instanceof ReflectedValue.Present(Object species)
+                && resolveSpeciesName(species) instanceof SpeciesName.Resolved(String name)) {
+            return Optional.of(shiny ? "Shiny " + name : name);
         }
         String token = extractSpeciesToken(variant);
         if (!token.isEmpty()) {
@@ -1252,53 +1278,46 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         return Optional.of(false);
     }
 
-    private @Nullable Object lookupSpecies(String variant, CompoundTag extraData) {
+    private ReflectedValue lookupSpecies(String variant, @Nullable CompoundTag extraData) {
         try {
-            if (extraData != null && extraData.contains(KEY_SPECIES_ID)) {
-                Identifier id = Identifier.tryParse(extraData.getStringOr(KEY_SPECIES_ID, ""));
-                if (id != null) {
-                    Object s = speciesByIdentifier.invoke(null, id);
-                    if (s != null) {
-                        return s;
-                    }
+            CompoundTag tag = safeTag(extraData);
+            if (tag.contains(KEY_SPECIES_ID)) {
+                Identifier id = Identifier.tryParse(tag.getStringOr(KEY_SPECIES_ID, ""));
+                if (id != null && invokeStatic(speciesByIdentifier, id) instanceof ReflectedValue.Present found) {
+                    return found;
                 }
             }
             String token = extractSpeciesToken(variant);
             if (!token.isEmpty()) {
                 if (token.contains(":")) {
                     Identifier id = Identifier.tryParse(token);
-                    if (id != null) {
-                        Object s = speciesByIdentifier.invoke(null, id);
-                        if (s != null) {
-                            return s;
-                        }
+                    if (id != null && invokeStatic(speciesByIdentifier, id) instanceof ReflectedValue.Present found) {
+                        return found;
                     }
                 }
-                return speciesByName.invoke(null, token.toLowerCase(Locale.ROOT));
+                return invokeStatic(speciesByName, token.toLowerCase(Locale.ROOT));
             }
         } catch (Throwable ex) {
             BioSpliceMod.LOGGER.debug("Cobblemon species lookup failed for variant {}", variant, ex);
         }
-        return null;
+        return ReflectedValue.Empty.INSTANCE;
     }
 
-    private @Nullable String resolveSpeciesName(Object species) {
+    private SpeciesName resolveSpeciesName(Object species) {
         try {
-            Object translated = speciesGetTranslatedName.invoke(species);
-            if (translated instanceof Component comp) {
+            if (speciesGetTranslatedName.invoke(species) instanceof Component comp) {
                 String text = comp.getString();
-                if (text != null && !text.isBlank() && !text.startsWith("cobblemon.species.")) {
-                    return text;
+                if (!text.isBlank() && !text.startsWith("cobblemon.species.")) {
+                    return new SpeciesName.Resolved(text);
                 }
             }
-            Object raw = speciesGetName.invoke(species);
-            if (raw instanceof String str && !str.isBlank()) {
-                return str;
+            if (speciesGetName.invoke(species) instanceof String str && !str.isBlank()) {
+                return new SpeciesName.Resolved(str);
             }
         } catch (Throwable ex) {
             BioSpliceMod.LOGGER.debug("Cobblemon species displayName lookup failed", ex);
         }
-        return null;
+        return SpeciesName.Unknown.INSTANCE;
     }
 
     private static String extractSpeciesToken(String variant) {

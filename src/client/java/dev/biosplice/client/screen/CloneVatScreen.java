@@ -41,6 +41,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
@@ -87,8 +88,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
     private int activeTab = TAB_MOJANG;
     private boolean slimModel;
-    private EditBox inputBox;
-    private EditBox subjectBox;
+    private MountedEditBox inputBox = MountedEditBox.Unmounted.INSTANCE;
+    private MountedEditBox subjectBox = MountedEditBox.Unmounted.INSTANCE;
 
     private String previewSkinKey = "";
     private boolean previewSlim;
@@ -101,8 +102,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private double lastDragMouseX;
     private double lastDragMouseY;
 
-    private Model.Simple wideSkinModel;
-    private Model.Simple slimSkinModel;
+    private SkinModelPair skinModels = SkinModelPair.Unloaded.INSTANCE;
 
     private String statusMessage = "";
     private boolean statusIsError;
@@ -127,14 +127,14 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         scanLocalSkinsFolder();
         ensureSkinModels();
 
-        String prevInput = inputBox != null ? inputBox.getValue() : "";
-        String prevSubject = subjectBox != null ? subjectBox.getValue() : "";
-        boolean hadBoxes = inputBox != null;
+        String prevInput = inputBox.valueOrEmpty();
+        String prevSubject = subjectBox.valueOrEmpty();
+        boolean hadBoxes = inputBox.isMounted();
 
-        inputBox = new EditBox(this.font, leftPos + 96, topPos + 44, 162, 15, Component.literal("Skin"));
-        inputBox.setMaxLength(1024);
-        inputBox.setValue(prevInput);
-        inputBox.setResponder(v -> {
+        EditBox inputWidget = new EditBox(this.font, leftPos + 96, topPos + 44, 162, 15, Component.literal("Skin"));
+        inputWidget.setMaxLength(1024);
+        inputWidget.setValue(prevInput);
+        inputWidget.setResponder(v -> {
             if (suppressingDraftSave) {
                 return;
             }
@@ -142,27 +142,29 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             skinFetchedOk = false;
             saveDraft();
         });
-        addRenderableWidget(inputBox);
+        addRenderableWidget(inputWidget);
+        inputBox = new MountedEditBox.Mounted(inputWidget);
 
-        subjectBox = new EditBox(this.font, leftPos + 96, topPos + 64, 122, 15, Component.literal("Clone Name"));
-        subjectBox.setMaxLength(SubjectName.MAX_LENGTH);
-        subjectBox.setValue(SubjectName.sanitize(prevSubject).wireValue());
-        subjectBox.setHint(Component.literal("Clone name (optional)"));
-        subjectBox.setResponder(v -> {
+        EditBox subjectWidget = new EditBox(this.font, leftPos + 96, topPos + 64, 122, 15, Component.literal("Clone Name"));
+        subjectWidget.setMaxLength(SubjectName.MAX_LENGTH);
+        subjectWidget.setValue(SubjectName.sanitize(prevSubject).wireValue());
+        subjectWidget.setHint(Component.literal("Clone name (optional)"));
+        subjectWidget.setResponder(v -> {
             if (suppressingDraftSave) {
                 return;
             }
             userEditedInput = true;
             if (!SubjectName.isAllowedInput(v)) {
-                int cursor = Math.max(0, Math.min(subjectBox.getCursorPosition(), v.length()));
+                int cursor = Math.max(0, Math.min(subjectWidget.getCursorPosition(), v.length()));
                 String clean = SubjectName.filterPreservingSpaces(v);
                 int nextCursor = Math.min(SubjectName.filterPreservingSpaces(v.substring(0, cursor)).length(), clean.length());
-                subjectBox.setValue(clean);
-                subjectBox.setCursorPosition(nextCursor);
+                subjectWidget.setValue(clean);
+                subjectWidget.setCursorPosition(nextCursor);
             }
             saveDraft();
         });
-        addRenderableWidget(subjectBox);
+        addRenderableWidget(subjectWidget);
+        subjectBox = new MountedEditBox.Mounted(subjectWidget);
 
         if (!hadBoxes) {
             draftRestored = false;
@@ -179,13 +181,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private void tryRestoreDraft() {
-        if (draftRestored || userEditedInput || inputBox == null || subjectBox == null) {
+        if (draftRestored || userEditedInput || !inputBox.isMounted() || !subjectBox.isMounted()) {
             return;
         }
         VatDraftKey key = currentDraftKey();
-        if (key == null) {
-            return;
-        }
         DraftState draft = SAVED_DRAFTS.get(key);
         if (draft == null && key.pos().equals(BlockPos.ZERO)) {
             return;
@@ -209,13 +208,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         draftRestored = true;
     }
 
-    private @Nullable VatDraftKey currentDraftKey() {
+    private VatDraftKey currentDraftKey() {
         BlockPos pos = menu.vatPos();
-        if (pos == null) {
-            return null;
-        }
         Minecraft mc = Minecraft.getInstance();
-        ResourceKey<Level> dim = mc != null && mc.level != null ? mc.level.dimension() : Level.OVERWORLD;
+        ResourceKey<Level> dim = mc.level != null ? mc.level.dimension() : Level.OVERWORLD;
         return new VatDraftKey(dim, pos.immutable());
     }
 
@@ -224,14 +220,11 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             return;
         }
         VatDraftKey key = currentDraftKey();
-        if (key == null) {
-            return;
-        }
         if (!draftRestored && !userEditedInput && key.pos().equals(BlockPos.ZERO)) {
             return;
         }
-        String inVal = inputBox != null ? inputBox.getValue() : "";
-        String subVal = subjectBox != null ? subjectBox.getValue() : "";
+        String inVal = inputBox.valueOrEmpty();
+        String subVal = subjectBox.valueOrEmpty();
         if (!draftRestored && !userEditedInput && inVal.isBlank() && subVal.isBlank() && SAVED_DRAFTS.containsKey(key)) {
             return;
         }
@@ -241,14 +234,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private void ensureSkinModels() {
-        if (wideSkinModel != null && slimSkinModel != null) {
-            return;
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && mc.getEntityModels() != null) {
-            wideSkinModel = new Model.Simple(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER), RenderTypes::entityTranslucent);
-            slimSkinModel = new Model.Simple(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM), RenderTypes::entityTranslucent);
-        }
+        skinModels = skinModels.ensureLoaded();
     }
 
     @Override
@@ -364,21 +350,22 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         g.fill(x, y, x + w, y + h, 0xFF060B14);
         g.outline(x, y, w, h, 0xFF1E3A5F);
         int cx = x + w / 2;
-        Identifier skinTex = previewSkinKey.isEmpty() ? null : ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey);
-        if (skinTex == null) {
-            skinTex = slimModel ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
-        }
+        Identifier fallbackSkin = slimModel ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
+        Identifier skinTex = previewSkinKey.isEmpty()
+                ? fallbackSkin
+                : Objects.requireNonNullElse(ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey), fallbackSkin);
         ensureSkinModels();
         boolean useSlim = previewSkinKey.isEmpty() ? slimModel : previewSlim;
-        Model.Simple model = useSlim ? slimSkinModel : wideSkinModel;
-        if (skinTex != null && model != null) {
+        if (skinModels instanceof SkinModelPair.Loaded loaded) {
+            Model.Simple model = loaded.pick(useSlim);
             float scale = (menu.isBabyMode() ? 0.68f : 0.94f) * 84.0f / 2.125f;
             g.skin(model, skinTex, scale, skinRotX, skinRotY, SKIN_PIVOT_Y_OFFSET, x + 4, y + 4, x + w - 4, y + 92);
         }
         if (previewLoading) {
             g.centeredText(this.font, "Loading...", cx, y + 80, 0xFF38BDF8);
         }
-        String subj = subjectBox != null && !subjectBox.getValue().trim().isEmpty() ? subjectBox.getValue().trim() : "Unnamed Clone";
+        String trimmedSubj = subjectBox.trimmedOrEmpty();
+        String subj = trimmedSubj.isEmpty() ? "Unnamed Clone" : trimmedSubj;
         g.centeredText(this.font, fit(subj, w - 8), cx, y + 96, 0xFF7DD3FC);
         g.centeredText(this.font, fit(menu.stage().displayText(), w - 8), cx, y + 109, 0xFF94A3B8);
         if (menu.isBabyMode()) {
@@ -610,7 +597,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (discoveredLocalSkins.isEmpty()) {
             scanLocalSkinsFolder();
         }
-        if (discoveredLocalSkins.isEmpty() || inputBox == null) {
+        if (discoveredLocalSkins.isEmpty() || !inputBox.isMounted()) {
             statusIsError = true;
             statusMessage = "No PNG files found in your biosplice_skins folder.";
             return;
@@ -645,38 +632,34 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (event.key() == InputConstants.KEY_ESCAPE) {
             return super.keyPressed(event);
         }
-        if (inputBox != null && inputBox.isFocused()) {
+        if (inputBox.isFocused()) {
             return inputBox.keyPressed(event);
         }
-        if (subjectBox != null && subjectBox.isFocused()) {
+        if (subjectBox.isFocused()) {
             return subjectBox.keyPressed(event);
         }
         return super.keyPressed(event);
     }
 
     private void updateInputHint() {
-        if (inputBox == null) {
-            return;
-        }
-        if (activeTab == TAB_MOJANG) {
-            inputBox.setHint(Component.literal("Player name"));
-        } else if (activeTab == TAB_URL) {
-            inputBox.setHint(Component.literal("Skin link (https://...)"));
-        } else {
-            if (!discoveredLocalSkins.isEmpty() && inputBox.getValue().isBlank()) {
-                Path p = discoveredLocalSkins.get(Math.floorMod(localFileIndex, discoveredLocalSkins.size()));
-                inputBox.setValue(p.getFileName().toString());
+        inputBox.ifMounted(box -> {
+            if (activeTab == TAB_MOJANG) {
+                box.setHint(Component.literal("Player name"));
+            } else if (activeTab == TAB_URL) {
+                box.setHint(Component.literal("Skin link (https://...)"));
+            } else {
+                if (!discoveredLocalSkins.isEmpty() && box.getValue().isBlank()) {
+                    Path p = discoveredLocalSkins.get(Math.floorMod(localFileIndex, discoveredLocalSkins.size()));
+                    box.setValue(p.getFileName().toString());
+                }
+                box.setHint(Component.literal("Saved skin file"));
             }
-            inputBox.setHint(Component.literal("Saved skin file"));
-        }
+        });
     }
 
     private void scanLocalSkinsFolder() {
         discoveredLocalSkins.clear();
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.gameDirectory == null) {
-            return;
-        }
         Path dir = mc.gameDirectory.toPath().resolve("biosplice_skins");
         try {
             Files.createDirectories(dir);
@@ -690,7 +673,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private void triggerPreviewFetch() {
-        String raw = inputBox != null ? inputBox.getValue().trim() : "";
+        String raw = inputBox.trimmedOrEmpty();
         if (raw.isEmpty()) {
             statusIsError = true;
             statusMessage = "Type a player name, paste a skin link, or pick a file first.";
@@ -701,29 +684,24 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (activeTab == TAB_MOJANG) {
             statusMessage = "Looking up player skin...";
             MojangProfileResolver.resolveByUsernameAsync(raw).whenComplete((resolved, err) -> {
-                Minecraft mc = Minecraft.getInstance();
-                if (mc != null) {
-                    mc.execute(() -> {
-                        previewLoading = false;
-                        if (err != null) {
-                            skinFetchedOk = false;
-                            statusIsError = true;
-                            statusMessage = unwrapError(err);
-                            saveDraft();
-                            return;
-                        }
-                        previewSkinKey = resolved.skinUrl();
-                        previewSlim = resolved.slim();
-                        slimModel = resolved.slim();
-                        skinFetchedOk = true;
-                        if (subjectBox != null) {
-                            subjectBox.setValue(SubjectName.sanitize(resolved.canonicalName()).wireValue());
-                        }
-                        statusIsError = false;
-                        statusMessage = "Loaded skin for " + resolved.canonicalName() + ".";
+                Minecraft.getInstance().execute(() -> {
+                    previewLoading = false;
+                    if (err != null) {
+                        skinFetchedOk = false;
+                        statusIsError = true;
+                        statusMessage = unwrapError(err);
                         saveDraft();
-                    });
-                }
+                        return;
+                    }
+                    previewSkinKey = resolved.skinUrl();
+                    previewSlim = resolved.slim();
+                    slimModel = resolved.slim();
+                    skinFetchedOk = true;
+                    subjectBox.setValue(SubjectName.sanitize(resolved.canonicalName()).wireValue());
+                    statusIsError = false;
+                    statusMessage = "Loaded skin for " + resolved.canonicalName() + ".";
+                    saveDraft();
+                });
             });
         } else if (activeTab == TAB_URL) {
             try {
@@ -743,10 +721,6 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
         } else {
             Minecraft mc = Minecraft.getInstance();
-            if (mc == null || mc.gameDirectory == null) {
-                previewLoading = false;
-                return;
-            }
             Path baseDir = mc.gameDirectory.toPath().resolve("biosplice_skins").toAbsolutePath().normalize();
             Path target = baseDir.resolve(raw).normalize();
             if (!target.startsWith(baseDir) || !Files.isRegularFile(target)) {
@@ -780,8 +754,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private void triggerSynthesize() {
-        String rawInput = inputBox != null ? inputBox.getValue().trim() : "";
-        String subject = subjectBox != null ? SubjectName.sanitize(subjectBox.getValue()).wireValue() : "";
+        String rawInput = inputBox.trimmedOrEmpty();
+        String subject = SubjectName.sanitize(subjectBox.valueOrEmpty()).wireValue();
         SynthesizeMode mode = switch (activeTab) {
             case TAB_URL -> SynthesizeMode.URL;
             case TAB_LOCAL -> SynthesizeMode.LOCAL;
@@ -812,7 +786,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         while (cur instanceof CompletionException && cur.getCause() != null) {
             cur = cur.getCause();
         }
-        return cur.getMessage() != null ? cur.getMessage() : "Could not find that player";
+        return Objects.requireNonNullElse(cur.getMessage(), "Could not find that player");
     }
 
     private String fit(String s, int maxWidth) {

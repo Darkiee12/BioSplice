@@ -1,6 +1,5 @@
 package dev.biosplice.client.screen;
 
-import org.jspecify.annotations.Nullable;
 import dev.biosplice.block.LabCameraMath;
 import dev.biosplice.block.LabMonitorBlockEntity;
 import dev.biosplice.client.ClientCctvController;
@@ -26,6 +25,16 @@ import java.util.Locale;
 
 @SuppressWarnings("NullAway.Init")
 public class LabMonitorScreen extends Screen {
+    private sealed interface MonitorLookup permits MonitorLookup.Offline, MonitorLookup.Connected {
+        enum Offline implements MonitorLookup { INSTANCE }
+        record Connected(LabMonitorBlockEntity monitor) implements MonitorLookup {}
+    }
+
+    private sealed interface PreviewVial permits PreviewVial.None, PreviewVial.Ready {
+        enum None implements PreviewVial { INSTANCE }
+        record Ready(DnaVialComponent dna) implements PreviewVial {}
+    }
+
     private final BlockPos monitorPos;
     private final List<LabCameraMath.CameraEntry> cameras;
     private int panelX;
@@ -37,7 +46,7 @@ public class LabMonitorScreen extends Screen {
     public LabMonitorScreen(BlockPos monitorPos, List<LabCameraMath.CameraEntry> cameras) {
         super(Component.literal("Lab Console Monitor"));
         this.monitorPos = monitorPos;
-        this.cameras = cameras == null ? List.of() : List.copyOf(cameras);
+        this.cameras = List.copyOf(cameras);
     }
 
     @Override
@@ -92,28 +101,29 @@ public class LabMonitorScreen extends Screen {
         g.fill(panelX, panelY + panelH - 2, panelX + panelW, panelY + panelH, 0xFF22D3EE);
         g.outline(panelX, panelY, panelW, panelH, 0xFF155E75);
 
-        LabMonitorBlockEntity monitor = resolveMonitor();
-        String mode = monitor != null ? monitor.mode() : "NONE";
-        String status = monitor != null ? monitor.statusLine() : "OFFLINE";
-
+        MonitorLookup lookup = resolveMonitor();
         String title = "Lab Console Monitor";
         g.text(font, title, panelX + 12, panelY + 8, 0xFF67E8F9);
-        int badgeColor = monitor != null && monitor.isPodRunning() ? 0xFF38BDF8 : 0xFF4ADE80;
         int maxBadgeW = Math.max(80, panelW - 32 - font.width(title));
-        String badge = fitText(status, maxBadgeW);
-        g.text(font, badge, panelX + panelW - 12 - font.width(badge), panelY + 8, badgeColor);
 
-        if ("ARM".equals(mode) && monitor != null) {
-            renderRigTelemetryBody(g, monitor, "Robotic Restraint Arm");
-        } else if ("HELMET".equals(mode) && monitor != null) {
-            renderRigTelemetryBody(g, monitor, "Neural Stasis Helmet");
-        } else if ("POD".equals(mode) && monitor != null) {
-            renderPodBody(g, monitor, mouseX, mouseY);
-        } else if ("ANALYZER".equals(mode) && monitor != null) {
-            renderAnalyzerBody(g, monitor);
-        } else {
-            g.centeredText(font, "No Linked BioSplice Machine", panelX + panelW / 2, panelY + 76, 0xFF94A3B8);
-            g.centeredText(font, "Connect to a Pod Controller or DNA Extractor via Bio-Pipes.", panelX + panelW / 2, panelY + 92, 0xFF64748B);
+        switch (lookup) {
+            case MonitorLookup.Offline _ -> {
+                String badge = fitText("OFFLINE", maxBadgeW);
+                g.text(font, badge, panelX + panelW - 12 - font.width(badge), panelY + 8, 0xFF4ADE80);
+                renderUnlinkedBody(g);
+            }
+            case MonitorLookup.Connected(LabMonitorBlockEntity monitor) -> {
+                int badgeColor = monitor.isPodRunning() ? 0xFF38BDF8 : 0xFF4ADE80;
+                String badge = fitText(monitor.statusLine(), maxBadgeW);
+                g.text(font, badge, panelX + panelW - 12 - font.width(badge), panelY + 8, badgeColor);
+                switch (monitor.mode()) {
+                    case "ARM" -> renderRigTelemetryBody(g, monitor, "Robotic Restraint Arm");
+                    case "HELMET" -> renderRigTelemetryBody(g, monitor, "Neural Stasis Helmet");
+                    case "POD" -> renderPodBody(g, monitor, mouseX, mouseY);
+                    case "ANALYZER" -> renderAnalyzerBody(g, monitor);
+                    default -> renderUnlinkedBody(g);
+                }
+            }
         }
 
         int footerLineY = cameras.size() > 4 ? panelY + panelH - 46 : panelY + panelH - 36;
@@ -121,11 +131,18 @@ public class LabMonitorScreen extends Screen {
         if (!feedbackMessage.isEmpty()) {
             g.centeredText(font, feedbackMessage, panelX + panelW / 2, footerLineY - 10, 0xFFF87171);
         }
-        if (cameras.isEmpty() && monitor != null && monitor.linkMode().supportsAssemblyCameras()) {
+        if (cameras.isEmpty()
+                && lookup instanceof MonitorLookup.Connected(LabMonitorBlockEntity monitor)
+                && monitor.linkMode().supportsAssemblyCameras()) {
             g.text(font, "No Lab Cameras attached", panelX + 12, panelY + panelH - 23, 0xFF64748B);
         }
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
+    }
+
+    private void renderUnlinkedBody(GuiGraphicsExtractor g) {
+        g.centeredText(font, "No Linked BioSplice Machine", panelX + panelW / 2, panelY + 76, 0xFF94A3B8);
+        g.centeredText(font, "Connect to a Pod Controller or DNA Extractor via Bio-Pipes.", panelX + panelW / 2, panelY + 92, 0xFF64748B);
     }
 
     private void renderRigTelemetryBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor, String title) {
@@ -184,16 +201,15 @@ public class LabMonitorScreen extends Screen {
         g.centeredText(font, leftHeader, leftX + sideW / 2, cardTop + 5, running ? 0xFF38BDF8 : 0xFFFDE047);
         g.centeredText(font, "TARGET DNA", rightX + sideW / 2, cardTop + 5, 0xFF4ADE80);
 
-        DnaVialComponent srcDna = buildPreviewVial(monitor.sourceMobId(), monitor.sourceVariant(), monitor.sourceIsBaby());
-        DnaVialComponent dstDna = buildPreviewVial(monitor.targetMobId(), monitor.targetVariant(), monitor.targetIsBaby());
+        PreviewVial srcDna = buildPreviewVial(monitor.sourceMobId(), monitor.sourceVariant(), monitor.sourceIsBaby());
+        PreviewVial dstDna = buildPreviewVial(monitor.targetMobId(), monitor.targetVariant(), monitor.targetIsBaby());
 
         int entityTop = cardTop + 16;
         int entityBottom = cardTop + cardH - 18;
 
-        DnaVialComponent leftDisplayDna = srcDna;
-        if (running && dstDna != null && monitor.torsoPercent() >= 55) {
-            leftDisplayDna = dstDna;
-        }
+        PreviewVial leftDisplayDna = (running && dstDna instanceof PreviewVial.Ready && monitor.torsoPercent() >= 55)
+                ? dstDna
+                : srcDna;
         renderPreviewEntity(g, leftDisplayDna, leftX + 6, entityTop, leftX + sideW - 6, entityBottom, mouseX, mouseY);
         renderPreviewEntity(g, dstDna, rightX + 6, entityTop, rightX + sideW - 6, entityBottom, mouseX, mouseY);
 
@@ -225,9 +241,10 @@ public class LabMonitorScreen extends Screen {
             g.outline(stripX, stripY, stripW, stripH, 0xFF155E75);
 
             TransformStage stage = parseStage(monitor.stageName());
-            String targetPath = monitor.targetMobId() != null && monitor.targetMobId().contains(":")
-                    ? monitor.targetMobId().substring(monitor.targetMobId().indexOf(':') + 1)
-                    : (monitor.targetMobId() == null ? "" : monitor.targetMobId());
+            String rawTargetId = monitor.targetMobId();
+            String targetPath = rawTargetId.contains(":")
+                    ? rawTargetId.substring(rawTargetId.indexOf(':') + 1)
+                    : rawTargetId;
             String stageTitle = (stage == TransformStage.HEAD && dev.biosplice.morph.MorphProportionMath.isFusedBodySpecies(targetPath))
                     ? "Fusing Cranium"
                     : stage.displayLabel();
@@ -279,7 +296,7 @@ public class LabMonitorScreen extends Screen {
 
     private void renderPreviewEntity(
             GuiGraphicsExtractor g,
-            @Nullable DnaVialComponent dna,
+            PreviewVial previewVial,
             int x0,
             int y0,
             int x1,
@@ -287,7 +304,7 @@ public class LabMonitorScreen extends Screen {
             int mouseX,
             int mouseY
     ) {
-        if (dna == null) {
+        if (!(previewVial instanceof PreviewVial.Ready(DnaVialComponent dna))) {
             return;
         }
         if (!(ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity entity))) {
@@ -307,18 +324,18 @@ public class LabMonitorScreen extends Screen {
         );
     }
 
-    private static @Nullable DnaVialComponent buildPreviewVial(String mobId, String variant, boolean isBaby) {
-        if (mobId == null || mobId.isEmpty()) {
-            return null;
+    private static PreviewVial buildPreviewVial(String mobId, String variant, boolean isBaby) {
+        if (mobId.isEmpty()) {
+            return PreviewVial.None.INSTANCE;
         }
         Identifier id = Identifier.tryParse(mobId);
         if (id == null) {
-            return null;
+            return PreviewVial.None.INSTANCE;
         }
         DnaLifeStage stage = DnaVialComponent.HUMAN_DNA_ID.equals(id)
                 ? (isBaby ? DnaLifeStage.BABY : DnaLifeStage.HUMAN)
                 : (isBaby ? DnaLifeStage.BABY : DnaLifeStage.ADULT);
-        return new DnaVialComponent(id, 100.0, 100, variant == null ? "" : variant, stage, 0L, "", new CompoundTag());
+        return new PreviewVial.Ready(new DnaVialComponent(id, 100.0, 100, variant, stage, 0L, "", new CompoundTag()));
     }
 
     private static TransformStage parseStage(String name) {
@@ -332,13 +349,15 @@ public class LabMonitorScreen extends Screen {
         }
     }
 
-    private @Nullable LabMonitorBlockEntity resolveMonitor() {
+    private MonitorLookup resolveMonitor() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || monitorPos == null) {
-            return null;
+        if (mc.level == null) {
+            return MonitorLookup.Offline.INSTANCE;
         }
         BlockEntity be = mc.level.getBlockEntity(monitorPos);
-        return be instanceof LabMonitorBlockEntity monitor ? monitor : null;
+        return be instanceof LabMonitorBlockEntity monitor
+                ? new MonitorLookup.Connected(monitor)
+                : MonitorLookup.Offline.INSTANCE;
     }
 
     private String fitText(String text, int maxW) {

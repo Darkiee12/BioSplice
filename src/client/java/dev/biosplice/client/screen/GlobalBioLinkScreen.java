@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Stream;
@@ -79,15 +80,15 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
     private SequencerCacheKey cacheKey() {
         Minecraft mc = Minecraft.getInstance();
-        String dim = mc != null && mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "default";
         return new SequencerCacheKey(dim, menu.reconfiguratorPos().immutable());
     }
 
     private int activeTab = TAB_MOJANG;
     private boolean slimModel = false;
 
-    private EditBox inputBox;
-    private EditBox subjectBox;
+    private MountedEditBox inputBox = MountedEditBox.Unmounted.INSTANCE;
+    private MountedEditBox subjectBox = MountedEditBox.Unmounted.INSTANCE;
 
     private String previewSkinKey = "";
     private boolean previewSlim = false;
@@ -100,10 +101,9 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     private double lastDragMouseY = 0.0;
     private boolean stateRestored = false;
     private boolean screenClosed = false;
-    private SequencerCacheKey openCacheKey;
+    private final SequencerCacheKey openCacheKey;
 
-    private Model.Simple wideSkinModel;
-    private Model.Simple slimSkinModel;
+    private SkinModelPair skinModels = SkinModelPair.Unloaded.INSTANCE;
 
     private String statusMessage = "";
     private boolean statusIsError = false;
@@ -114,6 +114,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
     public GlobalBioLinkScreen(DnaReconfiguratorMenu menu, Inventory inv, Component title) {
         super(menu, inv, title, 340, 250);
+        this.openCacheKey = cacheKey();
         this.inventoryLabelY = 10000;
         this.titleLabelY = 10000;
     }
@@ -124,12 +125,8 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         ClientDisguiseCache.clearBioLinkStatus();
         scanLocalSkinsFolder();
 
-        String prevInput = inputBox != null ? inputBox.getValue() : "";
-        String prevSubject = subjectBox != null ? subjectBox.getValue() : "";
-
-        if (openCacheKey == null) {
-            openCacheKey = cacheKey();
-        }
+        String prevInput = inputBox.valueOrEmpty();
+        String prevSubject = subjectBox.valueOrEmpty();
         if (!stateRestored) {
             SequencerUiState saved = LAST_STATE_BY_POS.get(openCacheKey);
             if (saved != null) {
@@ -151,47 +148,42 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
         ensureSkinModels();
 
-        inputBox = new EditBox(this.font, leftPos + 118, topPos + 50, 152, 16, Component.literal("Skin Source"));
-        inputBox.setMaxLength(1024);
-        inputBox.setValue(prevInput);
-        inputBox.setResponder(v -> saveUiState());
-        addRenderableWidget(inputBox);
+        EditBox inputWidget = new EditBox(this.font, leftPos + 118, topPos + 50, 152, 16, Component.literal("Skin Source"));
+        inputWidget.setMaxLength(1024);
+        inputWidget.setValue(prevInput);
+        inputWidget.setResponder(v -> saveUiState());
+        addRenderableWidget(inputWidget);
+        inputBox = new MountedEditBox.Mounted(inputWidget);
 
-        subjectBox = new EditBox(this.font, leftPos + 166, topPos + 96, 160, 16, Component.literal("Subject Name"));
-        subjectBox.setMaxLength(SubjectName.MAX_LENGTH);
-        subjectBox.setValue(SubjectName.sanitize(prevSubject).wireValue());
-        subjectBox.setHint(Component.literal("Rename Subject"));
-        subjectBox.setResponder(v -> {
+        EditBox subjectWidget = new EditBox(this.font, leftPos + 166, topPos + 96, 160, 16, Component.literal("Subject Name"));
+        subjectWidget.setMaxLength(SubjectName.MAX_LENGTH);
+        subjectWidget.setValue(SubjectName.sanitize(prevSubject).wireValue());
+        subjectWidget.setHint(Component.literal("Rename Subject"));
+        subjectWidget.setResponder(v -> {
             if (!SubjectName.isAllowedInput(v)) {
-                int cursor = Math.max(0, Math.min(subjectBox.getCursorPosition(), v.length()));
+                int cursor = Math.max(0, Math.min(subjectWidget.getCursorPosition(), v.length()));
                 String clean = SubjectName.filterPreservingSpaces(v);
                 int nextCursor = Math.min(SubjectName.filterPreservingSpaces(v.substring(0, cursor)).length(), clean.length());
-                subjectBox.setValue(clean);
-                subjectBox.setCursorPosition(nextCursor);
+                subjectWidget.setValue(clean);
+                subjectWidget.setCursorPosition(nextCursor);
                 return;
             }
             saveUiState();
         });
-        addRenderableWidget(subjectBox);
+        addRenderableWidget(subjectWidget);
+        subjectBox = new MountedEditBox.Mounted(subjectWidget);
 
         updateInputHint();
     }
 
     private void ensureSkinModels() {
-        if (wideSkinModel != null && slimSkinModel != null) {
-            return;
-        }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null && mc.getEntityModels() != null) {
-            wideSkinModel = new Model.Simple(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER), RenderTypes::entityTranslucent);
-            slimSkinModel = new Model.Simple(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM), RenderTypes::entityTranslucent);
-        }
+        skinModels = skinModels.ensureLoaded();
     }
 
     private void saveUiState() {
-        SequencerCacheKey key = openCacheKey != null ? openCacheKey : cacheKey();
-        String currentInput = inputBox != null ? inputBox.getValue() : "";
-        String currentSubject = subjectBox != null ? subjectBox.getValue() : "";
+        SequencerCacheKey key = openCacheKey;
+        String currentInput = inputBox.valueOrEmpty();
+        String currentSubject = subjectBox.valueOrEmpty();
         LAST_STATE_BY_POS.put(
                 key,
                 new SequencerUiState(
@@ -216,14 +208,13 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     }
 
     private void updateInputHint() {
-        if (inputBox == null) {
-            return;
-        }
-        switch (activeTab) {
-            case TAB_MOJANG -> inputBox.setHint(Component.literal("Mojang username..."));
-            case TAB_URL -> inputBox.setHint(Component.literal("https://...skin.png"));
-            case TAB_LOCAL -> inputBox.setHint(Component.literal("filename.png or path"));
-        }
+        inputBox.ifMounted(box -> {
+            switch (activeTab) {
+                case TAB_MOJANG -> box.setHint(Component.literal("Mojang username..."));
+                case TAB_URL -> box.setHint(Component.literal("https://...skin.png"));
+                case TAB_LOCAL -> box.setHint(Component.literal("filename.png or path"));
+            }
+        });
     }
 
     private Path skinsDirectory() {
@@ -342,8 +333,8 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
         int cx = x + w / 2;
         ensureSkinModels();
-        Model.Simple model = previewSlim ? slimSkinModel : wideSkinModel;
-        if (skinTex != null && model != null) {
+        if (skinTex != null && skinModels instanceof SkinModelPair.Loaded loaded) {
+            Model.Simple model = loaded.pick(previewSlim);
             int previewX0 = x + 2;
             int previewY0 = y + 3;
             int previewX1 = x + w - 2;
@@ -361,9 +352,8 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             g.centeredText(this.font, label, cx, y + 44, col);
         }
 
-        String displaySubject = subjectBox != null && !subjectBox.getValue().trim().isEmpty()
-                ? subjectBox.getValue().trim()
-                : "Subject";
+        String trimmedSubject = subjectBox.trimmedOrEmpty();
+        String displaySubject = trimmedSubject.isEmpty() ? "Subject" : trimmedSubject;
         g.centeredText(this.font, fit(displaySubject, w - 8), cx, y + 88, 0xFF7DD3FC);
 
         int recon = Math.max(0, Math.min(100, menu.reconstructionPercent()));
@@ -452,7 +442,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             if (payload.success() && !payload.resolvedSkinSource().isEmpty()) {
                 previewSkinKey = payload.resolvedSkinSource();
                 previewSlim = payload.resolvedSlim();
-                if (subjectBox != null && subjectBox.getValue().trim().isEmpty() && !payload.resolvedName().isEmpty()) {
+                if (subjectBox.isMounted() && subjectBox.trimmedOrEmpty().isEmpty() && !payload.resolvedName().isEmpty()) {
                     subjectBox.setValue(SubjectName.sanitize(payload.resolvedName()).wireValue());
                 }
                 saveUiState();
@@ -462,7 +452,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     }
 
     private void triggerPreview() {
-        String raw = inputBox != null ? inputBox.getValue().trim() : "";
+        String raw = inputBox.trimmedOrEmpty();
         if (raw.isEmpty()) {
             setError("Enter a source before previewing.");
             return;
@@ -494,9 +484,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                         previewSlim = resolved.slim();
                         statusIsError = false;
                         statusMessage = "Loaded Mojang DNA: " + resolved.canonicalName();
-                        if (subjectBox != null) {
-                            subjectBox.setValue(SubjectName.sanitize(resolved.canonicalName()).wireValue());
-                        }
+                        subjectBox.setValue(SubjectName.sanitize(resolved.canonicalName()).wireValue());
                         ClientDisguiseCache.getOrDownloadSkinTexture(resolved.skinUrl());
                         saveUiState();
                     }));
@@ -554,7 +542,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             previewSkinKey = sanitized.localKey();
             previewSlim = slimModel;
             ClientDisguiseCache.registerLocalSkinBytes(sanitized.localKey(), sanitized.cleanPng());
-            if (subjectBox != null && subjectBox.getValue().trim().isEmpty()) {
+            if (subjectBox.isMounted() && subjectBox.trimmedOrEmpty().isEmpty()) {
                 String fileName = p.getFileName().toString();
                 if (fileName.toLowerCase().endsWith(".png")) {
                     fileName = fileName.substring(0, fileName.length() - 4);
@@ -568,15 +556,15 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         } catch (Exception ex) {
             previewSkinKey = "";
             loadedLocalPng = new byte[0];
-            setError(ex.getMessage() != null ? ex.getMessage() : SkinPngSanitizer.INVALID_DNA_MESSAGE);
+            setError(Objects.requireNonNullElse(ex.getMessage(), SkinPngSanitizer.INVALID_DNA_MESSAGE));
             saveUiState();
             return false;
         }
     }
 
     private void triggerSynthesize() {
-        String rawInput = inputBox != null ? inputBox.getValue().trim() : "";
-        String subject = subjectBox != null ? SubjectName.sanitize(subjectBox.getValue()).wireValue() : "";
+        String rawInput = inputBox.trimmedOrEmpty();
+        String subject = SubjectName.sanitize(subjectBox.valueOrEmpty()).wireValue();
 
         if (activeTab == TAB_LOCAL) {
             if (loadedLocalPng.length == 0 && !rawInput.isEmpty()) {
@@ -635,12 +623,10 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             return;
         }
         for (Path dropped : files) {
-            if (dropped != null && Files.isRegularFile(dropped)
+            if (Files.isRegularFile(dropped)
                     && dropped.getFileName().toString().toLowerCase().endsWith(".png")) {
                 switchTab(TAB_LOCAL);
-                if (inputBox != null) {
-                    inputBox.setValue(dropped.toAbsolutePath().toString());
-                }
+                inputBox.setValue(dropped.toAbsolutePath().toString());
                 loadLocalSkinFile(dropped.toAbsolutePath().toString());
                 return;
             }
@@ -728,9 +714,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
                 if (!discoveredLocalSkins.isEmpty()) {
                     Path selected = discoveredLocalSkins.get(localFileIndex % discoveredLocalSkins.size());
                     localFileIndex = (localFileIndex + 1) % discoveredLocalSkins.size();
-                    if (inputBox != null) {
-                        inputBox.setValue(selected.getFileName().toString());
-                    }
+                    inputBox.setValue(selected.getFileName().toString());
                     loadLocalSkinFile(selected.toString());
                 } else {
                     statusIsError = false;
@@ -782,9 +766,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         this.statusMessage = "";
         this.previewSkinKey = "";
         this.loadedLocalPng = new byte[0];
-        if (inputBox != null) {
-            inputBox.setValue("");
-        }
+        inputBox.setValue("");
         if (nextTab == TAB_LOCAL) {
             scanLocalSkinsFolder();
         }
@@ -799,17 +781,16 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
             onClose();
             return true;
         }
-        boolean editing = (inputBox != null && inputBox.isFocused())
-                || (subjectBox != null && subjectBox.isFocused());
+        boolean editing = inputBox.isFocused() || subjectBox.isFocused();
         if (editing) {
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 triggerPreview();
                 return true;
             }
-            if (inputBox != null && inputBox.isFocused() && inputBox.keyPressed(event)) {
+            if (inputBox.isFocused() && inputBox.keyPressed(event)) {
                 return true;
             }
-            if (subjectBox != null && subjectBox.isFocused() && subjectBox.keyPressed(event)) {
+            if (subjectBox.isFocused() && subjectBox.keyPressed(event)) {
                 return true;
             }
             return true;
