@@ -61,25 +61,24 @@ public final class BoundedResourceCache<K, V> {
 
     public V put(K key, V value) {
         V previous;
-        List<V> evicted = null;
+        List<V> evicted = List.of();
         synchronized (this) {
             previous = map.put(key, value);
             if (map.size() > maxEntries) {
-                evicted = new ArrayList<>(map.size() - maxEntries);
+                List<V> batch = new ArrayList<>(map.size() - maxEntries);
                 var it = map.entrySet().iterator();
                 while (map.size() > maxEntries && it.hasNext()) {
-                    evicted.add(it.next().getValue());
+                    batch.add(it.next().getValue());
                     it.remove();
                 }
+                evicted = batch;
             }
         }
         if (previous != null && !Objects.equals(previous, value)) {
             safeDispose(previous);
         }
-        if (evicted != null) {
-            for (V v : evicted) {
-                safeDispose(v);
-            }
+        for (V v : evicted) {
+            safeDispose(v);
         }
         return previous;
     }
@@ -96,32 +95,27 @@ public final class BoundedResourceCache<K, V> {
         if (computed == null) {
             return null;
         }
-        V raced = null;
-        List<V> evicted = null;
+        List<V> toDispose = List.of();
         synchronized (this) {
             V existing = map.get(key);
             if (existing != null) {
-                raced = computed;
+                toDispose = List.of(computed);
                 computed = existing;
             } else {
                 map.put(key, computed);
                 if (map.size() > maxEntries) {
-                    evicted = new ArrayList<>(map.size() - maxEntries);
+                    List<V> batch = new ArrayList<>(map.size() - maxEntries);
                     var it = map.entrySet().iterator();
                     while (map.size() > maxEntries && it.hasNext()) {
-                        evicted.add(it.next().getValue());
+                        batch.add(it.next().getValue());
                         it.remove();
                     }
+                    toDispose = batch;
                 }
             }
         }
-        if (raced != null) {
-            safeDispose(raced);
-        }
-        if (evicted != null) {
-            for (V v : evicted) {
-                safeDispose(v);
-            }
+        for (V v : toDispose) {
+            safeDispose(v);
         }
         return computed;
     }

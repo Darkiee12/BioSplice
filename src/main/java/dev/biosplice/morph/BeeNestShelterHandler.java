@@ -180,11 +180,11 @@ public final class BeeNestShelterHandler {
             }
             ServerLevel level = player.level();
             boolean sameDim = level.dimension().equals(current.dimension());
-            BlockState blockState = sameDim ? level.getBlockState(current.hivePos()) : null;
-            boolean hiveIntact = blockState != null && blockState.getBlock() instanceof BeehiveBlock;
+            BlockState blockState = sameDim ? level.getBlockState(current.hivePos()) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            boolean hiveIntact = sameDim && blockState.getBlock() instanceof BeehiveBlock;
             boolean hiveBurning = sameDim && level.getBlockEntity(current.hivePos()) instanceof BeehiveBlockEntity be && be.isFireNearby();
             boolean stillBee = isBeeMorph(player);
-            Direction facing = blockState != null && hiveIntact && blockState.hasProperty(BeehiveBlock.FACING)
+            Direction facing = hiveIntact && blockState.hasProperty(BeehiveBlock.FACING)
                     ? blockState.getValue(BeehiveBlock.FACING)
                     : Direction.SOUTH;
             Vec3 exitPos = hiveIntact
@@ -217,7 +217,7 @@ public final class BeeNestShelterHandler {
                     if (shouldHeal && player.getHealth() < player.getMaxHealth()) {
                         player.heal(1.0f);
                     }
-                    if (shouldDepositHoney && blockState != null && blockState.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
+                    if (shouldDepositHoney && hiveIntact && blockState.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
                         int honey = blockState.getValue(BeehiveBlock.HONEY_LEVEL);
                         if (honey < BeehiveBlock.MAX_HONEY_LEVELS) {
                             level.setBlock(current.hivePos(), blockState.setValue(BeehiveBlock.HONEY_LEVEL, honey + 1), 3);
@@ -234,19 +234,18 @@ public final class BeeNestShelterHandler {
     }
 
     private static void ejectAllInHive(ServerLevel level, BlockPos hivePos, BeeNestShelterState.EjectReason reason) {
-        List<UUID> toEject = new ArrayList<>();
+        List<Map.Entry<UUID, BeeNestShelterState.ShelterSession.Inside>> toEject = new ArrayList<>();
         for (Map.Entry<UUID, BeeNestShelterState.ShelterSession.Inside> entry : SHELTERED.entrySet()) {
             if (entry.getValue().dimension().equals(level.dimension()) && entry.getValue().hivePos().equals(hivePos)) {
-                toEject.add(entry.getKey());
+                toEject.add(entry);
             }
         }
-        for (UUID id : toEject) {
-            BeeNestShelterState.ShelterSession.Inside inside = SHELTERED.get(id);
-            ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
-            if (player != null && inside != null) {
-                releasePlayer(player, hivePos, inside.entryPos(), reason);
+        for (Map.Entry<UUID, BeeNestShelterState.ShelterSession.Inside> entry : toEject) {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(entry.getKey());
+            if (player != null) {
+                releasePlayer(player, hivePos, entry.getValue().entryPos(), reason);
             } else {
-                SHELTERED.remove(id);
+                SHELTERED.remove(entry.getKey());
             }
         }
     }

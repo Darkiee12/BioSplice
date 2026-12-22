@@ -190,7 +190,7 @@ public final class PlayerDisguiseManager {
 
     public static void applyFromTransformation(ServerPlayer player, DnaVialComponent targetDna) {
         MinecraftServer server = player.level().getServer();
-        if (server == null || targetDna == null || !targetDna.hasCustomSkinUrl()) {
+        if (server == null || !targetDna.hasCustomSkinUrl()) {
             return;
         }
         PlayerDisguiseState state = new PlayerDisguiseState(
@@ -224,7 +224,7 @@ public final class PlayerDisguiseManager {
         return new PlayerDisguiseSyncPayload(
                 state.playerUuid(),
                 true,
-                state.displayName() == null ? "" : state.displayName(),
+                state.displayName(),
                 state.skinUrl(),
                 state.slim(),
                 state.overrideName()

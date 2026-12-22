@@ -1,6 +1,5 @@
 package dev.biosplice.client;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -177,7 +176,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         }
                     }
                 }
-                if ((wipingArms || wipingLegs || wipingTorso || wipingHead) && state.skin != null && state.skin.body() != null) {
+                if (wipingArms || wipingLegs || wipingTorso || wipingHead) {
                     Identifier playerSkinTex = state.skin.body().texturePath();
                     if (swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing armAbsorb && armAbsorb.visibleFraction().value() > 0.01f) {
                         float armVis = armAbsorb.visibleFraction().value();
@@ -405,7 +404,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     );
                 }
 
-                boolean[] usedAnchors = null;
+                boolean[] usedAnchors = new boolean[0];
                 if (wristP > 0.05f || ankleP > 0.05f) {
                     List<LimbRigTarget> activeTargets = new ArrayList<>();
                     if (wristP > 0.05f) {
@@ -876,9 +875,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
     }
 
     private static List<CachedArmAnchor> getScopedArmAnchors(net.minecraft.world.level.Level level, Entity subject) {
-        if (subject == null) {
-            return List.of();
-        }
         List<BlockPos> scopedPositions = ClientMorphState.restraintArmsForEntity(subject.getId());
         if (scopedPositions.isEmpty()) {
             return List.of();
@@ -888,7 +884,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         double sz = subject.getZ();
         List<CachedArmAnchor> found = new ArrayList<>(scopedPositions.size());
         for (BlockPos pos : scopedPositions) {
-            if (pos == null || !level.isLoaded(pos)) {
+            if (!level.isLoaded(pos)) {
                 continue;
             }
             BlockState st = level.getBlockState(pos);
@@ -978,7 +974,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             VertexConsumer vc
     ) {
         int[] palette = new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
-        int cycle = subject != null ? (subject.tickCount / 20) : 0;
+        int cycle = subject.tickCount / 20;
         renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting && BioSpliceConfig.get().enableLiquidPulses, pulsePos, modelScale, palette, cycle, rigState, pose, vc);
     }
 
@@ -991,7 +987,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             RestraintRigKinematics.CuffOrientation orientation
     ) {}
 
-    static boolean @Nullable [] renderConnectedArms(
+    static boolean[] renderConnectedArms(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1019,7 +1015,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return renderConnectedArmTargets(mc, subject, bodyRot, typedTargets, restraintP, injecting, pulsePos, modelScale, liquidPalette, pulseCycle, rigState, pose, vc);
     }
 
-    private static boolean @Nullable [] renderConnectedArmTargets(
+    private static boolean[] renderConnectedArmTargets(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1034,25 +1030,24 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
-        if (mc.level == null || subject == null) {
-            return null;
+        if (mc.level == null) {
+            return new boolean[0];
         }
-        RestraintRigKinematics.ArmRigState resolvedRig = rigState != null ? rigState : RestraintRigKinematics.ArmRigState.IDLE;
+        RestraintRigKinematics.ArmRigState resolvedRig = rigState;
         List<CachedArmAnchor> worldAnchors = getScopedArmAnchors(mc.level, subject);
         List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale, pose, worldAnchors);
         if (armAnchors.isEmpty() || worldAnchors.size() != armAnchors.size()) {
-            return null;
+            return new boolean[0];
         }
-        net.minecraft.world.phys.Vec3 camPos = mc.gameRenderer != null && mc.gameRenderer.mainCamera() != null
-                ? mc.gameRenderer.mainCamera().position()
-                : null;
+        net.minecraft.world.phys.Vec3 camPos = mc.gameRenderer.mainCamera().position();
 
         float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subject).getScale()) * modelScale;
         float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subject).getScale()) * modelScale;
         boolean isPlayerSubject = subject instanceof net.minecraft.world.entity.player.Player;
+        var connection = mc.getConnection();
         boolean slimArm = isPlayerSubject
-                && mc.getConnection() != null
-                && mc.getConnection() != null && java.util.Optional.ofNullable(mc.getConnection().getPlayerInfo(subject.getUUID())).map(info -> info.getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM).orElse(false);
+                && connection != null
+                && java.util.Optional.ofNullable(connection.getPlayerInfo(subject.getUUID())).map(info -> info.getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM).orElse(false);
         boolean quad = !isPlayerSubject && ClientMorphState.isQuadrupedMobId(
                 net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType()).toString(), false, "");
         boolean limbless = !isPlayerSubject && !quad && (subject.getBbWidth() >= subject.getBbHeight() * 0.72f);
@@ -1100,7 +1095,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float bodyRot,
             float[] torsoCenterPos,
             RestraintRigKinematics.BoxDimensions torsoCoreDims,
-            boolean @Nullable [] usedAnchors,
+            boolean[] usedAnchors,
             RestraintRigKinematics.ArmRigState coreRig,
             boolean injecting,
             float pulsePos,
@@ -1123,7 +1118,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float bodyRot,
             float[] torsoCenterPos,
             RestraintRigKinematics.BoxDimensions torsoCoreDims,
-            boolean @Nullable [] usedAnchors,
+            boolean[] usedAnchors,
             RestraintRigKinematics.ArmRigState coreRig,
             boolean injecting,
             float pulsePos,
@@ -1134,21 +1129,19 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             VertexConsumer vc,
             RestraintRigKinematics.CuffAxis cuffAxis
     ) {
-        if (mc.level == null || subject == null || torsoCenterPos == null || coreRig == null) {
+        if (mc.level == null) {
             return;
         }
         if (coreRig.phase() instanceof RestraintRigKinematics.RigPhase.Stowed) {
             LATCHED_TORSO_ARM_BY_ENTITY.remove(subject.getId());
             return;
         }
-        List<CachedArmAnchor> cached = mc.level != null ? getScopedArmAnchors(mc.level, subject) : List.of();
+        List<CachedArmAnchor> cached = getScopedArmAnchors(mc.level, subject);
         List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale, pose, cached);
         if (armAnchors.isEmpty() || cached.size() != armAnchors.size()) {
             return;
         }
-        net.minecraft.world.phys.Vec3 camPos = mc.gameRenderer != null && mc.gameRenderer.mainCamera() != null
-                ? mc.gameRenderer.mainCamera().position()
-                : null;
+        net.minecraft.world.phys.Vec3 camPos = mc.gameRenderer.mainCamera().position();
         int bestIdx = -1;
         BlockPos latchedPos = LATCHED_TORSO_ARM_BY_ENTITY.get(subject.getId());
         if (latchedPos != null) {
@@ -1160,7 +1153,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             }
         }
         if (bestIdx < 0) {
-            boolean[] mask = (usedAnchors != null && usedAnchors.length == armAnchors.size()) ? usedAnchors : new boolean[armAnchors.size()];
+            boolean[] mask = usedAnchors.length == armAnchors.size() ? usedAnchors : new boolean[armAnchors.size()];
             bestIdx = pickClosestAnchorIndex(armAnchors, mask, torsoCenterPos[0], torsoCenterPos[1], torsoCenterPos[2], true);
             if (bestIdx < 0) {
                 return;
@@ -1168,7 +1161,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             LATCHED_TORSO_ARM_BY_ENTITY.put(subject.getId(), cached.get(bestIdx).blockPos());
         }
         float extend = Math.max(0.0f, coreRig.boxExtend());
-        RestraintRigKinematics.CuffAxis resolvedAxis = cuffAxis != null ? cuffAxis : RestraintRigKinematics.CuffAxis.VERTICAL_Y;
+        RestraintRigKinematics.CuffAxis resolvedAxis = cuffAxis;
         renderSingleConnectedArm(
                 armAnchors.get(bestIdx),
                 cached.get(bestIdx),
@@ -1192,7 +1185,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         if (cached.isEmpty()) {
             return List.of();
         }
-        if (pose != null && mc.gameRenderer != null && mc.gameRenderer.mainCamera() != null) {
+        {
             Matrix4f poseMat = pose.pose();
             if (Math.abs(poseMat.determinant()) > 1.0e-6f) {
                 Matrix4f inv = new Matrix4f(poseMat).invert();
@@ -1262,7 +1255,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         int bestIdx = -1;
         float bestDistSq = Float.MAX_VALUE;
         for (int i = 0; i < armAnchors.size(); i++) {
-            if (usedAnchor != null && usedAnchor[i]) {
+            if (usedAnchor[i]) {
                 continue;
             }
             float[] a = armAnchors.get(i);
@@ -1293,8 +1286,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
 
     private static void renderSingleConnectedArm(
             float[] a,
-            @Nullable CachedArmAnchor worldAnchor,
-            net.minecraft.world.phys.@Nullable Vec3 camPos,
+            CachedArmAnchor worldAnchor,
+            net.minecraft.world.phys.Vec3 camPos,
             float goalX,
             float goalY,
             float goalZ,
@@ -1324,7 +1317,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         float j2z = a[2] + (tz - a[2]) * 0.70f;
 
         int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, paletteIndex);
-        if (worldAnchor != null && camPos != null && pose != null) {
+        {
             PoseStack.Pose worldPose = new PoseStack().last();
             float wax = (float) (worldAnchor.x() - camPos.x);
             float way = (float) (worldAnchor.y() - camPos.y);
@@ -1355,26 +1348,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
 
                 drawBox(worldPose, vc, wj1x - 0.075f, wj1y - 0.075f, wj1z - 0.075f, wj1x + 0.075f, wj1y + 0.075f, wj1z + 0.075f, 0xFF475569);
                 drawBox(worldPose, vc, wj2x - 0.065f, wj2y - 0.065f, wj2z - 0.065f, wj2x + 0.065f, wj2y + 0.065f, wj2z + 0.065f, 0xFF475569);
-            }
-        } else {
-            if (a.length >= 6) {
-                RestraintBoxRenderer.renderWallAperture(
-                        pose, vc, a[0], a[1], a[2], a[3], a[4], a[5],
-                        resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f, -1.0f
-                );
-            } else {
-                RestraintBoxRenderer.renderWallAperture(
-                        pose, vc, a[0], a[1], a[2], goalX, goalY, goalZ,
-                        resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f
-                );
-            }
-            if (limbP > 0.02f) {
-                drawBeam(pose, vc, a[0], a[1], a[2], j1x, j1y, j1z, 0.062f, 0xFF334155);
-                drawBeam(pose, vc, j1x, j1y, j1z, j2x, j2y, j2z, 0.048f, 0xFF283548);
-                drawBeam(pose, vc, j2x, j2y, j2z, tx, ty, tz, 0.036f, 0xFF1E293B);
-
-                drawBox(pose, vc, j1x - 0.075f, j1y - 0.075f, j1z - 0.075f, j1x + 0.075f, j1y + 0.075f, j1z + 0.075f, 0xFF475569);
-                drawBox(pose, vc, j2x - 0.065f, j2y - 0.065f, j2z - 0.065f, j2x + 0.065f, j2y + 0.065f, j2z + 0.065f, 0xFF475569);
             }
         }
 

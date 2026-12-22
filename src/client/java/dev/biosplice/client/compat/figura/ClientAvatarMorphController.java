@@ -44,9 +44,6 @@ public final class ClientAvatarMorphController {
     private ClientAvatarMorphController() {}
 
     public static void handleProbeRequest(AvatarRigProbeRequestPayload payload) {
-        if (payload == null) {
-            return;
-        }
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
         if (portOpt.isEmpty()) {
             AvatarRigTopology unavailable = FiguraCompatBootstrap.activePort().inspect(payload.avatarRef());
@@ -60,9 +57,6 @@ public final class ClientAvatarMorphController {
     }
 
     public static void handleMorphSync(AvatarMorphSyncPayload payload) {
-        if (payload == null) {
-            return;
-        }
         switch (payload.state()) {
             case AvatarMorphSyncPayload.SyncState.Idle ignored -> {
                 ACTIVE_BY_ENTITY.remove(payload.entityId());
@@ -89,13 +83,14 @@ public final class ClientAvatarMorphController {
     }
 
     public static void clientTick(Minecraft client) {
-        if (client == null || client.player == null) {
+        if (client.player == null) {
             return;
         }
-        ActiveAvatarState local = ACTIVE_BY_ENTITY.get(client.player.getId());
-        if (local == null) {
+        Optional<ActiveAvatarState> localOpt = stateFor(client.player.getId());
+        if (localOpt.isEmpty()) {
             return;
         }
+        ActiveAvatarState local = localOpt.get();
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
         if (portOpt.isEmpty()) {
             onRuntimeFault(client.player.getId(), local.transactionId(), AvatarRigTopology.AvatarFailureReason.MOD_NOT_INSTALLED, "no-avatar-runtime");
@@ -122,7 +117,7 @@ public final class ClientAvatarMorphController {
     ) {
         ACTIVE_BY_ENTITY.remove(entityId);
         FiguraCompatBootstrap.activePort().releaseActiveHandle();
-        if (transactionId != null && ClientPlayNetworking.canSend(AvatarRigReportPayload.TYPE)) {
+        if (ClientPlayNetworking.canSend(AvatarRigReportPayload.TYPE)) {
             ClientPlayNetworking.send(new AvatarRigReportPayload(
                     transactionId,
                     Optional.empty(),
@@ -140,22 +135,18 @@ public final class ClientAvatarMorphController {
     }
 
     public static Optional<String> activeDisplayLabel(int entityId) {
-        ActiveAvatarState state = ACTIVE_BY_ENTITY.get(entityId);
-        if (state == null) {
-            return Optional.empty();
-        }
-        if (state.handoffMode() == RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE
-                && !state.isAtomicRevealed()) {
-            return Optional.empty();
-        }
-        return Optional.of(state.avatarRef().displayLabel());
+        return stateFor(entityId)
+                .filter(state -> state.handoffMode() != RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE
+                        || state.isAtomicRevealed())
+                .map(state -> state.avatarRef().displayLabel());
     }
 
     public static boolean isVanillaRegionHidden(int entityId, UUID playerUuid, BodyRegion region) {
-        ActiveAvatarState state = ACTIVE_BY_ENTITY.get(entityId);
-        if (state == null || region == null) {
+        Optional<ActiveAvatarState> stateOpt = stateFor(entityId);
+        if (stateOpt.isEmpty()) {
             return false;
         }
+        ActiveAvatarState state = stateOpt.get();
         if (state.handoffMode() == RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK) {
             return false;
         }
@@ -176,7 +167,7 @@ public final class ClientAvatarMorphController {
 
     private static void applyLocalVisibilityIfApplicable(ActiveAvatarState state) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.player == null || mc.player.getId() != state.entityId()) {
+        if (mc.player == null || mc.player.getId() != state.entityId()) {
             return;
         }
         FiguraCompatBootstrap.livePort().ifPresent(port -> port.applyStagedVisibility(
@@ -189,6 +180,6 @@ public final class ClientAvatarMorphController {
 
     private static boolean isLocalPlayerEntity(int entityId) {
         Minecraft mc = Minecraft.getInstance();
-        return mc != null && mc.player != null && mc.player.getId() == entityId;
+        return mc.player != null && mc.player.getId() == entityId;
     }
 }

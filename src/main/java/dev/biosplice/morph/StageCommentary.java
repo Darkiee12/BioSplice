@@ -1,6 +1,5 @@
 package dev.biosplice.morph;
 
-import java.util.Objects;
 
 public sealed interface StageCommentary permits StageCommentary.None, StageCommentary.Line {
     None NONE = new None();
@@ -16,10 +15,10 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
 
     record Line(String key, String text) implements StageCommentary {
         public Line {
-            if (key == null || key.isBlank()) {
+            if (key.isBlank()) {
                 throw new IllegalArgumentException("key must not be blank");
             }
-            if (text == null || text.isBlank()) {
+            if (text.isBlank()) {
                 throw new IllegalArgumentException("text must not be blank");
             }
         }
@@ -38,14 +37,14 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
 
         record Measured(MorphProportionMath.TargetProportions props) implements SubjectProportions {
             public Measured {
-                if (props == null || !props.valid()) {
+                if (!props.valid()) {
                     throw new IllegalArgumentException("Measured SubjectProportions requires valid TargetProportions");
                 }
             }
         }
 
         static SubjectProportions fromMeasured(MorphProportionMath.TargetProportions props) {
-            return (props != null && props.valid()) ? new Measured(props) : UNMEASURED;
+            return props.valid() ? new Measured(props) : UNMEASURED;
         }
     }
 
@@ -58,7 +57,6 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
         public static final FeatureProfile NONE = new FeatureProfile(false, false, false, false);
 
         public static FeatureProfile from(SubjectProportions proportions, boolean forceWings) {
-            Objects.requireNonNull(proportions, "proportions must not be null");
             return switch (proportions) {
                 case SubjectProportions.HumanBaseline _, SubjectProportions.Unmeasured _ ->
                         forceWings ? new FeatureProfile(true, false, false, false) : NONE;
@@ -111,22 +109,15 @@ public sealed interface StageCommentary permits StageCommentary.None, StageComme
             FeatureProfile targetFeatures
     ) {
         public TransitionSnapshot {
-            stage = stage != null ? stage : TransformStage.IDLE;
-            phase = phase != null ? phase : MorphPhase.IDLE;
             stageProgress = Float.isFinite(stageProgress) ? Math.max(0.0f, Math.min(1.0f, stageProgress)) : 0.0f;
             estimatedStageTicks = Math.max(0, estimatedStageTicks);
-            subjectName = (subjectName == null || subjectName.isBlank()) ? "Subject" : subjectName.trim();
+            subjectName = subjectName.isBlank() ? "Subject" : subjectName.trim();
             targetScaleRatio = Float.isFinite(targetScaleRatio) && targetScaleRatio > 0.0f ? targetScaleRatio : 1.0f;
-            targetTopology = targetTopology != null ? targetTopology : MorphTopology.STANDARD_BIPED;
-            Objects.requireNonNull(sourceProps, "sourceProps must not be null");
-            Objects.requireNonNull(targetProps, "targetProps must not be null");
-            Objects.requireNonNull(sourceFeatures, "sourceFeatures must not be null");
-            Objects.requireNonNull(targetFeatures, "targetFeatures must not be null");
         }
     }
 
     static StageCommentary resolve(TransitionSnapshot s) {
-        if (s == null || s.stage() == TransformStage.IDLE || s.phase() == MorphPhase.IDLE || s.phase() == MorphPhase.MORPHED || s.phase() == MorphPhase.FAILED) {
+        if (s.stage() == TransformStage.IDLE || s.phase() == MorphPhase.IDLE || s.phase() == MorphPhase.MORPHED || s.phase() == MorphPhase.FAILED) {
             return NONE;
         }
         String subject = s.subjectName();

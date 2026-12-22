@@ -142,9 +142,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             targetVariant = vis.targetVariant();
             swapPlan = ClientMorphState.mobBodySwapPlan(vis);
             targetIsQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
-            String mobTargetPath = vis.targetMobId() != null && vis.targetMobId().contains(":")
+            String mobTargetPath = vis.targetMobId().contains(":")
                     ? vis.targetMobId().substring(vis.targetMobId().indexOf(':') + 1)
-                    : (vis.targetMobId() == null ? "" : vis.targetMobId());
+                    : vis.targetMobId();
             targetIsLimbless = MorphProportionMath.isLimblessSpecies(mobTargetPath);
             stabilizeP = vis.stabilizeProgress();
             if (targetIsLimbless) {
@@ -488,7 +488,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         MorphProportionMath.TargetProportions targetProps = (phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK)
                 ? ClientMobModelMorpher.getProportions(targetMobId, targetBaby, targetVariant)
                 : MorphProportionMath.TargetProportions.IDENTITY;
-        boolean targetIsHuman = targetMobId != null && targetMobId.endsWith(":human");
+        boolean targetIsHuman = targetMobId.endsWith(":human");
         boolean buddingLimbs = sourceLimbless && (targetProps.hasSwappableLimbs() || targetIsHuman) && limbsP > 0.06f;
         float budFrac = buddingLimbs ? MorphProportionMath.limbBudVisibleFrac(limbsP) : 0.0f;
         float bodyBottom = foundBody[0] ? bodyBounds[4] : 1.50f;
@@ -572,14 +572,15 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         final float finalBudFrac = budFrac;
         final boolean finalAbsorbingTail = absorbingTail;
         final float finalTailAbsorbVis = tailAbsorbVis;
-        final float[] finalTailBounds = foundTail[0] ? tailBounds : null;
+        final float[] emptyBounds = new float[0];
+        final float[] finalTailBounds = foundTail[0] ? tailBounds : emptyBounds;
         final boolean finalAbsorbingHeadApp = absorbingHeadApp;
         final float finalHeadAppAbsorbVis = headAppAbsorbVis;
-        final float[] finalHeadAppBounds = foundHeadApp[0] ? headAppBounds : null;
-        float[] flAnchor = foundLimb[0] ? limbAnchorFromBounds(limbBounds[0], pehkuiW) : null;
-        float[] frAnchor = foundLimb[1] ? limbAnchorFromBounds(limbBounds[1], pehkuiW) : null;
-        float[] blAnchor = foundLimb[2] ? limbAnchorFromBounds(limbBounds[2], pehkuiW) : null;
-        float[] brAnchor = foundLimb[3] ? limbAnchorFromBounds(limbBounds[3], pehkuiW) : null;
+        final float[] finalHeadAppBounds = foundHeadApp[0] ? headAppBounds : emptyBounds;
+        float[] flAnchor = foundLimb[0] ? limbAnchorFromBounds(limbBounds[0], pehkuiW) : emptyBounds;
+        float[] frAnchor = foundLimb[1] ? limbAnchorFromBounds(limbBounds[1], pehkuiW) : emptyBounds;
+        float[] blAnchor = foundLimb[2] ? limbAnchorFromBounds(limbBounds[2], pehkuiW) : emptyBounds;
+        float[] brAnchor = foundLimb[3] ? limbAnchorFromBounds(limbBounds[3], pehkuiW) : emptyBounds;
         final float[] finalFl = flAnchor;
         final float[] finalFr = frAnchor;
         final float[] finalBl = blAnchor;
@@ -598,9 +599,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         final boolean finalTargetLimbless = targetIsLimbless;
         final float finalLimbsP = limbsP;
         final float finalStabilizeP = stabilizeP;
-        String resolvedTargetPath = targetMobId != null && targetMobId.contains(":")
+        String resolvedTargetPath = targetMobId.contains(":")
                 ? targetMobId.substring(targetMobId.indexOf(':') + 1)
-                : (targetMobId == null ? "" : targetMobId);
+                : targetMobId;
         TopologyMorphPolicy activePolicy = matchedLocalOrRemotePlayer
                 ? morphPolicy
                 : TopologyMorphPolicy.derive(MorphTopology.classify(
@@ -630,7 +631,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 BioSpliceMorphLayer.drawBox(pose, vc, ringR - 0.04f, scanY, -ringR + 0.04f, ringR, scanY + 0.03f, ringR - 0.04f, 0xCC22D3EE);
             }
 
-            if (finalAbsorbingTail && finalTailBounds != null && finalTailAbsorbVis < 0.99f) {
+            if (finalAbsorbingTail && finalTailBounds.length > 0 && finalTailAbsorbVis < 0.99f) {
                 float tx0 = finalTailBounds[0] - 0.015f;
                 float ty0 = finalTailBounds[1] - 0.015f;
                 float tz0 = finalTailBounds[2] - 0.015f;
@@ -653,7 +654,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 }
             }
 
-            if (finalAbsorbingHeadApp && finalHeadAppBounds != null && finalHeadAppAbsorbVis < 0.99f) {
+            if (finalAbsorbingHeadApp && finalHeadAppBounds.length > 0 && finalHeadAppAbsorbVis < 0.99f) {
                 float hx0 = finalHeadAppBounds[0] - 0.015f;
                 float hy0 = finalHeadAppBounds[1] - 0.015f;
                 float hz0 = finalHeadAppBounds[2] - 0.015f;
@@ -684,13 +685,13 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 );
             }
 
-            boolean[] usedAnchors = null;
+            boolean[] usedAnchors = new boolean[0];
             if (finalWristP > 0.05f || finalAnkleP > 0.05f) {
                 java.util.List<float[]> activeTargets = new java.util.ArrayList<>();
                 if (finalQuadruped) {
                     float s = finalStandBlend;
                     if (finalWristP > 0.05f) {
-                        if (finalFl != null && finalFr != null) {
+                        if (finalFl.length > 0 && finalFr.length > 0) {
                             activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, s, finalFr[3]});
                             activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, s, finalFl[3]});
                         } else {
@@ -703,7 +704,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                         }
                     }
                     if (finalAnkleP > 0.05f) {
-                        if (finalBl != null && finalBr != null) {
+                        if (finalBl.length > 0 && finalBr.length > 0) {
                             activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
                             activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
                         } else {
@@ -717,7 +718,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                     }
                 } else {
                     if (finalWristP > 0.05f) {
-                        if (finalFl != null && finalFr != null) {
+                        if (finalFl.length > 0 && finalFr.length > 0) {
                             activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, 1.0f, finalFr[3]});
                             activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, 1.0f, finalFl[3]});
                         } else {
@@ -729,7 +730,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                         }
                     }
                     if (finalAnkleP > 0.05f) {
-                        if (finalBl != null && finalBr != null) {
+                        if (finalBl.length > 0 && finalBr.length > 0) {
                             activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
                             activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
                         } else {
