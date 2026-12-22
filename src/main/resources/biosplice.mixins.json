@@ -10,6 +10,7 @@
     "LivingEntityAccessor",
     "PlayerNameMixin",
     "PlayerSquidSwimMixin",
+    "ProjectilePokeBallMixin",
     "ServerPlayerNameMixin",
     "TemptGoalAccessor",
     "VillagerHostilesSensorAccessor",
