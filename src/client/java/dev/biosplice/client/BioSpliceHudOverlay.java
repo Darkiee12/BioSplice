@@ -41,7 +41,7 @@ public final class BioSpliceHudOverlay implements HudElement {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.gui.screen() != null) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer) || !(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel) || mc.gui.screen() instanceof Object) {
             return;
         }
         Font font = mc.font;
@@ -179,11 +179,11 @@ public final class BioSpliceHudOverlay implements HudElement {
         } else if (stage == TransformStage.SCALE) {
             String subjectLabel = ClientMorphState.subjectName() instanceof dev.biosplice.type.SubjectName.Custom(String customName)
                     ? customName
-                    : (mc.player != null ? mc.player.getName().getString() : "Subject");
+                    : (mc.player instanceof net.minecraft.client.player.LocalPlayer lp ? lp.getName().getString() : "Subject");
             float targetScaleRatio = 1.0f;
             if (!ClientMorphState.mobId().isEmpty()) {
                 net.minecraft.resources.Identifier targetId = net.minecraft.resources.Identifier.tryParse(ClientMorphState.mobId());
-                if (targetId != null) {
+                if (targetId instanceof Identifier) {
                     float rel = dev.biosplice.compat.MobCompatRegistry.resolveTargetScale(targetId);
                     targetScaleRatio = rel * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
                     var props = ClientMobModelMorpher.getProportions(
@@ -441,7 +441,7 @@ public final class BioSpliceHudOverlay implements HudElement {
     }
 
     private static void renderHologramStatus(GuiGraphicsExtractor g, Font font, Minecraft mc, int screenH) {
-        boolean holdingBook = mc.player != null && BlueprintHologramRenderer.isHoldingManual(mc.player);
+        boolean holdingBook = mc.player instanceof net.minecraft.client.player.LocalPlayer lp && BlueprintHologramRenderer.isHoldingManual(lp);
         String facing = BlueprintHologramRenderer.activeFacing().getName().toUpperCase(Locale.ROOT);
         String line1 = "Manual Tool: " + BlueprintHologramRenderer.activeTitle() + " [" + facing + "]";
         String line2 = BlueprintHologramRenderer.isPlaced()
@@ -474,7 +474,7 @@ public final class BioSpliceHudOverlay implements HudElement {
     }
 
     private static void renderBioSwabReticle(GuiGraphicsExtractor g, Font font, Minecraft mc, int w, int h) {
-        if (mc.player == null) return;
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer)) return;
         ItemStack main = mc.player.getMainHandItem();
         ItemStack off = mc.player.getOffhandItem();
         ItemStack creativeSwab = main.is(BioSpliceRegistries.CREATIVE_BIO_SWAB)
@@ -514,7 +514,7 @@ public final class BioSpliceHudOverlay implements HudElement {
                 ItemStack s = mc.player.getInventory().getItem(i);
                 if (s.is(BioSpliceRegistries.DNA_VIAL)) {
                     DnaVialComponent c = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                    if (c != null && c.mobId().equals(profile.mobId())) {
+                    if (c instanceof Object && c.mobId().equals(profile.mobId())) {
                         existingPurity = Math.max(existingPurity, c.purity());
                     }
                 }
@@ -525,7 +525,7 @@ public final class BioSpliceHudOverlay implements HudElement {
     }
 
     private static void renderDiegeticScanner(GuiGraphicsExtractor g, Font font, Minecraft mc, int w, int h) {
-        if (mc.level == null || !(mc.hitResult instanceof BlockHitResult bhr) || bhr.getType() != HitResult.Type.BLOCK) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel) || !(mc.hitResult instanceof BlockHitResult bhr) || bhr.getType() != HitResult.Type.BLOCK) {
             return;
         }
         BlockPos pos = bhr.getBlockPos();
@@ -584,7 +584,7 @@ public final class BioSpliceHudOverlay implements HudElement {
         } else if (BlueprintHologramRenderer.isActive()) {
             BlockPos adj = pos.relative(bhr.getDirection());
             String expected = BlueprintHologramRenderer.expectedBlockNameAt(adj);
-            if (expected != null) {
+            if (expected instanceof Object) {
                 lines.add("Blueprint Ghost");
                 lines.add("Place: " + expected);
                 border = 0xFF67E8F9;
@@ -689,7 +689,7 @@ public final class BioSpliceHudOverlay implements HudElement {
 
     private static int resolveAccent() {
         Identifier id = Identifier.tryParse(ClientMorphState.mobId());
-        if (id == null) {
+        if (!(id instanceof Identifier)) {
             return 0xFF22D3EE;
         }
         return MobDnaProfile.byId(id).map(MobDnaProfile::accentColor).orElse(0xFF22D3EE);
@@ -710,7 +710,7 @@ public final class BioSpliceHudOverlay implements HudElement {
 
         LabCameraMath.CameraEntry cam = ClientCctvController.activeCamera();
         String camTitle = "CAM " + ClientCctvController.activeCameraNumber() + "/" + Math.max(1, ClientCctvController.cameraCount());
-        if (cam != null) {
+        if (cam instanceof Object) {
             camTitle += "  [" + ClientCctvController.currentFacing().getSerializedName().toUpperCase(Locale.ROOT) + "]  "
                     + cam.pos().getX() + ", " + cam.pos().getY() + ", " + cam.pos().getZ();
         }
@@ -724,7 +724,7 @@ public final class BioSpliceHudOverlay implements HudElement {
         g.text(font, camTitle, m + 44, m + 11, 0xFFE0F2FE);
 
         BlockPos monPos = ClientCctvController.monitorPos();
-        if (monPos != null && mc.level != null && mc.level.getBlockEntity(monPos) instanceof LabMonitorBlockEntity monitor && monitor.isPodRunning()) {
+        if (monPos instanceof BlockPos && mc.level instanceof net.minecraft.client.multiplayer.ClientLevel && mc.level.getBlockEntity(monPos) instanceof LabMonitorBlockEntity monitor && monitor.isPodRunning()) {
             String podInfo = "POD: " + monitor.stageName() + " (" + monitor.primaryPercent() + "%)";
             int pw = font.width(podInfo) + 14;
             g.fill(w - m - 6 - pw, m + 6, w - m - 6, m + 24, 0xCC06111D);

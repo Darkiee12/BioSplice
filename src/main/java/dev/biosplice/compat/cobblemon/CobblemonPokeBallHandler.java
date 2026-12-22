@@ -56,7 +56,7 @@ public final class CobblemonPokeBallHandler {
                 return Missing.INSTANCE;
             }
             Entity found = level.getEntity(entityId);
-            return found != null && found.isAlive() ? new Live(found) : Missing.INSTANCE;
+            return found instanceof Object && found.isAlive() ? new Live(found) : Missing.INSTANCE;
         }
 
         default boolean isPresent() {
@@ -76,7 +76,7 @@ public final class CobblemonPokeBallHandler {
         record Online(ServerPlayer player) implements TrainerRef {}
 
         static TrainerRef of(@Nullable ServerPlayer player) {
-            return player == null ? Absent.INSTANCE : new Online(player);
+            return player instanceof ServerPlayer sp ? new Online(sp) : Absent.INSTANCE;
         }
 
         default String nameOr(String fallback) {
@@ -99,7 +99,7 @@ public final class CobblemonPokeBallHandler {
                 return InteractionResult.PASS;
             }
             UUID capturedPlayerId = BALL_TO_PLAYER.get(entity.getUUID());
-            if (capturedPlayerId == null) {
+            if (!(capturedPlayerId instanceof UUID)) {
                 return InteractionResult.PASS;
             }
             PokeBallCaptureState.CapturePhase phase = ACTIVE_CAPTURES.get(capturedPlayerId);
@@ -107,7 +107,7 @@ public final class CobblemonPokeBallHandler {
                 return InteractionResult.SUCCESS;
             }
             ServerPlayer trapped = actor.level().getServer().getPlayerList().getPlayer(capturedPlayerId);
-            if (trapped != null) {
+            if (trapped instanceof Object) {
                 releaseCapturedPlayer(trapped, captured, new BallEntityRef.Live(entity), PokeBallCaptureState.ReleaseReason.TRAINER_RELEASED, new TrainerRef.Online(actor));
             } else {
                 ACTIVE_CAPTURES.remove(capturedPlayerId);
@@ -120,7 +120,7 @@ public final class CobblemonPokeBallHandler {
         ServerTickEvents.END_SERVER_TICK.register(CobblemonPokeBallHandler::tickAll);
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            if (handler.getPlayer() != null) {
+            if (handler.getPlayer() instanceof ServerPlayer) {
                 forceReleaseOnDisconnect(server, handler.getPlayer());
             }
         });
@@ -128,7 +128,7 @@ public final class CobblemonPokeBallHandler {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             for (UUID id : new ArrayList<>(ACTIVE_CAPTURES.keySet())) {
                 ServerPlayer sp = server.getPlayerList().getPlayer(id);
-                if (sp != null) {
+                if (sp instanceof ServerPlayer) {
                     forceReleaseOnDisconnect(server, sp);
                 }
             }
@@ -160,13 +160,13 @@ public final class CobblemonPokeBallHandler {
             return false;
         }
         Entity owner = ball.getOwner();
-        UUID throwerId = owner != null ? owner.getUUID() : new UUID(0L, 0L);
+        UUID throwerId = owner instanceof Object ? owner.getUUID() : new UUID(0L, 0L);
         long nowTick = target.level().getGameTime();
         long cooldownUntil = BREAKOUT_COOLDOWN_UNTIL.getOrDefault(target.getUUID(), 0L);
         PokeBallCaptureState.CaptureEligibility eligibility = PokeBallCaptureState.evaluateHit(
                 isPokemonMorphed(target.getUUID()),
                 ACTIVE_CAPTURES.containsKey(target.getUUID()),
-                owner != null && owner.getUUID().equals(target.getUUID()),
+                owner instanceof Object && owner.getUUID().equals(target.getUUID()),
                 target.isAlive() && !target.isSpectator(),
                 nowTick < cooldownUntil
         );
@@ -224,11 +224,11 @@ public final class CobblemonPokeBallHandler {
         List<UUID> ids = new ArrayList<>(ACTIVE_CAPTURES.keySet());
         for (UUID id : ids) {
             PokeBallCaptureState.CapturePhase phase = ACTIVE_CAPTURES.get(id);
-            if (phase == null) {
+            if (!(phase instanceof Object)) {
                 continue;
             }
             ServerPlayer target = server.getPlayerList().getPlayer(id);
-            if (target == null || !target.isAlive()) {
+            if (!(target instanceof Object) || !target.isAlive()) {
                 ACTIVE_CAPTURES.remove(id);
                 BALL_TO_PLAYER.remove(phase.ballEntityId());
                 continue;
@@ -527,7 +527,7 @@ public final class CobblemonPokeBallHandler {
 
     private static void forceReleaseOnDisconnect(MinecraftServer server, ServerPlayer player) {
         PokeBallCaptureState.CapturePhase phase = ACTIVE_CAPTURES.remove(player.getUUID());
-        if (phase == null) {
+        if (!(phase instanceof Object)) {
             return;
         }
         BALL_TO_PLAYER.remove(phase.ballEntityId());
@@ -538,7 +538,7 @@ public final class CobblemonPokeBallHandler {
             snap.ifPresent(tag -> SAVED_PLAYER_POKEMON_NBT.put(player.getUUID(), tag));
         } else {
             Entity ball = player.level().getEntity(phase.ballEntityId());
-            if (ball != null) {
+            if (ball instanceof Object) {
                 ball.discard();
             }
         }

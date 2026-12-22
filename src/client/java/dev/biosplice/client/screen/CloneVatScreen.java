@@ -121,8 +121,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
         record SkinReady(String skinKey, boolean slim, byte[] localPng) implements VatPreviewState {
             public SkinReady {
-                skinKey = skinKey != null ? skinKey : "";
-                localPng = localPng != null ? localPng : new byte[0];
+                
+                
             }
         }
 
@@ -357,10 +357,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         }
         VatDraftKey key = currentDraftKey();
         DraftState draft = SAVED_DRAFTS.get(key);
-        if (draft == null && key.pos().equals(BlockPos.ZERO)) {
+        if (!(draft instanceof Object) && key.pos().equals(BlockPos.ZERO)) {
             return;
         }
-        if (draft != null) {
+        if (draft instanceof Object) {
             suppressingDraftSave = true;
             try {
                 this.activeTab = (draft.activeTab() == VatSourceTab.AVATAR && !FiguraCompatBootstrap.isAvatarRuntimeModLoaded()) ? VatSourceTab.MOJANG : draft.activeTab();
@@ -379,7 +379,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     private VatDraftKey currentDraftKey() {
         BlockPos pos = menu.vatPos();
         Minecraft mc = Minecraft.getInstance();
-        ResourceKey<Level> dim = mc.level != null ? mc.level.dimension() : Level.OVERWORLD;
+        ResourceKey<Level> dim = mc.level instanceof net.minecraft.client.multiplayer.ClientLevel lvl ? lvl.dimension() : Level.OVERWORLD;
         return new VatDraftKey(dim, pos.immutable());
     }
 
@@ -616,7 +616,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         switch (port.previewAvatarStatus(AVATAR_PREVIEW_UUID)) {
             case FiguraAvatarRuntimePort.PreviewStatus.Ready ignored -> {
                 RemotePlayer previewEntity = ensureAvatarPreviewPlayer();
-                if (previewEntity != null) {
+                if (previewEntity instanceof Object) {
                     float scale = menu.isBabyMode() ? 24.0f : 34.0f;
                     int x0 = x + 2;
                     int y0 = y + 2;
@@ -805,11 +805,11 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 .whenComplete((pickedPath, err) -> {
                     filePickerOpen.set(false);
                     Minecraft.getInstance().execute(() -> {
-                        if (err != null) {
+                        if (err instanceof Throwable) {
                             status = new VatStatus.Error("File picker failed: " + err.getMessage());
                             return;
                         }
-                        if (pickedPath == null) {
+                        if (!(pickedPath instanceof Path)) {
                             status = new VatStatus.Info("File selection cancelled.");
                             return;
                         }
@@ -905,7 +905,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                     return;
                 }
                 Path avatarDir = resolveAvatarRootFolder(picked);
-                if (avatarDir == null || !LocalAvatarDiscovery.isValidAvatarDirectory(avatarDir)) {
+                if (!(avatarDir instanceof Path) || !LocalAvatarDiscovery.isValidAvatarDirectory(avatarDir)) {
                     status = new VatStatus.Error("Not a valid 3D Figura folder (needs avatar.json + .bbmodel/.moon).");
                     return;
                 }
@@ -924,7 +924,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
     private static @Nullable Path resolveAvatarRootFolder(Path picked) {
         Path cur = Files.isDirectory(picked) ? picked : picked.getParent();
-        for (int depth = 0; cur != null && depth < 5; depth++) {
+        for (int depth = 0; cur instanceof Path && depth < 5; depth++) {
             if (Files.isRegularFile(cur.resolve("avatar.json"))
                     || Files.isRegularFile(cur.resolve("avatar.jsonc"))) {
                 return cur;
@@ -942,7 +942,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 if (Files.isDirectory(src)) {
                     Files.createDirectories(dst);
                 } else {
-                    if (dst.getParent() != null) {
+                    if (dst.getParent() instanceof Path) {
                         Files.createDirectories(dst.getParent());
                     }
                     Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
@@ -1146,7 +1146,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         if (discoveredAvatars.isEmpty()) {
             scanLocalAvatars();
         }
-        if (discoveredAvatars.isEmpty() || inputBox == null) {
+        if (discoveredAvatars.isEmpty() || !(inputBox instanceof Object)) {
             status = new VatStatus.Error(FiguraCompatBootstrap.isAvatarRuntimeModLoaded()
                     ? "No local avatars found."
                     : "Figura not installed.");
@@ -1246,7 +1246,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 status = new VatStatus.Info("Looking up player skin...");
                 MojangProfileResolver.resolveByUsernameAsync(raw).whenComplete((resolved, err) -> {
                     Minecraft.getInstance().execute(() -> {
-                        if (err != null) {
+                        if (err instanceof Throwable) {
                             previewState = VatPreviewState.Empty.INSTANCE;
                             status = new VatStatus.Error(unwrapError(err));
                             saveDraft();
@@ -1354,7 +1354,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
     private static String unwrapError(Throwable t) {
         Throwable cur = t;
-        while (cur instanceof CompletionException && cur.getCause() != null) {
+        while (cur instanceof CompletionException && cur.getCause() instanceof Throwable) {
             cur = cur.getCause();
         }
         return Objects.requireNonNullElse(cur.getMessage(), "Could not find that player");

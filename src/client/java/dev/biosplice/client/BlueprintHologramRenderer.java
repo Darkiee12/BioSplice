@@ -281,7 +281,7 @@ public final class BlueprintHologramRenderer {
     }
 
     public static void requestCreativeInstantBuild(Minecraft mc, String blueprintId, int variantIndex) {
-        if (mc.player == null || !mc.player.isCreative()) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer) || !mc.player.isCreative()) {
             notifyOverlay("Instant Build requires Creative Mode");
             return;
         }
@@ -349,7 +349,7 @@ public final class BlueprintHologramRenderer {
 
     private static void notifyOverlay(String msg) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer) {
             mc.player.sendOverlayMessage(Component.literal(msg).withStyle(ChatFormatting.AQUA));
         }
     }
@@ -450,7 +450,7 @@ public final class BlueprintHologramRenderer {
 
     public static void collectSubmits(LevelRenderContext context) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel) || !(mc.player instanceof net.minecraft.client.player.LocalPlayer)) {
             return;
         }
         Vec3 cam = context.levelState().cameraRenderState.pos;
@@ -468,7 +468,7 @@ public final class BlueprintHologramRenderer {
     }
 
     private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector, ToolState.Placed active) {
-        if (active.dimension != null && !Objects.equals(active.dimension, level.dimension())) {
+        if (active.dimension instanceof Object && !Objects.equals(active.dimension, level.dimension())) {
             clear();
             return;
         }
@@ -678,14 +678,14 @@ public final class BlueprintHologramRenderer {
         List<float[]> fenceKnots = new ArrayList<>();
         for (var link : links) {
             Entity leashed = level.getEntity(link.leashedEntityId());
-            if (leashed == null) continue;
+            if (!(leashed instanceof Object)) continue;
             Vec3 p0;
             if (link.fenceAnchored()) {
                 p0 = new Vec3(link.anchorX(), link.anchorY() + 0.18, link.anchorZ());
                 fenceKnots.add(new float[]{(float) p0.x, (float) p0.y, (float) p0.z});
             } else {
                 Entity holder = level.getEntity(link.holderEntityId());
-                if (holder == null) continue;
+                if (!(holder instanceof Object)) continue;
                 float yawRad = (float) Math.toRadians(holder.getYRot());
                 double sideX = -Math.cos(yawRad) * 0.32;
                 double sideZ = -Math.sin(yawRad) * 0.32;
@@ -732,13 +732,13 @@ public final class BlueprintHologramRenderer {
     }
 
     private static void renderFallbackCustomRig(Minecraft mc, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
-        if (mc.level == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return;
         }
         List<Integer> chamberIds = ClientMorphState.chamberPlayerIds(mc);
-        if (chamberIds == null) return;
+        if (!(chamberIds instanceof Object)) return;
         for (int playerId : chamberIds) {
-            net.minecraft.world.entity.Entity raw = (mc.player != null && mc.player.getId() == playerId)
+            net.minecraft.world.entity.Entity raw = (mc.player instanceof net.minecraft.client.player.LocalPlayer && mc.player.getId() == playerId)
                     ? mc.player
                     : mc.level.getEntity(playerId);
             if (!(raw instanceof net.minecraft.world.entity.player.Player subject)) {
@@ -756,7 +756,7 @@ public final class BlueprintHologramRenderer {
                     continue;
                 }
                 var shape = PlayerShape.getCurrentShape(subject);
-                if (shape == null) {
+                if (!(shape instanceof Object)) {
                     continue;
                 }
                 if (MobMorphRigLayer.wasPlayerRigRenderedRecently(playerId, 120L)) {

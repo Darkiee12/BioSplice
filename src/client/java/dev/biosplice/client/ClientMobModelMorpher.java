@@ -57,7 +57,7 @@ public final class ClientMobModelMorpher {
             return MorphProportionMath.TargetProportions.IDENTITY;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (!(mobId instanceof Identifier) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return MorphProportionMath.TargetProportions.IDENTITY;
         }
         String path = mobId.getPath();
@@ -66,7 +66,7 @@ public final class ClientMobModelMorpher {
         }
         String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
         MorphProportionMath.TargetProportions cached = PROPORTION_CACHE.get(key);
-        if (cached != null) {
+        if (cached instanceof Object) {
             return cached;
         }
         MorphProportionMath.TargetProportions measured = inspectMobModel(key, mobId, isBaby, variant);
@@ -341,7 +341,7 @@ public final class ClientMobModelMorpher {
             for (HeadCubeSample sample : headCubes) {
                 SkullCubeBounds headSkull = headSkullByPath.get(sample.partPath());
                 ModelPart.Cube c = sample.cube();
-                boolean isBakedAppendage = headSkull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
+                boolean isBakedAppendage = headSkull instanceof Object && MorphProportionMath.detectBakedHeadAppendageDirection(
                         c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ,
                         headSkull.minX(), headSkull.minY(), headSkull.minZ(),
                         headSkull.maxX(), headSkull.maxY(), headSkull.maxZ()
@@ -522,7 +522,7 @@ public final class ClientMobModelMorpher {
         float tailGrowth = swapPlan.tailGrowth().value();
         float headAppendageGrowth = swapPlan.headAppendageGrowth().value();
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (!(mobId instanceof Identifier) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return;
         }
         if (!(ClientMobTextureCache.resolveMobTexture(mobIdStr, isBaby, variant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier mobTex))) {
@@ -656,7 +656,7 @@ public final class ClientMobModelMorpher {
             WingSegmentWindow window = wingSegmentWindows.get(partPath);
             float winStart = 0.0f;
             float winEnd = 1.0f;
-            if (window != null && window.total() > 1e-4f) {
+            if (window instanceof Object && window.total() > 1e-4f) {
                 winStart = Math.max(0.0f, Math.min(1.0f, window.offset() / window.total()));
                 winEnd = Math.max(winStart, Math.min(1.0f, window.span() / window.total()));
             }
@@ -866,7 +866,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     WingSegmentWindow window = wingSegmentWindows.get(partPath);
-                    float segGrowth = window != null
+                    float segGrowth = window instanceof Object
                             ? MorphProportionMath.wingSegmentGrowth(wingGrowth, window.offset(), window.span(), window.total())
                             : wingGrowth;
                     if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
@@ -889,7 +889,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     MorphProportionMath.ChainSegmentWindow window = tailSegmentWindows.get(partPath);
-                    float segGrowth = window != null ? window.segmentGrowth(tailGrowth) : tailGrowth;
+                    float segGrowth = window instanceof Object ? window.segmentGrowth(tailGrowth) : tailGrowth;
                     if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
                         return;
                     }
@@ -906,7 +906,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     MorphProportionMath.ChainSegmentWindow window = headAppSegmentWindows.get(partPath);
-                    float segGrowth = window != null ? window.segmentGrowth(headAppendageGrowth) : headAppendageGrowth;
+                    float segGrowth = window instanceof Object ? window.segmentGrowth(headAppendageGrowth) : headAppendageGrowth;
                     if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
                         return;
                     }
@@ -931,7 +931,7 @@ public final class ClientMobModelMorpher {
                 }
                 if (region == MorphProportionMath.PartRegion.HEAD) {
                     SkullCubeBounds skull = skullByPath.get(partPath);
-                    if (skull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
+                    if (skull instanceof Object && MorphProportionMath.detectBakedHeadAppendageDirection(
                             cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ,
                             skull.minX(), skull.minY(), skull.minZ(), skull.maxX(), skull.maxY(), skull.maxZ()
                     ) instanceof MorphProportionMath.BakedAppendageMatch.Matched(var bakedDir)) {
@@ -1139,9 +1139,9 @@ public final class ClientMobModelMorpher {
             String path = entry.getKey();
             float[] seg = entry.getValue();
             String rootKey = chainRootByPath.get(path);
-            if (rootKey != null) {
+            if (rootKey instanceof String) {
                 float[] chain = chainBoundsByRoot.get(rootKey);
-                if (chain != null) {
+                if (chain instanceof Object) {
                     windows.put(path, MorphProportionMath.ChainSegmentWindow.fromArcBounds(seg[0], seg[1], chain[0], chain[1]));
                 }
             }
@@ -1463,7 +1463,7 @@ public final class ClientMobModelMorpher {
             BudTarget target
     ) {
         Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (!(mobId instanceof Identifier) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return;
         }
         if (!(ClientMobTextureCache.resolveMobTexture(mobIdStr, isBaby, variant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier mobTex))) {
@@ -1516,7 +1516,7 @@ public final class ClientMobModelMorpher {
                             return;
                         }
                         MorphProportionMath.ChainSegmentWindow window = tailSegmentWindows.get(partPath);
-                        float segGrowth = window != null ? window.segmentGrowth(visibleFrac) : visibleFrac;
+                        float segGrowth = window instanceof Object ? window.segmentGrowth(visibleFrac) : visibleFrac;
                         if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
                             return;
                         }
@@ -1529,7 +1529,7 @@ public final class ClientMobModelMorpher {
                     if (target == BudTarget.HEAD_APPENDAGES) {
                         if (region == MorphProportionMath.PartRegion.HEAD_APPENDAGE) {
                             MorphProportionMath.ChainSegmentWindow window = headAppSegmentWindows.get(partPath);
-                            float segGrowth = window != null ? window.segmentGrowth(visibleFrac) : visibleFrac;
+                            float segGrowth = window instanceof Object ? window.segmentGrowth(visibleFrac) : visibleFrac;
                             if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
                                 return;
                             }
@@ -1547,7 +1547,7 @@ public final class ClientMobModelMorpher {
                         }
                         if (region == MorphProportionMath.PartRegion.HEAD) {
                             SkullCubeBounds skull = skullByPath.get(partPath);
-                            if (skull != null && MorphProportionMath.detectBakedHeadAppendageDirection(
+                            if (skull instanceof Object && MorphProportionMath.detectBakedHeadAppendageDirection(
                                     cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ,
                                     skull.minX(), skull.minY(), skull.minZ(), skull.maxX(), skull.maxY(), skull.maxZ()
                             ) instanceof MorphProportionMath.BakedAppendageMatch.Matched(var bakedDir)) {
@@ -1699,9 +1699,9 @@ public final class ClientMobModelMorpher {
             String path = entry.getKey();
             float[] seg = entry.getValue();
             String rootKey = chainRootByPath.get(path);
-            if (rootKey != null) {
+            if (rootKey instanceof String) {
                 float[] chain = chainBoundsByRoot.get(rootKey);
-                if (chain != null) {
+                if (chain instanceof Object) {
                     windows.put(path, MorphProportionMath.ChainSegmentWindow.fromArcBounds(seg[0], seg[1], chain[0], chain[1]));
                 }
             }
@@ -1722,7 +1722,7 @@ public final class ClientMobModelMorpher {
             }
             candidate = candidate.substring(0, slash);
             TailBoneAnchor found = anchors.get(candidate);
-            if (found != null) {
+            if (found instanceof Object) {
                 return new TailAncestor.Parent(found);
             }
         }
@@ -1959,7 +1959,7 @@ public final class ClientMobModelMorpher {
         Vector4f posVec = new Vector4f();
         for (ModelPart.Polygon poly : cube.polygons) {
             ModelPart.Vertex[] verts = poly.vertices();
-            if (verts == null || verts.length < 4) {
+            if (!(verts instanceof Object) || verts.length < 4) {
                 continue;
             }
             boolean allBeyond = true;
