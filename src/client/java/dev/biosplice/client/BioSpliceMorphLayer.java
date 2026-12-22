@@ -657,21 +657,21 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         switch (plan.style()) {
             case dev.biosplice.morph.FirstPersonHandPlan.HandMorphStyle.SproutClaws(int clawCount) -> {
                 int count = Math.max(2, Math.min(4, clawCount));
-                float len = 0.20f * g;
+                float len = 0.18f * g;
                 for (int i = 0; i < count; i++) {
-                    float ox = -0.07f + (count == 1 ? 0.0f : (0.14f * i / (count - 1)));
-                    drawBox(pose, vc, ox - 0.018f, 0.54f, -0.06f, ox + 0.018f, 0.54f + len, -0.02f, tipCol);
+                    float ox = -0.065f + (count == 1 ? 0.0f : (0.13f * i / (count - 1)));
+                    drawBox(pose, vc, ox - 0.016f, 0.58f, -0.04f, ox + 0.016f, 0.625f + len, 0.0f, tipCol);
                 }
             }
             case dev.biosplice.morph.FirstPersonHandPlan.HandMorphStyle.SproutFin() -> {
-                float finW = 0.18f * g;
-                drawBox(pose, vc, -0.14f - finW, 0.14f, -0.03f, -0.11f, 0.62f, 0.03f, baseCol);
-                drawBox(pose, vc, 0.11f, 0.14f, -0.03f, 0.14f + finW * 0.65f, 0.56f, 0.03f, baseCol);
+                float finW = 0.16f * g;
+                drawBox(pose, vc, -0.125f - finW, 0.08f, -0.03f, -0.105f, 0.56f, 0.03f, baseCol);
+                drawBox(pose, vc, 0.105f, 0.08f, -0.03f, 0.125f + finW * 0.65f, 0.52f, 0.03f, baseCol);
             }
             case dev.biosplice.morph.FirstPersonHandPlan.HandMorphStyle.SproutWing() -> {
-                float span = 0.34f * g;
-                drawBox(pose, vc, -0.15f - span, 0.08f, -0.04f, -0.11f, 0.58f, 0.04f, baseCol);
-                drawBox(pose, vc, -0.15f - span * 0.85f, 0.42f, -0.02f, -0.11f, 0.68f, 0.02f, 0xCCFFFFFF);
+                float span = 0.30f * g;
+                drawBox(pose, vc, -0.125f - span, 0.04f, -0.04f, -0.105f, 0.54f, 0.04f, baseCol);
+                drawBox(pose, vc, -0.125f - span * 0.85f, 0.36f, -0.02f, -0.105f, 0.60f, 0.02f, 0xCCFFFFFF);
             }
             case dev.biosplice.morph.FirstPersonHandPlan.HandMorphStyle.StandardLimb(),
                     dev.biosplice.morph.FirstPersonHandPlan.HandMorphStyle.DissolveLimbless() -> {

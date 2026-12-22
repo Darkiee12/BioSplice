@@ -350,11 +350,16 @@ public abstract class AvatarRendererMixin {
             }
         }
         if (handPlan.featureGrowth() > 0.03f) {
+            poseStack.pushPose();
+            arm.translateAndRotate(poseStack);
+            float armCenterX = arm.x < 0.0f ? -0.05f : (arm.x > 0.0f ? 0.05f : 0.0f);
+            poseStack.translate(armCenterX, 0.0f, 0.0f);
             collector.submitCustomGeometry(
                     poseStack,
                     RenderTypes.entityTranslucent(BioSpliceRegistries.id("textures/entity/stasis_rig.png")),
                     (pose, vc) -> BioSpliceMorphLayer.renderFirstPersonHandFeatures(pose, vc, handPlan, 0x38BDF8)
             );
+            poseStack.popPose();
         }
     }
 }
