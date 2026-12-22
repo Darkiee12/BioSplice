@@ -310,7 +310,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
             if (dna.isHuman()) {
                 return 0xEF4444;
             }
-            return MobCompatRegistry.resolveAccentColor(dna.mobId(), dna.variant(), null) & 0x00FFFFFF;
+            return MobCompatRegistry.resolveAccentColor(dna.mobId(), dna.variant()) & 0x00FFFFFF;
         }
         if (dirty.is(BioSpliceRegistries.SPLICED_DNA_VIAL)) {
             return 0xC026D3;

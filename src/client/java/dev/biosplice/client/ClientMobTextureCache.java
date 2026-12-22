@@ -166,8 +166,7 @@ public final class ClientMobTextureCache {
         }
         String extraKey = extraData.isEmpty() ? "" : "#" + extraData;
         String key = mobId.toString() + (isBaby ? "#baby" : "#adult") + "#" + variant + extraKey;
-        LivingEntity existing = PREVIEW_CACHE.get(key);
-        if (existing != null) {
+        if (PREVIEW_CACHE.lookup(key) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<LivingEntity>(LivingEntity existing)) {
             return new PreviewEntityResult.Ready(existing);
         }
         Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(mobId);
@@ -204,8 +203,7 @@ public final class ClientMobTextureCache {
             String cacheKey = "human#url#" + (slim ? "slim#" : "wide#") + targetUuidStr;
             UUID previewUuid = UUID.nameUUIDFromBytes(("biosplice-preview:" + (slim ? "slim:" : "wide:") + targetUuidStr).getBytes(StandardCharsets.UTF_8));
             ClientDisguiseCache.registerPreviewSkin(previewUuid, targetUuidStr, slim);
-            LivingEntity cached = PREVIEW_CACHE.get(cacheKey);
-            if (cached != null) {
+            if (PREVIEW_CACHE.lookup(cacheKey) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<LivingEntity>(LivingEntity cached)) {
                 return new PreviewEntityResult.Ready(cached);
             }
             RemotePlayer dummy = new RemotePlayer(mc.level, new GameProfile(previewUuid, "Preview"));
@@ -226,8 +224,7 @@ public final class ClientMobTextureCache {
             } catch (IllegalArgumentException ignored) {
             }
         }
-        LivingEntity cached = PREVIEW_CACHE.get(cacheKey);
-        if (cached != null) {
+        if (PREVIEW_CACHE.lookup(cacheKey) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<LivingEntity>(LivingEntity cached)) {
             return new PreviewEntityResult.Ready(cached);
         }
         RemotePlayer dummy = new RemotePlayer(mc.level, profile);
@@ -254,8 +251,7 @@ public final class ClientMobTextureCache {
             return TextureLookup.Unavailable.INSTANCE;
         }
         String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
-        Identifier existing = TEXTURE_CACHE.get(key);
-        if (existing != null) {
+        if (TEXTURE_CACHE.lookup(key) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<Identifier>(Identifier existing)) {
             return new TextureLookup.Resolved(existing);
         }
         if (!(getPreviewEntity(mobId, isBaby, variant) instanceof PreviewEntityResult.Ready(LivingEntity living))) {
@@ -307,8 +303,10 @@ public final class ClientMobTextureCache {
         if (targetSkinUuid.startsWith("https://")
                 || targetSkinUuid.startsWith("http://")
                 || targetSkinUuid.startsWith("local:")) {
-            Identifier downloaded = ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid);
-            return downloaded != null ? new TextureLookup.Resolved(downloaded) : TextureLookup.Unavailable.INSTANCE;
+            return switch (ClientDisguiseCache.getOrDownloadSkinTexture(targetSkinUuid)) {
+                case ClientDisguiseCache.SkinTextureResult.Ready(Identifier downloaded) -> new TextureLookup.Resolved(downloaded);
+                case ClientDisguiseCache.SkinTextureResult.Pending _ -> TextureLookup.Unavailable.INSTANCE;
+            };
         }
         if (!targetSkinUuid.isEmpty() && mc.getConnection() != null) {
             try {
@@ -352,8 +350,7 @@ public final class ClientMobTextureCache {
             return resolveHumanSkin(variant);
         }
         String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
-        Identifier existing = FILLED_SKIN_CACHE.get(key);
-        if (existing != null) {
+        if (FILLED_SKIN_CACHE.lookup(key) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<Identifier>(Identifier existing)) {
             return new TextureLookup.Resolved(existing);
         }
         if (!(resolveMobTexture(mobIdStr, isBaby, variant) instanceof TextureLookup.Resolved(Identifier rawTex))) {
@@ -553,16 +550,14 @@ public final class ClientMobTextureCache {
         Identifier mobId = Identifier.tryParse(mobIdStr);
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             String hKey = "human#" + humanSkinUuid;
-            int[] cached = FILLED_PIXELS_CACHE.get(hKey);
-            if (cached != null) {
+            if (FILLED_PIXELS_CACHE.lookup(hKey) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<int[]>(int[] cached)) {
                 return new FilledPixelsResult.Ready(cached);
             }
             FilledPixelsResult loaded = FilledPixelsResult.Unavailable.INSTANCE;
             if (humanSkinUuid.startsWith("https://")
                     || humanSkinUuid.startsWith("http://")
                     || humanSkinUuid.startsWith("local:")) {
-                int[] raw = ClientDisguiseCache.getSkinPixels(humanSkinUuid);
-                if (raw != null && raw.length >= 64 * 64) {
+                if (ClientDisguiseCache.getSkinPixels(humanSkinUuid) instanceof ClientDisguiseCache.SkinPixelsResult.Ready(int[] raw) && raw.length >= 64 * 64) {
                     int[] composited = compositeHumanOuterLayer(raw);
                     PALETTE_CACHE.put(hKey, TargetPaletteExtractor.extractPalette(composited));
                     loaded = new FilledPixelsResult.Ready(composited);
@@ -585,8 +580,10 @@ public final class ClientMobTextureCache {
         if (!FILLED_PIXELS_CACHE.containsKey(key)) {
             resolveFilledMobSkin(mobIdStr, isBaby, variant);
         }
-        int[] cached = FILLED_PIXELS_CACHE.get(key);
-        return cached != null ? new FilledPixelsResult.Ready(cached) : FilledPixelsResult.Unavailable.INSTANCE;
+        return switch (FILLED_PIXELS_CACHE.lookup(key)) {
+            case dev.biosplice.util.BoundedResourceCache.Lookup.Hit<int[]>(int[] cached) -> new FilledPixelsResult.Ready(cached);
+            case dev.biosplice.util.BoundedResourceCache.Lookup.Miss<int[]> _ -> FilledPixelsResult.Unavailable.INSTANCE;
+        };
     }
 
     public static int[] resolveTargetPalette(String mobIdStr, boolean isBaby, String variant, String humanSkinUuid) {
@@ -605,8 +602,7 @@ public final class ClientMobTextureCache {
         if (!PALETTE_CACHE.containsKey(key)) {
             resolveFilledMobSkin(mobIdStr, isBaby, variant);
         }
-        int[] pal = PALETTE_CACHE.get(key);
-        if (pal != null && pal.length > 0) {
+        if (PALETTE_CACHE.lookup(key) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<int[]>(int[] pal) && pal.length > 0) {
             return pal;
         }
         int accent = mobId != null

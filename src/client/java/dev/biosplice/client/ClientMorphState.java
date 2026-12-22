@@ -859,7 +859,7 @@ public final class ClientMorphState {
         if (!st.mobId.isEmpty()) {
             Identifier targetId = Identifier.tryParse(st.mobId);
             if (targetId != null) {
-                scaleRatio = MobCompatRegistry.resolveTargetScale(targetId, null) * (st.targetBaby ? 0.58f : 1.0f);
+                scaleRatio = MobCompatRegistry.resolveTargetScale(targetId) * (st.targetBaby ? 0.58f : 1.0f);
                 if (dstProps.valid() && !topology.isProceduralCube()) {
                     scaleRatio *= dstProps.visualHitboxRatio();
                 }

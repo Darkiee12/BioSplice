@@ -109,19 +109,20 @@ public class PlayerDisguiseScreen extends Screen {
         g.outline(x0 + 14, statusY, panelW - 28, panelH - 162, 0xFF1E293B);
 
         Minecraft mc = Minecraft.getInstance();
-        PlayerDisguiseState active = mc.player != null ? ClientDisguiseCache.getActiveDisguise(mc.player.getUUID()) : null;
-        String activeLine;
-        if (active == null) {
-            activeLine = "Active: Original identity";
-        } else if (active.hasOverrideName()) {
-            activeLine = "Active: " + active.displayName() + " (" + (active.slim() ? "Slim" : "Classic") + " • Skin + Name)";
-        } else {
-            activeLine = "Active: Custom URL (" + (active.slim() ? "Slim" : "Classic") + " • Name Kept)";
-        }
+        ClientDisguiseCache.DisguiseLookup lookup = mc.player instanceof net.minecraft.client.player.LocalPlayer lp
+                ? ClientDisguiseCache.getActiveDisguise(lp.getUUID())
+                : ClientDisguiseCache.DisguiseLookup.None.INSTANCE;
+        String activeLine = switch (lookup) {
+            case ClientDisguiseCache.DisguiseLookup.None _ -> "Active: Original identity";
+            case ClientDisguiseCache.DisguiseLookup.Active(PlayerDisguiseState active) when active.hasOverrideName() ->
+                    "Active: " + active.displayName() + " (" + (active.slim() ? "Slim" : "Classic") + " • Skin + Name)";
+            case ClientDisguiseCache.DisguiseLookup.Active(PlayerDisguiseState active) ->
+                    "Active: Custom URL (" + (active.slim() ? "Slim" : "Classic") + " • Name Kept)";
+        };
         g.text(this.font, fit(activeLine, panelW - 40), x0 + 20, statusY + 6, 0xFF7DD3FC);
 
         String feedback = ClientDisguiseCache.lastFeedbackMessage();
-        if (feedback == null || feedback.isEmpty()) {
+        if (feedback.isEmpty()) {
             feedback = "Hold an Empty Bio-Vial, imprint it, splice & run in a Pod!";
             g.text(this.font, fit(feedback, panelW - 40), x0 + 20, statusY + 19, 0xFF64748B);
         } else {

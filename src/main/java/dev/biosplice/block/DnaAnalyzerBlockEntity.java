@@ -466,7 +466,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             case VialSpecies.None _ -> 0xFF22D3EE;
             case VialSpecies.Identified(Identifier id) -> DnaVialComponent.HUMAN_DNA_ID.equals(id)
                     ? 0xFFEF4444
-                    : MobCompatRegistry.resolveAccentColor(id, variant, null);
+                    : MobCompatRegistry.resolveAccentColor(id, variant);
         };
     }
 
@@ -475,7 +475,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             case VialSpecies.None _ -> "Empty";
             case VialSpecies.Identified(Identifier id) -> DnaVialComponent.HUMAN_DNA_ID.equals(id)
                     ? (ownerName.isEmpty() ? "Player" : ownerName)
-                    : MobCompatRegistry.resolveDisplayName(id, variant, null);
+                    : MobCompatRegistry.resolveDisplayName(id, variant);
         };
     }
 

@@ -40,7 +40,7 @@ public final class MobCompatRegistry {
     private MobCompatRegistry() {}
 
     public static void register(MobCompatAdapter adapter) {
-        if (adapter != null && !ADAPTERS.contains(adapter)) {
+        if (!ADAPTERS.contains(adapter)) {
             ADAPTERS.add(adapter);
         }
     }
@@ -72,9 +72,6 @@ public final class MobCompatRegistry {
     }
 
     public static void syncUniversalEntityState(LivingEntity shape, LivingEntity sourcePlayer, float partialTicks) {
-        if (sourcePlayer == null) {
-            return;
-        }
         boolean newTick = shape.tickCount != sourcePlayer.tickCount;
         float pt = Math.max(0.0f, Math.min(1.0f, partialTicks));
         float bodyRot = net.minecraft.util.Mth.rotLerp(pt, sourcePlayer.yBodyRotO, sourcePlayer.yBodyRot);
@@ -180,12 +177,9 @@ public final class MobCompatRegistry {
     }
 
     public static void syncClientShape(Level level, LivingEntity living, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
-        if (living == null) {
-            return;
-        }
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
-        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
-        String safeVariant = variant == null ? "" : variant;
+        CompoundTag safeExtra = extraData;
+        String safeVariant = variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
                 adapter.syncClientShape(level, living, sourcePlayer, safeVariant, safeExtra, partialTicks);
@@ -220,8 +214,8 @@ public final class MobCompatRegistry {
 
     public static void applyToEntity(Level level, LivingEntity living, String variant, CompoundTag extraData) {
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
-        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
-        String safeVariant = variant == null ? "" : variant;
+        CompoundTag safeExtra = extraData;
+        String safeVariant = variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
                 adapter.applyToEntity(level, living, safeVariant, safeExtra);
@@ -265,6 +259,10 @@ public final class MobCompatRegistry {
         return MobArchetype.BIPED;
     }
 
+    public static float resolveTargetScale(Identifier mobId) {
+        return resolveTargetScale(mobId, null);
+    }
+
     public static float resolveTargetScale(Identifier mobId, @Nullable LivingEntity sampleEntity) {
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 1.0f;
@@ -292,12 +290,16 @@ public final class MobCompatRegistry {
         return 1.0f;
     }
 
-    public static int resolveAccentColor(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
+    public static int resolveAccentColor(Identifier mobId, String variant) {
+        return resolveAccentColor(mobId, variant, new CompoundTag());
+    }
+
+    public static int resolveAccentColor(Identifier mobId, String variant, CompoundTag extraData) {
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 0xFFEF4444;
         }
-        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
-        String safeVariant = variant == null ? "" : variant;
+        CompoundTag safeExtra = extraData;
+        String safeVariant = variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
                 Optional<Integer> custom = adapter.accentColor(mobId, safeVariant, safeExtra);
@@ -317,9 +319,13 @@ public final class MobCompatRegistry {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    public static String resolveDisplayName(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
-        CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
-        String safeVariant = variant == null ? "" : variant;
+    public static String resolveDisplayName(Identifier mobId, String variant) {
+        return resolveDisplayName(mobId, variant, new CompoundTag());
+    }
+
+    public static String resolveDisplayName(Identifier mobId, String variant, CompoundTag extraData) {
+        CompoundTag safeExtra = extraData;
+        String safeVariant = variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
                 Optional<String> custom = adapter.displayName(mobId, safeVariant, safeExtra);

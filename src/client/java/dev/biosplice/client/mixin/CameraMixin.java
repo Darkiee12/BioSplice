@@ -65,7 +65,7 @@ public abstract class CameraMixin {
         if (!mobIdStr.isEmpty()) {
             Identifier id = Identifier.tryParse(mobIdStr);
             if (id != null) {
-                targetRatio = MobCompatRegistry.resolveTargetScale(id, null) * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
+                targetRatio = MobCompatRegistry.resolveTargetScale(id) * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
                 var props = ClientMobModelMorpher.getProportions(mobIdStr, ClientMorphState.targetBaby(), ClientMorphState.targetVariant());
                 if (props.valid() && !ClientMorphState.targetTopology().isProceduralCube()) {
                     targetRatio *= props.visualHitboxRatio();

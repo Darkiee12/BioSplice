@@ -1,5 +1,6 @@
 package dev.biosplice.client.identity;
 
+import dev.biosplice.util.BoundedResourceCache;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.BioSpliceMod;
@@ -62,7 +63,7 @@ public final class ClientDisguiseCache {
 
     private static volatile String lastFeedbackMessage = "";
     private static volatile boolean lastFeedbackSuccess = true;
-    private sealed interface BioLinkStatusSlot permits BioLinkStatusSlot.Empty, BioLinkStatusSlot.Received {
+    public sealed interface BioLinkStatusSlot permits BioLinkStatusSlot.Empty, BioLinkStatusSlot.Received {
         enum Empty implements BioLinkStatusSlot { INSTANCE }
         record Received(GlobalBioLinkStatusPayload payload) implements BioLinkStatusSlot {}
     }
@@ -126,35 +127,73 @@ public final class ClientDisguiseCache {
         lastFeedbackMessage = message;
     }
 
-    public static @Nullable PlayerDisguiseState getActiveDisguise(UUID playerUuid) {
-        return ACTIVE.get(playerUuid);
+    public sealed interface DisguiseLookup permits DisguiseLookup.None, DisguiseLookup.Active {
+        enum None implements DisguiseLookup { INSTANCE }
+        record Active(PlayerDisguiseState state) implements DisguiseLookup {}
     }
 
-    public static @Nullable String getOverrideName(UUID playerUuid) {
-        PlayerDisguiseState state = getActiveDisguise(playerUuid);
-        return state != null && state.hasOverrideName() ? state.displayName() : null;
+    public sealed interface OverrideName permits OverrideName.None, OverrideName.Named {
+        enum None implements OverrideName { INSTANCE }
+        record Named(String name) implements OverrideName {}
     }
 
-    public static @Nullable Identifier getOrDownloadSkinTexture(String skinUrl) {
+    public sealed interface SkinTextureResult permits SkinTextureResult.Pending, SkinTextureResult.Ready {
+        enum Pending implements SkinTextureResult { INSTANCE }
+        record Ready(Identifier texture) implements SkinTextureResult {}
+    }
+
+    public sealed interface SkinPixelsResult permits SkinPixelsResult.Pending, SkinPixelsResult.Ready {
+        enum Pending implements SkinPixelsResult { INSTANCE }
+        record Ready(int[] pixels) implements SkinPixelsResult {}
+    }
+
+    public sealed interface CustomSkinResult permits CustomSkinResult.Unchanged, CustomSkinResult.Custom {
+        enum Unchanged implements CustomSkinResult { INSTANCE }
+        record Custom(PlayerSkin skin) implements CustomSkinResult {}
+    }
+
+    public sealed interface DownloadError permits DownloadError.None, DownloadError.Failed {
+        enum None implements DownloadError { INSTANCE }
+        record Failed(String message) implements DownloadError {}
+    }
+
+    public static DisguiseLookup getActiveDisguise(UUID playerUuid) {
+        return ACTIVE.get(playerUuid) instanceof PlayerDisguiseState state
+                ? new DisguiseLookup.Active(state)
+                : DisguiseLookup.None.INSTANCE;
+    }
+
+    public static OverrideName getOverrideName(UUID playerUuid) {
+        return getActiveDisguise(playerUuid) instanceof DisguiseLookup.Active(PlayerDisguiseState state)
+                && state.hasOverrideName()
+                ? new OverrideName.Named(state.displayName())
+                : OverrideName.None.INSTANCE;
+    }
+
+    public static SkinTextureResult getOrDownloadSkinTexture(String skinUrl) {
         if (skinUrl.isBlank()) {
-            return null;
+            return SkinTextureResult.Pending.INSTANCE;
         }
-        Identifier texId = SKIN_TEXTURES.get(skinUrl);
-        if (texId == null && !FAILED_URLS.containsKey(skinUrl)) {
+        if (SKIN_TEXTURES.lookup(skinUrl) instanceof BoundedResourceCache.Lookup.Hit<Identifier>(Identifier texId)) {
+            return new SkinTextureResult.Ready(texId);
+        }
+        if (!FAILED_URLS.containsKey(skinUrl)) {
             ensureSkinDownloaded(skinUrl);
         }
-        return texId;
+        return SkinTextureResult.Pending.INSTANCE;
     }
 
-    public static int @Nullable [] getSkinPixels(String skinUrl) {
+    public static SkinPixelsResult getSkinPixels(String skinUrl) {
         if (skinUrl.isBlank()) {
-            return null;
+            return SkinPixelsResult.Pending.INSTANCE;
         }
-        int[] pixels = SKIN_PIXELS.get(skinUrl);
-        if (pixels == null && !FAILED_URLS.containsKey(skinUrl)) {
+        if (SKIN_PIXELS.lookup(skinUrl) instanceof BoundedResourceCache.Lookup.Hit<int[]>(int[] pixels)) {
+            return new SkinPixelsResult.Ready(pixels);
+        }
+        if (!FAILED_URLS.containsKey(skinUrl)) {
             ensureSkinDownloaded(skinUrl);
         }
-        return pixels;
+        return SkinPixelsResult.Pending.INSTANCE;
     }
 
     public static void registerPreviewSkin(UUID previewUuid, String skinUrl, boolean slim) {
@@ -167,28 +206,29 @@ public final class ClientDisguiseCache {
         }
     }
 
-    public static @Nullable PlayerSkin getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
-        PlayerDisguiseState state = getActiveDisguise(playerUuid);
-        if (state == null) {
-            state = PREVIEW_SKINS.get(playerUuid);
+    public static CustomSkinResult getCustomSkin(UUID playerUuid, PlayerSkin baseSkin) {
+        PlayerDisguiseState state = switch (getActiveDisguise(playerUuid)) {
+            case DisguiseLookup.Active(PlayerDisguiseState active) -> active;
+            case DisguiseLookup.None _ -> PREVIEW_SKINS.get(playerUuid);
+        };
+        if (!(state instanceof PlayerDisguiseState resolved) || resolved.skinUrl().isBlank()) {
+            return CustomSkinResult.Unchanged.INSTANCE;
         }
-        if (state == null || state.skinUrl().isBlank()) {
-            return null;
-        }
-        Identifier texId = SKIN_TEXTURES.get(state.skinUrl());
-        if (texId == null) {
-            if (!FAILED_URLS.containsKey(state.skinUrl())) {
-                ensureSkinDownloaded(state.skinUrl());
+        if (!(SKIN_TEXTURES.lookup(resolved.skinUrl()) instanceof BoundedResourceCache.Lookup.Hit<Identifier>(Identifier texId))) {
+            if (!FAILED_URLS.containsKey(resolved.skinUrl())) {
+                ensureSkinDownloaded(resolved.skinUrl());
             }
-            return null;
+            return CustomSkinResult.Unchanged.INSTANCE;
         }
         ClientAsset.ResourceTexture body = new ClientAsset.ResourceTexture(texId, texId);
-        PlayerModelType model = state.slim() ? PlayerModelType.SLIM : PlayerModelType.WIDE;
-        return PlayerSkin.insecure(body, baseSkin.cape(), baseSkin.elytra(), model);
+        PlayerModelType model = resolved.slim() ? PlayerModelType.SLIM : PlayerModelType.WIDE;
+        return new CustomSkinResult.Custom(PlayerSkin.insecure(body, baseSkin.cape(), baseSkin.elytra(), model));
     }
 
-    public static @Nullable String getDownloadError(String skinUrl) {
-        return FAILED_URLS.get(skinUrl);
+    public static DownloadError getDownloadError(String skinUrl) {
+        return FAILED_URLS.get(skinUrl) instanceof String err
+                ? new DownloadError.Failed(err)
+                : DownloadError.None.INSTANCE;
     }
 
     public static boolean isDownloading(String skinUrl) {
@@ -205,10 +245,8 @@ public final class ClientDisguiseCache {
         }
     }
 
-    public static @Nullable GlobalBioLinkStatusPayload lastBioLinkStatus() {
-        return lastBioLinkStatus instanceof BioLinkStatusSlot.Received(GlobalBioLinkStatusPayload payload)
-                ? payload
-                : null;
+    public static BioLinkStatusSlot lastBioLinkStatus() {
+        return lastBioLinkStatus;
     }
 
     public static void clearBioLinkStatus() {
@@ -299,11 +337,10 @@ public final class ClientDisguiseCache {
                 BioSpliceMod.LOGGER.warn("Failed to load disguise skin from {}: {}", skinUrl, err);
                 Minecraft mc = Minecraft.getInstance();
                 mc.execute(() -> {
-                    if (mc.player != null) {
-                        PlayerDisguiseState mine = ACTIVE.get(mc.player.getUUID());
-                        if (mine != null && skinUrl.equals(mine.skinUrl())) {
-                            setLocalFeedback(false, "Skin load failed: " + err);
-                        }
+                    if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp
+                            && getActiveDisguise(lp.getUUID()) instanceof DisguiseLookup.Active(PlayerDisguiseState mine)
+                            && skinUrl.equals(mine.skinUrl())) {
+                        setLocalFeedback(false, "Skin load failed: " + err);
                     }
                 });
             } finally {

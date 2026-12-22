@@ -184,7 +184,7 @@ public final class BioSpliceHudOverlay implements HudElement {
             if (!ClientMorphState.mobId().isEmpty()) {
                 net.minecraft.resources.Identifier targetId = net.minecraft.resources.Identifier.tryParse(ClientMorphState.mobId());
                 if (targetId != null) {
-                    float rel = dev.biosplice.compat.MobCompatRegistry.resolveTargetScale(targetId, null);
+                    float rel = dev.biosplice.compat.MobCompatRegistry.resolveTargetScale(targetId);
                     targetScaleRatio = rel * (ClientMorphState.targetBaby() ? 0.58f : 1.0f);
                     var props = ClientMobModelMorpher.getProportions(
                             ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant()

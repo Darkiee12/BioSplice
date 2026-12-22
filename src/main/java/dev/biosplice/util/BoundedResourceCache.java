@@ -50,6 +50,22 @@ public final class BoundedResourceCache<K, V> {
         return map.containsKey(key);
     }
 
+    public sealed interface Lookup<V> permits Lookup.Miss, Lookup.Hit {
+        record Miss<V>() implements Lookup<V> {
+            private static final Miss<?> INSTANCE = new Miss<>();
+            @SuppressWarnings("unchecked")
+            public static <V> Miss<V> instance() {
+                return (Miss<V>) INSTANCE;
+            }
+        }
+        record Hit<V>(V value) implements Lookup<V> {}
+    }
+
+    public synchronized Lookup<V> lookup(K key) {
+        V v = map.get(key);
+        return v != null ? new Lookup.Hit<>(v) : Lookup.Miss.instance();
+    }
+
     public synchronized @Nullable V get(K key) {
         return map.get(key);
     }

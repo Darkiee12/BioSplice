@@ -26,8 +26,7 @@ public abstract class PlayerInfoMixin {
         if (profile == null) {
             return;
         }
-        PlayerSkin custom = ClientDisguiseCache.getCustomSkin(profile.id(), cir.getReturnValue());
-        if (custom != null) {
+        if (ClientDisguiseCache.getCustomSkin(profile.id(), cir.getReturnValue()) instanceof ClientDisguiseCache.CustomSkinResult.Custom(PlayerSkin custom)) {
             cir.setReturnValue(custom);
         }
     }
@@ -41,13 +40,12 @@ public abstract class PlayerInfoMixin {
         if (profile == null) {
             return;
         }
-        String overrideName = ClientDisguiseCache.getOverrideName(profile.id());
         if (ClientMorphState.hasCustomSubjectNameForEntity(-1, profile.id())) {
             ClientMorphState.activeOverheadNameForEntity(-1, profile.id())
                     .ifPresent(name -> cir.setReturnValue(Component.literal(name)));
             return;
         }
-        if (overrideName != null) {
+        if (ClientDisguiseCache.getOverrideName(profile.id()) instanceof ClientDisguiseCache.OverrideName.Named(String overrideName)) {
             cir.setReturnValue(Component.literal(overrideName));
             return;
         }

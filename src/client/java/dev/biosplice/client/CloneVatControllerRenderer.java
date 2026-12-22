@@ -48,16 +48,16 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         if (skinSource.isEmpty()) {
             return DNA_PALETTE;
         }
-        int[] pixels = ClientDisguiseCache.getSkinPixels(skinSource);
-        if (pixels == null || pixels.length < 64 * 64) {
+        if (!(ClientDisguiseCache.getSkinPixels(skinSource) instanceof ClientDisguiseCache.SkinPixelsResult.Ready(int[] pixels))
+                || pixels.length < 64 * 64) {
             return DNA_PALETTE;
         }
-        CachedSkinPalette cached = SKIN_PALETTE_CACHE.get(skinSource);
-        if (cached != null && cached.sourcePixels() == pixels) {
+        if (SKIN_PALETTE_CACHE.lookup(skinSource) instanceof BoundedResourceCache.Lookup.Hit<CachedSkinPalette>(CachedSkinPalette cached)
+                && cached.sourcePixels() == pixels) {
             return cached.palette();
         }
         int[] extracted = TargetPaletteExtractor.extractPalette(pixels);
-        if (extracted == null || extracted.length == 0) {
+        if (extracted.length == 0) {
             return DNA_PALETTE;
         }
         SKIN_PALETTE_CACHE.put(skinSource, new CachedSkinPalette(pixels, extracted));
@@ -189,15 +189,15 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         if (state.activeSkinSource == null || state.activeSkinSource.isEmpty()) {
             return (state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING) ? fallback : null;
         }
-        Identifier baseTex = ClientDisguiseCache.getOrDownloadSkinTexture(state.activeSkinSource);
-        if (baseTex == null) {
-            baseTex = fallback;
-        }
+        Identifier baseTex = switch (ClientDisguiseCache.getOrDownloadSkinTexture(state.activeSkinSource)) {
+            case ClientDisguiseCache.SkinTextureResult.Ready(Identifier tex) -> tex;
+            case ClientDisguiseCache.SkinTextureResult.Pending _ -> fallback;
+        };
         if (state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING) {
             return baseTex;
         }
-        int[] pixels = ClientDisguiseCache.getSkinPixels(state.activeSkinSource);
-        if (pixels != null && pixels.length >= 64 * 64) {
+        if (ClientDisguiseCache.getSkinPixels(state.activeSkinSource) instanceof ClientDisguiseCache.SkinPixelsResult.Ready(int[] pixels)
+                && pixels.length >= 64 * 64) {
             int[] skinPalette = resolveActiveSkinPalette(state.activeSkinSource);
             int frontierColor = skinPalette.length > 0 ? skinPalette[0] : 0xFF22D3EE;
             Identifier overlay = DirectionalMorphSkinCache.getOverlayTexture(

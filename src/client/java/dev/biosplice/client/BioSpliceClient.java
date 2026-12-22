@@ -61,8 +61,9 @@ public final class BioSpliceClient implements ClientModInitializer {
             if (ClientMorphState.hasCustomSubjectNameForEntity(entityId, uuid) && morphName.isPresent()) {
                 return morphName;
             }
-            String disguiseName = uuid != null ? ClientDisguiseCache.getOverrideName(uuid) : null;
-            if (disguiseName != null && !disguiseName.isBlank()) {
+            if (uuid != null
+                    && ClientDisguiseCache.getOverrideName(uuid) instanceof ClientDisguiseCache.OverrideName.Named(String disguiseName)
+                    && !disguiseName.isBlank()) {
                 return java.util.Optional.of(disguiseName);
             }
             if (morphName.isPresent()) {

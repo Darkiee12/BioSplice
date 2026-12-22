@@ -324,16 +324,20 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
         g.fill(x, y, x + w, y + h, 0xFF09101D);
         g.outline(x, y, w, h, statusIsError ? 0xFFF87171 : (draggingSkin ? 0xFF38BDF8 : 0xFF1E3A5F));
 
-        Identifier skinTex = previewSkinKey.isEmpty() ? null : ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey);
-        String dlErr = previewSkinKey.isEmpty() ? null : ClientDisguiseCache.getDownloadError(previewSkinKey);
-        if (dlErr != null && !statusIsError) {
+        ClientDisguiseCache.SkinTextureResult skinResult = previewSkinKey.isEmpty()
+                ? ClientDisguiseCache.SkinTextureResult.Pending.INSTANCE
+                : ClientDisguiseCache.getOrDownloadSkinTexture(previewSkinKey);
+        if (!previewSkinKey.isEmpty()
+                && ClientDisguiseCache.getDownloadError(previewSkinKey) instanceof ClientDisguiseCache.DownloadError.Failed
+                && !statusIsError) {
             statusIsError = true;
             statusMessage = SkinPngSanitizer.INVALID_DNA_MESSAGE;
         }
 
         int cx = x + w / 2;
         ensureSkinModels();
-        if (skinTex != null && skinModels instanceof SkinModelPair.Loaded loaded) {
+        if (skinResult instanceof ClientDisguiseCache.SkinTextureResult.Ready(Identifier skinTex)
+                && skinModels instanceof SkinModelPair.Loaded loaded) {
             Model.Simple model = loaded.pick(previewSlim);
             int previewX0 = x + 2;
             int previewY0 = y + 3;
@@ -432,8 +436,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
     }
 
     private void syncServerStatus() {
-        GlobalBioLinkStatusPayload payload = ClientDisguiseCache.lastBioLinkStatus();
-        if (payload == null) {
+        if (!(ClientDisguiseCache.lastBioLinkStatus() instanceof ClientDisguiseCache.BioLinkStatusSlot.Received(GlobalBioLinkStatusPayload payload))) {
             return;
         }
         if (payload.pos().equals(menu.reconfiguratorPos())) {

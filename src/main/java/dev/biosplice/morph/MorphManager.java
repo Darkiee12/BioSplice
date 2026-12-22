@@ -1411,7 +1411,7 @@ public final class MorphManager {
                 targetH *= 0.58f;
             }
         } else {
-            float rel = MobCompatRegistry.resolveTargetScale(session.targetDna.mobId(), null);
+            float rel = MobCompatRegistry.resolveTargetScale(session.targetDna.mobId());
             targetH = 1.8f * rel * (session.targetDna.isBaby() ? 0.58f : 1.0f);
         }
         return Math.max(0.28f, Math.min(6.0f, targetH / curH));

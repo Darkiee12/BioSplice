@@ -56,15 +56,14 @@ public abstract class AvatarRendererMixin {
             ClientDisguiseCache.setDisguiseSuppressed(false);
         }
         UUID entityUuid = entity.getUUID();
-        String overrideName = null;
+        ClientDisguiseCache.OverrideName overrideName = ClientDisguiseCache.OverrideName.None.INSTANCE;
         if (!isOriginalPlayerPreview) {
-            PlayerSkin customDisguiseSkin = ClientDisguiseCache.getCustomSkin(entityUuid, state.skin);
-            if (customDisguiseSkin != null) {
+            if (ClientDisguiseCache.getCustomSkin(entityUuid, state.skin) instanceof ClientDisguiseCache.CustomSkinResult.Custom(PlayerSkin customDisguiseSkin)) {
                 state.skin = customDisguiseSkin;
             }
             overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
-            if (overrideName != null && state.nameTag != null) {
-                state.nameTag = Component.literal(overrideName);
+            if (overrideName instanceof ClientDisguiseCache.OverrideName.Named(String name) && state.nameTag != null) {
+                state.nameTag = Component.literal(name);
             } else if (state.nameTag != null && ClientAvatarMorphController.isCustomAvatarActive(state.id)) {
                 ClientAvatarMorphController.activeDisplayLabel(state.id)
                         .ifPresent(label -> state.nameTag = Component.literal(label));
@@ -77,7 +76,7 @@ public abstract class AvatarRendererMixin {
         }
         try {
             if (!isOriginalPlayerPreview && state.nameTag != null
-                    && (overrideName == null || ClientMorphState.subjectName().isCustom())) {
+                    && (overrideName instanceof ClientDisguiseCache.OverrideName.None || ClientMorphState.subjectName().isCustom())) {
                 ClientMorphState.activeOverheadName().ifPresent(name -> state.nameTag = Component.literal(name));
             }
             if (ClientMorphState.shouldStripClothes()) {

@@ -570,9 +570,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             String skinKey = previewState instanceof VatPreviewState.SkinReady ready ? ready.skinKey() : "";
             boolean useSlim = previewState instanceof VatPreviewState.SkinReady ready ? ready.slim() : slimModel;
             Identifier fallbackSkin = slimModel ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
-            Identifier skinTex = skinKey.isEmpty()
-                    ? fallbackSkin
-                    : Objects.requireNonNullElse(ClientDisguiseCache.getOrDownloadSkinTexture(skinKey), fallbackSkin);
+            Identifier skinTex = !skinKey.isEmpty()
+                    && ClientDisguiseCache.getOrDownloadSkinTexture(skinKey) instanceof ClientDisguiseCache.SkinTextureResult.Ready(Identifier readyTex)
+                    ? readyTex
+                    : fallbackSkin;
             ensureSkinModels();
             if (skinModels instanceof SkinModelPair.Loaded loaded) {
                 Model.Simple model = loaded.pick(useSlim);
@@ -1337,8 +1338,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private void syncServerStatus() {
-        GlobalBioLinkStatusPayload payload = ClientDisguiseCache.lastBioLinkStatus();
-        if (payload == null || !payload.pos().equals(menu.vatPos())) {
+        if (!(ClientDisguiseCache.lastBioLinkStatus() instanceof ClientDisguiseCache.BioLinkStatusSlot.Received(GlobalBioLinkStatusPayload payload))
+                || !payload.pos().equals(menu.vatPos())) {
             return;
         }
         status = payload.success()
