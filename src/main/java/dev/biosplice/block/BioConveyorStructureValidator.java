@@ -1,6 +1,5 @@
 package dev.biosplice.block;
 
-import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -23,13 +22,19 @@ public final class BioConveyorStructureValidator {
         EMITTER_ARM
     }
 
+    public sealed interface ArmSlot permits ArmSlot.Missing, ArmSlot.Located {
+        enum Missing implements ArmSlot { INSTANCE }
+        record Located(BlockPos pos) implements ArmSlot {}
+    }
+
     public record LayoutMatch(
             int code,
             boolean largeBooth,
             BlockPos boothCore,
             BlockPos gatePos,
             Direction trackToIntake,
-            @Nullable BlockPos leftArm, @Nullable BlockPos rightArm
+            ArmSlot leftArm,
+            ArmSlot rightArm
     ) {}
 
     private BioConveyorStructureValidator() {}
@@ -75,24 +80,24 @@ public final class BioConveyorStructureValidator {
         BlockPos boothCore = controllerPos.below().relative(centerSide, 2).relative(back, 2);
         BlockPos gate = boothCore.relative(front, 4);
         if (lookup.apply(boothCore) != BlockKind.BOOTH_CORE) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_CORE, true, boothCore, gate, front, null, null);
+            return new LayoutMatch(STRUCT_NO_BOOTH_CORE, true, boothCore, gate, front, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
         Direction sideA = front.getCounterClockWise();
         Direction sideB = front.getClockWise();
         if (!isLargeBoothEnclosed(boothCore, front, back, sideA, sideB, lookup)) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_WALLS, true, boothCore, gate, front, null, null);
+            return new LayoutMatch(STRUCT_NO_BOOTH_WALLS, true, boothCore, gate, front, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
         if (lookup.apply(boothCore.relative(front, 1)) != BlockKind.CONVEYOR_BELT
                 || lookup.apply(boothCore.relative(front, 2)) != BlockKind.CONVEYOR_BELT
                 || lookup.apply(boothCore.relative(front, 3)) != BlockKind.CONVEYOR_BELT) {
-            return new LayoutMatch(STRUCT_NO_BELT, true, boothCore, gate, front, null, null);
+            return new LayoutMatch(STRUCT_NO_BELT, true, boothCore, gate, front, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
         if (lookup.apply(gate) != BlockKind.INTAKE_GATE) {
-            return new LayoutMatch(STRUCT_NO_GATE, true, boothCore, gate, front, null, null);
+            return new LayoutMatch(STRUCT_NO_GATE, true, boothCore, gate, front, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
-        BlockPos foundLeft = findArmRelative(boothCore, front, sideA, 0, 3, lookup);
-        BlockPos foundRight = findArmRelative(boothCore, front, sideB, 0, 3, lookup);
-        if (foundLeft == null || foundRight == null) {
+        ArmSlot foundLeft = findArmRelative(boothCore, front, sideA, 0, 3, lookup);
+        ArmSlot foundRight = findArmRelative(boothCore, front, sideB, 0, 3, lookup);
+        if (foundLeft instanceof ArmSlot.Missing || foundRight instanceof ArmSlot.Missing) {
             return new LayoutMatch(STRUCT_NO_ARMS, true, boothCore, gate, front, foundLeft, foundRight);
         }
         return new LayoutMatch(STRUCT_VALID, true, boothCore, gate, front, foundLeft, foundRight);
@@ -152,31 +157,31 @@ public final class BioConveyorStructureValidator {
         BlockPos boothCore = controllerPos.relative(back, 1);
         BlockPos gate = controllerPos.relative(back, 5);
         if (lookup.apply(boothCore) != BlockKind.BOOTH_CORE) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_CORE, false, boothCore, gate, back, null, null);
+            return new LayoutMatch(STRUCT_NO_BOOTH_CORE, false, boothCore, gate, back, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
         if (lookup.apply(boothCore.relative(left).above()) != BlockKind.ENCLOSURE
                 || lookup.apply(boothCore.relative(right).above()) != BlockKind.ENCLOSURE
                 || lookup.apply(controllerPos.above()) != BlockKind.ENCLOSURE
                 || lookup.apply(boothCore.above(2)) != BlockKind.ENCLOSURE) {
-            return new LayoutMatch(STRUCT_NO_BOOTH_WALLS, false, boothCore, gate, back, null, null);
+            return new LayoutMatch(STRUCT_NO_BOOTH_WALLS, false, boothCore, gate, back, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
         if (lookup.apply(controllerPos.relative(back, 2)) != BlockKind.CONVEYOR_BELT
                 || lookup.apply(controllerPos.relative(back, 3)) != BlockKind.CONVEYOR_BELT
                 || lookup.apply(controllerPos.relative(back, 4)) != BlockKind.CONVEYOR_BELT) {
-            return new LayoutMatch(STRUCT_NO_BELT, false, boothCore, gate, back, null, null);
+            return new LayoutMatch(STRUCT_NO_BELT, false, boothCore, gate, back, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
         if (lookup.apply(gate) != BlockKind.INTAKE_GATE) {
-            return new LayoutMatch(STRUCT_NO_GATE, false, boothCore, gate, back, null, null);
+            return new LayoutMatch(STRUCT_NO_GATE, false, boothCore, gate, back, ArmSlot.Missing.INSTANCE, ArmSlot.Missing.INSTANCE);
         }
-        BlockPos foundLeft = findArmRelative(boothCore, back, left, 0, 3, lookup);
-        BlockPos foundRight = findArmRelative(boothCore, back, right, 0, 3, lookup);
-        if (foundLeft == null || foundRight == null) {
+        ArmSlot foundLeft = findArmRelative(boothCore, back, left, 0, 3, lookup);
+        ArmSlot foundRight = findArmRelative(boothCore, back, right, 0, 3, lookup);
+        if (foundLeft instanceof ArmSlot.Missing || foundRight instanceof ArmSlot.Missing) {
             return new LayoutMatch(STRUCT_NO_ARMS, false, boothCore, gate, back, foundLeft, foundRight);
         }
         return new LayoutMatch(STRUCT_VALID, false, boothCore, gate, back, foundLeft, foundRight);
     }
 
-    private static @Nullable BlockPos findArmRelative(
+    private static ArmSlot findArmRelative(
             BlockPos boothCore,
             Direction trackDir,
             Direction side,
@@ -188,10 +193,10 @@ public final class BioConveyorStructureValidator {
             for (int dy = 1; dy >= 0; dy--) {
                 BlockPos candidate = boothCore.relative(trackDir, dist).relative(side, 1).above(dy);
                 if (lookup.apply(candidate) == BlockKind.EMITTER_ARM) {
-                    return candidate;
+                    return new ArmSlot.Located(candidate);
                 }
             }
         }
-        return null;
+        return ArmSlot.Missing.INSTANCE;
     }
 }

@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.biosplice.block.BioConveyorControllerBlock;
 import dev.biosplice.block.BioConveyorControllerBlockEntity;
+import dev.biosplice.block.BioConveyorStructureValidator;
 import dev.biosplice.block.ConveyorStage;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -61,8 +62,8 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
                 : Direction.NORTH;
         state.trackDir = be.getTrackDirection() != null ? be.getTrackDirection() : state.facing.getOpposite();
         state.origin = be.getBlockPos();
-        BlockPos boothCore = be.getBoothCorePos() != null
-                ? be.getBoothCorePos()
+        BlockPos boothCore = be.getBoothCorePos() instanceof BioConveyorControllerBlockEntity.TrackedPos.At(BlockPos pos)
+                ? pos
                 : be.getBlockPos().relative(state.trackDir, 1);
         state.boothRelX = boothCore.getX() - be.getBlockPos().getX() + 0.5f;
         state.boothRelY = boothCore.getY() - be.getBlockPos().getY();
@@ -70,17 +71,12 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         state.subjectRelX = (float) (be.getClientSubjectX() - be.getBlockPos().getX());
         state.subjectRelY = (float) (be.getClientSubjectY() - be.getBlockPos().getY());
         state.subjectRelZ = (float) (be.getClientSubjectZ() - be.getBlockPos().getZ());
-        BlockPos left = be.getLeftArmPos();
-        BlockPos right = be.getRightArmPos();
-        if (left != null) {
+        if (be.getLeftArmPos() instanceof BioConveyorStructureValidator.ArmSlot.Located(BlockPos left)
+                && be.getRightArmPos() instanceof BioConveyorStructureValidator.ArmSlot.Located(BlockPos right)) {
             state.hasArms = true;
             state.leftArmX = left.getX() - be.getBlockPos().getX() + 0.5f;
             state.leftArmY = left.getY() - be.getBlockPos().getY() + 0.88f;
             state.leftArmZ = left.getZ() - be.getBlockPos().getZ() + 0.5f;
-        } else {
-            state.hasArms = false;
-        }
-        if (right != null) {
             state.rightArmX = right.getX() - be.getBlockPos().getX() + 0.5f;
             state.rightArmY = right.getY() - be.getBlockPos().getY() + 0.88f;
             state.rightArmZ = right.getZ() - be.getBlockPos().getZ() + 0.5f;

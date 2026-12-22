@@ -656,7 +656,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private void playVatSound(ServerLevel sl, SoundEvent sound, float volume, float pitch) {
-        playVatSound(sl, sound, volume, pitch);
+        sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     private void refreshTubingNetwork() {

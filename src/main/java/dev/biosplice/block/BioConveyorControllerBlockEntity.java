@@ -115,13 +115,18 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
+    public sealed interface TrackedPos permits TrackedPos.Absent, TrackedPos.At {
+        enum Absent implements TrackedPos { INSTANCE }
+        record At(BlockPos pos) implements TrackedPos {}
+    }
+
     private int structureCode = STRUCT_NO_BOOTH_CORE;
     private boolean largeBooth;
-    private @Nullable BlockPos boothCorePos;
-    private @Nullable BlockPos gatePos;
+    private TrackedPos boothCorePos = TrackedPos.Absent.INSTANCE;
+    private TrackedPos gatePos = TrackedPos.Absent.INSTANCE;
     private Direction trackDirection = Direction.SOUTH;
-    private @Nullable BlockPos leftArmPos;
-    private @Nullable BlockPos rightArmPos;
+    private BioConveyorStructureValidator.ArmSlot leftArmPos = BioConveyorStructureValidator.ArmSlot.Missing.INSTANCE;
+    private BioConveyorStructureValidator.ArmSlot rightArmPos = BioConveyorStructureValidator.ArmSlot.Missing.INSTANCE;
 
     private final List<ActiveSubject> activeSubjects = new ArrayList<>();
     private int intakeCooldownTicks;
@@ -251,11 +256,11 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
         int prevCode = this.structureCode;
         boolean prevLarge = this.largeBooth;
-        BlockPos prevBooth = this.boothCorePos;
-        BlockPos prevGate = this.gatePos;
+        TrackedPos prevBooth = this.boothCorePos;
+        TrackedPos prevGate = this.gatePos;
         Direction prevTrack = this.trackDirection;
-        BlockPos prevLeft = this.leftArmPos;
-        BlockPos prevRight = this.rightArmPos;
+        BioConveyorStructureValidator.ArmSlot prevLeft = this.leftArmPos;
+        BioConveyorStructureValidator.ArmSlot prevRight = this.rightArmPos;
 
         BioConveyorStructureValidator.LayoutMatch chosen = BioConveyorStructureValidator.validate(
                 this.worldPosition,
@@ -265,19 +270,19 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
         this.structureCode = chosen.code();
         this.largeBooth = chosen.largeBooth();
-        this.boothCorePos = chosen.boothCore();
-        this.gatePos = chosen.gatePos();
+        this.boothCorePos = new TrackedPos.At(chosen.boothCore());
+        this.gatePos = new TrackedPos.At(chosen.gatePos());
         this.trackDirection = chosen.trackToIntake();
         this.leftArmPos = chosen.leftArm();
         this.rightArmPos = chosen.rightArm();
 
         if (prevCode != this.structureCode
                 || prevLarge != this.largeBooth
-                || !java.util.Objects.equals(prevBooth, this.boothCorePos)
-                || !java.util.Objects.equals(prevGate, this.gatePos)
+                || !prevBooth.equals(this.boothCorePos)
+                || !prevGate.equals(this.gatePos)
                 || prevTrack != this.trackDirection
-                || !java.util.Objects.equals(prevLeft, this.leftArmPos)
-                || !java.util.Objects.equals(prevRight, this.rightArmPos)) {
+                || !prevLeft.equals(this.leftArmPos)
+                || !prevRight.equals(this.rightArmPos)) {
             setChanged();
             syncUpdate();
         }
@@ -324,15 +329,14 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         if (sl.getGameTime() % revalidateInterval == 0L) {
             revalidateStructure();
         }
-        if (this.structureCode != STRUCT_VALID || this.boothCorePos == null || this.gatePos == null) {
+        if (this.structureCode != STRUCT_VALID
+                || !(this.boothCorePos instanceof TrackedPos.At(BlockPos boothPos))
+                || !(this.gatePos instanceof TrackedPos.At(BlockPos intakePos))) {
             if (!this.activeSubjects.isEmpty() || this.stage.isActive()) {
                 abortActive(sl);
             }
             return;
         }
-
-        BlockPos boothPos = this.boothCorePos;
-        BlockPos intakePos = this.gatePos;
 
         if (this.intakeCooldownTicks > 0) {
             this.intakeCooldownTicks--;
@@ -536,7 +540,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
             CompoundTag extra = MobCompatRegistry.extractExtraData(subject);
             entryColor = MobCompatRegistry.resolveAccentColor(mobId, variant, extra);
         }
-        BlockPos anchor = alreadyInBooth && this.boothCorePos != null ? this.boothCorePos : gatePos;
+        BlockPos anchor = alreadyInBooth && this.boothCorePos instanceof TrackedPos.At(BlockPos bPos) ? bPos : gatePos;
         ActiveSubject entry = new ActiveSubject(
                 subject.getUUID(),
                 entryStage,
@@ -782,8 +786,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
     public boolean isStructureValid() { return structureCode == STRUCT_VALID; }
     public boolean isLargeBooth() { return largeBooth; }
-    public @Nullable BlockPos getBoothCorePos() { return boothCorePos; }
-    public @Nullable BlockPos getGatePos() { return gatePos; }
+    public TrackedPos getBoothCorePos() { return boothCorePos; }
+    public TrackedPos getGatePos() { return gatePos; }
     public Direction getTrackDirection() { return trackDirection; }
     public ConveyorStage getStage() { return stage; }
     public float getProgressRatio() { return Math.min(1.0f, (float) progressTicks / TOTAL_TICKS); }
@@ -801,8 +805,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     public double getClientSubjectX() { return subjectX; }
     public double getClientSubjectY() { return subjectY; }
     public double getClientSubjectZ() { return subjectZ; }
-    public @Nullable BlockPos getLeftArmPos() { return leftArmPos; }
-    public @Nullable BlockPos getRightArmPos() { return rightArmPos; }
+    public BioConveyorStructureValidator.ArmSlot getLeftArmPos() { return leftArmPos; }
+    public BioConveyorStructureValidator.ArmSlot getRightArmPos() { return rightArmPos; }
 
     @Override public Component getDisplayName() { return Component.literal("Bio-Dissolution Conveyor"); }
     @Override public @Nullable AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new BioConveyorControllerMenu(id, inv, this, this.data); }
@@ -847,8 +851,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
-    private static void saveOptionalPos(ValueOutput output, String hasKey, String posKey, @Nullable BlockPos pos) {
-        if (pos != null) {
+    private static void saveTrackedPos(ValueOutput output, String hasKey, String posKey, TrackedPos tracked) {
+        if (tracked instanceof TrackedPos.At(BlockPos pos)) {
             output.putBoolean(hasKey, true);
             output.putLong(posKey, pos.asLong());
         } else {
@@ -856,8 +860,25 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
-    private static @Nullable BlockPos loadOptionalPos(ValueInput input, String hasKey, String posKey) {
-        return input.getBooleanOr(hasKey, false) ? BlockPos.of(input.getLongOr(posKey, 0L)) : null;
+    private static TrackedPos loadTrackedPos(ValueInput input, String hasKey, String posKey) {
+        return input.getBooleanOr(hasKey, false)
+                ? new TrackedPos.At(BlockPos.of(input.getLongOr(posKey, 0L)))
+                : TrackedPos.Absent.INSTANCE;
+    }
+
+    private static void saveArmSlot(ValueOutput output, String hasKey, String posKey, BioConveyorStructureValidator.ArmSlot slot) {
+        if (slot instanceof BioConveyorStructureValidator.ArmSlot.Located(BlockPos pos)) {
+            output.putBoolean(hasKey, true);
+            output.putLong(posKey, pos.asLong());
+        } else {
+            output.putBoolean(hasKey, false);
+        }
+    }
+
+    private static BioConveyorStructureValidator.ArmSlot loadArmSlot(ValueInput input, String hasKey, String posKey) {
+        return input.getBooleanOr(hasKey, false)
+                ? new BioConveyorStructureValidator.ArmSlot.Located(BlockPos.of(input.getLongOr(posKey, 0L)))
+                : BioConveyorStructureValidator.ArmSlot.Missing.INSTANCE;
     }
 
     @Override
@@ -865,8 +886,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         output.putInt("structure_code", structureCode);
         output.putBoolean("large_booth", largeBooth);
         output.putInt("track_dir", trackDirection.get2DDataValue());
-        saveOptionalPos(output, "has_booth_core", "booth_core", boothCorePos);
-        saveOptionalPos(output, "has_gate_pos", "gate_pos", gatePos);
+        saveTrackedPos(output, "has_booth_core", "booth_core", boothCorePos);
+        saveTrackedPos(output, "has_gate_pos", "gate_pos", gatePos);
         output.putInt("active_count", activeSubjects.size());
         for (int i = 0; i < activeSubjects.size(); i++) {
             ActiveSubject entry = activeSubjects.get(i);
@@ -885,8 +906,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         output.putDouble("subj_x", subjectX);
         output.putDouble("subj_y", subjectY);
         output.putDouble("subj_z", subjectZ);
-        saveOptionalPos(output, "has_left_arm", "left_arm", leftArmPos);
-        saveOptionalPos(output, "has_right_arm", "right_arm", rightArmPos);
+        saveArmSlot(output, "has_left_arm", "left_arm", leftArmPos);
+        saveArmSlot(output, "has_right_arm", "right_arm", rightArmPos);
     }
 
     @Override
@@ -894,8 +915,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         this.structureCode = input.getIntOr("structure_code", STRUCT_NO_BOOTH_CORE);
         this.largeBooth = input.getBooleanOr("large_booth", false);
         this.trackDirection = Direction.from2DDataValue(input.getIntOr("track_dir", Direction.SOUTH.get2DDataValue()));
-        this.boothCorePos = loadOptionalPos(input, "has_booth_core", "booth_core");
-        this.gatePos = loadOptionalPos(input, "has_gate_pos", "gate_pos");
+        this.boothCorePos = loadTrackedPos(input, "has_booth_core", "booth_core");
+        this.gatePos = loadTrackedPos(input, "has_gate_pos", "gate_pos");
         this.stage = ConveyorStage.fromId(input.getIntOr("stage", ConveyorStage.IDLE.id()));
         this.progressTicks = Math.max(0, Math.min(TOTAL_TICKS, input.getIntOr("progress", 0)));
         this.estimatedYield = Math.max(0, Math.min(OUTPUT_SLOTS, input.getIntOr("est_yield", 0)));
@@ -952,8 +973,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
             } catch (IllegalArgumentException ignored) {
             }
         }
-        this.leftArmPos = loadOptionalPos(input, "has_left_arm", "left_arm");
-        this.rightArmPos = loadOptionalPos(input, "has_right_arm", "right_arm");
+        this.leftArmPos = loadArmSlot(input, "has_left_arm", "left_arm");
+        this.rightArmPos = loadArmSlot(input, "has_right_arm", "right_arm");
     }
 
     private static double sanitizeFinite(double value, double fallback) {

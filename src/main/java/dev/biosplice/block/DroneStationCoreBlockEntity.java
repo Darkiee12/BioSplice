@@ -11,8 +11,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -30,11 +28,30 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-
 public final class DroneStationCoreBlockEntity extends BlockEntity implements LockedStructureController {
-    private @Nullable UUID boundDroneUuid;
-    private @Nullable BlockPos boundPodPos;
-    private @Nullable BlockPos lastKnownDronePos;
+    private sealed interface BoundDroneId permits BoundDroneId.Unbound, BoundDroneId.Bound {
+        enum Unbound implements BoundDroneId { INSTANCE }
+        record Bound(UUID uuid) implements BoundDroneId {}
+    }
+
+    public sealed interface BoundPodRef permits BoundPodRef.Unbound, BoundPodRef.Bound {
+        enum Unbound implements BoundPodRef { INSTANCE }
+        record Bound(BlockPos pos) implements BoundPodRef {}
+    }
+
+    private sealed interface LastDroneLocation permits LastDroneLocation.Unknown, LastDroneLocation.At {
+        enum Unknown implements LastDroneLocation { INSTANCE }
+        record At(BlockPos pos) implements LastDroneLocation {}
+    }
+
+    private sealed interface NearestDroneResult permits NearestDroneResult.None, NearestDroneResult.Bound {
+        enum None implements NearestDroneResult { INSTANCE }
+        record Bound(LabAssistDroneEntity drone) implements NearestDroneResult {}
+    }
+
+    private BoundDroneId boundDroneId = BoundDroneId.Unbound.INSTANCE;
+    private BoundPodRef boundPodPos = BoundPodRef.Unbound.INSTANCE;
+    private LastDroneLocation lastKnownDronePos = LastDroneLocation.Unknown.INSTANCE;
 
     public DroneStationCoreBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.DRONE_STATION_CORE_BE, pos, state);
@@ -100,14 +117,9 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     private sealed interface DroneLookup permits DroneLookup.Found, DroneLookup.InUnloadedChunk, DroneLookup.Missing {
-        record Found(LabAssistDroneEntity drone) implements DroneLookup {
-        }
-
-        record InUnloadedChunk(BlockPos lastKnownPos) implements DroneLookup {
-        }
-
-        record Missing() implements DroneLookup {
-        }
+        record Found(LabAssistDroneEntity drone) implements DroneLookup {}
+        record InUnloadedChunk(BlockPos lastKnownPos) implements DroneLookup {}
+        record Missing() implements DroneLookup {}
     }
 
     public InteractionResult handlePlayerInteract(ServerLevel level, ServerPlayer player, ItemStack held) {
@@ -115,24 +127,23 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
             player.sendOverlayMessage(Component.literal("Lock Drone Station with Assembly Hammer first").withStyle(ChatFormatting.YELLOW));
             return InteractionResult.SUCCESS;
         }
-        LabAssistDroneEntity drone = switch (lookupBoundDrone(level)) {
-            case DroneLookup.Found(LabAssistDroneEntity found) -> found;
+        LabAssistDroneEntity drone;
+        switch (lookupBoundDrone(level)) {
+            case DroneLookup.Found(LabAssistDroneEntity found) -> drone = found;
             case DroneLookup.InUnloadedChunk(BlockPos _) -> {
                 player.sendOverlayMessage(Component.literal("Bound Drone is in an unloaded chunk").withStyle(ChatFormatting.YELLOW));
-                yield null;
+                return InteractionResult.FAIL;
             }
             case DroneLookup.Missing() -> {
-                LabAssistDroneEntity nearby = bindNearestUnboundDrone(level);
-                if (nearby == null) {
+                if (bindNearestUnboundDrone(level) instanceof NearestDroneResult.Bound(LabAssistDroneEntity nearby)) {
+                    drone = nearby;
+                } else {
                     player.sendOverlayMessage(Component.literal(
                             "No Drone bound — build T-frame (Casing + 2 Restraint Arms + Stasis Helmet Rig)"
                     ).withStyle(ChatFormatting.YELLOW));
+                    return InteractionResult.FAIL;
                 }
-                yield nearby;
             }
-        };
-        if (drone == null) {
-            return InteractionResult.FAIL;
         }
         if (player.isShiftKeyDown()) {
             if (drone.hasActiveMission()) {
@@ -153,22 +164,22 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     public void recordDronePosition(BlockPos pos) {
-        if (!pos.equals(java.util.Objects.requireNonNullElse(lastKnownDronePos, BlockPos.ZERO)) || lastKnownDronePos == null) {
-            this.lastKnownDronePos = pos.immutable();
+        if (!(lastKnownDronePos instanceof LastDroneLocation.At(BlockPos existing)) || !existing.equals(pos)) {
+            this.lastKnownDronePos = new LastDroneLocation.At(pos.immutable());
             setChanged();
         }
     }
 
     private DroneLookup lookupBoundDrone(ServerLevel level) {
-        if (boundDroneUuid != null) {
-            Entity existing = level.getEntity(boundDroneUuid);
+        if (boundDroneId instanceof BoundDroneId.Bound(UUID uuid)) {
+            Entity existing = level.getEntity(uuid);
             if (existing instanceof LabAssistDroneEntity drone && drone.isAlive()) {
                 drone.setHomeStationPos(worldPosition);
                 recordDronePosition(drone.blockPosition());
                 return new DroneLookup.Found(drone);
             }
-            if (existing == null && lastKnownDronePos != null && !level.isLoaded(lastKnownDronePos)) {
-                return new DroneLookup.InUnloadedChunk(lastKnownDronePos);
+            if (existing == null && lastKnownDronePos instanceof LastDroneLocation.At(BlockPos knownPos) && !level.isLoaded(knownPos)) {
+                return new DroneLookup.InUnloadedChunk(knownPos);
             }
         }
         return new DroneLookup.Missing();
@@ -183,31 +194,31 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
             return false;
         }
         drone.setHomeStationPos(worldPosition);
-        if (boundPodPos != null) {
-            drone.setBoundPodPos(boundPodPos);
+        if (boundPodPos instanceof BoundPodRef.Bound(BlockPos podPos)) {
+            drone.setBoundPodPos(podPos);
         }
-        this.boundDroneUuid = drone.getUUID();
-        this.lastKnownDronePos = drone.blockPosition().immutable();
+        this.boundDroneId = new BoundDroneId.Bound(drone.getUUID());
+        this.lastKnownDronePos = new LastDroneLocation.At(drone.blockPosition().immutable());
         setChanged();
         return true;
     }
 
-    private @Nullable LabAssistDroneEntity bindNearestUnboundDrone(ServerLevel level) {
+    private NearestDroneResult bindNearestUnboundDrone(ServerLevel level) {
         AABB box = new AABB(worldPosition).inflate(12.0, 6.0, 12.0);
         List<LabAssistDroneEntity> drones = level.getEntitiesOfClass(LabAssistDroneEntity.class, box, Entity::isAlive);
-        LabAssistDroneEntity best = null;
+        NearestDroneResult best = NearestDroneResult.None.INSTANCE;
         double bestDistSq = Double.MAX_VALUE;
         for (LabAssistDroneEntity candidate : drones) {
             double d = candidate.blockPosition().distSqr(worldPosition);
             if (d < bestDistSq) {
                 bestDistSq = d;
-                best = candidate;
+                best = new NearestDroneResult.Bound(candidate);
             }
         }
-        if (best != null && bindConstructedDrone(level, best)) {
+        if (best instanceof NearestDroneResult.Bound(LabAssistDroneEntity chosen) && bindConstructedDrone(level, chosen)) {
             return best;
         }
-        return null;
+        return NearestDroneResult.None.INSTANCE;
     }
 
     public List<DroneSupplyBayBlockEntity> findSupplyBays(ServerLevel level) {
@@ -292,25 +303,30 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     public void setBoundPodPos(BlockPos podPos) {
-        this.boundPodPos = podPos != null ? podPos.immutable() : null;
+        this.boundPodPos = new BoundPodRef.Bound(podPos.immutable());
         setChanged();
     }
 
-    public @Nullable BlockPos boundPodPos() {
+    public void clearBoundPodPos() {
+        this.boundPodPos = BoundPodRef.Unbound.INSTANCE;
+        setChanged();
+    }
+
+    public BoundPodRef boundPodRef() {
         return boundPodPos;
     }
 
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
-        if (boundDroneUuid != null) {
-            output.putString("BoundDrone", boundDroneUuid.toString());
+        if (boundDroneId instanceof BoundDroneId.Bound(UUID uuid)) {
+            output.putString("BoundDrone", uuid.toString());
         }
-        if (boundPodPos != null) {
-            output.putLong("BoundPod", boundPodPos.asLong());
+        if (boundPodPos instanceof BoundPodRef.Bound(BlockPos podPos)) {
+            output.putLong("BoundPod", podPos.asLong());
         }
-        if (lastKnownDronePos != null) {
-            output.putLong("LastDronePos", lastKnownDronePos.asLong());
+        if (lastKnownDronePos instanceof LastDroneLocation.At(BlockPos knownPos)) {
+            output.putLong("LastDronePos", knownPos.asLong());
         }
     }
 
@@ -320,16 +336,16 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
         String uuidStr = input.getStringOr("BoundDrone", "");
         if (!uuidStr.isBlank()) {
             try {
-                boundDroneUuid = UUID.fromString(uuidStr);
+                boundDroneId = new BoundDroneId.Bound(UUID.fromString(uuidStr));
             } catch (IllegalArgumentException ignored) {
-                boundDroneUuid = null;
+                boundDroneId = BoundDroneId.Unbound.INSTANCE;
             }
         } else {
-            boundDroneUuid = null;
+            boundDroneId = BoundDroneId.Unbound.INSTANCE;
         }
         long podLong = input.getLongOr("BoundPod", Long.MIN_VALUE);
-        boundPodPos = podLong != Long.MIN_VALUE ? BlockPos.of(podLong) : null;
+        boundPodPos = podLong != Long.MIN_VALUE ? new BoundPodRef.Bound(BlockPos.of(podLong)) : BoundPodRef.Unbound.INSTANCE;
         long dronePosLong = input.getLongOr("LastDronePos", Long.MIN_VALUE);
-        lastKnownDronePos = dronePosLong != Long.MIN_VALUE ? BlockPos.of(dronePosLong) : null;
+        lastKnownDronePos = dronePosLong != Long.MIN_VALUE ? new LastDroneLocation.At(BlockPos.of(dronePosLong)) : LastDroneLocation.Unknown.INSTANCE;
     }
 }
