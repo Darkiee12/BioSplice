@@ -157,12 +157,11 @@ public final class ClientMorphState {
 
     public static boolean pushRenderSubject(int entityId) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && entityId == mc.player.getId()) {
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && entityId == lp.getId()) {
             renderFocus = RenderFocus.Local.INSTANCE;
             return true;
         }
-        PlayerMorphState remote = REMOTE_PLAYER_STATES.get(entityId);
-        if (remote != null) {
+        if (REMOTE_PLAYER_STATES.get(entityId) instanceof PlayerMorphState remote) {
             renderFocus = new RenderFocus.Override(remote);
             return true;
         }
@@ -180,7 +179,7 @@ public final class ClientMorphState {
 
     public static void update(MorphSyncPayload payload) {
         Minecraft mc = Minecraft.getInstance();
-        boolean isLocal = mc.player != null && payload.entityId() == mc.player.getId();
+        boolean isLocal = mc.player instanceof net.minecraft.client.player.LocalPlayer lp && payload.entityId() == lp.getId();
         PlayerMorphState target = isLocal
                 ? LOCAL_STATE
                 : REMOTE_PLAYER_STATES.computeIfAbsent(payload.entityId(), k -> new PlayerMorphState());
@@ -241,7 +240,7 @@ public final class ClientMorphState {
                 acclimationState = AcclimationState.start(path, target.targetName);
                 acclimationBeatTriggered = false;
                 lastHeartbeatTick = -1;
-                if (mc.player != null) DirectionalMorphSkinCache.release(mc.player.getUUID());
+                if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp) DirectionalMorphSkinCache.release(lp.getUUID());
             } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
                 if (target.phase == MorphPhase.FAILED && prev.isTransforming()) {
                     abortTicksRemaining = dev.biosplice.morph.PodTransformationFxPlan.ABORT_DURATION_TICKS;
@@ -249,15 +248,15 @@ public final class ClientMorphState {
                 acclimationState = AcclimationState.INACTIVE;
                 acclimationBeatTriggered = false;
                 lastHeartbeatTick = -1;
-                if (mc.player != null) DirectionalMorphSkinCache.release(mc.player.getUUID());
+                if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp) DirectionalMorphSkinCache.release(lp.getUUID());
             }
         } else if (target.phase == MorphPhase.IDLE || target.phase == MorphPhase.FAILED) {
             REMOTE_PLAYER_STATES.remove(payload.entityId());
-            if (mc.level != null && mc.level.getEntity(payload.entityId()) instanceof net.minecraft.world.entity.player.Player p) {
+            if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel lvl && lvl.getEntity(payload.entityId()) instanceof net.minecraft.world.entity.player.Player p) {
                 DirectionalMorphSkinCache.release(p.getUUID());
             }
         } else if (target.phase == MorphPhase.MORPHED && prev != MorphPhase.MORPHED) {
-            if (mc.level != null && mc.level.getEntity(payload.entityId()) instanceof net.minecraft.world.entity.player.Player p) {
+            if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel lvl && lvl.getEntity(payload.entityId()) instanceof net.minecraft.world.entity.player.Player p) {
                 DirectionalMorphSkinCache.release(p.getUUID());
             }
         }
@@ -275,17 +274,17 @@ public final class ClientMorphState {
             }
         }
         ensureClientShapeSynced(mc);
-        if (mc.level != null) {
-            for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
+        if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel lvl) {
+            for (net.minecraft.world.entity.player.Player p : lvl.players()) {
                 if (p != mc.player) {
                     ensureClientShapeSynced(mc, p, 0.0f);
                 }
             }
             if (!REMOTE_PLAYER_STATES.isEmpty()) {
-                REMOTE_PLAYER_STATES.keySet().removeIf(id -> mc.level.getEntity(id) == null);
+                REMOTE_PLAYER_STATES.keySet().removeIf(id -> !(lvl.getEntity(id) instanceof Entity));
             }
             if (!ACTIVE_MOB_MORPHS.isEmpty()) {
-                ACTIVE_MOB_MORPHS.values().removeIf(v -> mc.level.getEntity(v.entityId()) == null);
+                ACTIVE_MOB_MORPHS.values().removeIf(v -> !(lvl.getEntity(v.entityId()) instanceof Entity));
             }
         }
         if (isInsideChamberFor(LOCAL_STATE)) {
@@ -306,7 +305,7 @@ public final class ClientMorphState {
     }
 
     private static void applyPostMorphAcclimationTick(Minecraft mc, AcclimationState acc) {
-        if (mc.player == null || isInsideChamberFor(LOCAL_STATE)) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer) || isInsideChamberFor(LOCAL_STATE)) {
             return;
         }
         var cfg = dev.biosplice.config.BioSpliceConfig.get();
@@ -349,7 +348,7 @@ public final class ClientMorphState {
     }
 
     private static void tickLocalAcoustics(Minecraft mc) {
-        if (mc.player == null || !isInsideChamberFor(LOCAL_STATE)) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer) || !isInsideChamberFor(LOCAL_STATE)) {
             lastHeartbeatTick = -1;
             return;
         }
@@ -397,11 +396,10 @@ public final class ClientMorphState {
     private static void syncMobEyesight(Minecraft mc) {
 
         boolean useTargetVision = shouldApplyTargetMobVision(mc);
-        LivingEntity shape = mc.player != null ? dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) : null;
         String key;
-        if (useTargetVision && mc.player != null) {
-            if (shape != null) {
-                key = LOCAL_STATE.mobId + ":fp:shape:" + mc.player.getId() + ":" + System.identityHashCode(shape);
+        if (useTargetVision && mc.player instanceof net.minecraft.client.player.LocalPlayer lp) {
+            if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape) {
+                key = LOCAL_STATE.mobId + ":fp:shape:" + lp.getId() + ":" + System.identityHashCode(shape);
             } else if (!LOCAL_STATE.mobId.isBlank()) {
                 key = LOCAL_STATE.mobId + ":fp:remap:" + mc.player.getId();
             } else {
@@ -417,19 +415,18 @@ public final class ClientMorphState {
     }
 
     public static void ensureClientShapeSynced(Minecraft mc) {
-        if (mc.player == null) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer)) {
             return;
         }
         ensureClientShapeSynced(mc, mc.player, 0.0f);
     }
 
     public static void ensureClientShapeSynced(Minecraft mc, net.minecraft.world.entity.player.Player targetPlayer, float partialTicks) {
-        if (mc.level == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return;
         }
         boolean isLocal = targetPlayer == mc.player;
-        LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(targetPlayer);
-        if (shape == null) {
+        if (!(dev.tocraft.walkers.api.PlayerShape.getCurrentShape(targetPlayer) instanceof LivingEntity shape)) {
             if (isLocal && (LOCAL_STATE.phase == MorphPhase.IDLE || LOCAL_STATE.phase == MorphPhase.FAILED)) {
                 LOCAL_STATE.activeShapeVariant = "";
             }
@@ -438,7 +435,7 @@ public final class ClientMorphState {
         MobCompatRegistry.syncUniversalEntityState(shape, targetPlayer, partialTicks);
         PlayerMorphState st = isLocal ? LOCAL_STATE : REMOTE_PLAYER_STATES.get(targetPlayer.getId());
         String variantToSync = "";
-        if (st != null) {
+        if (st instanceof PlayerMorphState) {
             boolean preSwapPhase = st.phase == MorphPhase.LOCKING
                     || st.phase == MorphPhase.INJECTING
                     || st.phase == MorphPhase.PARTIAL_MORPH;
@@ -477,12 +474,12 @@ public final class ClientMorphState {
     public record PlayerShapeMatch(net.minecraft.world.entity.player.Player player, LivingEntity shape) {}
 
     public static int findShapeOwnerPlayerId(LivingEntity entity, Minecraft mc) {
-        if (mc.level == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return -1;
         }
-        if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
-            if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) == entity) {
-                return mc.player.getId();
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && isInsideChamberFor(LOCAL_STATE)) {
+            if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) == entity) {
+                return lp.getId();
             }
         }
         if (!REMOTE_PLAYER_STATES.isEmpty()) {
@@ -501,11 +498,11 @@ public final class ClientMorphState {
     }
 
     public static Optional<net.minecraft.world.entity.player.Player> findShapeOwnerPlayer(LivingEntity entity, Minecraft mc) {
-        if (mc.level == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return Optional.empty();
         }
-        if (mc.player != null && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) == entity) {
-            return Optional.of(mc.player);
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) == entity) {
+            return Optional.of(lp);
         }
         for (net.minecraft.world.entity.player.Player p : mc.level.players()) {
             if (p != mc.player && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) == entity) {
@@ -521,11 +518,11 @@ public final class ClientMorphState {
 
     public static java.util.List<Integer> chamberPlayerIds(Minecraft mc) {
         java.util.List<Integer> ids = new java.util.ArrayList<>();
-        if (mc.level == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return ids;
         }
-        if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
-            ids.add(mc.player.getId());
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && isInsideChamberFor(LOCAL_STATE)) {
+            ids.add(lp.getId());
         }
         if (!REMOTE_PLAYER_STATES.isEmpty()) {
             for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
@@ -564,10 +561,9 @@ public final class ClientMorphState {
                 }
             }
         }
-        if (mc.player != null && isInsideChamberFor(LOCAL_STATE)) {
-            LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player);
-            if (shape != null && matchesShapeState(state, mc.player, shape)) {
-                return new PlayerShapeMatch(mc.player, shape);
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && isInsideChamberFor(LOCAL_STATE)) {
+            if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape && matchesShapeState(state, lp, shape)) {
+                return new PlayerShapeMatch(lp, shape);
             }
         }
         if (!REMOTE_PLAYER_STATES.isEmpty()) {
@@ -579,8 +575,7 @@ public final class ClientMorphState {
                 if (!(raw instanceof net.minecraft.world.entity.player.Player p)) {
                     continue;
                 }
-                LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p);
-                if (shape != null && matchesShapeState(state, p, shape)) {
+                if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) instanceof LivingEntity shape && matchesShapeState(state, p, shape)) {
                     return new PlayerShapeMatch(p, shape);
                 }
             }
@@ -588,10 +583,7 @@ public final class ClientMorphState {
         return null;
     }
 
-    private static boolean matchesShapeState(LivingEntityRenderState state, net.minecraft.world.entity.player.Player player, @Nullable LivingEntity shape) {
-        if (shape == null) {
-            return false;
-        }
+    private static boolean matchesShapeState(LivingEntityRenderState state, net.minecraft.world.entity.player.Player player, LivingEntity shape) {
         double dx = state.x - player.getX();
         double dy = state.y - player.getY();
         double dz = state.z - player.getZ();
@@ -793,14 +785,14 @@ public final class ClientMorphState {
     public record CommentaryObservation(String sessionKey, StageCommentary.TransitionSnapshot snapshot) {}
 
     public static Optional<CommentaryObservation> resolveObservedCommentary(Minecraft mc) {
-        if (mc.player == null) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer)) {
             return Optional.empty();
         }
         if (isInsideChamberFor(LOCAL_STATE)) {
             String subject = resolveSubjectLabel(LOCAL_STATE, mc.player.getName().getString());
             return Optional.of(buildPlayerObservation("local:" + LOCAL_STATE.mobId + ":" + LOCAL_STATE.targetVariant, LOCAL_STATE, subject));
         }
-        if (!ClientCctvController.isActive() || mc.level == null) {
+        if (!ClientCctvController.isActive() || !(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return Optional.empty();
         }
         Vec3 camPos = ClientCctvController.currentLensPos();
@@ -815,8 +807,7 @@ public final class ClientMorphState {
             double distSq = camPos.distanceToSqr(st.chamberX, st.chamberY, st.chamberZ);
             if (distSq < bestDistSq) {
                 bestDistSq = distSq;
-                Entity ent = mc.level.getEntity(entry.getKey());
-                String fallbackName = ent != null ? ent.getName().getString() : "Subject";
+                String fallbackName = mc.level.getEntity(entry.getKey()) instanceof Entity ent ? ent.getName().getString() : "Subject";
                 String subject = resolveSubjectLabel(st, fallbackName);
                 best = buildPlayerObservation("remote:" + entry.getKey() + ":" + st.mobId + ":" + st.targetVariant, st, subject);
             }
@@ -857,8 +848,7 @@ public final class ClientMorphState {
         );
         float scaleRatio = 1.0f;
         if (!st.mobId.isEmpty()) {
-            Identifier targetId = Identifier.tryParse(st.mobId);
-            if (targetId != null) {
+            if (Identifier.tryParse(st.mobId) instanceof Identifier targetId) {
                 scaleRatio = MobCompatRegistry.resolveTargetScale(targetId) * (st.targetBaby ? 0.58f : 1.0f);
                 if (dstProps.valid() && !topology.isProceduralCube()) {
                     scaleRatio *= dstProps.visualHitboxRatio();
@@ -903,8 +893,7 @@ public final class ClientMorphState {
     }
 
     private static CommentaryObservation buildMobObservation(Minecraft mc, MobMorphVisual mob) {
-        Entity ent = mc.level != null ? mc.level.getEntity(mob.entityId()) : null;
-        String subject = ent != null ? ent.getDisplayName().getString() : "Subject";
+        String subject = mc.level instanceof net.minecraft.client.multiplayer.ClientLevel lvl && lvl.getEntity(mob.entityId()) instanceof Entity ent ? ent.getDisplayName().getString() : "Subject";
         String dstPath = mobPathFor(mob.targetMobId());
         MorphProportionMath.TargetProportions dstProps = ClientMobModelMorpher.getProportions(mob.targetMobId(), mob.targetBaby(), mob.targetVariant());
         MorphTopology topology = MorphTopology.classify(
@@ -994,25 +983,19 @@ public final class ClientMorphState {
             return MorphStateLookup.Missing.INSTANCE;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && mc.player.getId() == entityId) {
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && lp.getId() == entityId) {
             return new MorphStateLookup.Found(LOCAL_STATE);
         }
-        if (entityId >= 0) {
-            PlayerMorphState remote = REMOTE_PLAYER_STATES.get(entityId);
-            if (remote != null) {
-                return new MorphStateLookup.Found(remote);
-            }
+        if (entityId >= 0 && REMOTE_PLAYER_STATES.get(entityId) instanceof PlayerMorphState remote) {
+            return new MorphStateLookup.Found(remote);
         }
-        if (mc.level != null) {
-            net.minecraft.world.entity.player.Player matched = mc.level.getPlayerByUUID(playerUuid);
-            if (matched != null) {
-                if (mc.player != null && matched.getId() == mc.player.getId()) {
-                    return new MorphStateLookup.Found(LOCAL_STATE);
-                }
-                PlayerMorphState remote = REMOTE_PLAYER_STATES.get(matched.getId());
-                if (remote != null) {
-                    return new MorphStateLookup.Found(remote);
-                }
+        if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel lvl
+                && lvl.getPlayerByUUID(playerUuid) instanceof net.minecraft.world.entity.player.Player matched) {
+            if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && matched.getId() == lp.getId()) {
+                return new MorphStateLookup.Found(LOCAL_STATE);
+            }
+            if (REMOTE_PLAYER_STATES.get(matched.getId()) instanceof PlayerMorphState remote) {
+                return new MorphStateLookup.Found(remote);
             }
         }
         return MorphStateLookup.Missing.INSTANCE;
@@ -1079,11 +1062,10 @@ public final class ClientMorphState {
     public static java.util.List<BlockPos> restraintArms() { return current().restraintArms; }
     public static java.util.List<BlockPos> restraintArmsForEntity(int entityId) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && mc.player.getId() == entityId) {
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && lp.getId() == entityId) {
             return LOCAL_STATE.restraintArms;
         }
-        PlayerMorphState remote = REMOTE_PLAYER_STATES.get(entityId);
-        if (remote != null && !remote.restraintArms.isEmpty()) {
+        if (REMOTE_PLAYER_STATES.get(entityId) instanceof PlayerMorphState remote && !remote.restraintArms.isEmpty()) {
             return remote.restraintArms;
         }
         for (MobMorphVisual visual : ACTIVE_MOB_MORPHS.values()) {
@@ -1108,8 +1090,7 @@ public final class ClientMorphState {
     }
 
     private static String mobPathFor(String idStr) {
-        Identifier parsed = Identifier.tryParse(idStr);
-        return parsed == null ? "" : parsed.getPath();
+        return Identifier.tryParse(idStr) instanceof Identifier parsed ? parsed.getPath() : "";
     }
 
     public static String mobPath() {
@@ -1121,14 +1102,14 @@ public final class ClientMorphState {
             return false;
         }
         Identifier parsed = Identifier.tryParse(idStr);
-        String path = parsed == null ? "" : parsed.getPath();
+        String path = parsed instanceof Identifier id ? id.getPath() : "";
         if ("human".equals(path)) {
             return false;
         }
         if (QUADRUPED_MOBS.contains(path)) {
             return true;
         }
-        if (parsed == null || MobDnaProfile.byId(parsed).isPresent()) {
+        if (!(parsed instanceof Identifier id) || MobDnaProfile.byId(id).isPresent()) {
             return false;
         }
         if (ClientMobTextureCache.getPreviewEntity(parsed, baby, variant) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
@@ -1160,8 +1141,7 @@ public final class ClientMorphState {
         if (WINGED_MOBS.contains(path)) {
             return true;
         }
-        Identifier parsed = Identifier.tryParse(st.mobId);
-        if (parsed == null || MobDnaProfile.byId(parsed).isPresent()) {
+        if (!(Identifier.tryParse(st.mobId) instanceof Identifier parsed) || MobDnaProfile.byId(parsed).isPresent()) {
             return false;
         }
         return ClientMobTextureCache.getPreviewEntity(parsed, st.targetBaby, st.targetVariant) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)

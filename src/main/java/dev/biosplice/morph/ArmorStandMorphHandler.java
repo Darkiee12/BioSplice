@@ -124,8 +124,7 @@ public final class ArmorStandMorphHandler {
             if (!stack.is(Items.ARMOR_STAND)) {
                 return InteractionResult.PASS;
             }
-            ArmorStandPlayerComponent comp = stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT);
-            if (comp == null) {
+            if (!(stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp)) {
                 return InteractionResult.PASS;
             }
             ServerLevel serverLevel = (ServerLevel) world;
@@ -146,16 +145,14 @@ public final class ArmorStandMorphHandler {
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer joined = handler.player;
-            ItemizedStand stand = ITEMIZED.get(joined.getUUID());
-            if (stand != null) {
+            if (ITEMIZED.get(joined.getUUID()) instanceof ItemizedStand stand) {
                 joined.setGameMode(GameType.SPECTATOR);
             }
         });
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             for (ItemizedStand stand : ITEMIZED.values()) {
-                ServerPlayer player = server.getPlayerList().getPlayer(stand.playerId);
-                if (player != null) {
+                if (server.getPlayerList().getPlayer(stand.playerId) instanceof ServerPlayer player) {
                     player.setCamera(player);
                     player.setGameMode(stand.previousGameMode);
                 }
@@ -250,8 +247,7 @@ public final class ArmorStandMorphHandler {
             Direction facing,
             ItemStack stack
     ) {
-        ArmorStandPlayerComponent comp = stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT);
-        if (comp == null) {
+        if (!(stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp)) {
             return false;
         }
         return placeItemizedPlayer(level, targetPos, facing.toYRot(), stack, comp);
@@ -260,8 +256,7 @@ public final class ArmorStandMorphHandler {
     static void onPlayerUnmorphed(ServerPlayer player) {
         removeImmobilityModifiers(player);
         LAST_HIT_TICK.remove(player.getUUID());
-        ItemizedStand removed = ITEMIZED.remove(player.getUUID());
-        if (removed != null) {
+        if (ITEMIZED.remove(player.getUUID()) instanceof ItemizedStand removed) {
             player.setCamera(player);
             player.setGameMode(removed.previousGameMode);
             if (player.level() instanceof ServerLevel sl) {
@@ -406,16 +401,14 @@ public final class ArmorStandMorphHandler {
             ArmorStandPlayerComponent comp
     ) {
         MinecraftServer server = targetLevel.getServer();
-        ServerPlayer subject = server.getPlayerList().getPlayer(comp.playerId());
-        if (subject == null) {
+        if (!(server.getPlayerList().getPlayer(comp.playerId()) instanceof ServerPlayer subject)) {
             return false;
         }
         if (!targetLevel.getBlockState(placePos).canBeReplaced()
                 || !targetLevel.getBlockState(placePos.above()).canBeReplaced()) {
             return false;
         }
-        ItemizedStand stand = ITEMIZED.remove(comp.playerId());
-        GameType restoreMode = stand != null ? stand.previousGameMode : GameType.SURVIVAL;
+        GameType restoreMode = ITEMIZED.remove(comp.playerId()) instanceof ItemizedStand stand ? stand.previousGameMode : GameType.SURVIVAL;
         stack.shrink(1);
 
         subject.setCamera(subject);
@@ -447,8 +440,7 @@ public final class ArmorStandMorphHandler {
         Iterator<Map.Entry<UUID, ItemizedStand>> it = ITEMIZED.entrySet().iterator();
         while (it.hasNext()) {
             ItemizedStand stand = it.next().getValue();
-            ServerPlayer subject = server.getPlayerList().getPlayer(stand.playerId);
-            if (subject == null) {
+            if (!(server.getPlayerList().getPlayer(stand.playerId) instanceof ServerPlayer subject)) {
                 continue;
             }
             if (subject.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
@@ -483,8 +475,7 @@ public final class ArmorStandMorphHandler {
         }
 
         if (stand.location instanceof ArmorStandRules.ItemizedLocation.GroundItem ground) {
-            ServerLevel lvl = server.getLevel(ground.dimension());
-            if (lvl != null) {
+            if (server.getLevel(ground.dimension()) instanceof ServerLevel lvl) {
                 Entity entity = lvl.getEntity(ground.itemEntityId());
                 if (entity instanceof ItemEntity itemEntity && itemEntity.isAlive() && !itemEntity.isRemoved()
                         && matchesStandStack(itemEntity.getItem(), stand.playerId)) {
@@ -505,8 +496,7 @@ public final class ArmorStandMorphHandler {
         }
 
         if (stand.location instanceof ArmorStandRules.ItemizedLocation.StoredInContainer stored) {
-            ServerLevel lvl = server.getLevel(stored.dimension());
-            if (lvl != null) {
+            if (server.getLevel(stored.dimension()) instanceof ServerLevel lvl) {
                 if (containerContainsPlayerStand(lvl, stored.containerPos(), stand.playerId)) {
                     return new ItemizedSearch.Found(stored);
                 }
@@ -529,8 +519,7 @@ public final class ArmorStandMorphHandler {
         }
 
         if (stand.location instanceof ArmorStandRules.ItemizedLocation.CarriedByPlayer carried) {
-            ServerPlayer prevCarrier = server.getPlayerList().getPlayer(carried.carrierId());
-            if (prevCarrier != null && prevCarrier.level() instanceof ServerLevel lvl) {
+            if (server.getPlayerList().getPlayer(carried.carrierId()) instanceof ServerPlayer prevCarrier && prevCarrier.level() instanceof ServerLevel lvl) {
                 if (findNearbyItemEntity(lvl, prevCarrier.blockPosition(), stand.playerId)
                         instanceof DroppedStandLookup.Found(ItemEntity dropped)) {
                     stand.groundAgeTicks = dropped.getAge();
@@ -560,8 +549,7 @@ public final class ArmorStandMorphHandler {
     ) {
         switch (location) {
             case ArmorStandRules.ItemizedLocation.GroundItem ground -> {
-                ServerLevel lvl = server.getLevel(ground.dimension());
-                if (lvl != null) {
+                if (server.getLevel(ground.dimension()) instanceof ServerLevel lvl) {
                     subject.setCamera(subject);
                     if (subject.level() != lvl || subject.distanceToSqr(ground.x(), ground.y() + 0.5, ground.z()) > 0.25) {
                         subject.teleportTo(lvl, ground.x(), ground.y() + 0.5, ground.z(), Set.of(), subject.getYRot(), subject.getXRot(), false);
@@ -574,8 +562,7 @@ public final class ArmorStandMorphHandler {
                 }
             }
             case ArmorStandRules.ItemizedLocation.CarriedByPlayer carried -> {
-                ServerPlayer carrier = server.getPlayerList().getPlayer(carried.carrierId());
-                if (carrier != null && carrier.level() instanceof ServerLevel lvl) {
+                if (server.getPlayerList().getPlayer(carried.carrierId()) instanceof ServerPlayer carrier && carrier.level() instanceof ServerLevel lvl) {
                     if (subject.level() != lvl) {
                         subject.teleportTo(lvl, carrier.getX(), carrier.getY(), carrier.getZ(), Set.of(), carrier.getYRot(), carrier.getXRot(), false);
                     }
@@ -587,8 +574,7 @@ public final class ArmorStandMorphHandler {
                 }
             }
             case ArmorStandRules.ItemizedLocation.StoredInContainer stored -> {
-                ServerLevel lvl = server.getLevel(stored.dimension());
-                if (lvl != null) {
+                if (server.getLevel(stored.dimension()) instanceof ServerLevel lvl) {
                     subject.setCamera(subject);
                     double cx = stored.containerPos().getX() + 0.5;
                     double cy = stored.containerPos().getY() + 0.5;
@@ -619,16 +605,14 @@ public final class ArmorStandMorphHandler {
     }
 
     private static void applyImmobilityModifiers(ServerPlayer player) {
-        AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null && !speed.hasModifier(IMMOBILE_MODIFIER_ID)) {
+        if (player.getAttribute(Attributes.MOVEMENT_SPEED) instanceof AttributeInstance speed && !speed.hasModifier(IMMOBILE_MODIFIER_ID)) {
             speed.addTransientModifier(new AttributeModifier(
                     IMMOBILE_MODIFIER_ID,
                     -1.0,
                     AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
             ));
         }
-        AttributeInstance jump = player.getAttribute(Attributes.JUMP_STRENGTH);
-        if (jump != null && !jump.hasModifier(IMMOBILE_MODIFIER_ID)) {
+        if (player.getAttribute(Attributes.JUMP_STRENGTH) instanceof AttributeInstance jump && !jump.hasModifier(IMMOBILE_MODIFIER_ID)) {
             jump.addTransientModifier(new AttributeModifier(
                     IMMOBILE_MODIFIER_ID,
                     -1.0,
@@ -638,12 +622,10 @@ public final class ArmorStandMorphHandler {
     }
 
     private static void removeImmobilityModifiers(ServerPlayer player) {
-        AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) {
+        if (player.getAttribute(Attributes.MOVEMENT_SPEED) instanceof AttributeInstance speed) {
             speed.removeModifier(IMMOBILE_MODIFIER_ID);
         }
-        AttributeInstance jump = player.getAttribute(Attributes.JUMP_STRENGTH);
-        if (jump != null) {
+        if (player.getAttribute(Attributes.JUMP_STRENGTH) instanceof AttributeInstance jump) {
             jump.removeModifier(IMMOBILE_MODIFIER_ID);
         }
     }
@@ -708,8 +690,7 @@ public final class ArmorStandMorphHandler {
         if (stack.isEmpty() || !stack.is(Items.ARMOR_STAND)) {
             return false;
         }
-        ArmorStandPlayerComponent comp = stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT);
-        return comp != null && comp.playerId().equals(playerId);
+        return stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp && comp.playerId().equals(playerId);
     }
 
     private static boolean inventoryContainsPlayerStand(Inventory inv, UUID playerId) {

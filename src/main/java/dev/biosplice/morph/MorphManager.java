@@ -105,8 +105,9 @@ public final class MorphManager {
     }
 
     public static Optional<String> activeDisplayName(UUID playerUuid) {
-        MorphSession session = SESSIONS.get(playerUuid);
-        if (session == null || session.phase == MorphPhase.IDLE || session.phase == MorphPhase.FAILED) {
+        if (!(SESSIONS.get(playerUuid) instanceof MorphSession session)
+                || session.phase == MorphPhase.IDLE
+                || session.phase == MorphPhase.FAILED) {
             return Optional.empty();
         }
         boolean atomicHold = switch (session.avatarState) {
@@ -134,8 +135,7 @@ public final class MorphManager {
     }
 
     public static boolean hasCustomSubjectName(UUID playerUuid) {
-        MorphSession session = SESSIONS.get(playerUuid);
-        return session != null
+        return SESSIONS.get(playerUuid) instanceof MorphSession session
                 && session.phase != MorphPhase.IDLE
                 && session.phase != MorphPhase.FAILED
                 && session.subjectName.isCustom();
@@ -149,9 +149,8 @@ public final class MorphManager {
             if (isSubjectActive(player.getUUID())) {
                 return InteractionResult.FAIL;
             }
-            MorphSession existing = SESSIONS.get(player.getUUID());
-            boolean hasHumanSkinMorph = PlayerDisguiseManager.getDisguise(player.getUUID()) != null
-                    || (existing != null && existing.phase == MorphPhase.MORPHED && existing.targetDna.isHuman());
+            boolean hasHumanSkinMorph = PlayerDisguiseManager.getDisguise(player.getUUID()) instanceof dev.biosplice.identity.PlayerDisguiseState
+                    || (SESSIONS.get(player.getUUID()) instanceof MorphSession existing && existing.phase == MorphPhase.MORPHED && existing.targetDna.isHuman());
             if (hasHumanSkinMorph) {
                 resetPlayerMorphState(player);
                 return newShape != null ? InteractionResult.FAIL : InteractionResult.PASS;
@@ -169,8 +168,7 @@ public final class MorphManager {
                 if (session.phase.isMorphed()) {
                     saveMorphedState(server, playerId, session);
                 } else if (session.phase.isTransforming()) {
-                    ServerPlayer activePlayer = server.getPlayerList().getPlayer(playerId);
-                    if (activePlayer != null) {
+                    if (server.getPlayerList().getPlayer(playerId) instanceof ServerPlayer activePlayer) {
                         rollbackPlayerSession(activePlayer, session);
                     } else if (session.podBinding instanceof MorphSession.PodBinding.Bound(var podPos, var chamber)) {
                         rollbackOrphanedPod(server, podPos, chamber, session.totalTicks);
@@ -188,8 +186,8 @@ public final class MorphManager {
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
-            MorphPersistenceData.SavedMorph saved = MorphPersistenceData.get(server).getMorph(player.getUUID());
-            if (saved != null && saved.targetDna().isValid()) {
+            if (MorphPersistenceData.get(server).getMorph(player.getUUID()) instanceof MorphPersistenceData.SavedMorph saved
+                    && saved.targetDna().isValid()) {
                 MorphSession restored = MorphSession.restored(saved);
                 restored.pendingShapeRestore = true;
                 SESSIONS.put(player.getUUID(), restored);
@@ -197,8 +195,7 @@ public final class MorphManager {
             for (var entry : SESSIONS.entrySet()) {
                 MorphPhase entryPhase = entry.getValue().phase;
                 if (!entry.getKey().equals(player.getUUID()) && (entryPhase.isMorphed() || entryPhase.isTransforming())) {
-                    ServerPlayer other = server.getPlayerList().getPlayer(entry.getKey());
-                    if (other != null) {
+                    if (server.getPlayerList().getPlayer(entry.getKey()) instanceof ServerPlayer other) {
                         MorphNetworkSync.syncToWatcher(player, other, entry.getValue());
                     }
                 }
@@ -208,8 +205,7 @@ public final class MorphManager {
             ServerPlayer disconnecting = handler.player;
             BioFusionControllerBlockEntity.onPlayerDisconnect(disconnecting);
             BioConveyorControllerBlockEntity.onPlayerDisconnect(disconnecting);
-            MorphSession removed = SESSIONS.remove(disconnecting.getUUID());
-            if (removed != null) {
+            if (SESSIONS.remove(disconnecting.getUUID()) instanceof MorphSession removed) {
                 if (removed.phase.isMorphed()) {
                     disconnecting.setNoGravity(false);
                     saveMorphedState(server, disconnecting.getUUID(), removed);
@@ -221,8 +217,7 @@ public final class MorphManager {
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (entity instanceof ServerPlayer player) {
-                MorphSession existing = SESSIONS.get(player.getUUID());
-                if (existing != null) {
+                if (SESSIONS.get(player.getUUID()) instanceof MorphSession existing) {
                     if (existing.phase.isMorphed()) {
                         existing.copperOxidation = existing.copperOxidation.unlockStatue();
                         player.setNoGravity(false);
@@ -236,8 +231,7 @@ public final class MorphManager {
             }
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
-            MorphSession session = SESSIONS.get(newPlayer.getUUID());
-            if (session != null && session.phase.isMorphed()) {
+            if (SESSIONS.get(newPlayer.getUUID()) instanceof MorphSession session && session.phase.isMorphed()) {
                 session.pendingShapeRestore = true;
             }
         });
@@ -245,8 +239,7 @@ public final class MorphManager {
             if (!(world instanceof ServerLevel serverLevel)) {
                 return true;
             }
-            MorphSession breakerSession = SESSIONS.get(player.getUUID());
-            if (breakerSession != null && breakerSession.phase.isTransforming()) {
+            if (SESSIONS.get(player.getUUID()) instanceof MorphSession breakerSession && breakerSession.phase.isTransforming()) {
                 return false;
             }
             if (isPlayerLockedInsideSealedChamber(serverLevel, player)) {
@@ -257,8 +250,8 @@ public final class MorphManager {
                 if (!active.phase.isTransforming() || !active.podBinding.containsStructureOrPod(pos)) {
                     continue;
                 }
-                ServerPlayer victim = serverLevel.getServer().getPlayerList().getPlayer(entry.getKey());
-                if (victim != null && !victim.getUUID().equals(player.getUUID())) {
+                if (serverLevel.getServer().getPlayerList().getPlayer(entry.getKey()) instanceof ServerPlayer victim
+                        && !victim.getUUID().equals(player.getUUID())) {
                     triggerContainmentBreach(serverLevel, victim, active);
                 }
                 break;
@@ -266,8 +259,7 @@ public final class MorphManager {
             for (var entry : new HashMap<>(MOB_SESSIONS).entrySet()) {
                 MobMorphSession active = entry.getValue();
                 if (active.chamber.structureBlocks().contains(pos) || active.podPos.equals(pos)) {
-                    ServerLevel mobLevel = serverLevel.getServer().getLevel(active.dimension);
-                    if (mobLevel != null) {
+                    if (serverLevel.getServer().getLevel(active.dimension) instanceof ServerLevel mobLevel) {
                         triggerMobContainmentBreach(mobLevel, active);
                     }
                     break;
@@ -334,34 +326,30 @@ public final class MorphManager {
             MorphSession session = entry.getValue();
             if (session.phase.isTransforming() && session.podBinding.isBoundToPod(podPos)) {
                 SESSIONS.remove(entry.getKey(), session);
-                ServerPlayer player = level.getServer().getPlayerList().getPlayer(entry.getKey());
-                if (player != null) {
+                if (level.getServer().getPlayerList().getPlayer(entry.getKey()) instanceof ServerPlayer player) {
                     rollbackPlayerSession(player, session, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
                 } else {
-                    UUID activeTxId = activeTransactionId(session);
-                    if (activeTxId != null) {
-                        MorphTransactionCoordinator coordinator = COORDINATORS.get(entry.getKey());
-                        if (coordinator != null) {
+                    activeTransactionId(session).ifPresent(activeTxId -> {
+                        if (COORDINATORS.get(entry.getKey()) instanceof MorphTransactionCoordinator coordinator) {
                             coordinator.rollback(activeTxId, MorphTransactionCoordinator.RollbackTrigger.POD_ABORT);
                         }
-                    }
+                    });
                     if (session.podBinding instanceof MorphSession.PodBinding.Bound(_, var chamber)) {
                         openChamberDoors(level, chamber, true);
                     }
                 }
             }
         }
-        MobMorphSession mobSession = MOB_SESSIONS.remove(podPos.immutable());
-        if (mobSession != null) {
+        if (MOB_SESSIONS.remove(podPos.immutable()) instanceof MobMorphSession mobSession) {
             rollbackMobSession(level.getServer(), mobSession);
         }
     }
 
-    private static @Nullable UUID activeTransactionId(MorphSession session) {
+    private static Optional<UUID> activeTransactionId(MorphSession session) {
         return switch (session.avatarState) {
-            case MorphSession.AvatarSessionState.None ignored -> null;
-            case MorphSession.AvatarSessionState.AwaitingProbe probe -> probe.transactionId();
-            case MorphSession.AvatarSessionState.Active active -> active.transactionId();
+            case MorphSession.AvatarSessionState.None ignored -> Optional.empty();
+            case MorphSession.AvatarSessionState.AwaitingProbe probe -> Optional.of(probe.transactionId());
+            case MorphSession.AvatarSessionState.Active active -> Optional.of(active.transactionId());
         };
     }
 
@@ -375,12 +363,9 @@ public final class MorphManager {
             MorphTransactionCoordinator.RollbackTrigger trigger
     ) {
         Optional<MorphTransactionCoordinator.RollbackResult> txRollback = Optional.empty();
-        UUID activeTxId = activeTransactionId(session);
-        if (activeTxId != null) {
-            MorphTransactionCoordinator coordinator = COORDINATORS.get(player.getUUID());
-            if (coordinator != null) {
-                txRollback = coordinator.rollback(activeTxId, trigger);
-            }
+        Optional<UUID> activeTxId = activeTransactionId(session);
+        if (activeTxId.isPresent() && COORDINATORS.get(player.getUUID()) instanceof MorphTransactionCoordinator coordinator) {
+            txRollback = coordinator.rollback(activeTxId.get(), trigger);
         }
         applyRollbackSideEffects(player, session, txRollback);
     }
@@ -432,8 +417,7 @@ public final class MorphManager {
     }
 
     private static void rollbackMobSession(MinecraftServer server, MobMorphSession session) {
-        ServerLevel level = server.getLevel(session.dimension);
-        if (level == null) {
+        if (!(server.getLevel(session.dimension) instanceof ServerLevel level)) {
             return;
         }
         Entity raw = level.getEntity(session.entityId);
@@ -462,8 +446,7 @@ public final class MorphManager {
     }
 
     public static boolean isSubjectActive(UUID playerId) {
-        MorphSession session = SESSIONS.get(playerId);
-        return session != null && session.phase.isTransforming();
+        return SESSIONS.get(playerId) instanceof MorphSession session && session.phase.isTransforming();
     }
 
     public static boolean isMobSubjectActive(UUID entityId) {
@@ -504,8 +487,9 @@ public final class MorphManager {
     }
 
     public static ActiveMorph activeMorph(UUID playerId) {
-        MorphSession session = SESSIONS.get(playerId);
-        if (session == null || session.phase != MorphPhase.MORPHED || session.targetDna.isHuman()) {
+        if (!(SESSIONS.get(playerId) instanceof MorphSession session)
+                || session.phase != MorphPhase.MORPHED
+                || session.targetDna.isHuman()) {
             return ActiveMorph.Unmorphed.INSTANCE;
         }
         return new ActiveMorph.Morphed(session.targetDna.mobId(), session.isCurrentlyBaby);
@@ -516,8 +500,9 @@ public final class MorphManager {
     }
 
     public static Optional<DnaVialComponent> activeMorphDna(UUID playerId) {
-        MorphSession session = SESSIONS.get(playerId);
-        if (session == null || session.phase != MorphPhase.MORPHED || session.targetDna.isHuman()) {
+        if (!(SESSIONS.get(playerId) instanceof MorphSession session)
+                || session.phase != MorphPhase.MORPHED
+                || session.targetDna.isHuman()) {
             return Optional.empty();
         }
         return Optional.of(session.targetDna);
@@ -527,8 +512,9 @@ public final class MorphManager {
         if (evolvedSpeciesPath.isBlank()) {
             return false;
         }
-        MorphSession existing = SESSIONS.get(player.getUUID());
-        if (existing == null || existing.phase != MorphPhase.MORPHED || existing.targetDna.isHuman()) {
+        if (!(SESSIONS.get(player.getUUID()) instanceof MorphSession existing)
+                || existing.phase != MorphPhase.MORPHED
+                || existing.targetDna.isHuman()) {
             return false;
         }
         if (!"cobblemon".equals(existing.targetDna.mobId().getNamespace())) {
@@ -584,16 +570,15 @@ public final class MorphManager {
                 || BioConveyorControllerBlockEntity.isSubjectActive(playerId)) {
             return false;
         }
-        MorphSession previous = SESSIONS.get(playerId);
-        MorphPhase previousPhase = previous != null ? previous.phase : MorphPhase.IDLE;
-        Optional<MorphTarget> previousTarget = previous != null ? Optional.of(previous.target) : Optional.empty();
-        boolean previousWalkersActive = PlayerShape.getCurrentShape(player) != null;
+        MorphPhase previousPhase = SESSIONS.get(playerId) instanceof MorphSession p ? p.phase : MorphPhase.IDLE;
+        Optional<MorphTarget> previousTarget = SESSIONS.get(playerId) instanceof MorphSession p ? Optional.of(p.target) : Optional.empty();
+        boolean previousWalkersActive = PlayerShape.getCurrentShape(player) instanceof LivingEntity;
         float rawScale = ScaleTypes.HEIGHT.getScaleData(player).getTargetScale();
         ScaleRatio previousScale = ScaleRatio.clamp(Float.isFinite(rawScale) ? rawScale : 1.0f);
 
         MorphInteractionManager.onPlayerUnmorphed(player);
         MorphSession session = new MorphSession(podPos, chamber, sourceDna, targetDna, Purity.clamped(purity), subjectName);
-        if (previous != null && previous.phase == MorphPhase.MORPHED) {
+        if (SESSIONS.get(playerId) instanceof MorphSession previous && previous.phase == MorphPhase.MORPHED) {
             session.previousSession = previous;
         }
         if (session.target instanceof MorphTarget.CustomAvatar custom) {
@@ -632,13 +617,9 @@ public final class MorphManager {
     }
 
     public static void handleAvatarRigReport(ServerPlayer player, AvatarRigReportPayload payload) {
-        if (player == null || payload == null) {
-            return;
-        }
         UUID playerId = player.getUUID();
-        MorphSession session = SESSIONS.get(playerId);
-        MorphTransactionCoordinator coordinator = COORDINATORS.get(playerId);
-        if (session == null || coordinator == null) {
+        if (!(SESSIONS.get(playerId) instanceof MorphSession session)
+                || !(COORDINATORS.get(playerId) instanceof MorphTransactionCoordinator coordinator)) {
             return;
         }
         boolean matchesActiveTx = switch (session.avatarState) {
@@ -681,8 +662,7 @@ public final class MorphManager {
     }
 
     public static boolean tryAbort(ServerPlayer player) {
-        MorphSession session = SESSIONS.get(player.getUUID());
-        if (session == null || session.abortTicksRemaining > 0) {
+        if (!(SESSIONS.get(player.getUUID()) instanceof MorphSession session) || session.abortTicksRemaining > 0) {
             return false;
         }
         if (session.avatarState instanceof MorphSession.AvatarSessionState.AwaitingProbe) {
@@ -765,8 +745,7 @@ public final class MorphManager {
 
     public static boolean tryAbortAtPod(ServerLevel level, BlockPos podPos) {
         BlockPos key = podPos.immutable();
-        MobMorphSession session = MOB_SESSIONS.get(key);
-        if (session == null || session.phase != MorphPhase.LOCKING) {
+        if (!(MOB_SESSIONS.get(key) instanceof MobMorphSession session) || session.phase != MorphPhase.LOCKING) {
             return false;
         }
         MOB_SESSIONS.remove(key);
@@ -803,11 +782,7 @@ public final class MorphManager {
     }
 
     static void convertMorphedSpecies(ServerLevel level, ServerPlayer player, Identifier targetMobId, String overlayMessage) {
-        if (level == null || player == null || targetMobId == null) {
-            return;
-        }
-        MorphSession existing = SESSIONS.get(player.getUUID());
-        if (existing == null || existing.phase != MorphPhase.MORPHED) {
+        if (!(SESSIONS.get(player.getUUID()) instanceof MorphSession existing) || existing.phase != MorphPhase.MORPHED) {
             return;
         }
         DnaVialComponent convertedDna = new DnaVialComponent(
@@ -835,8 +810,7 @@ public final class MorphManager {
     }
 
     static void deoxidizeCopperGolemByLightning(ServerLevel level, ServerPlayer player) {
-        MorphSession session = SESSIONS.get(player.getUUID());
-        if (session == null || session.phase != MorphPhase.MORPHED) {
+        if (!(SESSIONS.get(player.getUUID()) instanceof MorphSession session) || session.phase != MorphPhase.MORPHED) {
             return;
         }
         CopperGolemMorphHandler.cleanByLightning(level, player, session);
@@ -853,8 +827,8 @@ public final class MorphManager {
             double horiz = Math.hypot(away.x, away.z);
             double dx = horiz > 0.05 ? away.x / horiz : 1.0;
             double dz = horiz > 0.05 ? away.z / horiz : 0.0;
-            BlockPos door = chamber.doorBlocks().isEmpty() ? null : chamber.doorBlocks().iterator().next();
-            if (door != null) {
+            if (!chamber.doorBlocks().isEmpty()) {
+                BlockPos door = chamber.doorBlocks().iterator().next();
                 Vec3 doorOut = Vec3.atBottomCenterOf(door).subtract(center);
                 double dh = Math.hypot(doorOut.x, doorOut.z);
                 if (dh > 0.05) {
@@ -942,8 +916,7 @@ public final class MorphManager {
         for (Map.Entry<UUID, MorphSession> entry : List.copyOf(SESSIONS.entrySet())) {
             UUID playerId = entry.getKey();
             MorphSession session = entry.getValue();
-            ServerPlayer player = server.getPlayerList().getPlayer(playerId);
-            if (player == null) {
+            if (!(server.getPlayerList().getPlayer(playerId) instanceof ServerPlayer player)) {
                 SESSIONS.remove(playerId, session);
                 continue;
             }
@@ -961,8 +934,7 @@ public final class MorphManager {
     }
 
     private static boolean tickMobSession(MinecraftServer server, MobMorphSession session) {
-        ServerLevel level = server.getLevel(session.dimension);
-        if (level == null) {
+        if (!(server.getLevel(session.dimension) instanceof ServerLevel level)) {
             return false;
         }
         Entity raw = level.getEntity(session.entityId);
@@ -1054,8 +1026,7 @@ public final class MorphManager {
                     failMobRejection(level, subject, session);
                     return false;
                 }
-                LivingEntity transformed = MorphShapeApplier.createTransformedMob(level, subject, session, c, lift);
-                if (transformed != null) {
+                if (MorphShapeApplier.createTransformedMob(level, subject, session, c, lift) instanceof LivingEntity transformed) {
                     if (session.subjectName instanceof SubjectName.Custom(String customName)) {
                         transformed.setCustomName(Component.literal(customName));
                     }
@@ -1113,8 +1084,7 @@ public final class MorphManager {
     }
 
     private static float computeMobTargetScaleRatio(ServerLevel level, LivingEntity subject, MobMorphSession session) {
-        LivingEntity sample = MorphShapeApplier.createSampleEntity(level, session.targetDna);
-        if (sample != null) {
+        if (MorphShapeApplier.createSampleEntity(level, session.targetDna) instanceof LivingEntity sample) {
             float targetH = Math.max(0.25f, sample.getBbHeight());
             float curH = Math.max(0.25f, subject.getBbHeight());
             return Math.max(0.28f, Math.min(6.0f, targetH / curH));
@@ -1358,8 +1328,7 @@ public final class MorphManager {
                     PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
                 }
                 if (session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
-                    MorphTransactionCoordinator coordinator = COORDINATORS.get(player.getUUID());
-                    if (coordinator != null) {
+                    if (COORDINATORS.get(player.getUUID()) instanceof MorphTransactionCoordinator coordinator) {
                         coordinator.commit(active.transactionId());
                     }
                 }
@@ -1393,8 +1362,7 @@ public final class MorphManager {
 
     private static float computePlayerTargetScaleRatio(ServerLevel level, ServerPlayer player, MorphSession session) {
         LivingEntity sample = MorphShapeApplier.createSampleEntity(level, session.targetDna);
-        LivingEntity currentShape = PlayerShape.getCurrentShape(player);
-        float curH = currentShape != null
+        float curH = PlayerShape.getCurrentShape(player) instanceof LivingEntity currentShape
                 ? Math.max(0.25f, currentShape.getBbHeight())
                 : Math.max(0.25f, player.getBbHeight());
         float targetH;
@@ -1405,7 +1373,7 @@ public final class MorphManager {
             targetH = 1.8f * requested * (session.targetDna.isBaby() ? 0.52f : 1.0f);
         } else if (session.targetDna.isHuman()) {
             targetH = session.targetDna.isBaby() ? (1.8f * 0.52f) : 1.8f;
-        } else if (sample != null) {
+        } else if (sample instanceof LivingEntity) {
             targetH = Math.max(0.25f, sample.getBbHeight());
             if (session.targetDna.isBaby() && !(sample instanceof AgeableMob)) {
                 targetH *= 0.58f;
@@ -1541,7 +1509,7 @@ public final class MorphManager {
     }
 
     static void saveMorphedState(MinecraftServer server, UUID playerId, MorphSession session) {
-        if (session == null || session.phase != MorphPhase.MORPHED) {
+        if (session.phase != MorphPhase.MORPHED) {
             return;
         }
         MorphPersistenceData.get(server).setMorph(playerId, new MorphPersistenceData.SavedMorph(
