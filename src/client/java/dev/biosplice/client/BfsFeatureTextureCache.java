@@ -31,7 +31,7 @@ public final class BfsFeatureTextureCache {
 
     private BfsFeatureTextureCache() {}
 
-    public @Nullable record WingPolygonInput(
+    public record WingPolygonInput(
             ModelPart.Polygon polygon,
             MorphProportionMath.ClipDirection direction,
             float windowStart,

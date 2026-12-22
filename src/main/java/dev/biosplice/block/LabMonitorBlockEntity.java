@@ -343,7 +343,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         );
     }
 
-    private static @Nullable boolean isCameraAssemblyBlock(net.minecraft.world.level.block.Block b) {
+    private static boolean isCameraAssemblyBlock(net.minecraft.world.level.block.Block b) {
         return b instanceof BioPipeBlock
                 || b instanceof LabCasingBlock
                 || b instanceof LabCameraBlock

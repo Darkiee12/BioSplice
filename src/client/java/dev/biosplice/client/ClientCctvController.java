@@ -23,45 +23,86 @@ public final class ClientCctvController {
     public static final float MIN_SUBJECT_ZOOM = 1.15f;
     public static final float MAX_SUBJECT_ZOOM = 4.5f;
 
-    private static boolean active;
+    private sealed interface FeedState permits FeedState.Inactive, FeedState.Active {
+        enum Inactive implements FeedState { INSTANCE }
+
+        final class Active implements FeedState {
+            final BlockPos monitorPos;
+            final List<LabCameraMath.CameraEntry> cameras;
+            final ResourceKey<Level> entryDimension;
+            final float entryHealth;
+            final CameraType previousCameraType;
+            int activeIndex;
+            ArmorStand dummyCamera;
+            boolean prevLeftDown;
+            boolean prevRightDown;
+
+            Active(
+                    BlockPos monitorPos,
+                    List<LabCameraMath.CameraEntry> cameras,
+                    int activeIndex,
+                    ResourceKey<Level> entryDimension,
+                    float entryHealth,
+                    CameraType previousCameraType,
+                    ArmorStand dummyCamera,
+                    boolean prevLeftDown,
+                    boolean prevRightDown
+            ) {
+                this.monitorPos = monitorPos;
+                this.cameras = cameras;
+                this.activeIndex = activeIndex;
+                this.entryDimension = entryDimension;
+                this.entryHealth = entryHealth;
+                this.previousCameraType = previousCameraType;
+                this.dummyCamera = dummyCamera;
+                this.prevLeftDown = prevLeftDown;
+                this.prevRightDown = prevRightDown;
+            }
+
+            LabCameraMath.CameraEntry currentCamera() {
+                return cameras.get(activeIndex);
+            }
+        }
+    }
+
+    private static FeedState feedState = FeedState.Inactive.INSTANCE;
     private static float zoom = 1.0f;
     private static float subjectZoom = 2.5f;
-    private static @Nullable BlockPos monitorPos;
-    private static List<LabCameraMath.CameraEntry> cameras = List.of();
-    private static int activeIndex;
-    private static @Nullable ArmorStand dummyCamera;
-    private static @Nullable ResourceKey<Level> entryDimension;
-    private static float entryHealth;
-    private static @Nullable CameraType previousCameraType;
     private static Direction currentFacing = Direction.NORTH;
     private static Vec3 currentLensPos = Vec3.ZERO;
-    private static boolean prevLeftDown;
-    private static boolean prevRightDown;
 
     private ClientCctvController() {}
 
     public static boolean isActive() {
-        return active && dummyCamera != null;
+        return feedState instanceof FeedState.Active;
     }
 
     public static @Nullable BlockPos monitorPos() {
-        return monitorPos;
+        return switch (feedState) {
+            case FeedState.Inactive _ -> null;
+            case FeedState.Active active -> active.monitorPos;
+        };
     }
 
     public static LabCameraMath.@Nullable CameraEntry activeCamera() {
-        if (!active || cameras.isEmpty() || activeIndex < 0 || activeIndex >= cameras.size()) {
-            return null;
-        }
-        return cameras.get(activeIndex);
+        return switch (feedState) {
+            case FeedState.Inactive _ -> null;
+            case FeedState.Active active -> active.currentCamera();
+        };
     }
 
     public static int cameraCount() {
-        return cameras.size();
+        return switch (feedState) {
+            case FeedState.Inactive _ -> 0;
+            case FeedState.Active active -> active.cameras.size();
+        };
     }
 
     public static int activeCameraNumber() {
-        LabCameraMath.CameraEntry cam = activeCamera();
-        return cam != null ? cam.index() : 0;
+        return switch (feedState) {
+            case FeedState.Inactive _ -> 0;
+            case FeedState.Active active -> active.currentCamera().index();
+        };
     }
 
     public static Direction currentFacing() {
@@ -102,7 +143,7 @@ public final class ClientCctvController {
 
     public static boolean enterFeed(BlockPos sourceMonitorPos, List<LabCameraMath.CameraEntry> availableCameras, int startIndex) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || availableCameras == null || availableCameras.isEmpty()) {
+        if (mc.player == null || mc.level == null || availableCameras.isEmpty()) {
             return false;
         }
         if (!mc.player.isAlive() || mc.player.hurtTime > 0) {
@@ -113,73 +154,69 @@ public final class ClientCctvController {
         if (!mc.level.hasChunkAt(entry.pos()) || !mc.level.getBlockState(entry.pos()).is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
             return false;
         }
-        if (!active) {
-            previousCameraType = mc.options.getCameraType();
-        }
-        monitorPos = sourceMonitorPos;
-        cameras = List.copyOf(availableCameras);
-        activeIndex = clampedIndex;
-        entryDimension = mc.level.dimension();
-        entryHealth = mc.player.getHealth();
-        prevLeftDown = InputConstants.isKeyDown(InputConstants.KEY_LEFT);
-        prevRightDown = InputConstants.isKeyDown(InputConstants.KEY_RIGHT);
+        CameraType priorCameraType = switch (feedState) {
+            case FeedState.Inactive _ -> mc.options.getCameraType();
+            case FeedState.Active existing -> existing.previousCameraType;
+        };
+        ArmorStand existingDummy = feedState instanceof FeedState.Active existing && existing.dummyCamera.level() == mc.level
+                ? existing.dummyCamera
+                : createDummyCamera(mc.level, LabCameraMath.lensPosition(entry.pos(), entry.facing()));
+        FeedState.Active next = new FeedState.Active(
+                sourceMonitorPos,
+                List.copyOf(availableCameras),
+                clampedIndex,
+                mc.level.dimension(),
+                mc.player.getHealth(),
+                priorCameraType,
+                existingDummy,
+                InputConstants.isKeyDown(InputConstants.KEY_LEFT),
+                InputConstants.isKeyDown(InputConstants.KEY_RIGHT)
+        );
         zoom = 1.0f;
-        active = true;
+        feedState = next;
 
         suppressPlayerInputs(mc);
-        positionDummyForCurrentCamera(mc);
+        positionDummyForCurrentCamera(mc, next);
         mc.options.setCameraType(CameraType.FIRST_PERSON);
-        mc.setCameraEntity(dummyCamera);
+        mc.setCameraEntity(next.dummyCamera);
         clearActiveScreen(mc);
         return true;
     }
 
     public static void exitFeed(Minecraft mc) {
-        if (!active && dummyCamera == null) {
+        if (!(feedState instanceof FeedState.Active active)) {
             return;
         }
-        active = false;
-        if (mc != null) {
-            if (mc.player != null) {
-                mc.setCameraEntity(mc.player);
-            }
-            if (previousCameraType != null) {
-                mc.options.setCameraType(previousCameraType);
-            }
+        feedState = FeedState.Inactive.INSTANCE;
+        if (mc.player != null) {
+            mc.setCameraEntity(mc.player);
         }
-        dummyCamera = null;
-        monitorPos = null;
-        cameras = List.of();
-        activeIndex = 0;
-        entryDimension = null;
-        previousCameraType = null;
-        prevLeftDown = false;
-        prevRightDown = false;
+        mc.options.setCameraType(active.previousCameraType);
         zoom = 1.0f;
     }
 
     public static void clientTick(Minecraft mc) {
-        if (!active) {
+        if (!(feedState instanceof FeedState.Active active)) {
             return;
         }
         if (mc.player == null || mc.level == null) {
             exitFeed(mc);
             return;
         }
-        if (!mc.player.isAlive() || mc.player.hurtTime > 0 || mc.player.getHealth() < entryHealth - 0.01f) {
+        if (!mc.player.isAlive() || mc.player.hurtTime > 0 || mc.player.getHealth() < active.entryHealth - 0.01f) {
             exitFeed(mc);
             return;
         }
-        if (entryDimension != null && !mc.level.dimension().equals(entryDimension)) {
+        if (!mc.level.dimension().equals(active.entryDimension)) {
             exitFeed(mc);
             return;
         }
-        if (monitorPos != null && mc.player.distanceToSqr(Vec3.atCenterOf(monitorPos)) > 64.0 * 64.0) {
+        if (mc.player.distanceToSqr(Vec3.atCenterOf(active.monitorPos)) > 64.0 * 64.0) {
             exitFeed(mc);
             return;
         }
-        LabCameraMath.CameraEntry cam = activeCamera();
-        if (cam == null || !mc.level.hasChunkAt(cam.pos())) {
+        LabCameraMath.CameraEntry cam = active.currentCamera();
+        if (!mc.level.hasChunkAt(cam.pos())) {
             exitFeed(mc);
             return;
         }
@@ -191,15 +228,15 @@ public final class ClientCctvController {
 
         boolean leftDown = InputConstants.isKeyDown(InputConstants.KEY_LEFT);
         boolean rightDown = InputConstants.isKeyDown(InputConstants.KEY_RIGHT);
-        if (cameras.size() > 1) {
-            if (leftDown && !prevLeftDown) {
-                cycleCamera(mc, -1);
-            } else if (rightDown && !prevRightDown) {
-                cycleCamera(mc, 1);
+        if (active.cameras.size() > 1) {
+            if (leftDown && !active.prevLeftDown) {
+                cycleCamera(mc, active, -1);
+            } else if (rightDown && !active.prevRightDown) {
+                cycleCamera(mc, active, 1);
             }
         }
-        prevLeftDown = leftDown;
-        prevRightDown = rightDown;
+        active.prevLeftDown = leftDown;
+        active.prevRightDown = rightDown;
 
         if (InputConstants.isKeyDown(InputConstants.KEY_EQUALS) || InputConstants.isKeyDown(InputConstants.KEY_ADD)) {
             adjustZoom(0.08f);
@@ -207,13 +244,13 @@ public final class ClientCctvController {
             adjustZoom(-0.08f);
         }
 
-        if (!active) {
+        if (!(feedState instanceof FeedState.Active current)) {
             return;
         }
         suppressPlayerInputs(mc);
-        positionDummyForCurrentCamera(mc);
-        if (mc.getCameraEntity() != dummyCamera) {
-            mc.setCameraEntity(dummyCamera);
+        positionDummyForCurrentCamera(mc, current);
+        if (mc.getCameraEntity() != current.dummyCamera) {
+            mc.setCameraEntity(current.dummyCamera);
         }
     }
 
@@ -232,28 +269,37 @@ public final class ClientCctvController {
         mc.options.keyUse.setDown(false);
     }
 
-    private static void cycleCamera(Minecraft mc, int delta) {
-        int count = cameras.size();
+    private static void cycleCamera(Minecraft mc, FeedState.Active active, int delta) {
+        int count = active.cameras.size();
         for (int attempt = 1; attempt <= count; attempt++) {
-            int nextIdx = Math.floorMod(activeIndex + delta * attempt, count);
-            LabCameraMath.CameraEntry candidate = cameras.get(nextIdx);
+            int nextIdx = Math.floorMod(active.activeIndex + delta * attempt, count);
+            LabCameraMath.CameraEntry candidate = active.cameras.get(nextIdx);
             if (mc.level != null
                     && mc.level.hasChunkAt(candidate.pos())
                     && mc.level.getBlockState(candidate.pos()).is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
-                activeIndex = nextIdx;
+                active.activeIndex = nextIdx;
                 zoom = 1.0f;
-                positionDummyForCurrentCamera(mc);
+                positionDummyForCurrentCamera(mc, active);
                 return;
             }
         }
         exitFeed(mc);
     }
 
-    private static void positionDummyForCurrentCamera(Minecraft mc) {
-        LabCameraMath.CameraEntry cam = activeCamera();
-        if (cam == null || mc.level == null) {
+    private static ArmorStand createDummyCamera(Level level, Vec3 lensPos) {
+        ArmorStand stand = new ArmorStand(level, lensPos.x, lensPos.y, lensPos.z);
+        stand.setInvisible(true);
+        stand.setNoGravity(true);
+        stand.setSilent(true);
+        stand.noPhysics = true;
+        return stand;
+    }
+
+    private static void positionDummyForCurrentCamera(Minecraft mc, FeedState.Active active) {
+        if (mc.level == null) {
             return;
         }
+        LabCameraMath.CameraEntry cam = active.currentCamera();
         BlockState state = mc.level.getBlockState(cam.pos());
         Direction facing = state.hasProperty(LabCameraBlock.FACING)
                 ? state.getValue(LabCameraBlock.FACING)
@@ -263,23 +309,20 @@ public final class ClientCctvController {
         float yaw = LabCameraMath.yawForFacing(facing);
         float pitch = LabCameraMath.pitchForFacing(facing);
 
-        if (dummyCamera == null || dummyCamera.level() != mc.level) {
-            dummyCamera = new ArmorStand(mc.level, currentLensPos.x, currentLensPos.y, currentLensPos.z);
-            dummyCamera.setInvisible(true);
-            dummyCamera.setNoGravity(true);
-            dummyCamera.setSilent(true);
-            dummyCamera.noPhysics = true;
+        if (active.dummyCamera.level() != mc.level) {
+            active.dummyCamera = createDummyCamera(mc.level, currentLensPos);
         }
-        dummyCamera.setPosRaw(currentLensPos.x, currentLensPos.y, currentLensPos.z);
-        dummyCamera.xo = currentLensPos.x;
-        dummyCamera.yo = currentLensPos.y;
-        dummyCamera.zo = currentLensPos.z;
-        dummyCamera.setYRot(yaw);
-        dummyCamera.yRotO = yaw;
-        dummyCamera.setYHeadRot(yaw);
-        dummyCamera.yHeadRotO = yaw;
-        dummyCamera.setXRot(pitch);
-        dummyCamera.xRotO = pitch;
+        ArmorStand dummy = active.dummyCamera;
+        dummy.setPosRaw(currentLensPos.x, currentLensPos.y, currentLensPos.z);
+        dummy.xo = currentLensPos.x;
+        dummy.yo = currentLensPos.y;
+        dummy.zo = currentLensPos.z;
+        dummy.setYRot(yaw);
+        dummy.yRotO = yaw;
+        dummy.setYHeadRot(yaw);
+        dummy.yHeadRotO = yaw;
+        dummy.setXRot(pitch);
+        dummy.xRotO = pitch;
     }
 
     @SuppressWarnings("NullAway")

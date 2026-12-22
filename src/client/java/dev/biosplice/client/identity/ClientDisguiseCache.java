@@ -65,7 +65,7 @@ public final class ClientDisguiseCache {
 
     private ClientDisguiseCache() {}
 
-    public static @Nullable boolean isDisguiseSuppressed() {
+    public static boolean isDisguiseSuppressed() {
         return Boolean.TRUE.equals(SUPPRESS_DISGUISE.get());
     }
 
@@ -114,7 +114,7 @@ public final class ClientDisguiseCache {
         return lastFeedbackMessage;
     }
 
-    public static @Nullable boolean lastFeedbackSuccess() {
+    public static boolean lastFeedbackSuccess() {
         return lastFeedbackSuccess;
     }
 

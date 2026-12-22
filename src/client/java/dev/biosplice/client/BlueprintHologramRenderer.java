@@ -74,13 +74,29 @@ import java.util.Set;
 public final class BlueprintHologramRenderer {
     private static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
 
-    private static int activeBlueprint = -1;
-    private static @Nullable BlockPos origin = null;
-    private static @Nullable ResourceKey<Level> activeDimension = null;
-    private static String activeTitle = "";
-    private static List<GhostCell> cells = List.of();
-    private static int lastPlacedCount = 0;
-    private static int lastTotalCount = 0;
+    private sealed interface HologramState permits HologramState.Inactive, HologramState.Active {
+        enum Inactive implements HologramState { INSTANCE }
+
+        final class Active implements HologramState {
+            final int blueprintIndex;
+            final String title;
+            final BlockPos origin;
+            final @Nullable ResourceKey<Level> dimension;
+            final List<GhostCell> cells;
+            int placedCount;
+
+            Active(int blueprintIndex, String title, BlockPos origin, @Nullable ResourceKey<Level> dimension, List<GhostCell> cells) {
+                this.blueprintIndex = blueprintIndex;
+                this.title = title;
+                this.origin = origin;
+                this.dimension = dimension;
+                this.cells = cells;
+                this.placedCount = 0;
+            }
+        }
+    }
+
+    private static HologramState hologramState = HologramState.Inactive.INSTANCE;
 
     private BlueprintHologramRenderer() {}
 
@@ -105,24 +121,17 @@ public final class BlueprintHologramRenderer {
                 }
             }
         }
-        activeBlueprint = blueprintIdx;
-        activeTitle = title;
-        origin = anchor;
+        if (blueprintIdx < 0 || built.isEmpty()) {
+            hologramState = HologramState.Inactive.INSTANCE;
+            return;
+        }
         Level currentLevel = Minecraft.getInstance().level;
-        activeDimension = currentLevel != null ? currentLevel.dimension() : null;
-        cells = List.copyOf(built);
-        lastPlacedCount = 0;
-        lastTotalCount = cells.size();
+        @Nullable ResourceKey<Level> dim = currentLevel != null ? currentLevel.dimension() : null;
+        hologramState = new HologramState.Active(blueprintIdx, title, anchor, dim, List.copyOf(built));
     }
 
     public static void clear() {
-        activeBlueprint = -1;
-        origin = null;
-        activeDimension = null;
-        activeTitle = "";
-        cells = List.of();
-        lastPlacedCount = 0;
-        lastTotalCount = 0;
+        hologramState = HologramState.Inactive.INSTANCE;
     }
 
     public static void resetCaches() {
@@ -130,31 +139,43 @@ public final class BlueprintHologramRenderer {
     }
 
     public static boolean isActive() {
-        return activeBlueprint >= 0 && origin != null && !cells.isEmpty();
+        return hologramState instanceof HologramState.Active;
     }
 
     public static int activeBlueprintIndex() {
-        return activeBlueprint;
+        return switch (hologramState) {
+            case HologramState.Inactive _ -> -1;
+            case HologramState.Active active -> active.blueprintIndex;
+        };
     }
 
     public static String activeTitle() {
-        return activeTitle;
+        return switch (hologramState) {
+            case HologramState.Inactive _ -> "";
+            case HologramState.Active active -> active.title;
+        };
     }
 
     public static int placedCount() {
-        return lastPlacedCount;
+        return switch (hologramState) {
+            case HologramState.Inactive _ -> 0;
+            case HologramState.Active active -> active.placedCount;
+        };
     }
 
-    public static @Nullable int totalCount() {
-        return lastTotalCount;
+    public static int totalCount() {
+        return switch (hologramState) {
+            case HologramState.Inactive _ -> 0;
+            case HologramState.Active active -> active.cells.size();
+        };
     }
 
     public static @Nullable String expectedBlockNameAt(BlockPos targetPos) {
-        if (!isActive() || origin == null) return null;
-        int dx = targetPos.getX() - origin.getX();
-        int dy = targetPos.getY() - origin.getY();
-        int dz = targetPos.getZ() - origin.getZ();
-        for (GhostCell cell : cells) {
+        if (!(hologramState instanceof HologramState.Active active)) return null;
+        int dx = targetPos.getX() - active.origin.getX();
+        int dy = targetPos.getY() - active.origin.getY();
+        int dz = targetPos.getZ() - active.origin.getZ();
+        for (GhostCell cell : active.cells) {
             if (cell.dx == dx && cell.dy == dy && cell.dz == dz) {
                 return labelForCode(cell.code);
             }
@@ -176,13 +197,13 @@ public final class BlueprintHologramRenderer {
         renderCustomLeashes(mc.level, cam, poseStack, collector);
         renderFallbackCustomRig(mc, cam, poseStack, collector);
 
-        if (isActive() && origin != null) {
-            renderHologram(mc.level, cam, poseStack, collector);
+        if (hologramState instanceof HologramState.Active active) {
+            renderHologram(mc.level, cam, poseStack, collector, active);
         }
     }
 
-    private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
-        if (activeDimension != null && !Objects.equals(activeDimension, level.dimension())) {
+    private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector, HologramState.Active active) {
+        if (active.dimension != null && !Objects.equals(active.dimension, level.dimension())) {
             clear();
             return;
         }
@@ -193,9 +214,9 @@ public final class BlueprintHologramRenderer {
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
         List<GhostRender> toRender = new ArrayList<>();
-        BlockPos baseOrigin = origin;
+        BlockPos baseOrigin = active.origin;
         if (baseOrigin == null) return;
-        for (GhostCell cell : cells) {
+        for (GhostCell cell : active.cells) {
             BlockPos pos = baseOrigin.offset(cell.dx, cell.dy, cell.dz);
             BlockState actual = level.getBlockState(pos);
             boolean matched = matches(actual, cell.code);
@@ -209,9 +230,8 @@ public final class BlueprintHologramRenderer {
             int argb = (alpha << 24) | (baseColor & 0x00FFFFFF);
             toRender.add(new GhostRender(pos, argb, cell.code == '_' && !wrongBlock));
         }
-        lastPlacedCount = placed;
-        lastTotalCount = cells.size();
-        if (placed >= cells.size() && !cells.isEmpty()) {
+        active.placedCount = placed;
+        if (placed >= active.cells.size()) {
             poseStack.popPose();
             clear();
             return;

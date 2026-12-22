@@ -982,7 +982,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting && BioSpliceConfig.get().enableLiquidPulses, pulsePos, modelScale, palette, cycle, rigState, pose, vc);
     }
 
-    private @Nullable record LimbRigTarget(
+    private record LimbRigTarget(
             float x,
             float y,
             float z,
