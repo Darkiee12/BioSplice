@@ -58,10 +58,12 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.List;
 import java.util.UUID;
 
+@NullMarked
 public final class LabAssistDroneEntity extends PathfinderMob implements MenuProvider {
     public static final int POTION_SLOTS = DroneInventoryLayout.SlotSection.POTION.slotCount();
     public static final double IRON_GOLEM_HEALTH = 100.0;
@@ -106,6 +108,70 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
     }
 
+    private sealed interface HomeStation permits HomeStation.Unbound, HomeStation.Bound {
+        record Unbound() implements HomeStation {
+        }
+
+        record Bound(BlockPos pos) implements HomeStation {
+        }
+    }
+
+    private sealed interface BoundPod permits BoundPod.Unbound, BoundPod.Bound {
+        record Unbound() implements BoundPod {
+        }
+
+        record Bound(BlockPos pos) implements BoundPod {
+        }
+    }
+
+    private sealed interface DroneOwner permits DroneOwner.Unclaimed, DroneOwner.Claimed {
+        record Unclaimed() implements DroneOwner {
+        }
+
+        record Claimed(UUID uuid) implements DroneOwner {
+        }
+    }
+
+    private sealed interface ShrunkTarget permits ShrunkTarget.None, ShrunkTarget.Tracking {
+        record None() implements ShrunkTarget {
+        }
+
+        record Tracking(UUID uuid) implements ShrunkTarget {
+        }
+    }
+
+    private sealed interface ActiveTargetCheck permits ActiveTargetCheck.Aborted, ActiveTargetCheck.Ready {
+        record Aborted() implements ActiveTargetCheck {
+        }
+
+        record Ready(LivingEntity entity) implements ActiveTargetCheck {
+        }
+    }
+
+    private sealed interface PodLookup permits PodLookup.Missing, PodLookup.Present {
+        record Missing() implements PodLookup {
+        }
+
+        record Present(TransformationPodBlockEntity pod) implements PodLookup {
+        }
+    }
+
+    private sealed interface ValidatedPod permits ValidatedPod.Unavailable, ValidatedPod.Valid {
+        record Unavailable() implements ValidatedPod {
+        }
+
+        record Valid(TransformationPodBlockEntity pod, TransformationPodBlockEntity.ChamberLayout chamber) implements ValidatedPod {
+        }
+    }
+
+    private sealed interface LivingLookup permits LivingLookup.Missing, LivingLookup.Found {
+        record Missing() implements LivingLookup {
+        }
+
+        record Found(LivingEntity entity) implements LivingLookup {
+        }
+    }
+
     private final SimpleContainer droneInventory = new SimpleContainer(DroneInventoryLayout.TOTAL_SLOTS) {
         @Override
         public void setChanged() {
@@ -118,11 +184,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
     };
     private DroneMissionState missionState = new DroneMissionState.Idle();
-    private BlockPos homeStationPos;
-    private BlockPos boundPodPos;
-    private UUID ownerUuid;
+    private HomeStation homeStationPos = new HomeStation.Unbound();
+    private BoundPod boundPodPos = new BoundPod.Unbound();
+    private DroneOwner ownerUuid = new DroneOwner.Unclaimed();
     private boolean allowTargetOwner = false;
-    private UUID activeShrunkTargetUuid;
+    private ShrunkTarget activeShrunkTarget = new ShrunkTarget.None();
     private boolean pendingSlotDispatch = false;
     private boolean suppressSlotListener = false;
 
@@ -173,15 +239,15 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     public void setHomeStationPos(BlockPos pos) {
-        this.homeStationPos = pos != null ? pos.immutable() : null;
+        this.homeStationPos = new HomeStation.Bound(pos.immutable());
     }
 
     public void setBoundPodPos(BlockPos pos) {
-        this.boundPodPos = pos != null ? pos.immutable() : null;
+        this.boundPodPos = new BoundPod.Bound(pos.immutable());
     }
 
     public void setOwnerUuid(UUID uuid) {
-        this.ownerUuid = uuid;
+        this.ownerUuid = new DroneOwner.Claimed(uuid);
     }
 
     private int vialSlotIndex() {
@@ -197,7 +263,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void setStoredVial(ItemStack stack) {
-        droneInventory.setItem(vialSlotIndex(), stack == null ? ItemStack.EMPTY : stack);
+        droneInventory.setItem(vialSlotIndex(), stack);
     }
 
     private ItemStack takeStoredVialAtomically() {
@@ -209,7 +275,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     public boolean retrieveStoredVial(ServerLevel level, ServerPlayer operator) {
-        if (hasActiveMission() || !hasStoredVial() || operator == null) {
+        if (hasActiveMission() || !hasStoredVial()) {
             return false;
         }
         ItemStack vial = takeStoredVialAtomically();
@@ -231,29 +297,20 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return false;
         }
         if (hasActiveMission()) {
-            if (actor != null) {
-                actor.sendOverlayMessage(Component.literal("Lab Assist Drone is busy").withStyle(ChatFormatting.YELLOW));
-            }
+            actor.sendOverlayMessage(Component.literal("Lab Assist Drone is busy").withStyle(ChatFormatting.YELLOW));
             return false;
         }
         if (hasStoredVial()) {
-            if (actor != null) {
-                actor.sendOverlayMessage(Component.literal("Retrieve the current vial from the drone first").withStyle(ChatFormatting.YELLOW));
-            }
+            actor.sendOverlayMessage(Component.literal("Retrieve the current vial from the drone first").withStyle(ChatFormatting.YELLOW));
             return false;
         }
         resolveHomeStation(level);
-        BlockPos podPos = resolveTargetPod(level);
-        if (podPos == null) {
-            if (actor != null) {
-                actor.sendOverlayMessage(Component.literal("No valid Transformation Pod found nearby").withStyle(ChatFormatting.RED));
-            }
+        if (!(resolveTargetPod(level) instanceof BoundPod.Bound(BlockPos podPos))) {
+            actor.sendOverlayMessage(Component.literal("No valid Transformation Pod found nearby").withStyle(ChatFormatting.RED));
             return false;
         }
         if (!hasAvailableSlownessPotion(level)) {
-            if (actor != null) {
-                actor.sendOverlayMessage(Component.literal("Load a Slowness Potion into the drone or Supply Bay first").withStyle(ChatFormatting.RED));
-            }
+            actor.sendOverlayMessage(Component.literal("Load a Slowness Potion into the drone or Supply Bay first").withStyle(ChatFormatting.RED));
             return false;
         }
         suppressSlotListener = true;
@@ -263,16 +320,14 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             suppressSlotListener = false;
         }
         pendingSlotDispatch = false;
-        this.boundPodPos = podPos.immutable();
-        if (actor != null && this.ownerUuid == null) {
-            this.ownerUuid = actor.getUUID();
+        this.boundPodPos = new BoundPod.Bound(podPos.immutable());
+        if (this.ownerUuid instanceof DroneOwner.Unclaimed) {
+            this.ownerUuid = new DroneOwner.Claimed(actor.getUUID());
         }
         this.missionState = new DroneMissionState.SearchingTarget(podPos.immutable(), 0);
         syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
         level.playSound(null, blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.45f);
-        if (actor != null) {
-            actor.sendOverlayMessage(Component.literal("Lab Assist Drone dispatched").withStyle(ChatFormatting.AQUA));
-        }
+        actor.sendOverlayMessage(Component.literal("Lab Assist Drone dispatched").withStyle(ChatFormatting.AQUA));
         return true;
     }
 
@@ -286,8 +341,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return false;
         }
         resolveHomeStation(level);
-        BlockPos podPos = resolveTargetPod(level);
-        if (podPos == null) {
+        if (!(resolveTargetPod(level) instanceof BoundPod.Bound(BlockPos podPos))) {
             if (immediateOnInsert) {
                 notifyOwner(level, "No valid Transformation Pod found nearby", ChatFormatting.RED);
             }
@@ -299,13 +353,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             }
             return false;
         }
-        if (!immediateOnInsert) {
-            LivingEntity readyTarget = findNearestMatchingTarget(level, vialComp.source(), podPos);
-            if (readyTarget == null) {
-                return false;
-            }
+        if (!immediateOnInsert
+                && !(findNearestMatchingTarget(level, vialComp.source(), podPos) instanceof LivingLookup.Found)) {
+            return false;
         }
-        this.boundPodPos = podPos.immutable();
+        this.boundPodPos = new BoundPod.Bound(podPos.immutable());
         this.missionState = new DroneMissionState.SearchingTarget(podPos.immutable(), 0);
         syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
         level.playSound(null, blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.45f);
@@ -323,23 +375,23 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
         DroneMissionState previous = this.missionState;
         this.missionState = new DroneMissionState.Idle();
-        UUID activeTarget = previous.activeTargetId() != null ? previous.activeTargetId() : activeShrunkTargetUuid;
+        DroneMissionState.ActiveTarget activeTarget = switch (previous.activeTarget()) {
+            case DroneMissionState.ActiveTarget.Assigned assigned -> assigned;
+            case DroneMissionState.ActiveTarget.None() -> switch (activeShrunkTarget) {
+                case ShrunkTarget.Tracking(UUID uuid) -> new DroneMissionState.ActiveTarget.Assigned(uuid);
+                case ShrunkTarget.None() -> new DroneMissionState.ActiveTarget.None();
+            };
+        };
         ItemStack returnedVial = extractMissionVialAtomically(level, previous);
-        if (operator != null && !returnedVial.isEmpty()) {
-            if (!operator.getInventory().add(returnedVial)) {
-                setStoredVial(returnedVial);
-            }
-        } else if (!returnedVial.isEmpty()) {
+        if (!returnedVial.isEmpty() && !operator.getInventory().add(returnedVial)) {
             setStoredVial(returnedVial);
         }
         finishAbortCleanup(level, activeTarget, previous, DroneMissionState.AbortReason.OPERATOR_CANCELLED, false);
         level.playSound(null, blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.1f);
-        if (operator != null) {
-            operator.sendOverlayMessage(
-                    Component.literal(DroneMissionState.AbortReason.OPERATOR_CANCELLED.message())
-                            .withStyle(DroneMissionState.AbortReason.OPERATOR_CANCELLED.color())
-            );
-        }
+        operator.sendOverlayMessage(
+                Component.literal(DroneMissionState.AbortReason.OPERATOR_CANCELLED.message())
+                        .withStyle(DroneMissionState.AbortReason.OPERATOR_CANCELLED.color())
+        );
         return true;
     }
 
@@ -382,12 +434,14 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         super.customServerAiStep(level);
         this.setNoGravity(true);
         this.fallDistance = 0.0f;
-        if (homeStationPos != null && tickCount % 20 == 0 && level.isLoaded(homeStationPos)
-                && level.getBlockEntity(homeStationPos) instanceof DroneStationCoreBlockEntity core) {
+        if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)
+                && tickCount % 20 == 0
+                && level.isLoaded(stationPos)
+                && level.getBlockEntity(stationPos) instanceof DroneStationCoreBlockEntity core) {
             core.recordDronePosition(blockPosition());
         }
         if (missionState.requiresStoredVial() && !hasStoredVial()) {
-            abortMission(level, missionState.activeTargetId(), DroneMissionState.AbortReason.VIAL_REMOVED);
+            abortMission(level, missionState.activeTarget(), DroneMissionState.AbortReason.VIAL_REMOVED);
             return;
         }
         switch (missionState) {
@@ -431,15 +485,13 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void tickIdle(ServerLevel level) {
-        if (activeShrunkTargetUuid != null) {
-            LivingEntity shrunk = findLivingByUuid(level, activeShrunkTargetUuid);
-            if (shrunk != null) {
-                clearCaptureEffectsAndRestoreScale(shrunk);
-            } else {
-                activeShrunkTargetUuid = null;
+        if (activeShrunkTarget instanceof ShrunkTarget.Tracking(UUID shrunkId)) {
+            switch (findLivingByUuid(level, shrunkId)) {
+                case LivingLookup.Found(LivingEntity shrunk) -> clearCaptureEffectsAndRestoreScale(shrunk);
+                case LivingLookup.Missing() -> activeShrunkTarget = new ShrunkTarget.None();
             }
         }
-        if (homeStationPos == null && tickCount % 40 == 0) {
+        if (homeStationPos instanceof HomeStation.Unbound && tickCount % 40 == 0) {
             resolveHomeStation(level);
         }
         if (pendingSlotDispatch) {
@@ -450,12 +502,12 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         } else if (tickCount % 20 == 0 && hasStoredVial() && tryDispatchFromStoredVial(level, false)) {
             return;
         }
-        if (homeStationPos != null) {
-            Vec3 dockGoal = homeHoverPos(homeStationPos);
+        if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)) {
+            Vec3 dockGoal = homeHoverPos(stationPos);
             if (position().distanceToSqr(dockGoal) > 9.0) {
                 DroneMissionState.ReturnLeg returnLeg = DroneFlightPlanner.planReturnLeg(position(), dockGoal);
                 missionState = new DroneMissionState.ReturningToStation(
-                        homeStationPos,
+                        stationPos,
                         returnLeg,
                         DroneMissionState.FlightProgress.start(position())
                 );
@@ -476,11 +528,10 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     private void tickSearching(ServerLevel level, BlockPos podPos, int searchTicks) {
         SplicedVialComponent vialComp = storedVial().get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
         if (vialComp == null) {
-            abortMission(level, null, DroneMissionState.AbortReason.INVALID_VIAL);
+            abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.INVALID_VIAL);
             return;
         }
-        LivingEntity found = findNearestMatchingTarget(level, vialComp.source(), podPos);
-        if (found != null) {
+        if (findNearestMatchingTarget(level, vialComp.source(), podPos) instanceof LivingLookup.Found(LivingEntity found)) {
             missionState = new DroneMissionState.ApproachingTarget(
                     found.getUUID(),
                     podPos,
@@ -490,7 +541,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return;
         }
         if (searchTicks >= SEARCH_TIMEOUT_TICKS) {
-            abortMission(level, null, DroneMissionState.AbortReason.NO_TARGET_FOUND);
+            abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.NO_TARGET_FOUND);
             return;
         }
         missionState = new DroneMissionState.SearchingTarget(podPos, searchTicks + 1);
@@ -503,18 +554,17 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             BlockPos podPos,
             DroneMissionState.FlightProgress progress
     ) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
         DroneFlightPlanner.CollisionState collision = currentCollision();
         DroneMissionState.FlightProgress nextProgress = progress.advance(position(), collision.any());
         if (nextProgress.isStuck(STUCK_ABORT_TICKS)) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.NAVIGATION_STUCK);
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.NAVIGATION_STUCK);
             return;
         }
         if (nextProgress.isTimedOut(APPROACH_TIMEOUT_TICKS)) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.TIMEOUT);
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.TIMEOUT);
             return;
         }
         Vec3 goal = target.position().add(0.0, computeCarryOffset(target), 0.0);
@@ -528,8 +578,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void tickCapturing(ServerLevel level, UUID targetId, BlockPos podPos, int ticks) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
         Vec3 hover = target.position().add(0.0, computeCarryOffset(target), 0.0);
@@ -543,9 +592,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         float dropProgress = Math.clamp(ticks / (float) CAPTURE_DURATION_TICKS, 0.0f, 1.0f);
         syncVisualState(target.getId(), resolveGripFor(target), dropProgress, 0.0f);
         if (ticks >= CAPTURE_DURATION_TICKS) {
-            TransformationPodBlockEntity pod = getPod(level, podPos);
-            if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-                abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+            if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+                abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.POD_UNAVAILABLE);
                 return;
             }
             DroneMissionState.TransportLeg initialLeg = planTransportLeg(target, chamber);
@@ -620,23 +668,21 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             DroneMissionState.TransportLeg leg,
             DroneMissionState.FlightProgress progress
     ) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         DroneFlightPlanner.CollisionState collision = currentCollision();
         DroneMissionState.FlightProgress nextProgress = progress.advance(position(), collision.any());
         if (nextProgress.isStuck(STUCK_ABORT_TICKS)) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.NAVIGATION_STUCK);
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.NAVIGATION_STUCK);
             return;
         }
         if (nextProgress.isTimedOut(TRANSPORT_TIMEOUT_TICKS)) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.TIMEOUT);
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.TIMEOUT);
             return;
         }
         openPodDoors(level, chamber, true);
@@ -695,13 +741,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void tickInjecting(ServerLevel level, UUID targetId, BlockPos podPos, int ticks) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         Vec3 hover = target.position().add(0.0, computeCarryOffset(target), 0.0);
@@ -717,7 +761,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (ticks == INJECT_DURATION_TICKS - 6) {
             ItemStack potion = consumeSlownessPotion(level);
             if (potion.isEmpty()) {
-                abortMission(level, targetId, DroneMissionState.AbortReason.MISSING_SLOWNESS_POTION);
+                abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.MISSING_SLOWNESS_POTION);
                 return;
             }
             applyExactPotionEffects(target, potion);
@@ -751,13 +795,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void tickRetractingHelmet(ServerLevel level, UUID targetId, BlockPos podPos, int ticks) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         Vec3 hover = target.position().add(0.0, computeCarryOffset(target), 0.0);
@@ -793,13 +835,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             double outZ,
             DroneMissionState.FlightProgress progress
     ) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         applyCaptureStasis(target);
@@ -807,11 +847,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         DroneFlightPlanner.CollisionState collision = currentCollision();
         DroneMissionState.FlightProgress nextProgress = progress.advance(position(), collision.any());
         if (nextProgress.isStuck(STUCK_ABORT_TICKS)) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.NAVIGATION_STUCK);
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.NAVIGATION_STUCK);
             return;
         }
         if (nextProgress.isTimedOut(EXIT_CHAMBER_TIMEOUT_TICKS)) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.TIMEOUT);
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.TIMEOUT);
             return;
         }
         openPodDoors(level, chamber, true);
@@ -831,13 +871,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void tickLockingDoor(ServerLevel level, UUID targetId, BlockPos podPos, int ticks) {
-        LivingEntity target = requireActiveTarget(level, targetId);
-        if (target == null) {
+        if (!(requireActiveTarget(level, targetId) instanceof ActiveTargetCheck.Ready(LivingEntity target))) {
             return;
         }
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, targetId, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         setDeltaMovement(getDeltaMovement().scale(0.5));
@@ -879,19 +917,18 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             double goalZ,
             DroneMissionState.FlightProgress progress
     ) {
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, null, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         DroneFlightPlanner.CollisionState collision = currentCollision();
         DroneMissionState.FlightProgress nextProgress = progress.advance(position(), collision.any());
         if (nextProgress.isStuck(STUCK_ABORT_TICKS)) {
-            abortMission(level, null, DroneMissionState.AbortReason.NAVIGATION_STUCK);
+            abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.NAVIGATION_STUCK);
             return;
         }
         if (nextProgress.isTimedOut(APPROACH_CONTROLLER_TIMEOUT_TICKS)) {
-            abortMission(level, null, DroneMissionState.AbortReason.TIMEOUT);
+            abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.TIMEOUT);
             return;
         }
         Vec3 goal = new Vec3(goalX, goalY, goalZ);
@@ -910,9 +947,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void tickLoadingVial(ServerLevel level, BlockPos podPos, int delayTicks, DroneMissionState.VialTransfer transfer) {
-        TransformationPodBlockEntity pod = getPod(level, podPos);
-        if (pod == null || !(pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber))) {
-            abortMission(level, null, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+        if (!(getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var pod, var chamber))) {
+            abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.POD_UNAVAILABLE);
             return;
         }
         Vec3 consoleHover = DroneFlightPlanner.computeOutsideControllerGoal(
@@ -929,13 +965,13 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (delayTicks == VIAL_INSERT_DELAY_TICKS / 2 && transfer == DroneMissionState.VialTransfer.CARRYING) {
             ItemStack vial = takeStoredVialAtomically();
             if (vial.isEmpty()) {
-                abortMission(level, null, DroneMissionState.AbortReason.VIAL_REMOVED);
+                abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.VIAL_REMOVED);
                 return;
             }
             boolean loaded = pod.loadVial(vial);
             if (!loaded) {
                 setStoredVial(vial);
-                abortMission(level, null, DroneMissionState.AbortReason.POD_UNAVAILABLE);
+                abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.POD_UNAVAILABLE);
                 return;
             }
             nextTransfer = DroneMissionState.VialTransfer.LOADED_IN_POD;
@@ -943,11 +979,10 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (delayTicks >= VIAL_INSERT_DELAY_TICKS) {
             boolean started = pod.startSequence(TransformationPodBlockEntity.PodOperator.Automated.DRONE);
             if (!started) {
-                abortMission(level, null, DroneMissionState.AbortReason.POD_START_FAILED);
+                abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.POD_START_FAILED);
                 return;
             }
-            BlockPos home = resolveHomeStation(level);
-            if (home != null) {
+            if (resolveHomeStation(level) instanceof HomeStation.Bound(BlockPos home)) {
                 Vec3 dockGoal = homeHoverPos(home);
                 DroneMissionState.ReturnLeg returnLeg = DroneFlightPlanner.planReturnLeg(position(), dockGoal);
                 missionState = new DroneMissionState.ReturningToStation(
@@ -976,7 +1011,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (!level.isLoaded(home)
                 || nextProgress.isStuck(RETURN_STUCK_TICKS)
                 || nextProgress.isTimedOut(RETURN_TIMEOUT_TICKS)) {
-            teleportToHome(level, home);
+            teleportToHome(level, new HomeStation.Bound(home));
             flushCargoHold(level);
             missionState = new DroneMissionState.Idle();
             syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
@@ -994,24 +1029,21 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         missionState = new DroneMissionState.ReturningToStation(home, cmd.nextLeg(), nextProgress);
     }
 
-    private LivingEntity requireActiveTarget(ServerLevel level, UUID targetId) {
+    private ActiveTargetCheck requireActiveTarget(ServerLevel level, UUID targetId) {
         return switch (resolveTarget(level, targetId)) {
-            case TargetResolution.Active(LivingEntity entity) -> entity;
+            case TargetResolution.Active(LivingEntity entity) -> new ActiveTargetCheck.Ready(entity);
             case TargetResolution.Disconnected() -> {
-                abortMission(level, targetId, DroneMissionState.AbortReason.TARGET_DISCONNECTED);
-                yield null;
+                abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.TARGET_DISCONNECTED);
+                yield new ActiveTargetCheck.Aborted();
             }
             case TargetResolution.Gone() -> {
-                abortMission(level, targetId, DroneMissionState.AbortReason.TARGET_LOST);
-                yield null;
+                abortMission(level, new DroneMissionState.ActiveTarget.Assigned(targetId), DroneMissionState.AbortReason.TARGET_LOST);
+                yield new ActiveTargetCheck.Aborted();
             }
         };
     }
 
     private TargetResolution resolveTarget(ServerLevel level, UUID targetId) {
-        if (targetId == null) {
-            return new TargetResolution.Gone();
-        }
         Entity entity = level.getEntity(targetId);
         if (entity instanceof ServerPlayer sp) {
             if (sp.hasDisconnected() || sp.isRemoved()) {
@@ -1062,7 +1094,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                     targetScale - 1.0,
                     AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
             ));
-            this.activeShrunkTargetUuid = target.getUUID();
+            this.activeShrunkTarget = new ShrunkTarget.Tracking(target.getUUID());
         }
     }
 
@@ -1071,8 +1103,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (scaleAttr != null) {
             scaleAttr.removeModifier(TRANSIT_SHRINK_MODIFIER_ID);
         }
-        if (activeShrunkTargetUuid != null && activeShrunkTargetUuid.equals(target.getUUID())) {
-            activeShrunkTargetUuid = null;
+        if (activeShrunkTarget instanceof ShrunkTarget.Tracking(UUID shrunkId) && shrunkId.equals(target.getUUID())) {
+            activeShrunkTarget = new ShrunkTarget.None();
         }
     }
 
@@ -1092,7 +1124,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void storeInCargoHold(ServerLevel level, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return;
         }
         ItemStack remaining = stack.copy();
@@ -1117,8 +1149,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             }
         }
         if (!remaining.isEmpty()) {
-            if (homeStationPos != null && level.isLoaded(homeStationPos)
-                    && level.getBlockEntity(homeStationPos) instanceof DroneStationCoreBlockEntity core) {
+            if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)
+                    && level.isLoaded(stationPos)
+                    && level.getBlockEntity(stationPos) instanceof DroneStationCoreBlockEntity core) {
                 remaining = core.depositRecoveredItem(level, remaining);
             }
             if (!remaining.isEmpty()) {
@@ -1147,8 +1180,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 continue;
             }
             ItemStack remaining;
-            if (homeStationPos != null && level.isLoaded(homeStationPos)
-                    && level.getBlockEntity(homeStationPos) instanceof DroneStationCoreBlockEntity core) {
+            if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)
+                    && level.isLoaded(stationPos)
+                    && level.getBlockEntity(stationPos) instanceof DroneStationCoreBlockEntity core) {
                 remaining = core.depositRecoveredItem(level, item);
             } else {
                 remaining = DroneStationCoreBlockEntity.depositIntoNearbyContainer(level, blockPosition(), item);
@@ -1175,8 +1209,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 return true;
             }
         }
-        if (homeStationPos != null && level.isLoaded(homeStationPos)
-                && level.getBlockEntity(homeStationPos) instanceof DroneStationCoreBlockEntity core) {
+        if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)
+                && level.isLoaded(stationPos)
+                && level.getBlockEntity(stationPos) instanceof DroneStationCoreBlockEntity core) {
             for (DroneSupplyBayBlockEntity bay : core.findSupplyBays(level)) {
                 for (int i = 0; i < DroneSupplyBayBlockEntity.POTION_SLOT_END; i++) {
                     if (DroneSupplyBayBlockEntity.isSlownessPotion(bay.getItem(i))) {
@@ -1199,19 +1234,20 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 return consumed;
             }
         }
-        if (homeStationPos != null && level.isLoaded(homeStationPos)
-                && level.getBlockEntity(homeStationPos) instanceof DroneStationCoreBlockEntity core) {
+        if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)
+                && level.isLoaded(stationPos)
+                && level.getBlockEntity(stationPos) instanceof DroneStationCoreBlockEntity core) {
             return core.extractSlownessPotion(level);
         }
         return ItemStack.EMPTY;
     }
 
-    private LivingEntity findNearestMatchingTarget(ServerLevel level, DnaVialComponent expectedSource, BlockPos podPos) {
-        TransformationPodBlockEntity pod = getPod(level, podPos);
+    private LivingLookup findNearestMatchingTarget(ServerLevel level, DnaVialComponent expectedSource, BlockPos podPos) {
+        boolean chamberFits = getValidatedPod(level, podPos) instanceof ValidatedPod.Valid;
         boolean hasPotion = hasAvailableSlownessPotion(level);
         AABB box = getBoundingBox().inflate(SEARCH_RADIUS);
         List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, box, e -> e != this && e.isAlive());
-        LivingEntity best = null;
+        LivingLookup best = new LivingLookup.Missing();
         double bestDistSq = Double.MAX_VALUE;
         for (LivingEntity candidate : candidates) {
             if (candidate instanceof LabAssistDroneEntity) {
@@ -1224,7 +1260,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             boolean isBoss = DronePolicy.isBossSpecies(path);
             boolean hasName = candidate.hasCustomName();
             boolean isTamed = isTamedMob(candidate);
-            boolean ownerProtected = !allowTargetOwner && ownerUuid != null && candidate.getUUID().equals(ownerUuid);
+            boolean ownerProtected = !allowTargetOwner
+                    && ownerUuid instanceof DroneOwner.Claimed(UUID claimedId)
+                    && candidate.getUUID().equals(claimedId);
             boolean dnaMatches;
             if (candidate instanceof ServerPlayer sp) {
                 dnaMatches = TransformationPodBlockEntity.matchesSubjectDna(sp, expectedSource);
@@ -1232,7 +1270,6 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 dnaMatches = !expectedSource.isHuman()
                         && EntityType.getKey(candidate.getType()).equals(expectedSource.mobId());
             }
-            boolean chamberFits = pod != null && pod.validateChamber().isValid();
             var eligibility = DronePolicy.evaluateTargetEligibility(
                     isBoss,
                     hasName,
@@ -1246,7 +1283,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                 double d = candidate.distanceToSqr(this);
                 if (d < bestDistSq) {
                     bestDistSq = d;
-                    best = candidate;
+                    best = new LivingLookup.Found(candidate);
                 }
             }
         }
@@ -1263,18 +1300,18 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         return entity instanceof OwnableEntity ownable && ownable.getOwnerReference() != null;
     }
 
-    private BlockPos resolveHomeStation(ServerLevel level) {
-        if (homeStationPos != null) {
-            if (!level.isLoaded(homeStationPos)
-                    || level.getBlockEntity(homeStationPos) instanceof DroneStationCoreBlockEntity) {
+    private HomeStation resolveHomeStation(ServerLevel level) {
+        if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)) {
+            if (!level.isLoaded(stationPos)
+                    || level.getBlockEntity(stationPos) instanceof DroneStationCoreBlockEntity) {
                 return homeStationPos;
             }
-            homeStationPos = null;
+            homeStationPos = new HomeStation.Unbound();
         }
         BlockPos origin = blockPosition();
-        BlockPos bestLocked = null;
+        HomeStation bestLocked = new HomeStation.Unbound();
         double bestLockedDistSq = Double.MAX_VALUE;
-        BlockPos bestAny = null;
+        HomeStation bestAny = new HomeStation.Unbound();
         double bestAnyDistSq = Double.MAX_VALUE;
         for (int dx = -32; dx <= 32; dx++) {
             for (int dy = -10; dy <= 10; dy++) {
@@ -1288,32 +1325,34 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                         boolean locked = AssemblyLockManager.isAssemblyLocked(level, p);
                         if (locked && !core.hasLiveBoundDrone(level) && d < bestLockedDistSq) {
                             bestLockedDistSq = d;
-                            bestLocked = p.immutable();
+                            bestLocked = new HomeStation.Bound(p.immutable());
                         }
                         if (d < bestAnyDistSq) {
                             bestAnyDistSq = d;
-                            bestAny = p.immutable();
+                            bestAny = new HomeStation.Bound(p.immutable());
                         }
                     }
                 }
             }
         }
-        BlockPos resolved = bestLocked != null ? bestLocked : bestAny;
-        if (resolved != null) {
+        HomeStation resolved = bestLocked instanceof HomeStation.Bound ? bestLocked : bestAny;
+        if (resolved instanceof HomeStation.Bound(BlockPos resolvedPos)) {
             homeStationPos = resolved;
-            if (level.getBlockEntity(resolved) instanceof DroneStationCoreBlockEntity core && !core.hasLiveBoundDrone(level)) {
+            if (level.getBlockEntity(resolvedPos) instanceof DroneStationCoreBlockEntity core && !core.hasLiveBoundDrone(level)) {
                 core.bindConstructedDrone(level, this);
             }
         }
         return homeStationPos;
     }
 
-    private BlockPos resolveTargetPod(ServerLevel level) {
-        if (boundPodPos != null && level.getBlockEntity(boundPodPos) instanceof TransformationPodBlockEntity pod && pod.validateChamber().isValid()) {
+    private BoundPod resolveTargetPod(ServerLevel level) {
+        if (boundPodPos instanceof BoundPod.Bound(BlockPos existingPos)
+                && level.getBlockEntity(existingPos) instanceof TransformationPodBlockEntity pod
+                && pod.validateChamber().isValid()) {
             return boundPodPos;
         }
-        BlockPos origin = homeStationPos != null ? homeStationPos : blockPosition();
-        BlockPos best = null;
+        BlockPos origin = homeStationPos instanceof HomeStation.Bound(BlockPos stationPos) ? stationPos : blockPosition();
+        BoundPod best = new BoundPod.Unbound();
         double bestDistSq = Double.MAX_VALUE;
         for (int dx = -16; dx <= 16; dx++) {
             for (int dy = -6; dy <= 6; dy++) {
@@ -1323,7 +1362,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                         double d = p.distSqr(origin);
                         if (d < bestDistSq) {
                             bestDistSq = d;
-                            best = p.immutable();
+                            best = new BoundPod.Bound(p.immutable());
                         }
                     }
                 }
@@ -1332,9 +1371,18 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         return best;
     }
 
-    private static TransformationPodBlockEntity getPod(ServerLevel level, BlockPos pos) {
-        if (pos == null) return null;
-        return level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod ? pod : null;
+    private static PodLookup getPod(ServerLevel level, BlockPos pos) {
+        return level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod
+                ? new PodLookup.Present(pod)
+                : new PodLookup.Missing();
+    }
+
+    private static ValidatedPod getValidatedPod(ServerLevel level, BlockPos pos) {
+        if (getPod(level, pos) instanceof PodLookup.Present(TransformationPodBlockEntity pod)
+                && pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber)) {
+            return new ValidatedPod.Valid(pod, chamber);
+        }
+        return new ValidatedPod.Unavailable();
     }
 
     private static void openPodDoors(ServerLevel level, TransformationPodBlockEntity.ChamberLayout chamber, boolean open) {
@@ -1353,10 +1401,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         return DronePolicy.resolveGripMode(EntityType.getKey(target.getType()).getPath());
     }
 
-    private static LivingEntity findLivingByUuid(ServerLevel level, UUID uuid) {
-        if (uuid == null) return null;
+    private static LivingLookup findLivingByUuid(ServerLevel level, UUID uuid) {
         Entity e = level.getEntity(uuid);
-        return e instanceof LivingEntity le ? le : null;
+        return e instanceof LivingEntity le ? new LivingLookup.Found(le) : new LivingLookup.Missing();
     }
 
     private DroneFlightPlanner.CollisionState currentCollision() {
@@ -1367,8 +1414,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         return new Vec3(home.getX() + 0.5, home.getY() + DroneFlightPlanner.HOME_HOVER_OFFSET_Y, home.getZ() + 0.5);
     }
 
-    private void teleportToHome(ServerLevel level, BlockPos home) {
-        if (home == null) {
+    private void teleportToHome(ServerLevel level, HomeStation station) {
+        if (!(station instanceof HomeStation.Bound(BlockPos home))) {
             return;
         }
         Vec3 dest = homeHoverPos(home);
@@ -1411,8 +1458,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private void notifyOwner(ServerLevel level, String message, ChatFormatting color) {
-        if (ownerUuid != null) {
-            ServerPlayer owner = level.getServer().getPlayerList().getPlayer(ownerUuid);
+        if (ownerUuid instanceof DroneOwner.Claimed(UUID claimedId)) {
+            ServerPlayer owner = level.getServer().getPlayerList().getPlayer(claimedId);
             if (owner != null) {
                 owner.sendOverlayMessage(Component.literal(message).withStyle(color));
             }
@@ -1426,66 +1473,54 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
         if (state instanceof DroneMissionState.LoadingVialAndStarting(
                 BlockPos podPos, int _, DroneMissionState.VialTransfer transfer)
-                && transfer == DroneMissionState.VialTransfer.LOADED_IN_POD) {
-            TransformationPodBlockEntity pod = getPod(level, podPos);
-            if (pod != null) {
-                return pod.ejectLastVial();
-            }
+                && transfer == DroneMissionState.VialTransfer.LOADED_IN_POD
+                && getPod(level, podPos) instanceof PodLookup.Present(TransformationPodBlockEntity pod)) {
+            return pod.ejectLastVial();
         }
         return ItemStack.EMPTY;
     }
 
-    private void abortMission(ServerLevel level, UUID targetId, DroneMissionState.AbortReason reason) {
+    private void abortMission(ServerLevel level, DroneMissionState.ActiveTarget target, DroneMissionState.AbortReason reason) {
         DroneMissionState previous = this.missionState;
         this.missionState = new DroneMissionState.Idle();
-        finishAbortCleanup(level, targetId, previous, reason, true);
+        finishAbortCleanup(level, target, previous, reason, true);
         notifyOwner(level, reason.message(), reason.color());
     }
 
     private void finishAbortCleanup(
             ServerLevel level,
-            UUID targetId,
+            DroneMissionState.ActiveTarget target,
             DroneMissionState previousState,
             DroneMissionState.AbortReason reason,
             boolean preservePodVialInSlot
     ) {
-        if (boundPodPos != null) {
-            TransformationPodBlockEntity pod = getPod(level, boundPodPos);
-            if (pod != null && pod.validateChamber() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var chamber)) {
-                openPodDoors(level, chamber, true);
-            }
+        if (boundPodPos instanceof BoundPod.Bound(BlockPos podPos)
+                && getValidatedPod(level, podPos) instanceof ValidatedPod.Valid(var _, var chamber)) {
+            openPodDoors(level, chamber, true);
         }
-        if (targetId != null) {
-            LivingEntity t = findLivingByUuid(level, targetId);
-            if (t != null) {
-                clearCaptureEffectsAndRestoreScale(t);
-            }
+        if (target instanceof DroneMissionState.ActiveTarget.Assigned(UUID targetId)
+                && findLivingByUuid(level, targetId) instanceof LivingLookup.Found(LivingEntity foundTarget)) {
+            clearCaptureEffectsAndRestoreScale(foundTarget);
         }
-        if (activeShrunkTargetUuid != null) {
-            LivingEntity shrunk = findLivingByUuid(level, activeShrunkTargetUuid);
-            if (shrunk != null) {
-                clearCaptureEffectsAndRestoreScale(shrunk);
-            } else {
-                activeShrunkTargetUuid = null;
+        if (activeShrunkTarget instanceof ShrunkTarget.Tracking(UUID shrunkId)) {
+            switch (findLivingByUuid(level, shrunkId)) {
+                case LivingLookup.Found(LivingEntity shrunk) -> clearCaptureEffectsAndRestoreScale(shrunk);
+                case LivingLookup.Missing() -> activeShrunkTarget = new ShrunkTarget.None();
             }
         }
         if (preservePodVialInSlot
                 && !hasStoredVial()
                 && previousState instanceof DroneMissionState.LoadingVialAndStarting(
                         BlockPos podPos, int _, DroneMissionState.VialTransfer transfer)
-                && transfer == DroneMissionState.VialTransfer.LOADED_IN_POD) {
-            TransformationPodBlockEntity pod = getPod(level, podPos);
-            if (pod != null) {
-                ItemStack ejected = pod.ejectLastVial();
-                if (!ejected.isEmpty()) {
-                    setStoredVial(ejected);
-                }
+                && transfer == DroneMissionState.VialTransfer.LOADED_IN_POD
+                && getPod(level, podPos) instanceof PodLookup.Present(TransformationPodBlockEntity pod)) {
+            ItemStack ejected = pod.ejectLastVial();
+            if (!ejected.isEmpty()) {
+                setStoredVial(ejected);
             }
         }
         resolveHomeStation(level);
-        if (homeStationPos != null) {
-            teleportToHome(level, homeStationPos);
-        }
+        teleportToHome(level, homeStationPos);
         flushCargoHold(level);
         missionState = new DroneMissionState.Idle();
         syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
@@ -1502,7 +1537,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     @Override
     public void die(DamageSource cause) {
         if (level() instanceof ServerLevel sl) {
-            abortMission(sl, activeShrunkTargetUuid, DroneMissionState.AbortReason.OPERATOR_CANCELLED);
+            DroneMissionState.ActiveTarget target = switch (activeShrunkTarget) {
+                case ShrunkTarget.Tracking(UUID shrunkId) -> new DroneMissionState.ActiveTarget.Assigned(shrunkId);
+                case ShrunkTarget.None() -> new DroneMissionState.ActiveTarget.None();
+            };
+            abortMission(sl, target, DroneMissionState.AbortReason.OPERATOR_CANCELLED);
             for (int i = 0; i < droneInventory.getContainerSize(); i++) {
                 ItemStack s = droneInventory.getItem(i);
                 if (!s.isEmpty()) {
@@ -1521,8 +1560,8 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     @Override
     public AbstractContainerMenu createMenu(int containerId, Inventory playerInv, Player player) {
-        if (this.ownerUuid == null && player != null) {
-            this.ownerUuid = player.getUUID();
+        if (this.ownerUuid instanceof DroneOwner.Unclaimed) {
+            this.ownerUuid = new DroneOwner.Claimed(player.getUUID());
         }
         ContainerData data = new ContainerData() {
             @Override
@@ -1547,11 +1586,11 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     @Override
     public void remove(RemovalReason reason) {
-        if (reason.shouldDestroy() && level() instanceof ServerLevel sl && activeShrunkTargetUuid != null) {
-            LivingEntity shrunk = findLivingByUuid(sl, activeShrunkTargetUuid);
-            if (shrunk != null) {
-                clearCaptureEffectsAndRestoreScale(shrunk);
-            }
+        if (reason.shouldDestroy()
+                && level() instanceof ServerLevel sl
+                && activeShrunkTarget instanceof ShrunkTarget.Tracking(UUID shrunkId)
+                && findLivingByUuid(sl, shrunkId) instanceof LivingLookup.Found(LivingEntity shrunk)) {
+            clearCaptureEffectsAndRestoreScale(shrunk);
         }
         super.remove(reason);
     }
@@ -1559,17 +1598,17 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     @Override
     protected void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
-        if (homeStationPos != null) {
-            output.putLong("HomeStation", homeStationPos.asLong());
+        if (homeStationPos instanceof HomeStation.Bound(BlockPos stationPos)) {
+            output.putLong("HomeStation", stationPos.asLong());
         }
-        if (boundPodPos != null) {
-            output.putLong("BoundPod", boundPodPos.asLong());
+        if (boundPodPos instanceof BoundPod.Bound(BlockPos podPos)) {
+            output.putLong("BoundPod", podPos.asLong());
         }
-        if (ownerUuid != null) {
-            output.putString("OwnerUuid", ownerUuid.toString());
+        if (ownerUuid instanceof DroneOwner.Claimed(UUID claimedId)) {
+            output.putString("OwnerUuid", claimedId.toString());
         }
-        if (activeShrunkTargetUuid != null) {
-            output.putString("ActiveShrunkTarget", activeShrunkTargetUuid.toString());
+        if (activeShrunkTarget instanceof ShrunkTarget.Tracking(UUID shrunkId)) {
+            output.putString("ActiveShrunkTarget", shrunkId.toString());
         }
         output.putBoolean("AllowTargetOwner", allowTargetOwner);
         NonNullList<ItemStack> persisted = NonNullList.withSize(DroneInventoryLayout.TOTAL_SLOTS, ItemStack.EMPTY);
@@ -1583,26 +1622,30 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     protected void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
         long homeLong = input.getLongOr("HomeStation", Long.MIN_VALUE);
-        homeStationPos = homeLong != Long.MIN_VALUE ? BlockPos.of(homeLong) : null;
+        homeStationPos = homeLong != Long.MIN_VALUE
+                ? new HomeStation.Bound(BlockPos.of(homeLong))
+                : new HomeStation.Unbound();
         long podLong = input.getLongOr("BoundPod", Long.MIN_VALUE);
-        boundPodPos = podLong != Long.MIN_VALUE ? BlockPos.of(podLong) : null;
+        boundPodPos = podLong != Long.MIN_VALUE
+                ? new BoundPod.Bound(BlockPos.of(podLong))
+                : new BoundPod.Unbound();
         String ownerStr = input.getStringOr("OwnerUuid", "");
         if (!ownerStr.isBlank()) {
             try {
-                ownerUuid = UUID.fromString(ownerStr);
+                ownerUuid = new DroneOwner.Claimed(UUID.fromString(ownerStr));
             } catch (IllegalArgumentException ignored) {
-                ownerUuid = null;
+                ownerUuid = new DroneOwner.Unclaimed();
             }
         }
         String shrunkStr = input.getStringOr("ActiveShrunkTarget", "");
         if (!shrunkStr.isBlank()) {
             try {
-                activeShrunkTargetUuid = UUID.fromString(shrunkStr);
+                activeShrunkTarget = new ShrunkTarget.Tracking(UUID.fromString(shrunkStr));
             } catch (IllegalArgumentException ignored) {
-                activeShrunkTargetUuid = null;
+                activeShrunkTarget = new ShrunkTarget.None();
             }
         } else {
-            activeShrunkTargetUuid = null;
+            activeShrunkTarget = new ShrunkTarget.None();
         }
         allowTargetOwner = input.getBooleanOr("AllowTargetOwner", false);
         NonNullList<ItemStack> persisted = NonNullList.withSize(DroneInventoryLayout.TOTAL_SLOTS, ItemStack.EMPTY);

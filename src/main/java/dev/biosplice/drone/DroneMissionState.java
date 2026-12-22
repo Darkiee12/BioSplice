@@ -3,9 +3,11 @@ package dev.biosplice.drone;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.UUID;
 
+@NullMarked
 public sealed interface DroneMissionState permits
         DroneMissionState.Idle,
         DroneMissionState.SearchingTarget,
@@ -282,20 +284,28 @@ public sealed interface DroneMissionState permits
         };
     }
 
-    default UUID activeTargetId() {
+    sealed interface ActiveTarget permits ActiveTarget.None, ActiveTarget.Assigned {
+        record None() implements ActiveTarget {
+        }
+
+        record Assigned(UUID targetId) implements ActiveTarget {
+        }
+    }
+
+    default ActiveTarget activeTarget() {
         return switch (this) {
-            case ApproachingTarget(UUID targetId, _, _) -> targetId;
-            case CapturingTarget(UUID targetId, _, _) -> targetId;
-            case TransportingToPod(UUID targetId, _, _, _) -> targetId;
-            case InjectingSlowness(UUID targetId, _, _) -> targetId;
-            case RetractingHelmet(UUID targetId, _, _) -> targetId;
-            case ExitingChamber(UUID targetId, _, _, _, _, _) -> targetId;
-            case LockingDoor(UUID targetId, _, _) -> targetId;
+            case ApproachingTarget(UUID targetId, _, _) -> new ActiveTarget.Assigned(targetId);
+            case CapturingTarget(UUID targetId, _, _) -> new ActiveTarget.Assigned(targetId);
+            case TransportingToPod(UUID targetId, _, _, _) -> new ActiveTarget.Assigned(targetId);
+            case InjectingSlowness(UUID targetId, _, _) -> new ActiveTarget.Assigned(targetId);
+            case RetractingHelmet(UUID targetId, _, _) -> new ActiveTarget.Assigned(targetId);
+            case ExitingChamber(UUID targetId, _, _, _, _, _) -> new ActiveTarget.Assigned(targetId);
+            case LockingDoor(UUID targetId, _, _) -> new ActiveTarget.Assigned(targetId);
             case Idle(),
                  SearchingTarget(_, _),
                  ApproachingController(_, _, _, _, _),
                  LoadingVialAndStarting(_, _, _),
-                 ReturningToStation(_, _, _) -> null;
+                 ReturningToStation(_, _, _) -> new ActiveTarget.None();
         };
     }
 
