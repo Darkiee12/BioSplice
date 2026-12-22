@@ -1,6 +1,5 @@
 package dev.biosplice.client.screen;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.authlib.GameProfile;
 import dev.biosplice.client.compat.figura.ClientPreviewEntityRegistry;
@@ -186,10 +185,20 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
 
     private static final UUID AVATAR_PREVIEW_UUID = UUID.fromString("b10591ce-0000-4000-8000-00000000a7a7");
 
+    private sealed interface AvatarPreviewSlot permits AvatarPreviewSlot.Empty, AvatarPreviewSlot.Ready {
+        enum Empty implements AvatarPreviewSlot { INSTANCE }
+        record Ready(RemotePlayer player) implements AvatarPreviewSlot {}
+    }
+
+    private sealed interface PickedPath permits PickedPath.None, PickedPath.Selected {
+        enum None implements PickedPath { INSTANCE }
+        record Selected(Path path) implements PickedPath {}
+    }
+
     private VatPreviewState previewState = VatPreviewState.Empty.INSTANCE;
     private String loadedPreviewAvatarKey = "";
     private final AtomicBoolean filePickerOpen = new AtomicBoolean(false);
-    private @Nullable RemotePlayer avatarPreviewPlayer;
+    private AvatarPreviewSlot avatarPreviewPlayer = AvatarPreviewSlot.Empty.INSTANCE;
     private VatStatus status = VatStatus.None.INSTANCE;
 
     private float skinRotX = -5.0f;
@@ -336,23 +345,27 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             FiguraCompatBootstrap.livePort().ifPresent(port -> port.clearPreviewAvatar(AVATAR_PREVIEW_UUID));
             loadedPreviewAvatarKey = "";
         }
-        if (avatarPreviewPlayer != null) {
-            ClientPreviewEntityRegistry.unregister(avatarPreviewPlayer.getId());
-            avatarPreviewPlayer = null;
+        if (avatarPreviewPlayer instanceof AvatarPreviewSlot.Ready(RemotePlayer existing)) {
+            ClientPreviewEntityRegistry.unregister(existing.getId());
+            avatarPreviewPlayer = AvatarPreviewSlot.Empty.INSTANCE;
         }
     }
 
-    private @Nullable RemotePlayer ensureAvatarPreviewPlayer() {
+    private AvatarPreviewSlot ensureAvatarPreviewPlayer() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
-            return null;
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel clientLevel)) {
+            return AvatarPreviewSlot.Empty.INSTANCE;
         }
-        if (avatarPreviewPlayer == null || avatarPreviewPlayer.level() != mc.level) {
-            RemotePlayer dummy = new RemotePlayer(mc.level, new GameProfile(AVATAR_PREVIEW_UUID, "Preview"));
+        RemotePlayer player;
+        if (avatarPreviewPlayer instanceof AvatarPreviewSlot.Ready(RemotePlayer existing) && existing.level() == clientLevel) {
+            player = existing;
+        } else {
+            RemotePlayer dummy = new RemotePlayer(clientLevel, new GameProfile(AVATAR_PREVIEW_UUID, "Preview"));
             dummy.setId(-25000);
-            avatarPreviewPlayer = dummy;
+            avatarPreviewPlayer = new AvatarPreviewSlot.Ready(dummy);
+            player = dummy;
         }
-        ClientPreviewEntityRegistry.register(avatarPreviewPlayer);
+        ClientPreviewEntityRegistry.register(player);
         return avatarPreviewPlayer;
     }
 
@@ -620,8 +633,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         }
         switch (port.previewAvatarStatus(AVATAR_PREVIEW_UUID)) {
             case FiguraAvatarRuntimePort.PreviewStatus.Ready ignored -> {
-                RemotePlayer previewEntity = ensureAvatarPreviewPlayer();
-                if (previewEntity instanceof Object) {
+                if (ensureAvatarPreviewPlayer() instanceof AvatarPreviewSlot.Ready(RemotePlayer previewEntity)) {
                     float scale = menu.isBabyMode() ? 24.0f : 34.0f;
                     int x0 = x + 2;
                     int y0 = y + 2;
@@ -814,16 +826,16 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                             status = new VatStatus.Error("File picker failed: " + err.getMessage());
                             return;
                         }
-                        if (!(pickedPath instanceof Path)) {
+                        if (!(pickedPath instanceof PickedPath.Selected(Path selected))) {
                             status = new VatStatus.Info("File selection cancelled.");
                             return;
                         }
-                        handlePickedFile(targetTab, initialDir, pickedPath);
+                        handlePickedFile(targetTab, initialDir, selected);
                     });
                 });
     }
 
-    private static @Nullable Path openNativeFileDialog(VatSourceTab tab, Path initialDir) {
+    private static PickedPath openNativeFileDialog(VatSourceTab tab, Path initialDir) {
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         String initDirStr = initialDir.toAbsolutePath().normalize().toString();
         try {
@@ -858,11 +870,11 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             String output = new String(proc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
             proc.waitFor();
             if (output.isEmpty()) {
-                return null;
+                return PickedPath.None.INSTANCE;
             }
-            return Path.of(output).toAbsolutePath().normalize();
+            return new PickedPath.Selected(Path.of(output).toAbsolutePath().normalize());
         } catch (Exception ignored) {
-            return null;
+            return PickedPath.None.INSTANCE;
         }
     }
 
@@ -909,8 +921,8 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                     selectDiscoveredAvatarByPath(dest);
                     return;
                 }
-                Path avatarDir = resolveAvatarRootFolder(picked);
-                if (!(avatarDir instanceof Path) || !LocalAvatarDiscovery.isValidAvatarDirectory(avatarDir)) {
+                if (!(resolveAvatarRootFolder(picked) instanceof PickedPath.Selected(Path avatarDir))
+                        || !LocalAvatarDiscovery.isValidAvatarDirectory(avatarDir)) {
                     status = new VatStatus.Error("Not a valid 3D Figura folder (needs avatar.json + .bbmodel/.moon).");
                     return;
                 }
@@ -927,16 +939,16 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         }
     }
 
-    private static @Nullable Path resolveAvatarRootFolder(Path picked) {
+    private static PickedPath resolveAvatarRootFolder(Path picked) {
         Path cur = Files.isDirectory(picked) ? picked : picked.getParent();
         for (int depth = 0; cur instanceof Path && depth < 5; depth++) {
             if (Files.isRegularFile(cur.resolve("avatar.json"))
                     || Files.isRegularFile(cur.resolve("avatar.jsonc"))) {
-                return cur;
+                return new PickedPath.Selected(cur);
             }
             cur = cur.getParent();
         }
-        return null;
+        return PickedPath.None.INSTANCE;
     }
 
     private static void copyDirectoryRecursive(Path srcDir, Path destDir) throws java.io.IOException {
@@ -1279,26 +1291,21 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             }
             case AVATAR -> {
                 scanLocalAvatars();
-                LocalAvatarDiscovery.DiscoveredAvatar match = null;
                 for (LocalAvatarDiscovery.DiscoveredAvatar entry : discoveredAvatars) {
                     if (entry.ref().displayLabel().equalsIgnoreCase(raw) || entry.ref().canonicalKey().equalsIgnoreCase(raw)) {
-                        match = entry;
-                        break;
+                        previewState = new VatPreviewState.AvatarReady(entry);
+                        if (subjectBox.isMounted() && subjectBox.valueOrEmpty().isBlank()) {
+                            subjectBox.setValue(SubjectName.sanitize(entry.ref().displayLabel()).wireValue());
+                        }
+                        status = new VatStatus.Info("Loaded " + entry.ref().displayLabel() + ".");
+                        saveDraft();
+                        return;
                     }
                 }
-                if (match == null) {
-                    previewState = VatPreviewState.Empty.INSTANCE;
-                    status = new VatStatus.Error(FiguraCompatBootstrap.isAvatarRuntimeModLoaded()
-                            ? "Local avatar not found."
-                            : "Figura not installed.");
-                    saveDraft();
-                    return;
-                }
-                previewState = new VatPreviewState.AvatarReady(match);
-                if (subjectBox.isMounted() && subjectBox.valueOrEmpty().isBlank()) {
-                    subjectBox.setValue(SubjectName.sanitize(match.ref().displayLabel()).wireValue());
-                }
-                status = new VatStatus.Info("Loaded " + match.ref().displayLabel() + ".");
+                previewState = VatPreviewState.Empty.INSTANCE;
+                status = new VatStatus.Error(FiguraCompatBootstrap.isAvatarRuntimeModLoaded()
+                        ? "Local avatar not found."
+                        : "Figura not installed.");
                 saveDraft();
             }
             case LOCAL -> {

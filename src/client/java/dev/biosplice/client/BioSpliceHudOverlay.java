@@ -583,8 +583,7 @@ public final class BioSpliceHudOverlay implements HudElement {
             lines.add("Water Reservoir: " + pct + "%");
         } else if (BlueprintHologramRenderer.isActive()) {
             BlockPos adj = pos.relative(bhr.getDirection());
-            String expected = BlueprintHologramRenderer.expectedBlockNameAt(adj);
-            if (expected instanceof Object) {
+            if (BlueprintHologramRenderer.expectedBlockNameAt(adj) instanceof BlueprintHologramRenderer.ExpectedBlock.Named(String expected)) {
                 lines.add("Blueprint Ghost");
                 lines.add("Place: " + expected);
                 border = 0xFF67E8F9;

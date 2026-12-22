@@ -196,15 +196,13 @@ public final class BioSpliceConfig {
         if (!Files.exists(path)) {
             BioSpliceConfig defaults = new BioSpliceConfig();
             defaults.clampAll();
-            if (path != null) {
-                save(defaults, path);
-            }
+            save(defaults, path);
             return defaults;
         }
         try {
             String raw = Files.readString(path, StandardCharsets.UTF_8);
             BioSpliceConfig parsed = GSON.fromJson(raw, BioSpliceConfig.class);
-            if (parsed == null) {
+            if (!(parsed instanceof BioSpliceConfig)) {
                 parsed = new BioSpliceConfig();
             }
             parsed.clampAll();
@@ -223,30 +221,29 @@ public final class BioSpliceConfig {
 
     public static void save(BioSpliceConfig config, Path path) {
         BioSpliceConfig snapshot = config.copy();
-        Path tmp = null;
         try {
-            Path parent = path.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Path dir = parent != null ? parent : Path.of(".");
-            tmp = Files.createTempFile(dir, "biosplice-", ".tmp");
-            Files.writeString(tmp, GSON.toJson(snapshot), StandardCharsets.UTF_8);
+            Path dir = path.getParent() instanceof Path parent ? parent : Path.of(".");
+            Files.createDirectories(dir);
+            Path tmp = Files.createTempFile(dir, "biosplice-", ".tmp");
+            boolean moved = false;
             try {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-            }
-            tmp = null;
-        } catch (IOException e) {
-            BioSpliceMod.LOGGER.warn("Failed to save BioSplice config to {}", path, e);
-        } finally {
-            if (tmp != null) {
+                Files.writeString(tmp, GSON.toJson(snapshot), StandardCharsets.UTF_8);
                 try {
-                    Files.deleteIfExists(tmp);
-                } catch (IOException ignored) {
+                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException ignored) {
+                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+                }
+                moved = true;
+            } finally {
+                if (!moved) {
+                    try {
+                        Files.deleteIfExists(tmp);
+                    } catch (IOException ignored) {
+                    }
                 }
             }
+        } catch (IOException e) {
+            BioSpliceMod.LOGGER.warn("Failed to save BioSplice config to {}", path, e);
         }
     }
 

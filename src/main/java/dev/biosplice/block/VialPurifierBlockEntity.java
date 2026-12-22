@@ -142,8 +142,8 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
                 setChanged();
                 syncUpdate();
             } else {
-                BioFluidPumpBlockEntity pump = findConnectedPump();
-                if (pump != null && pump.consumeWater(1)) {
+                if (findConnectedPump() instanceof TransformationPodBlockEntity.ConnectedPump.Found(BioFluidPumpBlockEntity pump)
+                        && pump.consumeWater(1)) {
                     waterLevel = Math.min(MAX_WATER, waterLevel + 50);
                     setChanged();
                     syncUpdate();
@@ -264,13 +264,14 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
         return false;
     }
 
-    private @Nullable BioFluidPumpBlockEntity findConnectedPump() {
+    private TransformationPodBlockEntity.ConnectedPump findConnectedPump() {
         Queue<BlockPos> q = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
         q.add(worldPosition);
         seen.add(worldPosition);
-        net.minecraft.world.level.Level lvl = this.level;
-        if (lvl == null) return null;
+        if (!(this.level instanceof net.minecraft.world.level.Level lvl)) {
+            return TransformationPodBlockEntity.ConnectedPump.Absent.INSTANCE;
+        }
         int steps = 0;
         while (!q.isEmpty() && steps < 48) {
             BlockPos cur = q.poll();
@@ -278,11 +279,11 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
             for (Direction d : Direction.values()) {
                 BlockPos next = cur.relative(d);
                 if (!seen.add(next)) continue;
-                if (lvl.getBlockEntity(next) instanceof BioFluidPumpBlockEntity pump) return pump;
+                if (lvl.getBlockEntity(next) instanceof BioFluidPumpBlockEntity pump) return new TransformationPodBlockEntity.ConnectedPump.Found(pump);
                 if (lvl.getBlockState(next).getBlock() instanceof BioPipeBlock) q.add(next);
             }
         }
-        return null;
+        return TransformationPodBlockEntity.ConnectedPump.Absent.INSTANCE;
     }
 
     public int getWaterLevel() { return waterLevel; }

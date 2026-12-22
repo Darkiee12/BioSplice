@@ -1,6 +1,5 @@
 package dev.biosplice.client.compat;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -25,50 +24,123 @@ import virtuoel.pehkui.api.ScaleTypes;
 
 import java.lang.reflect.Method;
 
-@SuppressWarnings("NullAway")
 public final class CobblemonDissolveRenderer {
-    private static boolean initialized = false;
-    private static boolean available = false;
-    private static @Nullable Class<?> posableRendererClass;
-    private static @Nullable Class<?> pokemonEntityClass;
-    private static @Nullable Method rendererGetModel;
-    private static @Nullable Method modelSetupAnim;
-    private static @Nullable Method modelRenderToBuffer;
-    private static @Nullable Method entityGetPokemon;
-    private static @Nullable Method entityGetDelegate;
-    private static @Nullable Method pokemonGetForm;
-    private static @Nullable Method formGetBaseScale;
-    private static @Nullable Method pokemonGetEffectiveScale;
-    private static @Nullable Method delegateGetActiveSendoutScale;
+    private sealed interface ReflectionHandles permits ReflectionHandles.Unloaded, ReflectionHandles.Unavailable, ReflectionHandles.Ready {
+        enum Unloaded implements ReflectionHandles { INSTANCE }
+        enum Unavailable implements ReflectionHandles { INSTANCE }
+        record Ready(
+                Class<?> posableRendererClass,
+                Class<?> pokemonEntityClass,
+                Method rendererGetModel,
+                Method modelSetupAnim,
+                Method modelRenderToBuffer,
+                Method entityGetPokemon,
+                Method entityGetDelegate,
+                Method pokemonGetForm,
+                Method formGetBaseScale,
+                Method pokemonGetEffectiveScale,
+                Method delegateGetActiveSendoutScale
+        ) implements ReflectionHandles {}
+    }
+
+    private sealed interface DissolveTarget permits DissolveTarget.None, DissolveTarget.Active {
+        enum None implements DissolveTarget { INSTANCE }
+        record Active(
+                LivingEntity entity,
+                Identifier dissolveTexture,
+                float dissolveProgress,
+                float growth,
+                boolean sourceQuad,
+                boolean targetQuad,
+                boolean isPlayerShape
+        ) implements DissolveTarget {}
+    }
+
+    private static ReflectionHandles reflectionHandles = ReflectionHandles.Unloaded.INSTANCE;
 
     private CobblemonDissolveRenderer() {}
 
-    private static void initIfNeeded() {
-        if (initialized) {
-            return;
+    private static ReflectionHandles resolveHandles() {
+        if (!(reflectionHandles instanceof ReflectionHandles.Unloaded)) {
+            return reflectionHandles;
         }
-        initialized = true;
         try {
-            posableRendererClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableLivingEntityRenderer");
-            pokemonEntityClass = Class.forName("com.cobblemon.mod.common.entity.pokemon.PokemonEntity");
+            Class<?> posableRendererClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableLivingEntityRenderer");
+            Class<?> pokemonEntityClass = Class.forName("com.cobblemon.mod.common.entity.pokemon.PokemonEntity");
             Class<?> posableModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableEntityModel");
             Class<?> pokemonClass = Class.forName("com.cobblemon.mod.common.pokemon.Pokemon");
             Class<?> formClass = Class.forName("com.cobblemon.mod.common.pokemon.FormData");
             Class<?> delegateClass = Class.forName("com.cobblemon.mod.common.client.entity.PokemonClientDelegate");
 
-            rendererGetModel = posableRendererClass.getMethod("getModel");
-            modelSetupAnim = posableModelClass.getMethod("setupAnim", Entity.class, float.class, float.class, float.class, float.class, float.class);
-            modelRenderToBuffer = posableModelClass.getMethod("renderToBuffer", PoseStack.class, VertexConsumer.class, int.class, int.class, int.class);
-            entityGetPokemon = pokemonEntityClass.getMethod("getPokemon");
-            entityGetDelegate = pokemonEntityClass.getMethod("getDelegate");
-            pokemonGetForm = pokemonClass.getMethod("getForm");
-            formGetBaseScale = formClass.getMethod("getBaseScale");
-            pokemonGetEffectiveScale = pokemonClass.getMethod("getEffectiveScale");
-            delegateGetActiveSendoutScale = delegateClass.getMethod("getActiveSendoutScale");
-            available = true;
+            reflectionHandles = new ReflectionHandles.Ready(
+                    posableRendererClass,
+                    pokemonEntityClass,
+                    posableRendererClass.getMethod("getModel"),
+                    posableModelClass.getMethod("setupAnim", Entity.class, float.class, float.class, float.class, float.class, float.class),
+                    posableModelClass.getMethod("renderToBuffer", PoseStack.class, VertexConsumer.class, int.class, int.class, int.class),
+                    pokemonEntityClass.getMethod("getPokemon"),
+                    pokemonEntityClass.getMethod("getDelegate"),
+                    pokemonClass.getMethod("getForm"),
+                    formClass.getMethod("getBaseScale"),
+                    pokemonClass.getMethod("getEffectiveScale"),
+                    delegateClass.getMethod("getActiveSendoutScale")
+            );
         } catch (Throwable t) {
-            available = false;
+            reflectionHandles = ReflectionHandles.Unavailable.INSTANCE;
         }
+        return reflectionHandles;
+    }
+
+    private static DissolveTarget resolveTarget(ReflectionHandles.Ready handles, LivingEntityRenderState state, Minecraft mc) {
+        if (ClientMorphState.matchPlayerShapeForRenderState(state, mc) instanceof LivingEntity shape
+                && handles.pokemonEntityClass().isInstance(shape)) {
+            MorphPhase phase = ClientMorphState.phase();
+            float dissolveP = ClientMorphState.dissolveProgress();
+            if ((phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH)
+                    && dissolveP > 0.02f
+                    && ClientMorphState.dissolveTexture() instanceof Identifier dissolveTex) {
+                MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
+                boolean sourceQuad = srcArch == MobArchetype.QUADRUPED
+                        || srcArch == MobArchetype.AQUATIC
+                        || ClientMorphState.isQuadrupedSource();
+                return new DissolveTarget.Active(
+                        shape,
+                        dissolveTex,
+                        dissolveP,
+                        ClientMorphState.anatomyGrowthProgress(),
+                        sourceQuad,
+                        ClientMorphState.isQuadrupedTarget(),
+                        true
+                );
+            }
+            return DissolveTarget.None.INSTANCE;
+        }
+        if (ClientMorphState.findMobMorphForRenderState(state, mc) instanceof ClientMorphState.MobMorphMatch match
+                && handles.pokemonEntityClass().isInstance(match.entity())) {
+            ClientMorphState.MobMorphVisual vis = match.visual();
+            MorphPhase phase = vis.phase();
+            float dissolveP = vis.dissolveProgress();
+            if ((phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH)
+                    && dissolveP > 0.02f
+                    && vis.dissolveTexture() instanceof Identifier dissolveTex) {
+                MobArchetype srcArch = MobCompatRegistry.inferArchetype(match.entity());
+                String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(match.entity().getType()).toString();
+                boolean sourceQuad = srcArch == MobArchetype.QUADRUPED
+                        || srcArch == MobArchetype.AQUATIC
+                        || ClientMorphState.isQuadrupedMobId(srcId, false, "");
+                boolean targetQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
+                return new DissolveTarget.Active(
+                        match.entity(),
+                        dissolveTex,
+                        dissolveP,
+                        vis.anatomyGrowthProgress(),
+                        sourceQuad,
+                        targetQuad,
+                        false
+                );
+            }
+        }
+        return DissolveTarget.None.INSTANCE;
     }
 
     public static void trySubmitOverlay(
@@ -77,95 +149,53 @@ public final class CobblemonDissolveRenderer {
             PoseStack poseStack,
             SubmitNodeCollector collector
     ) {
-        initIfNeeded();
-        if (!available || !posableRendererClass.isInstance(renderer)) {
+        if (!(resolveHandles() instanceof ReflectionHandles.Ready handles)
+                || !handles.posableRendererClass().isInstance(renderer)) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (!(mc.level instanceof Object)) {
             return;
         }
-
-        LivingEntity targetEntity = null;
-        MorphPhase phase = MorphPhase.IDLE;
-        Identifier dissolveTex = null;
-        float dissolveP = 0.0f;
-        float growth = 0.0f;
-        boolean sourceQuad = false;
-        boolean targetQuad = false;
-        boolean isPlayerShape = false;
-
-        LivingEntity shape = ClientMorphState.matchPlayerShapeForRenderState(state, mc);
-        if (shape != null && pokemonEntityClass.isInstance(shape)) {
-            targetEntity = shape;
-            isPlayerShape = true;
-            phase = ClientMorphState.phase();
-            dissolveTex = ClientMorphState.dissolveTexture();
-            dissolveP = ClientMorphState.dissolveProgress();
-            growth = ClientMorphState.anatomyGrowthProgress();
-            MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
-            sourceQuad = srcArch == MobArchetype.QUADRUPED
-                    || srcArch == MobArchetype.AQUATIC
-                    || ClientMorphState.isQuadrupedSource();
-            targetQuad = ClientMorphState.isQuadrupedTarget();
-        } else {
-            ClientMorphState.MobMorphMatch match = ClientMorphState.findMobMorphForRenderState(state, mc);
-            if (match != null && pokemonEntityClass.isInstance(match.entity())) {
-                targetEntity = match.entity();
-                ClientMorphState.MobMorphVisual vis = match.visual();
-                phase = vis.phase();
-                dissolveTex = vis.dissolveTexture();
-                dissolveP = vis.dissolveProgress();
-                growth = vis.anatomyGrowthProgress();
-                MobArchetype srcArch = MobCompatRegistry.inferArchetype(match.entity());
-                String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(match.entity().getType()).toString();
-                sourceQuad = srcArch == MobArchetype.QUADRUPED
-                        || srcArch == MobArchetype.AQUATIC
-                        || ClientMorphState.isQuadrupedMobId(srcId, false, "");
-                targetQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
-            }
-        }
-
-        if (targetEntity == null
-                || (phase != MorphPhase.INJECTING && phase != MorphPhase.PARTIAL_MORPH)
-                || dissolveTex == null
-                || dissolveP <= 0.02f) {
+        if (!(resolveTarget(handles, state, mc) instanceof DissolveTarget.Active target)) {
             return;
         }
 
         try {
-            Object model = rendererGetModel.invoke(renderer);
-            if (model == null) {
+            if (!(handles.rendererGetModel().invoke(renderer) instanceof Object model)) {
                 return;
             }
             float cobbleScale = 1.0f;
-            Object pokemon = entityGetPokemon.invoke(targetEntity);
-            Object delegate = entityGetDelegate.invoke(targetEntity);
-            if (pokemon != null) {
-                Object form = pokemonGetForm.invoke(pokemon);
-                if (form != null) {
-                    float baseScale = (Float) formGetBaseScale.invoke(form);
-                    float effScale = (Float) pokemonGetEffectiveScale.invoke(pokemon);
-                    float sendScale = delegate != null ? (Float) delegateGetActiveSendoutScale.invoke(delegate) : 1.0f;
-                    cobbleScale = Math.max(0.05f, baseScale * effScale * sendScale);
-                }
+            if (handles.entityGetPokemon().invoke(target.entity()) instanceof Object pokemon
+                    && handles.pokemonGetForm().invoke(pokemon) instanceof Object form
+                    && handles.formGetBaseScale().invoke(form) instanceof Float baseScale
+                    && handles.pokemonGetEffectiveScale().invoke(pokemon) instanceof Float effScale) {
+                float sendScale = handles.entityGetDelegate().invoke(target.entity()) instanceof Object delegate
+                        && handles.delegateGetActiveSendoutScale().invoke(delegate) instanceof Float activeSendout
+                        ? activeSendout
+                        : 1.0f;
+                cobbleScale = Math.max(0.05f, baseScale * effScale * sendScale);
             }
 
+            float dissolveP = target.dissolveProgress();
+            float growth = target.growth();
             boolean opaque = dissolveP >= 0.94f;
             int alpha = opaque ? 255 : Math.max(36, Math.min(245, Math.round(dissolveP * 245.0f)));
             int tint = (alpha << 24) | 0xFFFFFF;
-            RenderType rt = opaque ? RenderTypes.entitySolidZOffsetForward(dissolveTex) : RenderTypes.entityTranslucent(dissolveTex);
+            RenderType rt = opaque
+                    ? RenderTypes.entitySolidZOffsetForward(target.dissolveTexture())
+                    : RenderTypes.entityTranslucent(target.dissolveTexture());
 
             poseStack.pushPose();
             poseStack.scale(state.scale, state.scale, state.scale);
             dev.biosplice.client.ClientRenderMath.rotateYDeg(poseStack, 180.0f - state.bodyRot);
 
-            if (isPlayerShape && mc.player != null) {
+            if (target.isPlayerShape() && mc.player instanceof LivingEntity localPlayer) {
                 float delta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(mc.player).getScale(delta));
-                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(mc.player).getScale(delta));
-                float shapeW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(targetEntity).getScale(delta));
-                float shapeH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(targetEntity).getScale(delta));
+                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(localPlayer).getScale(delta));
+                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(localPlayer).getScale(delta));
+                float shapeW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(target.entity()).getScale(delta));
+                float shapeH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(target.entity()).getScale(delta));
                 float relW = playerW / shapeW;
                 float relH = playerH / shapeH;
                 if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
@@ -174,12 +204,12 @@ public final class CobblemonDissolveRenderer {
             }
 
             if (growth > 0.02f) {
-                if (sourceQuad && !targetQuad) {
+                if (target.sourceQuad() && !target.targetQuad()) {
                     float pivotY = Math.max(0.28f, state.boundingBoxHeight * 0.55f);
                     poseStack.translate(0.0, pivotY + 0.16 * growth, 0.0);
                     dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, 74.0f * growth);
                     poseStack.translate(0.0, -pivotY, 0.0);
-                } else if (!sourceQuad && targetQuad) {
+                } else if (!target.sourceQuad() && target.targetQuad()) {
                     float pivotY = Math.max(0.45f, state.boundingBoxHeight * 0.45f);
                     poseStack.translate(0.0, pivotY, 0.0);
                     dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -74.0f * growth);
@@ -192,11 +222,11 @@ public final class CobblemonDissolveRenderer {
             poseStack.scale(shellScale, shellScale, shellScale);
             poseStack.translate(0.0f, -1.501f, 0.0f);
 
-            final LivingEntity entityRef = targetEntity;
+            final LivingEntity entityRef = target.entity();
             final int packedLight = state.lightCoords;
             collector.submitCustomGeometry(poseStack, rt, (pose, vc) -> {
                 try {
-                    modelSetupAnim.invoke(
+                    handles.modelSetupAnim().invoke(
                             model,
                             entityRef,
                             state.walkAnimationPos,
@@ -208,7 +238,7 @@ public final class CobblemonDissolveRenderer {
                     PoseStack inner = new PoseStack();
                     inner.last().pose().set(pose.pose());
                     inner.last().normal().set(pose.normal());
-                    modelRenderToBuffer.invoke(model, inner, vc, packedLight, OverlayTexture.NO_OVERLAY, tint);
+                    handles.modelRenderToBuffer().invoke(model, inner, vc, packedLight, OverlayTexture.NO_OVERLAY, tint);
                 } catch (Throwable ex) {
                     BioSpliceMod.LOGGER.debug("Cobblemon dissolve overlay render failed", ex);
                 }

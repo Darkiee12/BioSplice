@@ -1,6 +1,5 @@
 package dev.biosplice.client;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -327,23 +326,22 @@ public final class RestraintBoxRenderer {
 
         int helixSteps = 14;
         float helixRadius = 0.078f;
-        float[] prevPt = null;
-        for (int i = 0; i <= helixSteps; i++) {
+        float[] startSpine = evalArmSegment(0.0f, tetherTop, 0.0f, j1x, j1y, j1z, j2x, j2y, j2z, hx, crownY, hz, 0.0f);
+        float[] prevPt = new float[]{startSpine[0] + helixRadius, startSpine[1], startSpine[2]};
+        for (int i = 1; i <= helixSteps; i++) {
             float t = i / (float) helixSteps;
             float[] spine = evalArmSegment(0.0f, tetherTop, 0.0f, j1x, j1y, j1z, j2x, j2y, j2z, hx, crownY, hz, t);
             float angle = t * (float) (Math.PI * 5.0);
             float ox = (float) Math.cos(angle) * helixRadius;
             float oz = (float) Math.sin(angle) * helixRadius;
             float[] curPt = new float[]{spine[0] + ox, spine[1], spine[2] + oz};
-            if (prevPt != null) {
-                BioSpliceMorphLayer.drawBeam(pose, vc, prevPt[0], prevPt[1], prevPt[2], curPt[0], curPt[1], curPt[2], 0.018f, 0x99CBD5E1);
-                if (injecting && pulsesEnabled) {
-                    float dist0 = Math.abs(t - pulsePos);
-                    float dist1 = Math.abs(t - ((pulsePos + 0.5f) % 1.0f));
-                    if (dist0 < 0.13f || dist1 < 0.13f) {
-                        int pCol = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + (dist1 < dist0 ? 1 : 0));
-                        BioSpliceMorphLayer.drawBeam(pose, vc, prevPt[0], prevPt[1], prevPt[2], curPt[0], curPt[1], curPt[2], 0.030f, pCol);
-                    }
+            BioSpliceMorphLayer.drawBeam(pose, vc, prevPt[0], prevPt[1], prevPt[2], curPt[0], curPt[1], curPt[2], 0.018f, 0x99CBD5E1);
+            if (injecting && pulsesEnabled) {
+                float dist0 = Math.abs(t - pulsePos);
+                float dist1 = Math.abs(t - ((pulsePos + 0.5f) % 1.0f));
+                if (dist0 < 0.13f || dist1 < 0.13f) {
+                    int pCol = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + (dist1 < dist0 ? 1 : 0));
+                    BioSpliceMorphLayer.drawBeam(pose, vc, prevPt[0], prevPt[1], prevPt[2], curPt[0], curPt[1], curPt[2], 0.030f, pCol);
                 }
             }
             prevPt = curPt;
@@ -516,9 +514,7 @@ public final class RestraintBoxRenderer {
             boolean glowing,
             RestraintRigKinematics.CuffOrientation orientation
     ) {
-        RestraintRigKinematics.CuffOrientation resolved = orientation != null
-                ? orientation
-                : RestraintRigKinematics.CuffOrientation.VERTICAL_Y;
+        RestraintRigKinematics.CuffOrientation resolved = orientation;
         if (Math.abs(resolved.pitchRad()) > 0.005f
                 || Math.abs(resolved.yawRad()) > 0.005f
                 || Math.abs(resolved.rollRad()) > 0.005f) {
@@ -659,7 +655,7 @@ public final class RestraintBoxRenderer {
     ) {
         renderParallelInjectorTubeAndPin(
                 pose, vc, ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz,
-                tubeSlide, pinDepth, boxHalfY, upSign, fluidArgb, injecting, 0.0f, null, 0
+                tubeSlide, pinDepth, boxHalfY, upSign, fluidArgb, injecting, 0.0f, new int[0], 0
         );
     }
 
@@ -685,7 +681,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int @Nullable [] liquidPalette, int pulseCycle) {
+            int[] liquidPalette, int pulseCycle) {
         float dx = tx - ax;
         float inferredInwardX = Math.abs(dx) > 1e-3f ? Math.signum(dx) : 0.0f;
         renderParallelInjectorTubeAndPin(
@@ -718,7 +714,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int @Nullable [] liquidPalette,
+            int[] liquidPalette,
             int pulseCycle,
             float inwardX,
             boolean horizontalLimb
@@ -753,7 +749,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int @Nullable [] liquidPalette,
+            int[] liquidPalette,
             int pulseCycle,
             float inwardX,
             boolean horizontalLimb,
@@ -786,7 +782,7 @@ public final class RestraintBoxRenderer {
             int fluidArgb,
             boolean injecting,
             float pulsePos,
-            int @Nullable [] liquidPalette,
+            int[] liquidPalette,
             int pulseCycle,
             float inwardX,
             boolean horizontalLimb,
@@ -823,7 +819,7 @@ public final class RestraintBoxRenderer {
                 float pNext = Math.min(headFrac, p + 0.08f * headFrac);
                 float[] s0 = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, p, turns, helixRadius, handedness, upSign, boxHalfY);
                 float[] s1 = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, pNext, turns, helixRadius, handedness, upSign, boxHalfY);
-                int pulseArgb = (liquidPalette != null && liquidPalette.length > 0)
+                int pulseArgb = (liquidPalette.length > 0)
                         ? dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + k)
                         : ((fluidArgb & 0x00FFFFFF) | 0xFF000000);
                 BioSpliceMorphLayer.drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.035f, pulseArgb);
@@ -917,7 +913,7 @@ public final class RestraintBoxRenderer {
                 float px1 = headX + (tipX - headX) * pf1;
                 float py1 = headY + (tipY - headY) * pf1;
                 float pz1 = headZ + (tipZ - headZ) * pf1;
-                int tipPulseCol = (liquidPalette != null && liquidPalette.length > 0)
+                int tipPulseCol = (liquidPalette.length > 0)
                         ? dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle)
                         : ((fluidArgb & 0x00FFFFFF) | 0xFF000000);
                 BioSpliceMorphLayer.drawBeam(pose, vc, px0, py0, pz0, px1, py1, pz1, 0.019f * pinScale, tipPulseCol);

@@ -1,6 +1,5 @@
 package dev.biosplice.morph;
 
-import org.jspecify.annotations.Nullable;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaVialComponent;
@@ -25,18 +24,23 @@ import virtuoel.pehkui.api.ScaleTypes;
 import java.util.Optional;
 
 final class MorphShapeApplier {
+    sealed interface CreatedEntity permits CreatedEntity.Created, CreatedEntity.Failed {
+        record Created(LivingEntity entity) implements CreatedEntity {}
+        enum Failed implements CreatedEntity { INSTANCE }
+    }
+
     private MorphShapeApplier() {}
 
-    static @Nullable LivingEntity createSampleEntity(ServerLevel level, DnaVialComponent dna) {
-        if (dna == null || dna.isHuman() || dna.isCustomAvatar()) {
-            return null;
+    static CreatedEntity createSampleEntity(ServerLevel level, DnaVialComponent dna) {
+        if (dna.isHuman() || dna.isCustomAvatar()) {
+            return CreatedEntity.Failed.INSTANCE;
         }
         Identifier targetId = (dna.isBaby() && "frog".equals(dna.mobId().getPath()))
                 ? Identifier.withDefaultNamespace("tadpole")
                 : dna.mobId();
         Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(targetId);
         if (typeOpt.isEmpty()) {
-            return null;
+            return CreatedEntity.Failed.INSTANCE;
         }
         Entity created = typeOpt.get().create(level, EntitySpawnReason.COMMAND);
         if (created instanceof LivingEntity living) {
@@ -45,12 +49,12 @@ final class MorphShapeApplier {
             }
             MobCompatRegistry.applyToEntity(level, living, dna.variant(), dna.extraData());
             living.refreshDimensions();
-            return living;
+            return new CreatedEntity.Created(living);
         }
-        return null;
+        return CreatedEntity.Failed.INSTANCE;
     }
 
-    static @Nullable LivingEntity createTransformedMob(
+    static CreatedEntity createTransformedMob(
             ServerLevel level,
             LivingEntity original,
             MobMorphSession session,
@@ -63,11 +67,11 @@ final class MorphShapeApplier {
                 : session.targetDna.mobId();
         Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(targetId);
         if (typeOpt.isEmpty()) {
-            return null;
+            return CreatedEntity.Failed.INSTANCE;
         }
         Entity created = typeOpt.get().create(level, EntitySpawnReason.CONVERSION);
         if (!(created instanceof LivingEntity living)) {
-            return null;
+            return CreatedEntity.Failed.INSTANCE;
         }
         living.setPos(center.x, center.y + lift, center.z);
         living.setYRot(original.getYRot());
@@ -92,7 +96,7 @@ final class MorphShapeApplier {
         }
         BioSpliceMod.LOGGER.info("BioSplice transformed mob {} into {} (baby={}, {}% purity)",
                 EntityType.getKey(original.getType()), session.targetDna.mobId(), asBaby, session.purity.value());
-        return living;
+        return new CreatedEntity.Created(living);
     }
 
     static void applyWoodwalkersShape(ServerLevel level, ServerPlayer player, MorphSession session, boolean asBaby) {

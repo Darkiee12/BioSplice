@@ -23,13 +23,18 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
     private static final int[] OUTPUT_SLOTS = new int[]{1};
     private final NonNullList<ItemStack> items = NonNullList.withSize(2, ItemStack.EMPTY);
 
+    public sealed interface ControllerLookup permits ControllerLookup.None, ControllerLookup.Found {
+        enum None implements ControllerLookup { INSTANCE }
+        record Found(CloneVatControllerBlockEntity controller) implements ControllerLookup {}
+    }
+
     public CloneVatIntakeBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.CLONE_VAT_INTAKE_BE, pos, state);
     }
 
-    public @Nullable CloneVatControllerBlockEntity findController() {
-        if (this.level == null) {
-            return null;
+    public ControllerLookup findController() {
+        if (!(this.level instanceof net.minecraft.world.level.Level lvl)) {
+            return ControllerLookup.None.INSTANCE;
         }
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
@@ -37,14 +42,14 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
                     continue;
                 }
                 BlockPos candidate = this.worldPosition.offset(dx, 0, dz);
-                if (this.level.isLoaded(candidate)
-                        && this.level.getBlockEntity(candidate) instanceof CloneVatControllerBlockEntity vat
+                if (lvl.isLoaded(candidate)
+                        && lvl.getBlockEntity(candidate) instanceof CloneVatControllerBlockEntity vat
                         && belongsToVatBase(vat)) {
-                    return vat;
+                    return new ControllerLookup.Found(vat);
                 }
             }
         }
-        return null;
+        return ControllerLookup.None.INSTANCE;
     }
 
     private boolean belongsToVatBase(CloneVatControllerBlockEntity vat) {
@@ -58,8 +63,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
         if (this.level == null || this.level.getGameTime() % 4 != 0) {
             return;
         }
-        CloneVatControllerBlockEntity vat = findController();
-        if (vat == null) {
+        if (!(findController() instanceof ControllerLookup.Found(CloneVatControllerBlockEntity vat))) {
             return;
         }
         pullCompletedOutput(vat);
@@ -159,8 +163,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
         if (index != 0) {
             return false;
         }
-        CloneVatControllerBlockEntity vat = findController();
-        if (vat == null) {
+        if (!(findController() instanceof ControllerLookup.Found(CloneVatControllerBlockEntity vat))) {
             return false;
         }
         if (stack.is(BioSpliceRegistries.EMPTY_VIAL)) {

@@ -176,8 +176,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
                     return new ConnectedVat.Found(vat);
                 }
                 if (be instanceof CloneVatIntakeBlockEntity intake) {
-                    CloneVatControllerBlockEntity vat = intake.findController();
-                    if (vat != null) {
+                    if (intake.findController() instanceof CloneVatIntakeBlockEntity.ControllerLookup.Found(CloneVatControllerBlockEntity vat)) {
                         return new ConnectedVat.Found(vat);
                     }
                 }

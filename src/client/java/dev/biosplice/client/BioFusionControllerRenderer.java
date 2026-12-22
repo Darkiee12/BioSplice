@@ -291,7 +291,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
                     pose, vc, ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z,
                     tipX, targetY, tipZ, rig.tubeSlide(), rig.pinDepth(),
                     dims.halfX(), dims.halfY(), 1.0f, fluidArgb, injecting,
-                    0.0f, null, 0, inferredInwardX, true, rig.retracting()
+                    0.0f, new int[0], 0, inferredInwardX, true, rig.retracting()
             );
         }
     }

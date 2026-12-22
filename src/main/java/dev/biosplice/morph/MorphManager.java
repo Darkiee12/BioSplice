@@ -1058,7 +1058,7 @@ public final class MorphManager {
                     failMobRejection(level, subject, session);
                     return false;
                 }
-                if (MorphShapeApplier.createTransformedMob(level, subject, session, c, lift) instanceof LivingEntity transformed) {
+                if (MorphShapeApplier.createTransformedMob(level, subject, session, c, lift) instanceof MorphShapeApplier.CreatedEntity.Created(LivingEntity transformed)) {
                     if (session.subjectName instanceof SubjectName.Custom(String customName)) {
                         transformed.setCustomName(Component.literal(customName));
                     }
@@ -1116,7 +1116,7 @@ public final class MorphManager {
     }
 
     private static float computeMobTargetScaleRatio(ServerLevel level, LivingEntity subject, MobMorphSession session) {
-        if (MorphShapeApplier.createSampleEntity(level, session.targetDna) instanceof LivingEntity sample) {
+        if (MorphShapeApplier.createSampleEntity(level, session.targetDna) instanceof MorphShapeApplier.CreatedEntity.Created(LivingEntity sample)) {
             float targetH = Math.max(0.25f, sample.getBbHeight());
             float curH = Math.max(0.25f, subject.getBbHeight());
             return Math.max(0.28f, Math.min(6.0f, targetH / curH));
@@ -1406,7 +1406,7 @@ public final class MorphManager {
     }
 
     private static float computePlayerTargetScaleRatio(ServerLevel level, ServerPlayer player, MorphSession session) {
-        LivingEntity sample = MorphShapeApplier.createSampleEntity(level, session.targetDna);
+        MorphShapeApplier.CreatedEntity sampleResult = MorphShapeApplier.createSampleEntity(level, session.targetDna);
         float curH = PlayerShape.getCurrentShape(player) instanceof LivingEntity currentShape
                 ? Math.max(0.25f, currentShape.getBbHeight())
                 : Math.max(0.25f, player.getBbHeight());
@@ -1418,7 +1418,7 @@ public final class MorphManager {
             targetH = 1.8f * requested * (session.targetDna.isBaby() ? 0.52f : 1.0f);
         } else if (session.targetDna.isHuman()) {
             targetH = session.targetDna.isBaby() ? (1.8f * 0.52f) : 1.8f;
-        } else if (sample instanceof LivingEntity) {
+        } else if (sampleResult instanceof MorphShapeApplier.CreatedEntity.Created(LivingEntity sample)) {
             targetH = Math.max(0.25f, sample.getBbHeight());
             if (session.targetDna.isBaby() && !(sample instanceof AgeableMob)) {
                 targetH *= 0.58f;

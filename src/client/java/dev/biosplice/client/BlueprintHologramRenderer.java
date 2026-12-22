@@ -1,6 +1,5 @@
 package dev.biosplice.client;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -86,10 +85,20 @@ public final class BlueprintHologramRenderer {
         ALL_BELOW
     }
 
+    public sealed interface ExpectedBlock permits ExpectedBlock.None, ExpectedBlock.Named {
+        enum None implements ExpectedBlock { INSTANCE }
+        record Named(String label) implements ExpectedBlock {}
+    }
+
     private sealed interface ToolState permits ToolState.Idle, ToolState.Armed, ToolState.Placed {
         enum Idle implements ToolState { INSTANCE }
 
         record Armed(String blueprintId, int variantIndex, Direction facing) implements ToolState {}
+
+        sealed interface DimensionBinding permits DimensionBinding.Unbound, DimensionBinding.Bound {
+            enum Unbound implements DimensionBinding { INSTANCE }
+            record Bound(ResourceKey<Level> dimension) implements DimensionBinding {}
+        }
 
         final class Placed implements ToolState {
             final String blueprintId;
@@ -99,7 +108,7 @@ public final class BlueprintHologramRenderer {
             final int layerCount;
             BlockPos origin;
             Direction facing;
-            final @Nullable ResourceKey<Level> dimension;
+            final DimensionBinding dimension;
             LayerMode layerMode;
             int activeLayerY;
             List<GhostCell> cells;
@@ -113,7 +122,7 @@ public final class BlueprintHologramRenderer {
                     int layerCount,
                     BlockPos origin,
                     Direction facing,
-                    @Nullable ResourceKey<Level> dimension,
+                    DimensionBinding dimension,
                     LayerMode layerMode,
                     int activeLayerY,
                     List<GhostCell> cells
@@ -329,8 +338,9 @@ public final class BlueprintHologramRenderer {
             toolState = ToolState.Idle.INSTANCE;
             return;
         }
-        Level currentLevel = Minecraft.getInstance().level;
-        @Nullable ResourceKey<Level> dim = currentLevel != null ? currentLevel.dimension() : null;
+        ToolState.DimensionBinding dim = Minecraft.getInstance().level instanceof Level currentLevel
+                ? new ToolState.DimensionBinding.Bound(currentLevel.dimension())
+                : ToolState.DimensionBinding.Unbound.INSTANCE;
         int clampedY = Math.max(0, Math.min(Math.max(0, variant.layers().size() - 1), activeLayerY));
         toolState = new ToolState.Placed(
                 blueprintId,
@@ -435,17 +445,17 @@ public final class BlueprintHologramRenderer {
         return toolState instanceof ToolState.Placed placed ? placed.cells.size() : 0;
     }
 
-    public static @Nullable String expectedBlockNameAt(BlockPos targetPos) {
-        if (!(toolState instanceof ToolState.Placed placed)) return null;
+    public static ExpectedBlock expectedBlockNameAt(BlockPos targetPos) {
+        if (!(toolState instanceof ToolState.Placed placed)) return ExpectedBlock.None.INSTANCE;
         int dx = targetPos.getX() - placed.origin.getX();
         int dy = targetPos.getY() - placed.origin.getY();
         int dz = targetPos.getZ() - placed.origin.getZ();
         for (GhostCell cell : placed.cells) {
             if (cell.dx == dx && cell.dy == dy && cell.dz == dz) {
-                return labelForCode(cell.code);
+                return new ExpectedBlock.Named(labelForCode(cell.code));
             }
         }
-        return null;
+        return ExpectedBlock.None.INSTANCE;
     }
 
     public static void collectSubmits(LevelRenderContext context) {
@@ -468,7 +478,8 @@ public final class BlueprintHologramRenderer {
     }
 
     private static void renderHologram(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector, ToolState.Placed active) {
-        if (active.dimension instanceof Object && !Objects.equals(active.dimension, level.dimension())) {
+        if (active.dimension instanceof ToolState.DimensionBinding.Bound(ResourceKey<Level> boundDim)
+                && !Objects.equals(boundDim, level.dimension())) {
             clear();
             return;
         }

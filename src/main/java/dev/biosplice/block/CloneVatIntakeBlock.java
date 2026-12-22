@@ -47,8 +47,7 @@ public class CloneVatIntakeBlock extends Block implements EntityBlock {
             return InteractionResult.SUCCESS;
         }
         if (sl.getBlockEntity(pos) instanceof CloneVatIntakeBlockEntity intake) {
-            CloneVatControllerBlockEntity vat = intake.findController();
-            if (vat != null) {
+            if (intake.findController() instanceof CloneVatIntakeBlockEntity.ControllerLookup.Found(CloneVatControllerBlockEntity vat)) {
                 vat.refreshStructure();
                 sp.openMenu(vat);
                 return InteractionResult.SUCCESS;
