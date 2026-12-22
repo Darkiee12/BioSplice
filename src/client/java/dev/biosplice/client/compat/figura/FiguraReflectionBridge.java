@@ -4,6 +4,7 @@ import dev.biosplice.BioSpliceMod;
 import dev.biosplice.domain.avatar.BodyRegion;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Vector3f;
 
@@ -90,6 +91,15 @@ final class FiguraReflectionBridge {
     private final RefMethod partSetVisibleMethod;
     private final RefField customizationVisibleField;
     private final RefField parentTypeIsPivotField;
+    private final RefField avatarInitField;
+    private final RefMethod avatarRunMethod;
+    private final RefMethod instructionsPostMethod;
+    private final RefMethod luaRuntimeGetUserMethod;
+    private final RefMethod luaRuntimeSetUserMethod;
+    private final RefMethod permissionSetDefaultMethod;
+    private final RefField permissionPlayersField;
+    private final RefField permissionBackendCheckedField;
+    private final ObjectLookup maxPermissionCategory;
     private final PreviewBinding previewBinding;
 
     private FiguraReflectionBridge() throws ReflectiveOperationException {
@@ -119,6 +129,37 @@ final class FiguraReflectionBridge {
         this.partSetVisibleMethod = findMethod(modelPartCls, "setVisible", boolean.class);
         this.customizationVisibleField = findField(customizationCls, "visible");
         this.parentTypeIsPivotField = findField(parentTypeCls, "isPivot");
+        this.avatarInitField = findField(avatarCls, "init");
+        RefClass instructionsCls = findClass("org.figuramc.figura.avatar.Avatar$Instructions");
+        if (instructionsCls instanceof RefClass.Bound(Class<?> instrType)) {
+            this.avatarRunMethod = findMethod(avatarCls, "run", Object.class, instrType, Object[].class);
+            this.instructionsPostMethod = findMethod(instrType, "post");
+        } else {
+            this.avatarRunMethod = RefMethod.Missing.INSTANCE;
+            this.instructionsPostMethod = RefMethod.Missing.INSTANCE;
+        }
+        RefClass luaRuntimeCls = findClass("org.figuramc.figura.lua.FiguraLuaRuntime");
+        if (luaRuntimeCls instanceof RefClass.Bound(Class<?> luaType)) {
+            this.luaRuntimeGetUserMethod = findMethod(luaType, "getUser");
+            this.luaRuntimeSetUserMethod = findMethod(luaType, "setUser", Entity.class);
+        } else {
+            this.luaRuntimeGetUserMethod = RefMethod.Missing.INSTANCE;
+            this.luaRuntimeSetUserMethod = RefMethod.Missing.INSTANCE;
+        }
+        RefClass permManagerCls = findClass("org.figuramc.figura.permissions.PermissionManager");
+        RefClass permCategoryCls = findClass("org.figuramc.figura.permissions.Permissions$Category");
+        if (permManagerCls instanceof RefClass.Bound(Class<?> pmType)
+                && permCategoryCls instanceof RefClass.Bound(Class<?> catType)) {
+            this.permissionSetDefaultMethod = findMethod(pmType, "setDefaultFor", UUID.class, catType);
+            this.permissionPlayersField = findDeclaredField(pmType, "PLAYERS");
+            this.permissionBackendCheckedField = findDeclaredField(pmType, "BACKEND_CHECKED");
+            this.maxPermissionCategory = resolveEnumConstant(catType, "MAX");
+        } else {
+            this.permissionSetDefaultMethod = RefMethod.Missing.INSTANCE;
+            this.permissionPlayersField = RefField.Missing.INSTANCE;
+            this.permissionBackendCheckedField = RefField.Missing.INSTANCE;
+            this.maxPermissionCategory = ObjectLookup.Absent.INSTANCE;
+        }
         this.previewBinding = resolvePreviewBinding(avatarManagerCls);
     }
 
@@ -238,6 +279,7 @@ final class FiguraReflectionBridge {
             return false;
         }
         try {
+            grantPreviewPermissions(previewUuid);
             ready.clearAvatarsMethod().invoke(null, previewUuid);
             if (ready.fetchedUsersField().get(null) instanceof Set<?> fetched) {
                 ((Set<UUID>) fetched).add(previewUuid);
@@ -268,6 +310,71 @@ final class FiguraReflectionBridge {
             if (ready.fetchedUsersField().get(null) instanceof Set<?> rawSet) {
                 ((Set<UUID>) rawSet).remove(previewUuid);
             }
+            revokePreviewPermissions(previewUuid);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void grantPreviewPermissions(UUID previewUuid) {
+        if (permissionSetDefaultMethod instanceof RefMethod.Bound(Method setDef)
+                && maxPermissionCategory instanceof ObjectLookup.Present(Object maxCat)) {
+            try {
+                if (permissionBackendCheckedField instanceof RefField.Bound(Field checkedF)
+                        && checkedF.get(null) instanceof Set<?> rawChecked) {
+                    ((Set<UUID>) rawChecked).remove(previewUuid);
+                }
+                if (permissionPlayersField instanceof RefField.Bound(Field playersF)
+                        && playersF.get(null) instanceof Map<?, ?> rawPlayers) {
+                    ((Map<UUID, ?>) rawPlayers).remove(previewUuid);
+                }
+                setDef.invoke(null, previewUuid, maxCat);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void revokePreviewPermissions(UUID previewUuid) {
+        try {
+            if (permissionPlayersField instanceof RefField.Bound(Field playersF)
+                    && playersF.get(null) instanceof Map<?, ?> rawPlayers) {
+                ((Map<UUID, ?>) rawPlayers).remove(previewUuid);
+            }
+            if (permissionBackendCheckedField instanceof RefField.Bound(Field checkedF)
+                    && checkedF.get(null) instanceof Set<?> rawChecked) {
+                ((Set<UUID>) rawChecked).remove(previewUuid);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void ensurePreviewEntityBound(LivingEntity entity) {
+        if (!(getLoadedAvatar(entity.getUUID()) instanceof AvatarLookup.Loaded(Object avatar))) {
+            return;
+        }
+        if (!(avatarLuaRuntimeField instanceof RefField.Bound(Field luaField))
+                || !(luaRuntimeGetUserMethod instanceof RefMethod.Bound(Method getUser))
+                || !(luaRuntimeSetUserMethod instanceof RefMethod.Bound(Method setUser))) {
+            return;
+        }
+        try {
+            Object luaRuntime = luaField.get(avatar);
+            if (luaRuntime == null) {
+                return;
+            }
+            if (getUser.invoke(luaRuntime) == null) {
+                setUser.invoke(luaRuntime, entity);
+                if (avatarInitField instanceof RefField.Bound(Field initField)
+                        && instructionsPostMethod instanceof RefMethod.Bound(Method postM)
+                        && avatarRunMethod instanceof RefMethod.Bound(Method runM)) {
+                    Object initInstr = initField.get(avatar);
+                    if (initInstr != null) {
+                        Object posted = postM.invoke(initInstr);
+                        runM.invoke(avatar, "ENTITY_INIT", posted, new Object[0]);
+                    }
+                }
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -288,6 +395,7 @@ final class FiguraReflectionBridge {
         if (!(previewBinding instanceof PreviewBinding.Ready ready)) {
             return false;
         }
+        ensurePreviewEntityBound(entity);
         try {
             ready.uiDrawEntityMethod().invoke(
                     null,

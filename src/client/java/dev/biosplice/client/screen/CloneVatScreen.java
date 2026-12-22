@@ -3,6 +3,7 @@ package dev.biosplice.client.screen;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.authlib.GameProfile;
+import dev.biosplice.client.compat.figura.ClientPreviewEntityRegistry;
 import dev.biosplice.client.compat.figura.FiguraAvatarRuntimePort;
 import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
 import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
@@ -335,7 +336,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             FiguraCompatBootstrap.livePort().ifPresent(port -> port.clearPreviewAvatar(AVATAR_PREVIEW_UUID));
             loadedPreviewAvatarKey = "";
         }
-        avatarPreviewPlayer = null;
+        if (avatarPreviewPlayer != null) {
+            ClientPreviewEntityRegistry.unregister(avatarPreviewPlayer.getId());
+            avatarPreviewPlayer = null;
+        }
     }
 
     private @Nullable RemotePlayer ensureAvatarPreviewPlayer() {
@@ -348,6 +352,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
             dummy.setId(-25000);
             avatarPreviewPlayer = dummy;
         }
+        ClientPreviewEntityRegistry.register(avatarPreviewPlayer);
         return avatarPreviewPlayer;
     }
 

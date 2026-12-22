@@ -12,6 +12,7 @@
     "PlayerModelMixin",
     "PlayerInfoMixin",
     "CameraMixin",
+    "ClientLevelMixin",
     "FirstPersonHandsAndItemsRendererMixin",
     "GameRendererMixin",
     "MinecraftMixin",
