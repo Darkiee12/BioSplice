@@ -660,6 +660,9 @@ public final class MorphProportionMath {
             if (seg.isEmpty() || "root".equals(seg) || "bone".equals(seg) || "main".equals(seg)) {
                 continue;
             }
+            if ("head_parts".equals(seg)) {
+                return true;
+            }
             if (containsAny(seg, "head", "jaw", "mouth", "hat", "eye", "tongue")) {
                 return false;
             }

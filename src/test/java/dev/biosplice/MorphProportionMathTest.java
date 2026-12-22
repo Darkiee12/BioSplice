@@ -668,5 +668,8 @@ class MorphProportionMathTest {
                 -3.5f, -15.0f, -15.0f, 3.5f, -7.0f, 4.0f
         );
         assertEquals(new MorphProportionMath.BakedAppendageMatch.Matched(MorphProportionMath.ClipDirection.POS_Y), camelNeck);
+        assertTrue(MorphProportionMath.isNeckPartPath("head_parts"));
+        assertTrue(MorphProportionMath.isNeckPartPath("root/head_parts"));
+        assertFalse(MorphProportionMath.isNeckPartPath("head_parts/head"));
     }
 }
