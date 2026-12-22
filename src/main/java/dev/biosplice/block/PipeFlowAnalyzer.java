@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.vat.CloneVatStage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -19,7 +20,7 @@ public final class PipeFlowAnalyzer {
 
     public record FlowInfo(
             PerfusionTubingBlock.FluidType fluid,
-            Direction flowDirection,
+            @Nullable Direction flowDirection,
             String sourceLabel,
             String sinkLabel
     ) {}
@@ -100,7 +101,7 @@ public final class PipeFlowAnalyzer {
         return new FlowInfo(fluid, flowDir, sourceLabel, sinkLabel);
     }
 
-    private static Direction firstStepToward(BlockPos start, BlockPos target, Map<BlockPos, BlockPos> parent) {
+    private static @Nullable Direction firstStepToward(BlockPos start, BlockPos target, Map<BlockPos, BlockPos> parent) {
         BlockPos cur = target;
         BlockPos prev = parent.get(cur);
         while (prev != null && !prev.equals(start)) {
@@ -121,7 +122,7 @@ public final class PipeFlowAnalyzer {
         return null;
     }
 
-    private static Direction pickDownstreamDirection(Level level, BlockPos pos, Direction towardSource) {
+    private static @Nullable Direction pickDownstreamDirection(Level level, BlockPos pos, Direction towardSource) {
         Direction opposite = towardSource.getOpposite();
         if (isPipeOrMachine(level, pos.relative(opposite))) {
             return opposite;
@@ -134,7 +135,7 @@ public final class PipeFlowAnalyzer {
         return opposite;
     }
 
-    private static boolean isPipeOrMachine(Level level, BlockPos pos) {
+    private static @Nullable boolean isPipeOrMachine(Level level, BlockPos pos) {
         if (!level.isLoaded(pos)) {
             return false;
         }
@@ -144,9 +145,9 @@ public final class PipeFlowAnalyzer {
                 || classifySink(b) != null;
     }
 
-    private record SourceMatch(String label, PerfusionTubingBlock.FluidType fluid) {}
+    private @Nullable record SourceMatch(String label, PerfusionTubingBlock.FluidType fluid) {}
 
-    private static SourceMatch classifySource(Level level, BlockPos pos, Block b) {
+    private static @Nullable SourceMatch classifySource(Level level, BlockPos pos, Block b) {
         if (b instanceof BioFluidPumpBlock) {
             for (Direction d : Direction.values()) {
                 var adj = level.getBlockState(pos.relative(d));
@@ -197,7 +198,7 @@ public final class PipeFlowAnalyzer {
         return null;
     }
 
-    private static String classifySink(Block b) {
+    private static @Nullable String classifySink(Block b) {
         if (b instanceof CloneVatControllerBlock || b instanceof CloneVatIntakeBlock) {
             return "Bio-Replicator";
         }

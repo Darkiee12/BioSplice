@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.dna.MobDnaProfile;
@@ -179,7 +180,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
             boolean fed;
             List<BlockPos> pipePath;
             BlockPos targetPos;
-            if (useAnalyzer) {
+            if (useAnalyzer && route != null) {
                 if (this.buffer.is(Items.GOLDEN_DANDELION)) {
                     fed = route.analyzer().applyGoldenDandelion(this.buffer);
                 } else {
@@ -187,10 +188,12 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 }
                 pipePath = route.pipePath();
                 targetPos = route.analyzer().getBlockPos();
-            } else {
+            } else if (reconfigRoute != null) {
                 fed = reconfigRoute.reconfigurator().feedRawProtein(this.buffer);
                 pipePath = reconfigRoute.pipePath();
                 targetPos = reconfigRoute.reconfigurator().getBlockPos();
+            } else {
+                return;
             }
             if (fed) {
                 if ((returnsBucket || returnsBottle) && this.level instanceof ServerLevel sl) {
@@ -232,7 +235,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
         }
     }
 
-    private PipeRoute findConnectedAnalyzer() {
+    private @Nullable PipeRoute findConnectedAnalyzer() {
         if (this.level == null) {
             return null;
         }
@@ -269,7 +272,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
         return null;
     }
 
-    private ReconfigRoute findConnectedReconfigurator() {
+    private @Nullable ReconfigRoute findConnectedReconfigurator() {
         if (this.level == null) {
             return null;
         }
@@ -398,7 +401,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
@@ -406,12 +409,12 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     public int[] getSlotsForFace(Direction side) { return SLOTS; }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return isGrindable(stack);
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) { return false; }
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) { return false; }
 
     @Override
     public int getContainerSize() { return 1; }

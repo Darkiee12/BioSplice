@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.morph.MorphManager;
@@ -94,7 +95,7 @@ public class AirlockDoorBlock extends Block {
     }
 
     @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
         BlockPos pos = context.getClickedPos();
         Level level = context.getLevel();
         Direction facing = context.getHorizontalDirection().getOpposite();

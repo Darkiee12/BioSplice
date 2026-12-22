@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
 import net.minecraft.ChatFormatting;
@@ -44,7 +45,7 @@ public class PerfusionReservoirBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
 
@@ -54,7 +55,7 @@ public class PerfusionReservoirBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+    public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new PerfusionReservoirBlockEntity(pos, state);
     }
 

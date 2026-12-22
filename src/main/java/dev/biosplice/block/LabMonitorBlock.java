@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -35,12 +36,12 @@ public class LabMonitorBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
         return defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite());
     }
 
     @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+    public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new LabMonitorBlockEntity(pos, state);
     }
 
@@ -65,7 +66,7 @@ public class LabMonitorBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
+    public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
         if (level.isClientSide() || type != BioSpliceRegistries.LAB_MONITOR_BE) {
             return null;
         }

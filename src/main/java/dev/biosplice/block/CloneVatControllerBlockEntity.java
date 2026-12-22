@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.config.BioSpliceParticles;
@@ -83,7 +84,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     private boolean autoSpin;
     private int targetYawDegrees;
 
-    private UUID requesterUuid;
+    private @Nullable UUID requesterUuid;
 
     private boolean lookupInFlight;
     private long lookupToken;
@@ -388,7 +389,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     @Override
-    public net.minecraft.world.level.Level structureLevel() {
+    public net.minecraft.world.level.@Nullable Level structureLevel() {
         return this.level;
     }
 
@@ -645,7 +646,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         this.requesterUuid = player != null ? player.getUUID() : null;
         setChanged();
         syncUpdate();
-        PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+        if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
         if (this.level instanceof ServerLevel sl) {
             sl.playSound(null, this.worldPosition, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.7f, 1.35f);
         }
@@ -692,7 +693,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                     resetActiveCycleState();
                     setChanged();
                     syncUpdate();
-                    PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                    if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
                     return;
                 }
                 CloneVatState.Lysing next = lysing.advance();
@@ -1024,7 +1025,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
     }
 
-    private static DnaVialComponent buildDnaComponent(CloneVatState.SubjectProfile subject) {
+    private static @Nullable DnaVialComponent buildDnaComponent(CloneVatState.SubjectProfile subject) {
         if (subject.skinSource().isEmpty()) {
             return null;
         }
@@ -1051,13 +1052,14 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 ? new LysisTransferResult.Blocked("Clone genetic data missing.")
                 : transferLysateToSampleExtractor(component, needed);
 
+        if (result == null) return;
         switch (result) {
             case LysisTransferResult.Complete(int filled) -> {
                 this.vatState = lysing.finish();
                 this.requesterUuid = null;
                 setChanged();
                 syncUpdate();
-                PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
                 notifyLysisOutcome(notifyId, true,
                         "Lysed " + label + " — filled " + filled + "x DNA Vials in Sample Extractor.",
                         SoundEvents.BREWING_STAND_BREW, 1.4f, true);
@@ -1067,7 +1069,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 this.requesterUuid = null;
                 setChanged();
                 syncUpdate();
-                PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
                 notifyLysisOutcome(notifyId, true,
                         "Filled " + filled + "x DNA Vials — " + remaining + "x lysate remaining. Load more Empty Bio-Vials and Lyse again.",
                         SoundEvents.BREWING_STAND_BREW, 1.15f, false);
@@ -1077,7 +1079,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 this.requesterUuid = null;
                 setChanged();
                 syncUpdate();
-                PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
+                if (this.level != null) PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
                 notifyLysisOutcome(notifyId, false, reason, SoundEvents.VILLAGER_NO, 0.9f, false);
             }
         }
@@ -1088,7 +1090,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         this.requesterUuid = null;
     }
 
-    private void notifyLysisOutcome(UUID notifyId, boolean success, String msg, net.minecraft.sounds.SoundEvent sound, float pitch, boolean emitEndRod) {
+    private void notifyLysisOutcome(@Nullable UUID notifyId, boolean success, String msg, net.minecraft.sounds.SoundEvent sound, float pitch, boolean emitEndRod) {
         if (this.level instanceof ServerLevel sl) {
             sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, 0.85f, pitch);
             if (emitEndRod) {
@@ -1110,7 +1112,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         return findReadySampleExtractorPath(component) != null;
     }
 
-    private LysisTransferResult transferLysateToSampleExtractor(DnaVialComponent component, int maxVials) {
+    private @Nullable LysisTransferResult transferLysateToSampleExtractor(DnaVialComponent component, int maxVials) {
         if (this.level == null) {
             return new LysisTransferResult.Blocked("Chamber level unavailable.");
         }
@@ -1146,7 +1148,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         return new LysisTransferResult.Complete(totalFilled);
     }
 
-    private List<BlockPos> findReadySampleExtractorPath(DnaVialComponent component) {
+    private @Nullable List<BlockPos> findReadySampleExtractorPath(DnaVialComponent component) {
         if (this.level == null) {
             return null;
         }
@@ -1220,7 +1222,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     @Override
-    public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
+    public @Nullable AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
         return new CloneVatMenu(containerId, playerInventory, this, this.data);
     }
 
@@ -1363,12 +1365,12 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return false;
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 1 || (index == 3 && stack.is(Items.BUCKET));
     }
 }

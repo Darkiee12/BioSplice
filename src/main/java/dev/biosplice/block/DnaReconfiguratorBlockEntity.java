@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.dna.DnaVialComponent;
@@ -65,7 +66,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     private String pendingSkinSource = "";
     private boolean pendingSlim;
     private boolean pendingOverrideName;
-    private UUID requesterUuid;
+    private @Nullable UUID requesterUuid;
 
     private final ContainerData data = new ContainerData() {
         @Override
@@ -258,7 +259,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
                             return;
                         }
                         String finalName = customSubject.isEmpty() ? resolved.canonicalName() : customSubject;
-                        beginTrituration(live, finalName, resolved.skinUrl(), resolved.slim(), true);
+                        if (live != null) beginTrituration(live, finalName, resolved.skinUrl(), resolved.slim(), true);
                     });
                 });
     }
@@ -295,7 +296,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
                     return;
                 }
                 String finalName = customSubject.isEmpty() ? "Subject" : customSubject;
-                beginTrituration(live, finalName, normalizedUrl, slim, false);
+                if (live != null) beginTrituration(live, finalName, normalizedUrl, slim, false);
             });
         });
     }
@@ -331,7 +332,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
                 }
                 LocalSkinRegistry.storeAndBroadcastSanitized(server, sanitized);
                 String finalName = customSubject.isEmpty() ? "Subject" : customSubject;
-                beginTrituration(live, finalName, sanitized.localKey(), slim, false);
+                if (live != null) beginTrituration(live, finalName, sanitized.localKey(), slim, false);
             });
         });
     }
@@ -464,7 +465,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     @Override
-    public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
+    public @Nullable AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
         return new DnaReconfiguratorMenu(containerId, playerInventory, this, this.data);
     }
 
@@ -507,13 +508,13 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return (index == 0 && stack.is(BioSpliceRegistries.EMPTY_VIAL))
                 || (index == 2 && RawProteinRegistry.isRawProtein(stack));
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 1;
     }
 
@@ -528,7 +529,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     @Override
-    public net.minecraft.world.level.Level structureLevel() {
+    public net.minecraft.world.level.@Nullable Level structureLevel() {
         return this.level;
     }
 

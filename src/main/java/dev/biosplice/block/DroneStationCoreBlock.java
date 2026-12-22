@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -22,7 +23,7 @@ public final class DroneStationCoreBlock extends Block implements EntityBlock {
     }
 
     @Override
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+    public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new DroneStationCoreBlockEntity(pos, state);
     }
 

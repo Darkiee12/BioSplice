@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.compat.MobCompatRegistry;
@@ -116,11 +117,11 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
     private int structureCode = STRUCT_NO_BOOTH_CORE;
     private boolean largeBooth;
-    private BlockPos boothCorePos;
-    private BlockPos gatePos;
+    private @Nullable BlockPos boothCorePos;
+    private @Nullable BlockPos gatePos;
     private Direction trackDirection = Direction.SOUTH;
-    private BlockPos leftArmPos;
-    private BlockPos rightArmPos;
+    private @Nullable BlockPos leftArmPos;
+    private @Nullable BlockPos rightArmPos;
 
     private final List<ActiveSubject> activeSubjects = new ArrayList<>();
     private int intakeCooldownTicks;
@@ -289,7 +290,9 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
-        Block block = this.level.getBlockState(pos).getBlock();
+        net.minecraft.world.level.Level lvl = this.level;
+        if (lvl == null) return BioConveyorStructureValidator.BlockKind.OTHER;
+        Block block = lvl.getBlockState(pos).getBlock();
         if (block == BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK) {
             return BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
         }
@@ -796,8 +799,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
     public boolean isStructureValid() { return structureCode == STRUCT_VALID; }
     public boolean isLargeBooth() { return largeBooth; }
-    public BlockPos getBoothCorePos() { return boothCorePos; }
-    public BlockPos getGatePos() { return gatePos; }
+    public @Nullable BlockPos getBoothCorePos() { return boothCorePos; }
+    public @Nullable BlockPos getGatePos() { return gatePos; }
     public Direction getTrackDirection() { return trackDirection; }
     public ConveyorStage getStage() { return stage; }
     public float getProgressRatio() { return Math.min(1.0f, (float) progressTicks / TOTAL_TICKS); }
@@ -815,11 +818,11 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     public double getClientSubjectX() { return subjectX; }
     public double getClientSubjectY() { return subjectY; }
     public double getClientSubjectZ() { return subjectZ; }
-    public BlockPos getLeftArmPos() { return leftArmPos; }
-    public BlockPos getRightArmPos() { return rightArmPos; }
+    public @Nullable BlockPos getLeftArmPos() { return leftArmPos; }
+    public @Nullable BlockPos getRightArmPos() { return rightArmPos; }
 
     @Override public Component getDisplayName() { return Component.literal("Bio-Dissolution Conveyor"); }
-    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new BioConveyorControllerMenu(id, inv, this, this.data); }
+    @Override public @Nullable AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new BioConveyorControllerMenu(id, inv, this, this.data); }
 
     @Override
     public int[] getSlotsForFace(Direction side) {
@@ -830,12 +833,12 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction == Direction.UP && slot >= 0 && slot < INPUT_SLOTS && isAcceptedInput(stack);
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction != Direction.UP && slot >= INPUT_SLOTS && slot < TOTAL_SLOTS;
     }
 

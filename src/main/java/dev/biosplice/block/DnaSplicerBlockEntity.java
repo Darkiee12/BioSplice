@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.dna.DnaVialComponent;
@@ -90,12 +91,12 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
         return comp != null && comp.isValid();
     }
 
-    private DnaVialComponent getVial(int slot) {
+    private @Nullable DnaVialComponent getVial(int slot) {
         ItemStack s = items.get(slot);
         return s.is(BioSpliceRegistries.DNA_VIAL) ? s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT) : null;
     }
 
-    private static int colorFor(DnaVialComponent comp, int fallback) {
+    private static int colorFor(@Nullable DnaVialComponent comp, int fallback) {
         if (comp == null) return fallback;
         if (comp.isHuman()) return 0xFFEF4444;
         return MobDnaProfile.byId(comp.mobId()).map(MobDnaProfile::accentColor).orElse(fallback);
@@ -228,7 +229,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
-    private VialPurifierBlockEntity findConnectedPurifier() {
+    private @Nullable VialPurifierBlockEntity findConnectedPurifier() {
         if (this.level == null) return null;
         Queue<BlockPos> q = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
@@ -257,7 +258,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
     public boolean isSplicing() { return clientProgress > 0; }
 
     @Override public Component getDisplayName() { return Component.literal("DNA Splicer"); }
-    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new DnaSplicerMenu(id, inv, this, this.data); }
+    @Override public @Nullable AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new DnaSplicerMenu(id, inv, this, this.data); }
     @Override public ItemStack removeItem(int slot, int amount) { ItemStack o = ContainerHelper.removeItem(items, slot, amount); if (!o.isEmpty()) { if (slot < 2) ruinIncompleteSplice(slot); setChanged(); syncUpdate(); } return o; }
     @Override public void setItem(int slot, ItemStack stack) { if (slot < 2 && stack.isEmpty() && !items.get(slot).isEmpty()) { items.set(slot, stack); ruinIncompleteSplice(slot); } else { items.set(slot, stack); } setChanged(); syncUpdate(); }
 
@@ -267,12 +268,12 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction != Direction.DOWN && (slot == 0 || slot == 1) && isValidInputVial(stack) && items.get(slot).isEmpty();
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction == Direction.DOWN && (slot == 2 || slot == 3);
     }
 

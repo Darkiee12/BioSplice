@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
 import dev.biosplice.vat.CloneVatStructureValidator;
@@ -26,7 +27,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
         super(BioSpliceRegistries.CLONE_VAT_INTAKE_BE, pos, state);
     }
 
-    public CloneVatControllerBlockEntity findController() {
+    public @Nullable CloneVatControllerBlockEntity findController() {
         if (this.level == null) {
             return null;
         }
@@ -154,7 +155,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         if (index != 0) {
             return false;
         }
@@ -173,7 +174,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 1;
     }
 

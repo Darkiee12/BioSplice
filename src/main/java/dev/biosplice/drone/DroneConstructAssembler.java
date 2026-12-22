@@ -22,7 +22,7 @@ public final class DroneConstructAssembler {
     private DroneConstructAssembler() {
     }
 
-    public static boolean tryAssemble(ServerLevel level, BlockPos headPos, ServerPlayer builder) {
+    public static boolean tryAssemble(ServerLevel level, BlockPos headPos, @Nullable ServerPlayer builder) {
         DroneConstructValidator.MatchResult match = DroneConstructValidator.matchFromHead(headPos, pos -> {
             Block b = level.getBlockState(pos).getBlock();
             if (b instanceof StasisHelmetRigBlock) {

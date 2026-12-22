@@ -14,9 +14,6 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import org.jspecify.annotations.NullMarked;
-
-@NullMarked
 public final class LabCameraMath {
     public static final double LENS_FORWARD_OFFSET = 0.56;
     public static final int DEFAULT_DISCOVERY_RADIUS = 16;

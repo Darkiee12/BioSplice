@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.dna.DnaLifeStage;
@@ -187,7 +188,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
     }
 
     @Override
-    public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
+    public @Nullable AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
         return new CryoFreezerMenu(containerId, playerInventory, this, this.data);
     }
 
@@ -200,7 +201,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         if (slot == 9) {
             return direction != Direction.UP && direction != Direction.DOWN && isCoolant(stack);
         }
@@ -208,7 +209,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction == Direction.DOWN && slot >= 0 && slot < MAX_VIALS;
     }
 
@@ -222,7 +223,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
         output.putInt("coolant_ticks", coolantTicks);
     }
 
-    private static DnaVialComponent readLegacyVial(ValueInput input, String prefix) {
+    private static @Nullable DnaVialComponent readLegacyVial(ValueInput input, String prefix) {
         String raw = input.getStringOr(prefix + "mob", "");
         if (raw.isEmpty()) {
             return null;

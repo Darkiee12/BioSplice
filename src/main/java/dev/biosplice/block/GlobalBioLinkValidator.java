@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
@@ -21,10 +22,7 @@ public final class GlobalBioLinkValidator {
 
     public record ValidationResult(
             BioLinkStatus status,
-            BlockPos routerPos,
-            BlockPos dishPos,
-            BlockPos analyzerPos,
-            BlockPos grinderPos
+            @Nullable BlockPos routerPos, @Nullable BlockPos dishPos, @Nullable BlockPos analyzerPos, @Nullable BlockPos grinderPos
     ) {
         public ValidationResult {
             status = status == null ? BioLinkStatus.MISSING_ROUTER : status;
@@ -163,7 +161,8 @@ public final class GlobalBioLinkValidator {
         ValidationResult full = validate(level, originPos);
         boolean hasRouter = full.routerPos() != null;
         boolean hasDish = full.dishPos() != null;
-        boolean dishSky = hasDish && level != null && UplinkDishBlock.hasSkyAccess(level, full.dishPos());
+        BlockPos dishPos = full.dishPos();
+        boolean dishSky = dishPos != null && UplinkDishBlock.hasSkyAccess(level, dishPos);
         BioLinkStatus status;
         if (!hasRouter) {
             status = BioLinkStatus.MISSING_ROUTER;
@@ -177,7 +176,7 @@ public final class GlobalBioLinkValidator {
         return new ValidationResult(status, full.routerPos(), full.dishPos(), full.analyzerPos(), full.grinderPos());
     }
 
-    private static BlockPos findSkyDishNear(Level level, BlockPos routerPos) {
+    private static @Nullable BlockPos findSkyDishNear(Level level, BlockPos routerPos) {
         BlockPos fallback = null;
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int dy = -DISH_MAX_DOWN; dy <= DISH_MAX_UP; dy++) {

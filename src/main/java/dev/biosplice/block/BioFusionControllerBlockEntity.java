@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.chimera.ChimeraArchetype;
@@ -71,11 +72,11 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     private int structureCode = BioFusionStructureValidator.STRUCT_NO_FLOOR;
     private int validationCooldown = 0;
     private String lastError = "";
-    private BioFusionStructureValidator.LayoutMatch layout;
+    private BioFusionStructureValidator.@Nullable LayoutMatch layout;
     private List<BlockPos> airGaps = List.of();
 
-    private UUID recipientId;
-    private UUID donorId;
+    private @Nullable UUID recipientId;
+    private @Nullable UUID donorId;
     private boolean donorIsPlayer = false;
     private boolean donorInLeftBay = false;
     private boolean recipientWasNoAi;
@@ -323,7 +324,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         return tryStartFusion(operator, true);
     }
 
-    public boolean tryStartFusion(Player operator, boolean allowAbort) {
+    public boolean tryStartFusion(@Nullable Player operator, boolean allowAbort) {
         if (!(this.level instanceof ServerLevel sl)) {
             return false;
         }
@@ -578,7 +579,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             }
             if (t % 10 == 0) {
                 applyStasisParalysis(recipient);
-                applyStasisParalysis(donor);
+                if (donor != null) applyStasisParalysis(donor);
             }
             if (t % 4 == 0) {
                 double scanY = (t % 36) / 36.0 * 1.8;
@@ -605,7 +606,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         } else if (t < transferEnd) {
             if (this.stage != FusionStage.CONDUIT_TRANSFER) {
                 this.stage = FusionStage.CONDUIT_TRANSFER;
-                resolveDonorAfterDissolution(sl, donor, donCenter);
+                if (donor != null) resolveDonorAfterDissolution(sl, donor, donCenter);
                 sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 1.18f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
@@ -1037,7 +1038,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         }
     }
 
-    private static UUID parseUuid(String raw) {
+    private static @Nullable UUID parseUuid(String raw) {
         if (raw == null || raw.isEmpty()) {
             return null;
         }
@@ -1068,7 +1069,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
@@ -1083,7 +1084,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     @Override
-    public net.minecraft.world.level.Level structureLevel() {
+    public net.minecraft.world.level.@Nullable Level structureLevel() {
         return this.level;
     }
 

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
@@ -78,9 +79,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
     private String targetVariant = "";
     private boolean targetIsBaby;
     private boolean podRunning;
-    private BlockPos cachedLinkedPodPos;
+    private @Nullable BlockPos cachedLinkedPodPos;
     private long lastPodScanTick = Long.MIN_VALUE;
-    private BlockPos cachedLinkedMachinePos;
+    private @Nullable BlockPos cachedLinkedMachinePos;
     private long lastMachineScanTick = Long.MIN_VALUE;
 
     public LabMonitorBlockEntity(BlockPos pos, BlockState state) {
@@ -316,22 +317,24 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 return List.copyOf(scoped);
             }
         }
+        net.minecraft.world.level.Level lvl = this.level;
+        if (lvl == null) return List.of();
         return LabCameraMath.discoverConnectedCameras(
                 this.worldPosition,
                 LabCameraMath.DEFAULT_DISCOVERY_RADIUS,
                 LabCameraMath.MAX_MONITOR_CAMERAS,
                 LabCameraMath.MAX_ASSEMBLY_SCAN_BLOCKS,
                 pos -> {
-                    if (!this.level.isLoaded(pos)) {
+                    if (!lvl.isLoaded(pos)) {
                         return false;
                     }
-                    return isCameraAssemblyBlock(this.level.getBlockState(pos).getBlock());
+                    return isCameraAssemblyBlock(lvl.getBlockState(pos).getBlock());
                 },
                 pos -> {
-                    if (!this.level.isLoaded(pos)) {
+                    if (!lvl.isLoaded(pos)) {
                         return null;
                     }
-                    BlockState st = this.level.getBlockState(pos);
+                    BlockState st = lvl.getBlockState(pos);
                     if (st.getBlock() instanceof LabCameraBlock && st.hasProperty(LabCameraBlock.FACING)) {
                         return st.getValue(LabCameraBlock.FACING);
                     }
@@ -340,7 +343,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         );
     }
 
-    private static boolean isCameraAssemblyBlock(net.minecraft.world.level.block.Block b) {
+    private static @Nullable boolean isCameraAssemblyBlock(net.minecraft.world.level.block.Block b) {
         return b instanceof BioPipeBlock
                 || b instanceof LabCasingBlock
                 || b instanceof LabCameraBlock
@@ -360,12 +363,12 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 || b instanceof BioFusionControllerBlock;
     }
 
-    public DnaReconfiguratorBlockEntity findLinkedReconfigurator() {
+    public @Nullable DnaReconfiguratorBlockEntity findLinkedReconfigurator() {
         BlockEntity linked = findLinkedMachine();
         return linked instanceof DnaReconfiguratorBlockEntity reconfig ? reconfig : null;
     }
 
-    private BlockPos findAdjacentBlock(Class<?> blockClass) {
+    private @Nullable BlockPos findAdjacentBlock(Class<?> blockClass) {
         if (this.level == null) {
             return null;
         }
@@ -378,7 +381,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         return null;
     }
 
-    private TransformationPodBlockEntity findLinkedPodFrom(BlockPos origin) {
+    private @Nullable TransformationPodBlockEntity findLinkedPodFrom(BlockPos origin) {
         if (this.level == null) {
             return null;
         }
@@ -449,7 +452,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         return null;
     }
 
-    private BlockEntity findLinkedMachine() {
+    private @Nullable BlockEntity findLinkedMachine() {
         if (this.level == null) {
             return null;
         }
@@ -602,7 +605,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 }

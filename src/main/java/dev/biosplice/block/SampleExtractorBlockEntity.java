@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
@@ -129,12 +130,12 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 0 && stack.is(BioSpliceRegistries.EMPTY_VIAL) && emptyVialCount() < MAX_VIAL_CAPACITY;
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 1;
     }
 
@@ -216,7 +217,7 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 }

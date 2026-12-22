@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
 import net.minecraft.core.BlockPos;
@@ -191,7 +192,7 @@ public class PerfusionReservoirBlockEntity extends BlockEntity implements Worldl
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         if (index != 0) {
             return false;
         }
@@ -204,7 +205,7 @@ public class PerfusionReservoirBlockEntity extends BlockEntity implements Worldl
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return false;
     }
 

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.compat.MobCompatRegistry;
@@ -59,7 +60,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     private final NonNullList<ItemStack> guiSlots = this.items;
     private boolean hasVial;
-    private Identifier mobId;
+    private @Nullable Identifier mobId;
     private double sampleUnits;
     private int purity;
     private String variant = "";
@@ -246,11 +247,13 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             return false;
         }
         double totalUnits = this.sampleUnits + this.pendingUnits;
-        double target90 = DnaVialComponent.HUMAN_DNA_ID.equals(this.mobId)
+        Identifier currentMob = this.mobId;
+        if (currentMob == null) return false;
+        double target90 = DnaVialComponent.HUMAN_DNA_ID.equals(currentMob)
                 ? DnaVialComponent.PLAYER_TARGET_90
-                : MobDnaProfile.byId(this.mobId)
+                : MobDnaProfile.byId(currentMob)
                         .map(MobDnaProfile::target90)
-                        .orElseGet(() -> MobCompatRegistry.resolveTarget90(this.mobId));
+                        .orElseGet(() -> MobCompatRegistry.resolveTarget90(currentMob));
         return PurityMath.purityPercent(totalUnits, target90) >= 100;
     }
 
@@ -460,7 +463,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     @Override public Component getDisplayName() { return Component.literal("DNA Extractor"); }
-    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { rebuildVialSlotItem(); return new DnaAnalyzerMenu(id, inv, this, this.data); }
+    @Override public @Nullable AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { rebuildVialSlotItem(); return new DnaAnalyzerMenu(id, inv, this, this.data); }
     @Override public ItemStack removeItem(int slot, int amount) { if (slot == 1 && isProcessing()) return ItemStack.EMPTY; ItemStack out = ContainerHelper.removeItem(guiSlots, slot, amount); if (slot == 1 && !out.isEmpty()) syncFromVialSlot(guiSlots.get(1)); else if (!out.isEmpty()) setChanged(); return out; }
     @Override public ItemStack removeItemNoUpdate(int slot) { ItemStack out = ContainerHelper.takeItem(guiSlots, slot); if (slot == 1) syncFromVialSlot(ItemStack.EMPTY); return out; }
     @Override public void setItem(int slot, ItemStack stack) { guiSlots.set(slot, stack); if (slot == 1) syncFromVialSlot(stack); else setChanged(); }
@@ -475,7 +478,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         if (slot == 0) {
             return direction != Direction.UP && direction != Direction.DOWN && stack.is(Items.GOLDEN_DANDELION);
         }
@@ -484,7 +487,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction == Direction.DOWN && slot == 1 && !isProcessing() && stack.is(BioSpliceRegistries.DNA_VIAL);
     }
 
@@ -544,7 +547,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     @Override
-    public net.minecraft.world.level.Level structureLevel() {
+    public net.minecraft.world.level.@Nullable Level structureLevel() {
         return this.level;
     }
 

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.identity.RawProteinRegistry;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -146,7 +147,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
         }
     }
 
-    private CloneVatControllerBlockEntity findConnectedVat() {
+    private @Nullable CloneVatControllerBlockEntity findConnectedVat() {
         if (this.level == null) {
             return null;
         }
@@ -191,7 +192,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
         return null;
     }
 
-    private CloneVatControllerBlockEntity findNearbyCloneVat(BlockPos baseBlockPos) {
+    private @Nullable CloneVatControllerBlockEntity findNearbyCloneVat(BlockPos baseBlockPos) {
         if (this.level == null) {
             return null;
         }
@@ -221,12 +222,12 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 0 && RawProteinRegistry.isRawProtein(stack);
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int index, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int index, ItemStack stack, @Nullable Direction direction) {
         return index == 1;
     }
 
@@ -308,7 +309,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 }

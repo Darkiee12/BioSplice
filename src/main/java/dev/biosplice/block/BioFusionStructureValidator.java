@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -286,7 +287,7 @@ public final class BioFusionStructureValidator {
         );
     }
 
-    private static BlockPos findBaySeed(
+    private static @Nullable BlockPos findBaySeed(
             BlockPos controllerPos,
             Direction back,
             Direction sideDir,
@@ -400,7 +401,7 @@ public final class BioFusionStructureValidator {
         return scan;
     }
 
-    private static BlockPos findWallHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
+    private static @Nullable BlockPos findWallHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
         BlockPos cur = escapePos;
         int steps = 0;
         while (cur != null && steps < 32) {
@@ -413,7 +414,7 @@ public final class BioFusionStructureValidator {
         return null;
     }
 
-    private static BlockPos findRoofHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
+    private static @Nullable BlockPos findRoofHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {
         BlockPos cur = escapePos;
         int steps = 0;
         while (cur != null && steps < 32) {

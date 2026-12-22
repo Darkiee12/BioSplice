@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -38,7 +39,7 @@ public class UplinkDishBlock extends Block {
     }
 
     @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
+    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
         boolean sky = context.getLevel().canSeeSky(context.getClickedPos().above());
         return defaultBlockState()
                 .setValue(FACING, context.getHorizontalDirection().getOpposite())

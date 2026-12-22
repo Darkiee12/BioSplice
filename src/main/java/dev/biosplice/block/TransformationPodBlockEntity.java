@@ -59,10 +59,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import dev.biosplice.assembly.AssemblyLockManager;
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-@NullMarked
 public final class TransformationPodBlockEntity extends BlockEntity implements Container, MenuProvider, LockedStructureController {
     private static final Set<BlockPos> ACTIVE_FLUID_PODS = ConcurrentHashMap.newKeySet();
 
@@ -1098,7 +1096,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     @Override public Component getDisplayName() { return Component.literal(isCreativeController() ? "Creative Pod Controller" : "BioSplice Pod Controller"); }
-    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) {
+    @Override public @Nullable AbstractContainerMenu createMenu(int id, Inventory inv, Player player) {
         if (isCreativeController()) {
             return new CreativePodControllerMenu(id, inv, this, this.data);
         }
@@ -1231,7 +1229,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveWithoutMetadata(registries); }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 
     private static void saveDna(ValueOutput out, String p, DnaVialComponent c) {
         out.putString(p + "mob", c.mobId().toString());

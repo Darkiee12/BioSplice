@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -122,7 +123,7 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
     }
 
     @Override
-    public AbstractContainerMenu createMenu(int containerId, Inventory playerInv, Player player) {
+    public @Nullable AbstractContainerMenu createMenu(int containerId, Inventory playerInv, Player player) {
         return ChestMenu.threeRows(containerId, playerInv, this);
     }
 
@@ -132,12 +133,12 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction dir) {
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction dir) {
         return slot < POTION_SLOT_END && isSlownessPotion(stack);
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction dir) {
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, @Nullable Direction dir) {
         return slot >= POTION_SLOT_END;
     }
 

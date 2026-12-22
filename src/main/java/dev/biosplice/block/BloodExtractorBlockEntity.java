@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.dna.DnaVialComponent;
@@ -58,8 +59,8 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     }
 
     private ItemStack vialSlot = ItemStack.EMPTY;
-    private UUID lockedPlayerId;
-    private Vec3 lockedPos;
+    private @Nullable UUID lockedPlayerId;
+    private @Nullable Vec3 lockedPos;
     private int jabTimer;
     private boolean clientLocked;
     private int clientPurity;
@@ -216,7 +217,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         return true;
     }
 
-    public void releasePlayer(ServerPlayer player) {
+    public void releasePlayer(@Nullable ServerPlayer player) {
         if (this.lockedPlayerId != null) {
             ACTIVE_PLAYERS.remove(this.lockedPlayerId);
         }
@@ -300,7 +301,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         }
     }
 
-    public BloodTarget findConnectedBloodTarget() {
+    public @Nullable BloodTarget findConnectedBloodTarget() {
         if (this.level == null) return null;
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
@@ -343,7 +344,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         return fallbackReservoir;
     }
 
-    private CloneVatControllerBlockEntity findNearbyCloneVat(BlockPos baseBlockPos) {
+    private @Nullable CloneVatControllerBlockEntity findNearbyCloneVat(BlockPos baseBlockPos) {
         if (this.level == null) return null;
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz = -4; dz <= 4; dz++) {
@@ -449,7 +450,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     }
 
     @Override
-    public Packet<ClientGamePacketListener> getUpdatePacket() {
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 }

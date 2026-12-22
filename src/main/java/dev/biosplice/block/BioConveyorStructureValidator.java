@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -28,8 +29,7 @@ public final class BioConveyorStructureValidator {
             BlockPos boothCore,
             BlockPos gatePos,
             Direction trackToIntake,
-            BlockPos leftArm,
-            BlockPos rightArm
+            @Nullable BlockPos leftArm, @Nullable BlockPos rightArm
     ) {}
 
     private BioConveyorStructureValidator() {}
@@ -176,7 +176,7 @@ public final class BioConveyorStructureValidator {
         return new LayoutMatch(STRUCT_VALID, false, boothCore, gate, back, foundLeft, foundRight);
     }
 
-    private static BlockPos findArmRelative(
+    private static @Nullable BlockPos findArmRelative(
             BlockPos boothCore,
             Direction trackDir,
             Direction side,

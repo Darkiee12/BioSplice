@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.config.BioSpliceParticles;
 import net.minecraft.ChatFormatting;
@@ -167,7 +168,7 @@ public sealed interface LockedStructureController
 
     BlockPos structureControllerPos();
 
-    Level structureLevel();
+    @Nullable Level structureLevel();
 
     LockValidation validateForLock(ServerLevel level);
 

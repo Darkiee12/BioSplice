@@ -295,7 +295,7 @@ public final class MobCompatRegistry {
         return 1.0f;
     }
 
-    public static int resolveAccentColor(Identifier mobId, String variant, CompoundTag extraData) {
+    public static int resolveAccentColor(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
         if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 0xFFEF4444;
         }
@@ -320,7 +320,7 @@ public final class MobCompatRegistry {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    public static String resolveDisplayName(Identifier mobId, String variant, CompoundTag extraData) {
+    public static String resolveDisplayName(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
         if (mobId == null) {
             return "Unknown";
         }

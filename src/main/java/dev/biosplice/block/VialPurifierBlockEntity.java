@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaVialComponent;
@@ -263,11 +264,13 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
         return false;
     }
 
-    private BioFluidPumpBlockEntity findConnectedPump() {
+    private @Nullable BioFluidPumpBlockEntity findConnectedPump() {
         Queue<BlockPos> q = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
         q.add(worldPosition);
         seen.add(worldPosition);
+        net.minecraft.world.level.Level lvl = this.level;
+        if (lvl == null) return null;
         int steps = 0;
         while (!q.isEmpty() && steps < 48) {
             BlockPos cur = q.poll();
@@ -275,8 +278,8 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
             for (Direction d : Direction.values()) {
                 BlockPos next = cur.relative(d);
                 if (!seen.add(next)) continue;
-                if (this.level.getBlockEntity(next) instanceof BioFluidPumpBlockEntity pump) return pump;
-                if (this.level.getBlockState(next).getBlock() instanceof BioPipeBlock) q.add(next);
+                if (lvl.getBlockEntity(next) instanceof BioFluidPumpBlockEntity pump) return pump;
+                if (lvl.getBlockState(next).getBlock() instanceof BioPipeBlock) q.add(next);
             }
         }
         return null;
@@ -321,7 +324,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     public int getProgressPercent() { return Math.min(100, (int) Math.round((progress * 100.0) / TOTAL_TICKS)); }
 
     @Override public Component getDisplayName() { return Component.literal("Vial Purifier"); }
-    @Override public AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new VialPurifierMenu(id, inv, this, this.data); }
+    @Override public @Nullable AbstractContainerMenu createMenu(int id, Inventory inv, Player player) { return new VialPurifierMenu(id, inv, this, this.data); }
 
     @Override
     public int[] getSlotsForFace(Direction side) {
@@ -331,14 +334,14 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     }
 
     @Override
-    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         if (slot == 0) return direction == Direction.UP && isPurifiableVial(stack);
         if (slot == 1) return direction != Direction.UP && direction != Direction.DOWN && stack.is(Items.WATER_BUCKET) && items.get(1).isEmpty();
         return false;
     }
 
     @Override
-    public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction direction) {
+    public boolean canTakeItemThroughFace(int slot, ItemStack stack, @Nullable Direction direction) {
         return direction == Direction.DOWN && (slot == 2 || (slot == 1 && stack.is(Items.BUCKET)));
     }
 

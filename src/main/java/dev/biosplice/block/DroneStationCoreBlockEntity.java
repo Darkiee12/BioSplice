@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.drone.DroneStationStructureValidator;
 import dev.biosplice.drone.LabAssistDroneEntity;
@@ -31,9 +32,9 @@ import java.util.UUID;
 
 
 public final class DroneStationCoreBlockEntity extends BlockEntity implements LockedStructureController {
-    private UUID boundDroneUuid;
-    private BlockPos boundPodPos;
-    private BlockPos lastKnownDronePos;
+    private @Nullable UUID boundDroneUuid;
+    private @Nullable BlockPos boundPodPos;
+    private @Nullable BlockPos lastKnownDronePos;
 
     public DroneStationCoreBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.DRONE_STATION_CORE_BE, pos, state);
@@ -50,7 +51,7 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     @Override
-    public net.minecraft.world.level.Level structureLevel() {
+    public net.minecraft.world.level.@Nullable Level structureLevel() {
         return this.level;
     }
 
@@ -152,7 +153,7 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     public void recordDronePosition(BlockPos pos) {
-        if (pos != null && !pos.equals(lastKnownDronePos)) {
+        if (!pos.equals(java.util.Objects.requireNonNullElse(lastKnownDronePos, BlockPos.ZERO)) || lastKnownDronePos == null) {
             this.lastKnownDronePos = pos.immutable();
             setChanged();
         }
@@ -191,7 +192,7 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
         return true;
     }
 
-    private LabAssistDroneEntity bindNearestUnboundDrone(ServerLevel level) {
+    private @Nullable LabAssistDroneEntity bindNearestUnboundDrone(ServerLevel level) {
         AABB box = new AABB(worldPosition).inflate(12.0, 6.0, 12.0);
         List<LabAssistDroneEntity> drones = level.getEntitiesOfClass(LabAssistDroneEntity.class, box, Entity::isAlive);
         LabAssistDroneEntity best = null;
@@ -295,7 +296,7 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
         setChanged();
     }
 
-    public BlockPos boundPodPos() {
+    public @Nullable BlockPos boundPodPos() {
         return boundPodPos;
     }
 
