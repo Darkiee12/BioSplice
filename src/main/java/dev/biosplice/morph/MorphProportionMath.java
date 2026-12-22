@@ -1630,6 +1630,23 @@ public final class MorphProportionMath {
         record Matched(ClipDirection direction) implements BakedAppendageMatch {}
     }
 
+    public record LimbAttachmentOffsets(
+            float armSpreadX,
+            float legSpreadX,
+            float hipStretchY
+    ) {
+        public static final LimbAttachmentOffsets ZERO = new LimbAttachmentOffsets(0.0f, 0.0f, 0.0f);
+    }
+
+    public static LimbAttachmentOffsets computeLimbAttachmentOffsets(float bodyXScale, float bodyYScale) {
+        if (!Float.isFinite(bodyXScale) || !Float.isFinite(bodyYScale)) {
+            return LimbAttachmentOffsets.ZERO;
+        }
+        float xDelta = Math.max(-0.55f, Math.min(1.80f, bodyXScale - 1.0f));
+        float yDelta = Math.max(-0.70f, Math.min(3.00f, bodyYScale - 1.0f));
+        return new LimbAttachmentOffsets(4.0f * xDelta, 1.8f * xDelta, 12.0f * yDelta);
+    }
+
     public static float headEnvelopeShrink(float headSwap) {
         if (!Float.isFinite(headSwap) || headSwap <= 0.0f) {
             return 1.0f;

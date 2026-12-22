@@ -642,6 +642,37 @@ public abstract class PlayerModelMixin {
                 self.hat.x = self.head.x;
                 self.hat.y = self.head.y;
                 self.hat.z = self.head.z;
+
+                MorphProportionMath.LimbAttachmentOffsets limbOffsets =
+                        MorphProportionMath.computeLimbAttachmentOffsets(self.body.xScale, self.body.yScale);
+                Vector3f hipLocal = BIOSPLICE$SCRATCH_LOCAL.set(0.0f, limbOffsets.hipStretchY(), 0.0f);
+                hipLocal.rotate(BIOSPLICE$SCRATCH_QUAT.rotationZYX(self.body.zRot, self.body.yRot, self.body.xRot));
+
+                self.rightArm.x += dx - limbOffsets.armSpreadX();
+                self.rightArm.y += dy;
+                self.rightArm.z += dz;
+                self.leftArm.x += dx + limbOffsets.armSpreadX();
+                self.leftArm.y += dy;
+                self.leftArm.z += dz;
+                self.rightSleeve.x = self.rightArm.x;
+                self.rightSleeve.y = self.rightArm.y;
+                self.rightSleeve.z = self.rightArm.z;
+                self.leftSleeve.x = self.leftArm.x;
+                self.leftSleeve.y = self.leftArm.y;
+                self.leftSleeve.z = self.leftArm.z;
+
+                self.rightLeg.x += dx - limbOffsets.legSpreadX() + hipLocal.x;
+                self.rightLeg.y += dy + hipLocal.y;
+                self.rightLeg.z += dz + hipLocal.z;
+                self.leftLeg.x += dx + limbOffsets.legSpreadX() + hipLocal.x;
+                self.leftLeg.y += dy + hipLocal.y;
+                self.leftLeg.z += dz + hipLocal.z;
+                self.rightPants.x = self.rightLeg.x;
+                self.rightPants.y = self.rightLeg.y;
+                self.rightPants.z = self.rightLeg.z;
+                self.leftPants.x = self.leftLeg.x;
+                self.leftPants.y = self.leftLeg.y;
+                self.leftPants.z = self.leftLeg.z;
             }
         }
 

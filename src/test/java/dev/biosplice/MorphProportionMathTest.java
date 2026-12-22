@@ -671,5 +671,15 @@ class MorphProportionMathTest {
         assertTrue(MorphProportionMath.isNeckPartPath("head_parts"));
         assertTrue(MorphProportionMath.isNeckPartPath("root/head_parts"));
         assertFalse(MorphProportionMath.isNeckPartPath("head_parts/head"));
+
+        MorphProportionMath.LimbAttachmentOffsets neutral = MorphProportionMath.computeLimbAttachmentOffsets(1.0f, 1.0f);
+        assertEquals(0.0f, neutral.armSpreadX(), 1e-6f);
+        assertEquals(0.0f, neutral.legSpreadX(), 1e-6f);
+        assertEquals(0.0f, neutral.hipStretchY(), 1e-6f);
+
+        MorphProportionMath.LimbAttachmentOffsets horseTorso = MorphProportionMath.computeLimbAttachmentOffsets(1.5f, 2.0f);
+        assertEquals(2.0f, horseTorso.armSpreadX(), 1e-6f);
+        assertEquals(0.9f, horseTorso.legSpreadX(), 1e-6f);
+        assertEquals(12.0f, horseTorso.hipStretchY(), 1e-6f);
     }
 }
