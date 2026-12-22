@@ -60,7 +60,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         state.facing = be.getBlockState().hasProperty(BioConveyorControllerBlock.FACING)
                 ? be.getBlockState().getValue(BioConveyorControllerBlock.FACING)
                 : Direction.NORTH;
-        state.trackDir = be.getTrackDirection() != null ? be.getTrackDirection() : state.facing.getOpposite();
+        state.trackDir = be.getTrackDirection() instanceof Direction dir ? dir : state.facing.getOpposite();
         state.origin = be.getBlockPos();
         BlockPos boothCore = be.getBoothCorePos() instanceof BioConveyorControllerBlockEntity.TrackedPos.At(BlockPos pos)
                 ? pos
@@ -90,7 +90,7 @@ public final class BioConveyorControllerRenderer implements BlockEntityRenderer<
         if (!state.structureValid) {
             return;
         }
-        Direction trackDir = state.trackDir != null ? state.trackDir : state.facing.getOpposite();
+        Direction trackDir = state.trackDir instanceof Direction dir ? dir : state.facing.getOpposite();
         float tx = trackDir.getStepX();
         float tz = trackDir.getStepZ();
         float sx = trackDir.getClockWise().getStepX();

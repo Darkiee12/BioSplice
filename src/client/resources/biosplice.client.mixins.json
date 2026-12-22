@@ -18,7 +18,10 @@
     "GameRendererMixin",
     "MinecraftMixin",
     "MouseHandlerMixin",
-    "VariantMenuMixin"
+    "VariantMenuMixin",
+    "StatsScreenAccessor",
+    "MobsStatisticsListMixin",
+    "MobsStatisticsListMobRowMixin"
   ],
   "injectors": {
     "defaultRequire": 1

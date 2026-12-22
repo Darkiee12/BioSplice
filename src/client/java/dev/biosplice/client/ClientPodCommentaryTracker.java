@@ -24,7 +24,7 @@ public final class ClientPodCommentaryTracker {
     }
 
     public static void tick(Minecraft mc) {
-        if (!(mc.player instanceof LocalPlayer) || mc.gui == null) {
+        if (!(mc.player instanceof LocalPlayer) || !(mc.gui instanceof net.minecraft.client.gui.Gui)) {
             return;
         }
         if (!BioSpliceConfig.get().enablePodCommentary) {

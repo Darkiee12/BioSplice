@@ -78,6 +78,16 @@ description: Work on BioSplice Transformation Pod animations, partial morph rend
 - Players transformed into mobs with player-attached gear (wolf armor, horse armor, saddles, saddlebags) should **not** get a casual self-remove keybind (it reduces gameplay fun).
 - Emergency recovery is handled via `/biosplice stripgear [targets]`. Preserve this command when changing morph gear attachment logic.
 
+## Blood Extractor Station, Quadruped Rig & Mobs Statistics
+
+- **Blood Extractor Shift+RMB & F5 Pinning**: Engage/release the player's arm via **Shift + Right-Click** (`BloodExtractorBlock` -> `BloodExtractorBlockEntity.togglePlayer(ServerPlayer)`); normal Right-Click inserts/extracts Bio-Vials. Never re-add a `[V]` keybind. Sync anchor `(x, y, z, bodyYaw)` in `BloodExtractorStatePayload`, pin position + `yBodyRot` on server (`serverTick`) and client (`ClientMorphState.clientTick` + `AvatarRendererMixin.extractRenderState`), and render the internal glass chamber, vial/drip funnel, animated droplets, and rear pipe outlet (`z = 14..16`) in `blood_extractor.json` + `BloodExtractorRenderer`.
+- **Quadruped Rig, Pitched Heads, Dorsal Features & Torso Shrink**:
+  - Always pass `visualFitScale` into `ClientMobModelMorpher.getTargetLimbLayout(...)` so leg cuffs align with `submitSwappedMobParts` on tall/large mobs (Hoglin, Camel).
+  - Delay quadruped 3D leg swap in `MorphProportionMath.effectiveLimbSwapProgress` until `limbsProgress >= 0.85f` and `torsoProgress` crosses `0.48f -> 0.90f`.
+  - Measure significantly pitched head cubes (`|m12| > 0.25*sy || |m21| > 0.25*sz`, e.g., Hoglin's 50°-pitched head) via `transformHeadCubeBounds` using local unrotated extents scaled by basis lengths around the world AABB center.
+  - Route dorsal torso features (`body/mane` on Hoglin, `hump` on Camel) to `PartRegion.TAIL` (`TORSO_FEATURES`) while keeping `head_parts/mane` (Horse) in `PartRegion.HEAD`, and apply `TorsoEnvelopePlan.InfusionPhase.playerEnvelopeShrink()` (`1.0 -> 0.86`) during `CrossfadingMatched` so the player's rectangular torso contracts smoothly inside sculpted/smaller mob torsos.
+- **Statistics → Mobs Tab**: Track per-mob morph completions via `BioSpliceRegistries.ENTITY_TRANSFORMED` (`biosplice:transformed_into`) in `MorphManager`, and display the 3rd line in `StatsScreen$MobsStatisticsList` via `StatsScreenAccessor`, `MobsStatisticsListMixin`, and `MobsStatisticsListMobRowMixin`.
+
 ## Type-Driven & Zero-Comment Standard
 
 - Zero `//` or `/* */` comments anywhere in Java source files.

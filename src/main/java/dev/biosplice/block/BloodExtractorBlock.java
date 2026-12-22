@@ -64,6 +64,12 @@ public class BloodExtractorBlock extends Block implements EntityBlock {
 
     @Override
     protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
+        if (player.isShiftKeyDown()) {
+            if (!level.isClientSide() && player instanceof ServerPlayer sp && level.getBlockEntity(pos) instanceof BloodExtractorBlockEntity be) {
+                be.togglePlayer(sp);
+            }
+            return InteractionResult.SUCCESS;
+        }
         if (level.isClientSide() || !(player instanceof ServerPlayer sp)) {
             return InteractionResult.SUCCESS;
         }
@@ -81,10 +87,10 @@ public class BloodExtractorBlock extends Block implements EntityBlock {
             return InteractionResult.SUCCESS;
         }
         if (level.getBlockEntity(pos) instanceof BloodExtractorBlockEntity be) {
-            if (player.isShiftKeyDown() || (be.hasVial() && be.currentPurity() >= 99)) {
-                be.insertOrExtractVial(sp, ItemStack.EMPTY);
+            if (player.isShiftKeyDown()) {
+                be.togglePlayer(sp);
             } else {
-                BloodExtractorBlockEntity.toggleForPlayer(sp);
+                be.insertOrExtractVial(sp, ItemStack.EMPTY);
             }
             return InteractionResult.SUCCESS;
         }

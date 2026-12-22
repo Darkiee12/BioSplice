@@ -343,7 +343,7 @@ public final class BioFusionControllerRenderer implements BlockEntityRenderer<Bi
             float bridgeY, float time, int[] palette
     ) {
         int beamCol = 0xAA000000 | (TargetPaletteExtractor.colorAt(palette, 0) & 0xFFFFFF);
-        if (conduitPath != null && conduitPath.size() >= 2) {
+        if (conduitPath.size() >= 2) {
             int segCount = conduitPath.size() - 1;
             float[] cumLen = new float[conduitPath.size()];
             float totalLen = 0.0f;

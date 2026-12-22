@@ -376,7 +376,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     new dev.biosplice.morph.RestraintAnchorMapper.AnchorPose(leftAnklePos[0], leftAnklePos[1], leftAnklePos[2], ankleCuffHalf, RestraintRigKinematics.CuffOrientation.VERTICAL_Y)
             );
             dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout targetLimbLayout = ClientMorphState.isTransforming()
-                    ? ClientMobModelMorpher.getTargetLimbLayout(ClientMorphState.mobId(), curTargetBaby, ClientMorphState.targetVariant(), babyP)
+                    ? ClientMobModelMorpher.getTargetLimbLayout(ClientMorphState.mobId(), curTargetBaby, ClientMorphState.targetVariant(), babyP, visualFitScale)
                     : dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
             dev.biosplice.morph.RestraintAnchorMapper.AnchorSet resolvedAnchors = dev.biosplice.morph.RestraintAnchorMapper.resolveFor(
                     mob, playerAnchors, targetLimbLayout, swapPlan

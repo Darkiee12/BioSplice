@@ -580,7 +580,7 @@ public final class MorphProportionMath {
             if (containsAny(seg, "leg", "foot", "feet", "hoof", "paw", "hind", "thigh", "calf")) {
                 return PartRegion.LEGS;
             }
-            if (containsAny(seg, "tail", "stinger", "tentacle")
+            if (containsAny(seg, "tail", "stinger", "tentacle", "hump")
                     || isNumberedPartAtLeast(seg, "segment", 3)
                     || "layer2".equals(seg)) {
                 return PartRegion.TAIL;
@@ -590,10 +590,17 @@ public final class MorphProportionMath {
                     || isNumberedPart(seg, "spike")) {
                 return PartRegion.HEAD_APPENDAGE;
             }
+            if (containsAny(seg, "mane")) {
+                boolean onTorso = (containsAny(p, "body", "torso", "back")) && !containsAny(p, "head", "neck");
+                if (onTorso) {
+                    return PartRegion.TAIL;
+                }
+                return PartRegion.HEAD;
+            }
             if (containsAny(seg, "head", "jaw", "mouth", "neck", "mane", "hat", "eye", "tongue", "face", "skull", "cranium")) {
                 return PartRegion.HEAD;
             }
-            if (containsAny(seg, "body", "torso", "chest", "abdomen", "shell", "back", "belly", "saddle", "udder", "hump", "jacket", "coat", "wool", "pelvis", "waist", "mantle", "thorax", "carapace")
+            if (containsAny(seg, "body", "torso", "chest", "abdomen", "shell", "back", "belly", "saddle", "udder", "jacket", "coat", "wool", "pelvis", "waist", "mantle", "thorax", "carapace")
                     || isNumberedPart(seg, "part")
                     || isNumberedPart(seg, "segment")
                     || isNumberedPart(seg, "layer")
@@ -1045,6 +1052,9 @@ public final class MorphProportionMath {
     }
 
     public static float effectiveLimbSwapProgress(float limbsProgress, float torsoProgress, boolean quadrupedTarget) {
+        if (quadrupedTarget) {
+            return limbsProgress >= 0.85f ? smoothRange(torsoProgress, 0.48f, 0.90f) : 0.0f;
+        }
         return Math.min(limbsProgress, torsoProgress);
     }
 
@@ -1617,6 +1627,14 @@ public final class MorphProportionMath {
         record Matched(ClipDirection direction) implements BakedAppendageMatch {}
     }
 
+    public static float headEnvelopeShrink(float headSwap) {
+        if (!Float.isFinite(headSwap) || headSwap <= 0.0f) {
+            return 1.0f;
+        }
+        float clamped = Math.min(1.0f, headSwap);
+        return 1.0f - 0.14f * clamped;
+    }
+
     public static BakedAppendageMatch detectBakedHeadAppendageDirection(
             float cubeMinX, float cubeMinY, float cubeMinZ,
             float cubeMaxX, float cubeMaxY, float cubeMaxZ,
@@ -1631,15 +1649,22 @@ public final class MorphProportionMath {
         float cubeH = Math.max(0.0f, cubeMaxY - cubeMinY);
         float cubeD = Math.max(0.0f, cubeMaxZ - cubeMinZ);
         float cubeVol = cubeW * cubeH * cubeD;
-        if (cubeVol <= 1e-4f || cubeVol >= skullVol * 0.55f) {
+        if (cubeVol <= 1e-4f || cubeVol >= skullVol * 0.75f) {
+            return BakedAppendageMatch.None.INSTANCE;
+        }
+        float cubeMidY = (cubeMinY + cubeMaxY) * 0.5f;
+        float skullMidY = (skullMinY + skullMaxY) * 0.5f;
+        float downProtrusion = cubeMaxY - skullMaxY;
+        if (downProtrusion > skullH * 0.35f && cubeMidY > skullMidY) {
+            return new BakedAppendageMatch.Matched(ClipDirection.POS_Y);
+        }
+        if (cubeVol >= skullVol * 0.55f) {
             return BakedAppendageMatch.None.INSTANCE;
         }
         float upProtrusion = skullMinY - cubeMinY;
         float fwdProtrusion = skullMinZ - cubeMinZ;
         float leftProtrusion = skullMinX - cubeMinX;
         float rightProtrusion = cubeMaxX - skullMaxX;
-        float cubeMidY = (cubeMinY + cubeMaxY) * 0.5f;
-        float skullMidY = (skullMinY + skullMaxY) * 0.5f;
         if (upProtrusion > skullH * 0.12f && cubeMidY < skullMidY) {
             return new BakedAppendageMatch.Matched(ClipDirection.NEG_Y);
         }

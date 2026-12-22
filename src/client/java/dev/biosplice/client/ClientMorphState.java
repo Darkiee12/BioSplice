@@ -138,6 +138,10 @@ public final class ClientMorphState {
 
     private static boolean bloodExtractorLocked = false;
     private static int bloodExtractorPurity = 0;
+    private static double bloodExtractorAnchorX = 0.0;
+    private static double bloodExtractorAnchorY = 0.0;
+    private static double bloodExtractorAnchorZ = 0.0;
+    private static float bloodExtractorBodyYaw = 0.0f;
     private static AcclimationState acclimationState = AcclimationState.INACTIVE;
     private static boolean acclimationBeatTriggered = false;
     private static int abortTicksRemaining = 0;
@@ -264,6 +268,12 @@ public final class ClientMorphState {
     }
 
     public static void clientTick(Minecraft mc) {
+        if (bloodExtractorLocked && mc.player instanceof net.minecraft.client.player.LocalPlayer lp) {
+            lp.setPos(bloodExtractorAnchorX, bloodExtractorAnchorY, bloodExtractorAnchorZ);
+            lp.setDeltaMovement(Vec3.ZERO);
+            lp.yBodyRot = bloodExtractorBodyYaw;
+            lp.yBodyRotO = bloodExtractorBodyYaw;
+        }
         if (abortTicksRemaining > 0) {
             abortTicksRemaining--;
         }
@@ -763,6 +773,10 @@ public final class ClientMorphState {
         REMOTE_PLAYER_STATES.clear();
         bloodExtractorLocked = false;
         bloodExtractorPurity = 0;
+        bloodExtractorAnchorX = 0.0;
+        bloodExtractorAnchorY = 0.0;
+        bloodExtractorAnchorZ = 0.0;
+        bloodExtractorBodyYaw = 0.0f;
         acclimationState = AcclimationState.INACTIVE;
         abortTicksRemaining = 0;
         lastHeartbeatTick = -1;
@@ -973,6 +987,12 @@ public final class ClientMorphState {
     public static void updateBloodExtractor(BloodExtractorStatePayload payload) {
         bloodExtractorLocked = payload.locked();
         bloodExtractorPurity = payload.purity();
+        if (payload.locked()) {
+            bloodExtractorAnchorX = payload.anchorX();
+            bloodExtractorAnchorY = payload.anchorY();
+            bloodExtractorAnchorZ = payload.anchorZ();
+            bloodExtractorBodyYaw = payload.bodyYaw();
+        }
     }
 
     public static MorphPhase phase() { return current().phase; }
@@ -1091,6 +1111,7 @@ public final class ClientMorphState {
     public static float overallProgress() { return current().overallProgress; }
     public static boolean isBloodExtractorLocked() { return isLocalRenderSubject() && bloodExtractorLocked; }
     public static int bloodExtractorPurity() { return bloodExtractorPurity; }
+    public static float bloodExtractorBodyYaw() { return bloodExtractorBodyYaw; }
 
     public static boolean hasTargetPlayerSkin() {
         PlayerMorphState st = current();

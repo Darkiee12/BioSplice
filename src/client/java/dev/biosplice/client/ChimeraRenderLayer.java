@@ -38,8 +38,9 @@ public final class ChimeraRenderLayer<S extends LivingEntityRenderState, M exten
             float yRot,
             float xRot
     ) {
-        ChimeraData data = state instanceof ChimeraRenderStateAccess access ? access.biosplice$getChimeraData() : null;
-        if (data == null || data.graftProgress().value() <= 0.01f) {
+        if (!(state instanceof ChimeraRenderStateAccess access)
+                || !(access.biosplice$getChimeraData() instanceof ChimeraData data)
+                || data.graftProgress().value() <= 0.01f) {
             return;
         }
         float rawG = data.graftProgress().value();

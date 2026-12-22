@@ -75,6 +75,11 @@ public abstract class AvatarRendererMixin {
             return;
         }
         try {
+            if (!isOriginalPlayerPreview && ClientMorphState.isBloodExtractorLocked()) {
+                float lockedBodyYaw = ClientMorphState.bloodExtractorBodyYaw();
+                state.bodyRot = lockedBodyYaw;
+                state.yRot = net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(entity.getYHeadRot() - lockedBodyYaw), -55.0f, 55.0f);
+            }
             if (!isOriginalPlayerPreview && state.nameTag instanceof Component
                     && (overrideName instanceof ClientDisguiseCache.OverrideName.None || ClientMorphState.subjectName().isCustom())) {
                 ClientMorphState.activeOverheadName().ifPresent(name -> state.nameTag = Component.literal(name));

@@ -87,7 +87,7 @@ import dev.biosplice.network.AvatarMorphSyncPayload;
 import dev.biosplice.network.AvatarRigProbeRequestPayload;
 import dev.biosplice.network.AvatarRigReportPayload;
 import dev.biosplice.network.BloodExtractorStatePayload;
-import dev.biosplice.network.BloodExtractorTogglePayload;
+import dev.biosplice.network.BlueprintInstantBuildPayload;
 import dev.biosplice.network.CloneVatActionPayload;
 import dev.biosplice.network.CloneVatSynthesizePayload;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
@@ -281,6 +281,12 @@ public final class BioSpliceRegistries {
     public static final BlockEntityType<DroneStationCoreBlockEntity> DRONE_STATION_CORE_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_station_core"), FabricBlockEntityTypeBuilder.create(DroneStationCoreBlockEntity::new, DRONE_STATION_CORE_BLOCK).build());
     public static final BlockEntityType<DroneSupplyBayBlockEntity> DRONE_SUPPLY_BAY_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_supply_bay"), FabricBlockEntityTypeBuilder.create(DroneSupplyBayBlockEntity::new, DRONE_SUPPLY_BAY_BLOCK).build());
 
+    public static final net.minecraft.stats.StatType<net.minecraft.world.entity.EntityType<?>> ENTITY_TRANSFORMED = Registry.register(
+            BuiltInRegistries.STAT_TYPE,
+            id("transformed_into"),
+            new net.minecraft.stats.StatType<>(BuiltInRegistries.ENTITY_TYPE, Component.translatable("stat_type.biosplice.transformed_into"))
+    );
+
     public static final MenuType<CryoFreezerMenu> CRYO_FREEZER_MENU = Registry.register(BuiltInRegistries.MENU, id("cryo_freezer"), new MenuType<>(CryoFreezerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaAnalyzerMenu> DNA_ANALYZER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_analyzer"), new MenuType<>(DnaAnalyzerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaSplicerMenu> DNA_SPLICER_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_splicer"), new MenuType<>(DnaSplicerMenu::new, FeatureFlags.VANILLA_SET));
@@ -426,7 +432,6 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(AvatarMorphSyncPayload.TYPE, AvatarMorphSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(BloodExtractorTogglePayload.TYPE, BloodExtractorTogglePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(GlobalBioLinkSynthesizePayload.TYPE, GlobalBioLinkSynthesizePayload.STREAM_CODEC);
@@ -469,16 +474,6 @@ public final class BioSpliceRegistries {
                                 TransformationPodBlockEntity.CreativeDnaChoice.fromOptional(payload.target())
                         );
                     }
-                })
-        );
-
-        ServerPlayNetworking.registerGlobalReceiver(BloodExtractorTogglePayload.TYPE, (payload, context) ->
-                context.server().execute(() -> {
-                    var player = context.player();
-                    if (!player.isAlive() || player.isSpectator()) {
-                        return;
-                    }
-                    BloodExtractorBlockEntity.toggleForPlayer(player);
                 })
         );
 

@@ -612,13 +612,13 @@ public final class BioSpliceHudOverlay implements HudElement {
 
     private static void renderBloodExtractorBanner(GuiGraphicsExtractor graphics, Font font, int w, int h) {
         int pct = ClientMorphState.bloodExtractorPurity();
-        int bw = 156;
+        int bw = 196;
         int bx = (w - bw) / 2;
         int by = h - 72;
         graphics.fill(bx - 5, by - 12, bx + bw + 5, by + 15, 0xCC180A10);
         graphics.outline(bx - 5, by - 12, bw + 10, 27, 0xCCEF4444);
         graphics.text(font, "Blood Purity: " + pct + "%", bx, by - 9, 0xFFFCA5A5);
-        String hint = "[V] Release";
+        String hint = "Shift+RMB Release";
         graphics.text(font, hint, bx + bw - font.width(hint), by - 9, 0xFF94A3B8);
         graphics.fill(bx, by + 3, bx + bw, by + 8, 0xFF2B1218);
         graphics.fill(bx, by + 3, bx + (bw * pct) / 100, by + 8, 0xFFEF4444);
@@ -707,9 +707,8 @@ public final class BioSpliceHudOverlay implements HudElement {
         g.fill(w - m - arm, h - m - 2, w - m, h - m, bracket);
         g.fill(w - m - 2, h - m - arm, w - m, h - m, bracket);
 
-        LabCameraMath.CameraEntry cam = ClientCctvController.activeCamera();
         String camTitle = "CAM " + ClientCctvController.activeCameraNumber() + "/" + Math.max(1, ClientCctvController.cameraCount());
-        if (cam instanceof Object) {
+        if (ClientCctvController.activeCamera() instanceof ClientCctvController.CameraLookup.Present(LabCameraMath.CameraEntry cam)) {
             camTitle += "  [" + ClientCctvController.currentFacing().getSerializedName().toUpperCase(Locale.ROOT) + "]  "
                     + cam.pos().getX() + ", " + cam.pos().getY() + ", " + cam.pos().getZ();
         }
@@ -722,8 +721,10 @@ public final class BioSpliceHudOverlay implements HudElement {
         g.text(font, "REC", m + 21, m + 11, 0xFFFCA5A5);
         g.text(font, camTitle, m + 44, m + 11, 0xFFE0F2FE);
 
-        BlockPos monPos = ClientCctvController.monitorPos();
-        if (monPos instanceof BlockPos && mc.level instanceof net.minecraft.client.multiplayer.ClientLevel && mc.level.getBlockEntity(monPos) instanceof LabMonitorBlockEntity monitor && monitor.isPodRunning()) {
+        if (ClientCctvController.monitorPos() instanceof ClientCctvController.MonitorLookup.Present(BlockPos monPos)
+                && mc.level instanceof net.minecraft.client.multiplayer.ClientLevel
+                && mc.level.getBlockEntity(monPos) instanceof LabMonitorBlockEntity monitor
+                && monitor.isPodRunning()) {
             String podInfo = "POD: " + monitor.stageName() + " (" + monitor.primaryPercent() + "%)";
             int pw = font.width(podInfo) + 14;
             g.fill(w - m - 6 - pw, m + 6, w - m - 6, m + 24, 0xCC06111D);

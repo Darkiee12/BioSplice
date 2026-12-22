@@ -809,7 +809,7 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         Path initialDir = targetTab == VatSourceTab.AVATAR
                 ? FiguraCompatBootstrap.livePort()
                         .map(p -> p.localAvatarDirectory())
-                        .orElseGet(() -> LocalAvatarDiscovery.resolveAvatarsDirectory(null))
+                        .orElseGet(LocalAvatarDiscovery::resolveDefaultAvatarsDirectory)
                 : Minecraft.getInstance().gameDirectory.toPath().resolve("biosplice_skins");
         try {
             Files.createDirectories(initialDir);

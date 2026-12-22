@@ -35,7 +35,7 @@ public class PlayerDisguiseScreen extends Screen {
         int x0 = (this.width - panelW) / 2;
         int y0 = (this.height - panelH) / 2;
 
-        String prev = inputBox != null ? inputBox.getValue() : "";
+        String prev = inputBox instanceof EditBox box ? box.getValue() : "";
         inputBox = new EditBox(this.font, x0 + 14, y0 + 74, panelW - 28, 20, Component.literal("Identity Input"));
         inputBox.setMaxLength(1024);
         inputBox.setValue(prev);
@@ -159,7 +159,7 @@ public class PlayerDisguiseScreen extends Screen {
     }
 
     private void submitDisguise() {
-        String val = inputBox != null ? inputBox.getValue().trim() : "";
+        String val = inputBox instanceof EditBox box ? box.getValue().trim() : "";
         if (val.isEmpty()) {
             ClientDisguiseCache.setLocalFeedback(false, urlMode ? "Please paste a skin PNG URL first." : "Please enter a Minecraft username first.");
             return;

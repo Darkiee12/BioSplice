@@ -58,8 +58,8 @@ public record MorphTopology(
                     new CoreRenderMode.ProceduralCube(cubeKind.get())
             );
         }
-        boolean validProps = props != null && props.valid();
-        MorphProportionMath.TargetProportions safeProps = props != null ? props : MorphProportionMath.TargetProportions.IDENTITY;
+        boolean validProps = props instanceof MorphProportionMath.TargetProportions && props.valid();
+        MorphProportionMath.TargetProportions safeProps = props instanceof MorphProportionMath.TargetProportions present ? present : MorphProportionMath.TargetProportions.IDENTITY;
         boolean hasArms = validProps && safeProps.hasArmOrWingParts();
         boolean hasLegs = validProps && safeProps.hasLegParts();
         boolean isQuad = quadrupedHint || (validProps && safeProps.quadrupedModel());

@@ -58,8 +58,7 @@ public final class CobblemonModelExtractor {
                 if (b.posablePokemonModelClass().isInstance(entityModel)) {
                     b.entityModelSetPosableModel().invoke(entityModel, posableModel);
                 }
-                Object ctx = b.entityModelGetContext().invoke(entityModel);
-                if (ctx != null) {
+                if (b.entityModelGetContext().invoke(entityModel) instanceof Object ctx) {
                     b.posableModelSetContext().invoke(posableModel, ctx);
                 }
                 b.entityModelSetupEntityTypeContext().invoke(entityModel, entity);
@@ -93,8 +92,7 @@ public final class CobblemonModelExtractor {
             Class<?> speciesClass = Class.forName("com.cobblemon.mod.common.pokemon.Species");
 
             Field instanceField = repoClass.getField("INSTANCE");
-            Object modelRepoInstance = instanceField.get(null);
-            if (modelRepoInstance == null) {
+            if (!(instanceField.get(null) instanceof Object modelRepoInstance)) {
                 state = BindingState.Unavailable.INSTANCE;
                 return state;
             }
@@ -134,16 +132,14 @@ public final class CobblemonModelExtractor {
             return Optional.empty();
         }
         try {
-            Object entityModel = b.rendererGetModel().invoke(renderer);
-            if (entityModel == null) {
+            if (!(b.rendererGetModel().invoke(renderer) instanceof Object entityModel)) {
                 return Optional.empty();
             }
             Object pokemon = b.entityGetPokemon().invoke(entity);
             Object delegate = b.entityGetDelegate().invoke(entity);
             Optional<Object> posableOpt = Optional.empty();
-            if (pokemon != null && delegate != null && b.posableStateClass().isInstance(delegate)) {
-                Object species = b.pokemonGetSpecies().invoke(pokemon);
-                if (species != null) {
+            if (pokemon instanceof Object && delegate instanceof Object && b.posableStateClass().isInstance(delegate)) {
+                if (b.pokemonGetSpecies().invoke(pokemon) instanceof Object species) {
                     Object speciesId = b.speciesGetResourceId().invoke(species);
                     if (speciesId instanceof Identifier id) {
                         posableOpt = Optional.ofNullable(b.repoGetPoser().invoke(b.modelRepoInstance(), id, delegate));
@@ -160,8 +156,7 @@ public final class CobblemonModelExtractor {
             if (b.posablePokemonModelClass().isInstance(entityModel)) {
                 b.entityModelSetPosableModel().invoke(entityModel, posableModel);
             }
-            Object ctx = b.entityModelGetContext().invoke(entityModel);
-            if (ctx != null) {
+            if (b.entityModelGetContext().invoke(entityModel) instanceof Object ctx) {
                 b.posableModelSetContext().invoke(posableModel, ctx);
             }
             b.entityModelSetupEntityTypeContext().invoke(entityModel, entity);

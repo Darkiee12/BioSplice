@@ -77,7 +77,7 @@ public class LabManualScreen extends Screen {
         legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Crushes mob samples into titration droplets for the DNA Extractor below."));
         legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "DNA Splicer", "Splices Origin + Target DNA, or refines 2 matching low-purity DNA vials into 1 higher-purity vial."));
         legend.put('V', new LegendEntry(new ItemStack(BioSpliceRegistries.VIAL_PURIFIER_BLOCK), "Vial Purifier", "Top: Any Vial (recycles Dirty, Wasted, DNA & Spliced). Side: Water/Pipe or Bucket. Bottom: Clean Vials."));
-        legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Standalone! Insert Empty Bio-Vial & press [V] for Human DNA, or pipe to a Perfusion Reservoir."));
+        legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Standalone! Insert Empty Bio-Vial & Shift+Right-Click for Human DNA, or connect rear port to a Pipe / Bio-Replicator."));
         legend.put('t', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_TUBING_BLOCK), "Perfusion Tubing", "Glass conduit carrying Saline, Blood, or Lysate between wet-lab blocks."));
         legend.put('r', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_RESERVOIR_BLOCK), "Perfusion Reservoir", "Stores up to 16 units of Saline or Blood for the Bio-Replicator."));
         legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Freezer", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice, Bottom out."));
@@ -241,7 +241,7 @@ public class LabManualScreen extends Screen {
         g.fill(cx + 10, cy + 20, cx + cw - 10, cy + 21, 0xFF164E63);
 
         Object[][] steps = {
-                {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Empty Bio-Vial into Blood Extractor & press [V] (no DNA Extractor needed)."},
+                {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Empty Bio-Vial into Blood Extractor & Shift+Right-Click (no DNA Extractor needed)."},
                 {new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "2. Extract Mob DNA", "Grind mob samples at Y+2 above Extractor (keep Y+1 air!)."},
                 {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Origin + Target DNA. Freeze Spliced Vials in Cryo-Freezer to stop decay."},
                 {new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "4. Build Pod + Water", "Choose 5x5x5, 7x7x7, 9x9x9, or 11x11x11 shell, Airlock Doors, 4 Arms, Helmet, Water Pump."},

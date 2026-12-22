@@ -100,6 +100,14 @@ public final class TorsoEnvelopePlan {
                 case CrossfadingMatched(_, float shellScale) -> shellScale;
             };
         }
+
+        default float playerEnvelopeShrink() {
+            return switch (this) {
+                case Intact _, GrowingOutward _ -> 1.0f;
+                case CrossfadingMatched(UnitInterval alpha, _) -> 1.0f - 0.14f * alpha.value();
+                case Replaced _ -> 0.86f;
+            };
+        }
     }
 
     public static InfusionPhase evaluate(

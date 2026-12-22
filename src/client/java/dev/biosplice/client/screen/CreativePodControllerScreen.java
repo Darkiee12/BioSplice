@@ -60,7 +60,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private static final Identifier ARROW_FILL = BioSpliceRegistries.id("textures/gui/dna_arrow_fill.png");
     private static final int MAX_SAVED_PODS = 64;
     private static final int MIN_PANEL_W = 356;
-    private static final int MIN_PANEL_H = 226;
+    private static final int MIN_PANEL_H = 244;
     private static final int COL_INNER_PAD = 4;
     private static final int YOU_BTN_W = 28;
     private static final int SEARCH_GAP = 4;
@@ -210,6 +210,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private List<CreativePodCatalog.Entry> catalog = List.of();
     private List<LocalAvatarDiscovery.DiscoveredAvatar> discoveredAvatars = List.of();
     private MountedEditBox subjectNameBox = MountedEditBox.Unmounted.INSTANCE;
+    private int diceBtnX;
+    private int diceBtnY;
+    private int diceBtnW;
+    private int diceBtnH;
     private int formToggleX;
     private int formToggleY;
     private int formToggleW;
@@ -244,7 +248,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         this.leftPos = (this.width - this.panelW) / 2;
         this.topPos = (this.height - this.panelH) / 2;
         this.colW = Math.max(136, (this.panelW - 96) / 2);
-        this.visibleRows = Math.max(4, (this.panelH - 134) / ROW_H);
+        this.visibleRows = Math.max(3, (this.panelH - 164) / ROW_H);
         this.discoveredAvatars = FiguraCompatBootstrap.livePort()
                 .map(port -> LocalAvatarDiscovery.refresh(port.localAvatarDirectory()))
                 .orElse(List.of());
@@ -254,15 +258,20 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         originCol.layout(leftPos + 10, colTop);
         targetCol.layout(leftPos + panelW - 10 - colW, colTop);
 
+        this.diceBtnX = targetCol.innerX;
+        this.diceBtnY = targetCol.bodyY + targetCol.bodyH + 4;
+        this.diceBtnW = targetCol.innerW;
+        this.diceBtnH = 14;
+
         this.formToggleX = targetCol.innerX;
-        this.formToggleY = targetCol.bodyY + targetCol.bodyH + 4;
+        this.formToggleY = this.diceBtnY + this.diceBtnH + 3;
         this.formToggleW = targetCol.innerW;
         this.formToggleH = 14;
 
         this.nameBarX = leftPos + 14;
         this.nameBarW = panelW - 28;
         this.nameBarH = 18;
-        this.nameBarY = originCol.bodyY + originCol.bodyH + 22;
+        this.nameBarY = this.formToggleY + this.formToggleH + 5;
 
         this.btnW = 132;
         this.btnH = 18;
@@ -506,6 +515,11 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             return true;
         }
 
+        if (inDiceButton(mx, my)) {
+            selectRandomTarget();
+            return true;
+        }
+
         if (targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna)
                 && supportsBabyToggle(targetDna)
                 && inFormToggle(mx, my)) {
@@ -716,6 +730,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         renderColumn(g, originCol, mouseX, mouseY);
         renderColumn(g, targetCol, mouseX, mouseY);
+        renderTargetDiceButton(g, mouseX, mouseY);
         renderTargetFormToggle(g, mouseX, mouseY);
 
         int ax = x + (panelW - 52) / 2;
@@ -856,6 +871,60 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             int thumbColor = barHov ? 0xFFFFFFFF : col.accentColor;
             g.fill(trackX, thumbY, trackX + SCROLLBAR_DRAW_W, thumbY + thumbH, thumbColor);
         }
+    }
+
+    private boolean inDiceButton(double mx, double my) {
+        return !catalog.isEmpty()
+                && mx >= diceBtnX && mx <= diceBtnX + diceBtnW
+                && my >= diceBtnY && my <= diceBtnY + diceBtnH;
+    }
+
+    private void selectRandomTarget() {
+        if (catalog.isEmpty()) {
+            return;
+        }
+        String currentId = targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent dna)
+                ? (dna.isCustomAvatar() && dna.avatarTarget().isPresent()
+                        ? dna.avatarTarget().get().ref().canonicalKey()
+                        : dna.mobId().toString())
+                : "";
+        List<CreativePodCatalog.Entry> pool = new ArrayList<>();
+        for (CreativePodCatalog.Entry entry : catalog) {
+            if (!entry.mobId().equals(currentId)) {
+                pool.add(entry);
+            }
+        }
+        List<CreativePodCatalog.Entry> source = pool.isEmpty() ? catalog : pool;
+        int idx = java.util.concurrent.ThreadLocalRandom.current().nextInt(source.size());
+        subjectNameBox.setFocused(false);
+        originCol.searchBox.setFocused(false);
+        originCol.listOpen = false;
+        selectEntry(targetCol, source.get(idx));
+    }
+
+    private void renderTargetDiceButton(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        boolean enabled = !catalog.isEmpty();
+        boolean hov = enabled && inDiceButton(mouseX, mouseY);
+        int bg = !enabled ? 0xFF0F172A : (hov ? 0xFF14532D : 0xFF0B2E22);
+        int border = !enabled ? 0xFF334155 : (hov ? 0xFF86EFAC : 0xFF22C55E);
+        int textColor = enabled ? (hov ? 0xFFFFFFFF : 0xFFBBF7D0) : 0xFF64748B;
+        g.fill(diceBtnX, diceBtnY, diceBtnX + diceBtnW, diceBtnY + diceBtnH, bg);
+        g.outline(diceBtnX, diceBtnY, diceBtnW, diceBtnH, border);
+        String label = "Random";
+        int dieSize = 8;
+        int gap = 4;
+        int totalW = dieSize + gap + font.width(label);
+        int startX = diceBtnX + (diceBtnW - totalW) / 2;
+        int dieY = diceBtnY + (diceBtnH - dieSize) / 2;
+        int dieFill = enabled ? 0xFFE2E8F0 : 0xFF475569;
+        int pipCol = 0xFF0F172A;
+        g.fill(startX, dieY, startX + dieSize, dieY + dieSize, dieFill);
+        g.fill(startX + 1, dieY + 1, startX + 3, dieY + 3, pipCol);
+        g.fill(startX + 5, dieY + 1, startX + 7, dieY + 3, pipCol);
+        g.fill(startX + 3, dieY + 3, startX + 5, dieY + 5, pipCol);
+        g.fill(startX + 1, dieY + 5, startX + 3, dieY + 7, pipCol);
+        g.fill(startX + 5, dieY + 5, startX + 7, dieY + 7, pipCol);
+        g.text(font, label, startX + dieSize + gap, diceBtnY + 3, textColor);
     }
 
     private void renderTargetFormToggle(GuiGraphicsExtractor g, int mouseX, int mouseY) {

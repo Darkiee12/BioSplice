@@ -89,7 +89,9 @@ class MorphProportionMathTest {
         assertTrue(MorphProportionMath.shouldHidePlayerRegion(0.90f, true));
         assertFalse(MorphProportionMath.shouldHidePlayerRegion(0.99f, false));
         assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, true), 1e-4f);
-        assertEquals(0.80f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.80f, true), 1e-4f);
+        float quadLateSwap = MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.80f, true);
+        assertTrue(quadLateSwap > 0.70f && quadLateSwap < 1.0f);
+        assertEquals(1.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.92f, true), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, false), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(0.0f, 0.0f, true), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(0.15f, 0.0f, true), 1e-4f);
@@ -622,5 +624,49 @@ class MorphProportionMathTest {
         assertFalse(MorphProportionMath.isClothingOverlayPart("right_leg"));
         assertFalse(MorphProportionMath.isClothingOverlayPart("leg0"));
         assertFalse(MorphProportionMath.isClothingOverlayPart("front_left_leg"));
+    }
+
+    @Test
+    void hoglinTorsoManeAndCamelHumpRouteToTailWhileHorseHeadManeStaysHead() {
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("body/mane"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("root/body/mane"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("body/hump"));
+        assertEquals(MorphProportionMath.PartRegion.TAIL, MorphProportionMath.classifyPartPath("root/body/hump"));
+        assertEquals(MorphProportionMath.PartRegion.HEAD, MorphProportionMath.classifyPartPath("head_parts/mane"));
+        assertEquals(MorphProportionMath.PartRegion.HEAD, MorphProportionMath.classifyPartPath("head/mane"));
+    }
+
+    @Test
+    void torsoEnvelopeShrinksSmoothlyDuringCrossfade() {
+        dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase grow = dev.biosplice.morph.TorsoEnvelopePlan.evaluate(0.50f, true, true, true);
+        dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase fadeMid = dev.biosplice.morph.TorsoEnvelopePlan.evaluate(0.87f, true, true, true);
+        dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase replaced = dev.biosplice.morph.TorsoEnvelopePlan.evaluate(0.99f, true, true, true);
+        assertEquals(1.0f, grow.playerEnvelopeShrink(), 1e-6f);
+        assertTrue(fadeMid.playerEnvelopeShrink() < 1.0f && fadeMid.playerEnvelopeShrink() > 0.86f);
+        assertEquals(0.86f, replaced.playerEnvelopeShrink(), 1e-6f);
+    }
+
+    @Test
+    void quadrupedLegSwapWaitsForLimbFusionAndSpineTilt() {
+        assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(0.5f, 0.0f, true), 1e-6f);
+        assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(0.84f, 0.75f, true), 1e-6f);
+        assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.48f, true), 1e-6f);
+        float mid = MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.70f, true);
+        assertTrue(mid > 0.1f && mid < 0.9f, "Expected smooth mid-tilt quadruped leg swap, got " + mid);
+        assertEquals(1.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.92f, true), 1e-6f);
+    }
+
+    @Test
+    void headEnvelopeShrinksSmoothlyAndDetectsDownwardNeckStalk() {
+        assertEquals(1.0f, MorphProportionMath.headEnvelopeShrink(0.0f), 1e-6f);
+        float mid = MorphProportionMath.headEnvelopeShrink(0.5f);
+        assertTrue(mid < 1.0f && mid > 0.86f);
+        assertEquals(0.86f, MorphProportionMath.headEnvelopeShrink(1.0f), 1e-6f);
+
+        MorphProportionMath.BakedAppendageMatch camelNeck = MorphProportionMath.detectBakedHeadAppendageDirection(
+                -3.5f, -7.0f, -15.0f, 3.5f, 7.0f, -8.0f,
+                -3.5f, -15.0f, -15.0f, 3.5f, -7.0f, 4.0f
+        );
+        assertEquals(new MorphProportionMath.BakedAppendageMatch.Matched(MorphProportionMath.ClipDirection.POS_Y), camelNeck);
     }
 }

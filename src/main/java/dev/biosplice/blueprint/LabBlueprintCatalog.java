@@ -254,7 +254,7 @@ public final class LabBlueprintCatalog {
                                         "Xtr",
                                         "..."
                                 }, new String[]{
-                                        "Standalone: Load Empty Bio-Vial into Blood Extractor (X) & press [V] for Human DNA.",
+                                        "Standalone: Load Empty Bio-Vial into Blood Extractor (X) & Shift+Right-Click for Human DNA.",
                                         "Optional: Pipe (t) to Perfusion Reservoir (r) with no vial loaded to bank Blood."
                                 })
                         ),

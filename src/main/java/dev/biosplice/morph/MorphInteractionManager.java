@@ -339,10 +339,8 @@ public final class MorphInteractionManager {
                 actor.spawnAtLocation(level, milk);
             }
             playWorldSound(level, target.blockPosition(), SoundEvents.COW_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
-            var cowSound = SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC);
-            if (cowSound != null) {
-                playWorldSound(level, target.blockPosition(), cowSound.ambientSound().value(), SoundSource.PLAYERS, 0.7f, 1.0f);
-            }
+            java.util.Optional.ofNullable(SoundEvents.COW_SOUNDS.get(CowSoundVariants.SoundSet.CLASSIC))
+                    .ifPresent(cowSound -> playWorldSound(level, target.blockPosition(), cowSound.ambientSound().value(), SoundSource.PLAYERS, 0.7f, 1.0f));
             return InteractionResult.SUCCESS;
         }
 

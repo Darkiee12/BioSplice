@@ -1,6 +1,7 @@
 {
   "itemGroup.biosplice.main": "BioSplice",
-  "key.biosplice.blood_arm": "Insert / Release Blood Extractor Arm",
+  "stat_type.biosplice.transformed_into": "You transformed into %s %s time(s)",
+  "stat_type.biosplice.transformed_into.none": "You have never transformed into %s",
   "item.biosplice.lab_manual": "BioSplice Lab Manual",
   "item.biosplice.empty_vial": "Empty Bio-Vial",
   "item.biosplice.dirty_vial": "Dirty Bio-Vial",

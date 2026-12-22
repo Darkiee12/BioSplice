@@ -265,7 +265,7 @@ public class BioSpliceJadeClientPlugin implements IWailaPlugin {
                     tooltip.add(Component.literal("Vial: Human DNA (" + purity + "% Purity)")
                             .withStyle(purity >= 90 ? ChatFormatting.GREEN : ChatFormatting.RED));
                 } else {
-                    tooltip.add(Component.literal("Vial: Empty (Press [V] to draw)").withStyle(ChatFormatting.AQUA));
+                    tooltip.add(Component.literal("Vial: Empty (Shift+RMB to draw)").withStyle(ChatFormatting.AQUA));
                 }
                 if (!targetKind.isEmpty()) {
                     tooltip.add(Component.literal("Remove vial to pump into " + targetKind).withStyle(ChatFormatting.GRAY));
@@ -275,7 +275,7 @@ public class BioSpliceJadeClientPlugin implements IWailaPlugin {
                 int max = data.getIntOr("target_max", 4);
                 tooltip.add(Component.literal("Piped " + targetKind + ": " + blood + " / " + max + " Blood")
                         .withStyle(ChatFormatting.RED));
-                tooltip.add(Component.literal("Press [V] to pump Blood directly").withStyle(ChatFormatting.GRAY));
+                tooltip.add(Component.literal("Shift+RMB to pump Blood directly").withStyle(ChatFormatting.GRAY));
             } else {
                 tooltip.add(Component.literal("Empty: Insert Bio-Vial or pipe to Replicator/Reservoir").withStyle(ChatFormatting.GRAY));
             }

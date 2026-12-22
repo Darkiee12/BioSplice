@@ -83,17 +83,27 @@ public final class ClientCctvController {
         return feedState instanceof FeedState.Active;
     }
 
-    public static @Nullable BlockPos monitorPos() {
+    public sealed interface MonitorLookup {
+        enum Absent implements MonitorLookup { INSTANCE }
+        record Present(BlockPos pos) implements MonitorLookup {}
+    }
+
+    public sealed interface CameraLookup {
+        enum Absent implements CameraLookup { INSTANCE }
+        record Present(LabCameraMath.CameraEntry entry) implements CameraLookup {}
+    }
+
+    public static MonitorLookup monitorPos() {
         return switch (feedState) {
-            case FeedState.Inactive _ -> null;
-            case FeedState.Active active -> active.monitorPos;
+            case FeedState.Inactive _ -> MonitorLookup.Absent.INSTANCE;
+            case FeedState.Active active -> new MonitorLookup.Present(active.monitorPos);
         };
     }
 
-    public static LabCameraMath.@Nullable CameraEntry activeCamera() {
+    public static CameraLookup activeCamera() {
         return switch (feedState) {
-            case FeedState.Inactive _ -> null;
-            case FeedState.Active active -> active.currentCamera();
+            case FeedState.Inactive _ -> CameraLookup.Absent.INSTANCE;
+            case FeedState.Active active -> new CameraLookup.Present(active.currentCamera());
         };
     }
 

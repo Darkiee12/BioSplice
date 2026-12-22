@@ -55,8 +55,8 @@ public final class FiguraCompatBootstrap {
     public static List<LocalAvatarDiscovery.DiscoveredAvatar> discoverLocalAvatars() {
         Path dir = switch (ensureInitialized()) {
             case BridgeState.Ready ready -> ready.port().localAvatarDirectory();
-            case BridgeState.Uninitialized ignored -> LocalAvatarDiscovery.resolveAvatarsDirectory(null);
-            case BridgeState.Unavailable ignored -> LocalAvatarDiscovery.resolveAvatarsDirectory(null);
+            case BridgeState.Uninitialized ignored -> LocalAvatarDiscovery.resolveDefaultAvatarsDirectory();
+            case BridgeState.Unavailable ignored -> LocalAvatarDiscovery.resolveDefaultAvatarsDirectory();
         };
         return LocalAvatarDiscovery.refresh(dir);
     }

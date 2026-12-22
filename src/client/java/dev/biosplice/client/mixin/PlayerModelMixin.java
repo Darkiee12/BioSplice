@@ -175,8 +175,8 @@ public abstract class PlayerModelMixin {
     @Unique
     private void biosplice$applyRestraintPosesScoped(PlayerModel self, boolean isCustomAvatar) {
         if (ClientMorphState.isBloodExtractorLocked()) {
-            self.rightArm.xRot = -1.26f;
-            self.rightArm.yRot = -0.04f;
+            self.rightArm.xRot = -1.14f;
+            self.rightArm.yRot = 0.0f;
             self.rightArm.zRot = 0.0f;
             self.rightSleeve.xRot = self.rightArm.xRot;
             self.rightSleeve.yRot = self.rightArm.yRot;
@@ -278,15 +278,17 @@ public abstract class PlayerModelMixin {
                     );
             float torsoGeomP = torsoPhase.playerScaleProgress();
             if (torsoGeomP > 0.005f) {
-                self.body.xScale = MorphProportionMath.lerpScale(targetProps.torsoX(), torsoGeomP);
-                self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoGeomP);
-                self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoGeomP);
+                float envShrink = torsoPhase.playerEnvelopeShrink();
+                self.body.xScale = MorphProportionMath.lerpScale(targetProps.torsoX(), torsoGeomP) * envShrink;
+                self.body.yScale = MorphProportionMath.lerpScale(targetProps.torsoY(), torsoGeomP) * envShrink;
+                self.body.zScale = MorphProportionMath.lerpScale(targetProps.torsoZ(), torsoGeomP) * envShrink;
             }
             float headScaleP = swapPlan.headScaleProgress().value();
             if (headScaleP > 0.01f && targetProps.hasHeadParts()) {
-                self.head.xScale = MorphProportionMath.lerpScale(targetProps.headX(), headScaleP);
-                self.head.yScale = MorphProportionMath.lerpScale(targetProps.headY(), headScaleP);
-                self.head.zScale = MorphProportionMath.lerpScale(targetProps.headZ(), headScaleP);
+                float headEnvShrink = MorphProportionMath.headEnvelopeShrink(MorphProportionMath.swapFactor(ClientMorphState.headProgress()));
+                self.head.xScale = MorphProportionMath.lerpScale(targetProps.headX(), headScaleP) * headEnvShrink;
+                self.head.yScale = MorphProportionMath.lerpScale(targetProps.headY(), headScaleP) * headEnvShrink;
+                self.head.zScale = MorphProportionMath.lerpScale(targetProps.headZ(), headScaleP) * headEnvShrink;
             }
         }
         if (swapPlan.hidePlayerArms()) {

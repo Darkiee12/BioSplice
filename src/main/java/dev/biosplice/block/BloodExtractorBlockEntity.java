@@ -49,11 +49,6 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         record CloneVat(CloneVatControllerBlockEntity vat) implements BloodTarget {}
     }
 
-    private sealed interface ExtractorLookup permits ExtractorLookup.Missing, ExtractorLookup.Found {
-        enum Missing implements ExtractorLookup { INSTANCE }
-        record Found(BloodExtractorBlockEntity extractor, double distSq) implements ExtractorLookup {}
-    }
-
     private sealed interface CloneVatLookup permits CloneVatLookup.Missing, CloneVatLookup.Found {
         enum Missing implements CloneVatLookup { INSTANCE }
         record Found(CloneVatControllerBlockEntity vat) implements CloneVatLookup {}
@@ -61,7 +56,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     private sealed interface ExtractionLock permits ExtractionLock.Idle, ExtractionLock.Locked {
         enum Idle implements ExtractionLock { INSTANCE }
-        record Locked(UUID playerId, Vec3 anchorPos) implements ExtractionLock {}
+        record Locked(UUID playerId, Vec3 anchorPos, float bodyYaw) implements ExtractionLock {}
     }
 
     private static final Map<UUID, BlockPos> ACTIVE_PLAYERS = new HashMap<>();
@@ -85,53 +80,18 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         super(BioSpliceRegistries.BLOOD_EXTRACTOR_BE, pos, state);
     }
 
-    public static boolean toggleForPlayer(ServerPlayer player) {
+    public boolean togglePlayer(ServerPlayer player) {
         UUID id = player.getUUID();
-        BlockPos existing = ACTIVE_PLAYERS.get(id);
-        if (existing instanceof BlockPos) {
+        if (ACTIVE_PLAYERS.get(id) instanceof BlockPos existing) {
             if (player.level().getBlockEntity(existing) instanceof BloodExtractorBlockEntity be) {
                 be.releasePlayer(player);
             } else {
                 ACTIVE_PLAYERS.remove(id);
-                ServerPlayNetworking.send(player, new BloodExtractorStatePayload(false, 0));
+                ServerPlayNetworking.send(player, BloodExtractorStatePayload.unlocked(0));
             }
             return true;
         }
-        BlockPos center = player.blockPosition();
-        ExtractorLookup nearest = ExtractorLookup.Missing.INSTANCE;
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    BlockPos p = center.offset(dx, dy, dz);
-                    if (player.level().getBlockEntity(p) instanceof BloodExtractorBlockEntity be) {
-                        double dSq = p.distSqr(center);
-                        boolean closer = switch (nearest) {
-                            case ExtractorLookup.Missing _ -> true;
-                            case ExtractorLookup.Found(_, double bestDistSq) -> dSq < bestDistSq;
-                        };
-                        if (closer) {
-                            nearest = new ExtractorLookup.Found(be, dSq);
-                        }
-                    }
-                }
-            }
-        }
-        if (nearest instanceof ExtractorLookup.Found(BloodExtractorBlockEntity extractor, _)) {
-            return extractor.engagePlayer(player);
-        }
-        for (int dx = -6; dx <= 6; dx++) {
-            for (int dy = -2; dy <= 3; dy++) {
-                for (int dz = -6; dz <= 6; dz++) {
-                    BlockPos p = center.offset(dx, dy, dz);
-                    if (player.level().getBlockEntity(p) instanceof BloodExtractorBlockEntity) {
-                        player.sendSystemMessage(Component.literal("[BioSplice] Move closer to the Blood Extractor Station and press [V].")
-                                .withStyle(ChatFormatting.YELLOW));
-                        return false;
-                    }
-                }
-            }
-        }
-        return false;
+        return engagePlayer(player);
     }
 
     private void playBlockSound(SoundEvent sound, float volume, float pitch) {
@@ -206,7 +166,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             if (currentPurity() >= 99) {
                 boolean hasTarget = !(findConnectedBloodTarget() instanceof BloodTarget.None);
                 String msg = hasTarget
-                        ? "[BioSplice] Mounted vial is already 99% full — Right-Click to take it, then press [V] to pump blood into the piped machine."
+                        ? "[BioSplice] Mounted vial is already 99% full — Right-Click to take it, then Shift+Right-Click to pump blood into the piped machine."
                         : "[BioSplice] Mounted vial is already 99% full — Right-Click to collect it.";
                 player.sendSystemMessage(Component.literal(msg).withStyle(ChatFormatting.YELLOW));
                 return false;
@@ -217,12 +177,13 @@ public class BloodExtractorBlockEntity extends BlockEntity {
                 ? getBlockState().getValue(BloodExtractorBlock.FACING)
                 : Direction.NORTH;
         var leftShift = facing.getClockWise();
-        double sx = this.worldPosition.getX() + 0.5 + facing.getStepX() * 0.72 + leftShift.getStepX() * 0.30;
+        double sx = this.worldPosition.getX() + 0.5 + facing.getStepX() * 0.64 + leftShift.getStepX() * 0.3125;
         double sy = this.worldPosition.getY();
-        double sz = this.worldPosition.getZ() + 0.5 + facing.getStepZ() * 0.72 + leftShift.getStepZ() * 0.30;
-        this.extractionLock = new ExtractionLock.Locked(lockingId, new Vec3(sx, sy, sz));
+        double sz = this.worldPosition.getZ() + 0.5 + facing.getStepZ() * 0.64 + leftShift.getStepZ() * 0.3125;
         float yaw = facing.getOpposite().toYRot();
+        this.extractionLock = new ExtractionLock.Locked(lockingId, new Vec3(sx, sy, sz), yaw);
         player.connection.teleport(sx, sy, sz, yaw, 40.0f);
+        player.setYBodyRot(yaw);
         this.jabTimer = 10;
         ACTIVE_PLAYERS.put(player.getUUID(), this.worldPosition);
         playBlockSound(SoundEvents.PISTON_CONTRACT, 0.8f, 1.2f);
@@ -231,14 +192,14 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             case BloodTarget.CloneVat c -> Math.round((c.vat().bloodSamples() * 100.0f) / CloneVatResources.REQUIRED_BLOOD_SAMPLES);
             case BloodTarget.None _ -> currentPurity();
         };
-        ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, initProgress));
+        ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, initProgress, sx, sy, sz, yaw));
         syncUpdate();
         return true;
     }
 
     public void releasePlayer(ServerPlayer player) {
         clearExtractionLock();
-        ServerPlayNetworking.send(player, new BloodExtractorStatePayload(false, currentPurity()));
+        ServerPlayNetworking.send(player, BloodExtractorStatePayload.unlocked(currentPurity()));
         playBlockSound(SoundEvents.PISTON_EXTEND, 0.8f, 1.2f);
         syncUpdate();
     }
@@ -250,7 +211,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     }
 
     private void clearExtractionLock() {
-        if (this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 _)) {
+        if (this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 _, float _)) {
             ACTIVE_PLAYERS.remove(lockedId);
         }
         this.extractionLock = ExtractionLock.Idle.INSTANCE;
@@ -258,7 +219,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     }
 
     public void serverTick() {
-        if (!(this.level instanceof ServerLevel sl) || !(this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 anchor))) {
+        if (!(this.level instanceof ServerLevel sl) || !(this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 anchor, float bodyYaw))) {
             return;
         }
         ServerPlayer player = sl.getServer().getPlayerList().getPlayer(lockedId);
@@ -273,6 +234,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         }
         player.teleportTo(anchor.x, anchor.y, anchor.z);
         player.setDeltaMovement(Vec3.ZERO);
+        player.setYBodyRot(bodyYaw);
         this.jabTimer--;
         if (this.jabTimer <= 0) {
             this.jabTimer = 28;
@@ -308,10 +270,9 @@ public class BloodExtractorBlockEntity extends BlockEntity {
                         this.vialSlot = new ItemStack(BioSpliceRegistries.DNA_VIAL);
                         this.vialSlot.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, next);
                     } else {
-                        DnaVialComponent existing = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                        next = existing == null
-                                ? DnaVialComponent.playerBlood(player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime())
-                                : existing.addPlayerBlood(1.5, sl.getGameTime());
+                        next = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT) instanceof DnaVialComponent existing
+                                ? existing.addPlayerBlood(1.5, sl.getGameTime())
+                                : DnaVialComponent.playerBlood(player.getUUID().toString(), player.getName().getString(), 1.5, sl.getGameTime());
                         this.vialSlot.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, next);
                     }
                     liveProgress = next.purity();
@@ -319,7 +280,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
                 }
             }
             syncUpdate();
-            ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, liveProgress));
+            ServerPlayNetworking.send(player, new BloodExtractorStatePayload(true, liveProgress, anchor.x, anchor.y, anchor.z, bodyYaw));
             if (done || player.getHealth() <= 2.0f) {
                 playBlockSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.9f, 1.3f);
                 releasePlayer(player);
@@ -413,7 +374,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level instanceof ServerLevel sl && this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 _)) {
+        if (this.level instanceof ServerLevel sl && this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 _, float _)) {
             ServerPlayer locked = sl.getServer().getPlayerList().getPlayer(lockedId);
             if (locked instanceof ServerPlayer) {
                 releasePlayer(locked);

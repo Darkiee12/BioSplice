@@ -83,6 +83,16 @@ public final class ClientMobModelMorpher {
             String variant,
             float babyScaleProgress
     ) {
+        return getTargetLimbLayout(mobIdStr, isBaby, variant, babyScaleProgress, 1.0f);
+    }
+
+    public static dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout getTargetLimbLayout(
+            String mobIdStr,
+            boolean isBaby,
+            String variant,
+            float babyScaleProgress,
+            float visualFitScale
+    ) {
         MorphProportionMath.TargetProportions props = getProportions(mobIdStr, isBaby, variant);
         if (!props.valid()) {
             return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
@@ -96,7 +106,14 @@ public final class ClientMobModelMorpher {
             return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
         }
         float babyMul = (isBaby && babyScaleProgress > 0.02f) ? Math.max(0.25f, 1.0f - 0.50f * babyScaleProgress) : 1.0f;
-        return raw.scaledToUpright(props.modelBottomY(), MorphProportionMath.resolveNormalization(props, babyMul));
+        MorphProportionMath.ModelNormalization baseNorm = MorphProportionMath.resolveNormalization(props, babyMul);
+        float safeVisualFit = Float.isFinite(visualFitScale) ? Math.max(0.25f, Math.min(2.5f, visualFitScale)) : 1.0f;
+        MorphProportionMath.ModelNormalization effectiveNorm = new MorphProportionMath.ModelNormalization(
+                baseNorm.referenceHeight() * safeVisualFit,
+                MorphProportionMath.PLAYER_FLOOR_Y - (MorphProportionMath.PLAYER_FLOOR_Y - baseNorm.anchorBottomY()) * safeVisualFit,
+                baseNorm.normScale() * safeVisualFit
+        );
+        return raw.scaledToUpright(props.modelBottomY(), effectiveNorm);
     }
 
     private sealed interface PosedRoot permits PosedRoot.Missing, PosedRoot.Ready {
@@ -269,8 +286,8 @@ public final class ClientMobModelMorpher {
                 if (!(state instanceof LivingEntityRenderState livingState)) {
                     return ModelResolution.Unavailable.INSTANCE;
                 }
-                EntityModel model = livingRenderer.getModel();
-                if (model == null || model.root() == null) {
+                if (!(livingRenderer.getModel() instanceof EntityModel model)
+                        || !(model.root() instanceof ModelPart)) {
                     return ModelResolution.Unavailable.INSTANCE;
                 }
                 return new ModelResolution.Resolved.Vanilla(livingRenderer, model, livingState);
@@ -323,9 +340,10 @@ public final class ClientMobModelMorpher {
                 }
                 switch (region) {
                     case HEAD -> {
-                        head[0] = head[0].union(cb);
+                        MorphProportionMath.PartBounds headBounds = transformHeadCubeBounds(pose.pose(), cube, cb);
+                        head[0] = head[0].union(headBounds);
                         recordLargestCube(headSkullByPath, partPath, cube);
-                        headCubes.add(new HeadCubeSample(partPath, cube, cb));
+                        headCubes.add(new HeadCubeSample(partPath, cube, headBounds));
                     }
                     case HEAD_APPENDAGE -> headAppendages[0] = headAppendages[0].union(cb);
                     case TORSO -> {
@@ -834,6 +852,9 @@ public final class ClientMobModelMorpher {
             WorldPivot torsoPivotWorld = torsoScale < 0.999f
                     ? computeTorsoPivotModelSpace(root).toWorld(basePose.pose())
                     : WorldPivot.None.INSTANCE;
+            WorldPivot headPivotWorld = (headAlpha > RenderOpacity.HIDDEN_THRESHOLD && headAlpha < 0.99f)
+                    ? computeHeadCenterModelSpace(root).toWorld(basePose.pose())
+                    : WorldPivot.None.INSTANCE;
             root.visit(visitStack, (partPose, partPath, idx, cube) -> {
                 MorphProportionMath.PartRegion region = cachedRegion(partPath);
                 PoseStack.Pose effectivePose = MorphProportionMath.couplesWithTorsoScale(region)
@@ -1013,7 +1034,12 @@ public final class ClientMobModelMorpher {
                 }
                 int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(12, Math.min(254, Math.round(alpha * 255.0f)));
                 int color = (a << 24) | 0xFFFFFF;
-                cube.compile(effectivePose, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
+                PoseStack.Pose finalPose = effectivePose;
+                if (region == MorphProportionMath.PartRegion.HEAD && headAlpha > RenderOpacity.HIDDEN_THRESHOLD && headAlpha < 0.99f) {
+                    float headShellScale = 0.90f + 0.10f * headAlpha;
+                    finalPose = headPivotWorld.scalePoseIfNeeded(effectivePose, headShellScale);
+                }
+                cube.compile(finalPose, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
             });
         } catch (Throwable ignored) {
         }
@@ -2102,6 +2128,30 @@ public final class ClientMobModelMorpher {
             }
         }
         return out;
+    }
+
+    private static MorphProportionMath.PartBounds transformHeadCubeBounds(
+            Matrix4f mat,
+            ModelPart.Cube cube,
+            MorphProportionMath.PartBounds aabb
+    ) {
+        float sx = (float) Math.sqrt(mat.m00() * mat.m00() + mat.m01() * mat.m01() + mat.m02() * mat.m02());
+        float sy = (float) Math.sqrt(mat.m10() * mat.m10() + mat.m11() * mat.m11() + mat.m12() * mat.m12());
+        float sz = (float) Math.sqrt(mat.m20() * mat.m20() + mat.m21() * mat.m21() + mat.m22() * mat.m22());
+        if (sy <= 1.0e-5f || sz <= 1.0e-5f) {
+            return aabb;
+        }
+        boolean pitchedHead = Math.abs(mat.m12()) > 0.25f * sy || Math.abs(mat.m21()) > 0.25f * sz;
+        if (!pitchedHead) {
+            return aabb;
+        }
+        float hx = Math.abs(cube.maxX - cube.minX) * 0.5f / 16.0f * sx;
+        float hy = Math.abs(cube.maxY - cube.minY) * 0.5f / 16.0f * sy;
+        float hz = Math.abs(cube.maxZ - cube.minZ) * 0.5f / 16.0f * sz;
+        float cx = aabb.centerX();
+        float cy = aabb.centerY();
+        float cz = aabb.centerZ();
+        return new MorphProportionMath.PartBounds(cx - hx, cy - hy, cz - hz, cx + hx, cy + hy, cz + hz);
     }
 
     private static String topPartBucket(String partPath) {

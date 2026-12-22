@@ -88,8 +88,10 @@ public final class BfsFeatureTextureCache {
         if (polygons.isEmpty()) {
             return null;
         }
-        CachedFeatureTexture entry = CACHE.get(cacheKey);
-        if (entry == null) {
+        CachedFeatureTexture entry;
+        if (CACHE.get(cacheKey) instanceof CachedFeatureTexture existing) {
+            entry = existing;
+        } else {
             entry = buildEntry(sourceTexture, polygons);
             CACHE.put(cacheKey, entry);
         }

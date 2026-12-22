@@ -267,7 +267,7 @@ public final class ClientMobTextureCache {
                     }
                 }
             }
-            if (resolved instanceof TextureLookup.Unavailable && renderer != null) {
+            if (resolved instanceof TextureLookup.Unavailable && renderer instanceof EntityRenderer<?, ?>) {
                 try {
                     java.lang.reflect.Method m = renderer.getClass().getMethod("getTextureLocation", LivingEntity.class);
                     Object res = m.invoke(renderer, living);
@@ -496,14 +496,14 @@ public final class ClientMobTextureCache {
             if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
                 return UvMaskResult.Unmasked.INSTANCE;
             }
-            EntityModel model = livingRenderer.getModel();
-            if (model == null || model.root() == null) {
+            if (!(livingRenderer.getModel() instanceof EntityModel model)
+                    || !(model.root() instanceof ModelPart rootPart)) {
                 return UvMaskResult.Unmasked.INSTANCE;
             }
             boolean[] mask = new boolean[sw * sh];
             boolean[] marked = {false};
-            model.root().visit(new PoseStack(), (pose, path, idx, cube) -> {
-                if (cube.polygons == null) {
+            rootPart.visit(new PoseStack(), (pose, path, idx, cube) -> {
+                if (!(cube.polygons instanceof ModelPart.Polygon[])) {
                     return;
                 }
                 for (ModelPart.Polygon poly : cube.polygons) {

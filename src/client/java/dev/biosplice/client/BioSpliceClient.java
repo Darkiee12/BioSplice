@@ -1,8 +1,6 @@
 package dev.biosplice.client;
 
 import net.minecraft.client.player.LocalPlayer;
-import org.jspecify.annotations.Nullable;
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.client.identity.ClientDisguiseCache;
@@ -23,7 +21,6 @@ import dev.biosplice.item.LabManualItem;
 import dev.biosplice.network.AvatarMorphSyncPayload;
 import dev.biosplice.network.AvatarRigProbeRequestPayload;
 import dev.biosplice.network.BloodExtractorStatePayload;
-import dev.biosplice.network.BloodExtractorTogglePayload;
 import dev.biosplice.network.GlobalBioLinkStatusPayload;
 import dev.biosplice.network.LabMonitorOpenPayload;
 import dev.biosplice.network.LeashSyncPayload;
@@ -37,21 +34,17 @@ import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 
 public final class BioSpliceClient implements ClientModInitializer {
-    private static @Nullable KeyMapping bloodArmKey;
-
     @Override
     public void onInitializeClient() {
         MorphDisplayNameResolver.registerClientLookup((entityId, uuid) -> {
@@ -62,8 +55,8 @@ public final class BioSpliceClient implements ClientModInitializer {
             if (ClientMorphState.hasCustomSubjectNameForEntity(entityId, uuid) && morphName.isPresent()) {
                 return morphName;
             }
-            if (uuid != null
-                    && ClientDisguiseCache.getOverrideName(uuid) instanceof ClientDisguiseCache.OverrideName.Named(String disguiseName)
+            if (uuid instanceof java.util.UUID resolvedUuid
+                    && ClientDisguiseCache.getOverrideName(resolvedUuid) instanceof ClientDisguiseCache.OverrideName.Named(String disguiseName)
                     && !disguiseName.isBlank()) {
                 return java.util.Optional.of(disguiseName);
             }
@@ -113,12 +106,6 @@ public final class BioSpliceClient implements ClientModInitializer {
                     dev.biosplice.util.ScopedCacheRegistry.clearScope(dev.biosplice.util.CacheScope.CLIENT_SESSION);
                 }));
 
-        bloodArmKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.biosplice.blood_arm",
-                InputConstants.KEY_V,
-                KeyMapping.Category.GAMEPLAY
-        ));
-
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!(client.player instanceof LocalPlayer)) {
                 return;
@@ -128,9 +115,6 @@ public final class BioSpliceClient implements ClientModInitializer {
             ClientCctvController.clientTick(client);
             ClientMountSteering.clientTick(client);
             ClientDroneCarryController.clientTick(client);
-            while ((bloodArmKey != null && bloodArmKey.consumeClick())) {
-                ClientPlayNetworking.send(new BloodExtractorTogglePayload());
-            }
         });
 
         HudElementRegistry.addLast(BioSpliceRegistries.id("morph_visor"), new BioSpliceHudOverlay());
@@ -162,7 +146,9 @@ public final class BioSpliceClient implements ClientModInitializer {
         LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
         LabManualItem.clientBlockUseHandler = BlueprintHologramRenderer::handleManualBlockUse;
         LabManualItem.clientShiftAirUseHandler = BlueprintHologramRenderer::handleManualShiftAirUse;
-        DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getGameTime() : 0L;
+        DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level instanceof net.minecraft.client.multiplayer.ClientLevel clientLevel
+                ? clientLevel.getGameTime()
+                : 0L;
 
         LivingEntityRenderLayerRegistrationCallback.EVENT.register((entityType, entityRenderer, registrationHelper, context) -> {
             if (entityRenderer instanceof AvatarRenderer<?> avatarRenderer) {

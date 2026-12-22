@@ -1426,6 +1426,10 @@ public final class MorphManager {
             session.phase = MorphPhase.MORPHED;
             session.morphedTicks = 0;
             session.stability = UnitInterval.ONE;
+            net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(session.targetDna.mobId())
+                    .ifPresent(entityType -> player.awardStat(
+                            dev.biosplice.registry.BioSpliceRegistries.ENTITY_TRANSFORMED.get(entityType)
+                    ));
             recordCobblemonDna(player.getUUID(), session.targetDna);
             saveMorphedState(level.getServer(), player.getUUID(), session);
             MorphNetworkSync.sync(player, session);

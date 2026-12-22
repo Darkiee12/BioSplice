@@ -31,11 +31,15 @@ public final class LocalAvatarDiscovery {
 
     private LocalAvatarDiscovery() {}
 
+    public static Path resolveDefaultAvatarsDirectory() {
+        return FabricLoader.getInstance().getGameDir().resolve("figura").resolve("avatars");
+    }
+
     public static Path resolveAvatarsDirectory(Path bridgeOverride) {
         if (bridgeOverride instanceof Path override) {
             return override;
         }
-        return FabricLoader.getInstance().getGameDir().resolve("figura").resolve("avatars");
+        return resolveDefaultAvatarsDirectory();
     }
 
     public static List<DiscoveredAvatar> refresh(Path avatarsDir) {

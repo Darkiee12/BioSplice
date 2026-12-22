@@ -82,7 +82,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
     public Path localAvatarDirectory() {
         return bridge.getLocalAvatarDirectory() instanceof FiguraReflectionBridge.DirLookup.Found(Path dir)
                 ? dir
-                : LocalAvatarDiscovery.resolveAvatarsDirectory(null);
+                : LocalAvatarDiscovery.resolveDefaultAvatarsDirectory();
     }
 
     public Optional<AvatarContentHash> computeLocalDigest(AvatarRef ref) {
@@ -384,8 +384,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         }
         if (stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, _, WeakReference<Object> weak)
                 && stagedOwner.equals(ownerUuid)) {
-            Object tracked = weak.get();
-            return tracked == null || tracked == live;
+            return !(weak.get() instanceof Object tracked) || tracked == live;
         }
         return true;
     }
@@ -398,8 +397,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 || !stagedOwner.equals(ownerUuid)) {
             return false;
         }
-        Object tracked = weak.get();
-        if (tracked == null) {
+        if (!(weak.get() instanceof Object tracked)) {
             return false;
         }
         return !(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
@@ -578,8 +576,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 || !stagedRef.contentHash().equals(avatarRef.contentHash())) {
             return false;
         }
-        Object tracked = weak.get();
-        return tracked != null
+        return weak.get() instanceof Object tracked
                 && bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live)
                 && live == tracked
                 && bridge.isAvatarLoaded(live)
