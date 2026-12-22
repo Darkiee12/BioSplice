@@ -1068,7 +1068,7 @@ public final class ClientMorphState {
     public static java.util.List<BlockPos> restraintArms() { return current().restraintArms; }
     public static java.util.List<BlockPos> restraintArmsForEntity(int entityId) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && mc.player.getId() == entityId && !LOCAL_STATE.restraintArms.isEmpty()) {
+        if (mc.player != null && mc.player.getId() == entityId) {
             return LOCAL_STATE.restraintArms;
         }
         PlayerMorphState remote = REMOTE_PLAYER_STATES.get(entityId);
@@ -1080,7 +1080,7 @@ public final class ClientMorphState {
                 return visual.restraintArms();
             }
         }
-        return current().restraintArms;
+        return java.util.List.of();
     }
     public static TransformStage stage() { return current().stage; }
     public static float scaleProgress() { return current().scaleProgress; }

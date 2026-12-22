@@ -1380,22 +1380,21 @@ public final class MorphProportionMath {
         if (partPath.isBlank()) {
             return false;
         }
-        String low = partPath.toLowerCase(Locale.ROOT);
-        int start = 0;
-        int len = low.length();
-        while (start < len) {
-            int slash = low.indexOf('/', start);
-            int end = slash < 0 ? len : slash;
-            if (end > start) {
-                String seg = low.substring(start, end);
-                if (containsAny(seg, "mane", "ruff", "collar", "fluff", "frill", "neck_fur")) {
-                    return true;
-                }
+        String[] segments = partPath.toLowerCase(Locale.ROOT).split("/");
+        int minIndex = segments.length > 1 ? 1 : 0;
+        for (int i = segments.length - 1; i >= minIndex; i--) {
+            String seg = segments[i].trim();
+            if (seg.isEmpty() || "root".equals(seg) || "bone".equals(seg) || "main".equals(seg)) {
+                continue;
             }
-            if (slash < 0) {
-                break;
+            if (containsAny(seg, "mane", "ruff", "collar", "fluff", "frill", "neck_fur")) {
+                return true;
             }
-            start = slash + 1;
+            if ("neck".equals(seg)
+                    || containsAny(seg, "head", "skull", "cranium", "face", "eye", "jaw", "mouth", "tongue",
+                    "torso", "chest", "body", "waist", "hips", "pelvis")) {
+                return false;
+            }
         }
         return false;
     }

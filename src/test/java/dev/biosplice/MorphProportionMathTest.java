@@ -593,6 +593,15 @@ class MorphProportionMathTest {
         assertFalse(MorphProportionMath.isNeckCollarPath("root/body/neck"));
         assertFalse(MorphProportionMath.isNeckCollarPath("root/body/neck/head"));
         assertFalse(MorphProportionMath.isNeckCollarPath("root/body/neck/head/ear_left"));
+        assertTrue(MorphProportionMath.isNeckCollarPath("meowstic_male/body/torso/chest/neck_fluff"));
+        assertTrue(MorphProportionMath.isNeckCollarPath("meowstic_male/body/torso/chest/neck_fluff/neck_fluff_details/neck_fluff_front1"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("meowstic_male/body/torso/chest/neck_fluff/head"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("meowstic_male/body/torso/chest/neck_fluff/head/eyes/eye_left"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("buneary/body/ruff/torso/head"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("frosmoth/body/torso/collar/head"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("manectric/body/hips/torso/torso2/neck/head"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("frillish/body/head"));
+        assertFalse(MorphProportionMath.isNeckCollarPath("rockruff/body/hips/torso/torso2/neck/head"));
 
         float s0 = MorphProportionMath.neckCollarScale(0.0f);
         float sMid = MorphProportionMath.neckCollarScale(0.5f);

@@ -72,11 +72,55 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     private int structureCode = BioFusionStructureValidator.STRUCT_NO_FLOOR;
     private int validationCooldown = 0;
     private String lastError = "";
-    private BioFusionStructureValidator.@Nullable LayoutMatch layout;
+    private sealed interface LayoutState permits LayoutState.Unvalidated, LayoutState.Valid {
+        enum Unvalidated implements LayoutState { INSTANCE }
+        record Valid(BioFusionStructureValidator.LayoutMatch match) implements LayoutState {}
+    }
+
+    private sealed interface SubjectRef permits SubjectRef.None, SubjectRef.Tracked {
+        enum None implements SubjectRef { INSTANCE }
+        record Tracked(UUID id) implements SubjectRef {}
+
+        static SubjectRef parse(String raw) {
+            if (raw.isEmpty()) {
+                return None.INSTANCE;
+            }
+            try {
+                return new Tracked(UUID.fromString(raw));
+            } catch (IllegalArgumentException ignored) {
+                return None.INSTANCE;
+            }
+        }
+
+        default boolean matches(UUID candidate) {
+            return this instanceof Tracked(UUID id) && id.equals(candidate);
+        }
+
+        default String serialized() {
+            return switch (this) {
+                case None _ -> "";
+                case Tracked(UUID id) -> id.toString();
+            };
+        }
+    }
+
+    private sealed interface ResolvedSubject permits ResolvedSubject.Missing, ResolvedSubject.Present {
+        enum Missing implements ResolvedSubject { INSTANCE }
+        record Present(LivingEntity entity) implements ResolvedSubject {}
+
+        static ResolvedSubject lookup(ServerLevel sl, SubjectRef ref) {
+            if (ref instanceof SubjectRef.Tracked(UUID id) && sl.getEntity(id) instanceof LivingEntity living && living.isAlive()) {
+                return new Present(living);
+            }
+            return Missing.INSTANCE;
+        }
+    }
+
+    private LayoutState layoutState = LayoutState.Unvalidated.INSTANCE;
     private List<BlockPos> airGaps = List.of();
 
-    private @Nullable UUID recipientId;
-    private @Nullable UUID donorId;
+    private SubjectRef recipientRef = SubjectRef.None.INSTANCE;
+    private SubjectRef donorRef = SubjectRef.None.INSTANCE;
     private boolean donorIsPlayer = false;
     private boolean donorInLeftBay = false;
     private boolean recipientWasNoAi;
@@ -100,7 +144,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     public static boolean isSubjectActive(UUID entityId) {
         for (BioFusionControllerBlockEntity be : ACTIVE_CONTROLLERS) {
             if (be.stage.isActive() && !be.isRemoved()
-                    && (entityId.equals(be.recipientId) || entityId.equals(be.donorId))) {
+                    && (be.recipientRef.matches(entityId) || be.donorRef.matches(entityId))) {
                 return true;
             }
         }
@@ -114,8 +158,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 ACTIVE_CONTROLLERS.remove(be);
                 continue;
             }
-            boolean isRecipient = playerId.equals(be.recipientId);
-            boolean isDonor = playerId.equals(be.donorId);
+            boolean isRecipient = be.recipientRef.matches(playerId);
+            boolean isDonor = be.donorRef.matches(playerId);
             if (!isRecipient && !isDonor) {
                 continue;
             }
@@ -203,8 +247,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public BioFusionStructureValidator.LayoutMatch getOrComputeLayout() {
-        if (this.layout != null) {
-            return this.layout;
+        if (this.layoutState instanceof LayoutState.Valid(var match)) {
+            return match;
         }
         if (this.level != null) {
             Direction front = getBlockState().hasProperty(BioFusionControllerBlock.FACING)
@@ -216,7 +260,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                     this::classifyBlock
             );
             if (match.code() == BioFusionStructureValidator.STRUCT_VALID) {
-                this.layout = match;
+                this.layoutState = new LayoutState.Valid(match);
                 return match;
             }
         }
@@ -224,8 +268,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public Direction getFrontDirection() {
-        if (layout != null) {
-            return layout.front();
+        if (this.layoutState instanceof LayoutState.Valid(var match)) {
+            return match.front();
         }
         return getBlockState().hasProperty(BioFusionControllerBlock.FACING)
                 ? getBlockState().getValue(BioFusionControllerBlock.FACING)
@@ -265,7 +309,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 this::classifyBlock
         );
         boolean changed = match.code() != this.structureCode || !match.airGaps().equals(this.airGaps);
-        this.layout = match;
+        this.layoutState = new LayoutState.Valid(match);
         this.structureCode = match.code();
         this.airGaps = match.airGaps();
         if (changed) {
@@ -323,7 +367,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             return false;
         }
         revalidateStructure();
-        if (!isStructureValid() || this.layout == null) {
+        if (!isStructureValid() || !(this.layoutState instanceof LayoutState.Valid(var layout))) {
             emitAirGapParticles(sl);
             playFailSound(sl);
             return false;
@@ -367,8 +411,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
 
         configureStageDurations();
         this.donorInLeftBay = swapDonorLeft;
-        this.recipientId = recipient.getUUID();
-        this.donorId = donor.getUUID();
+        this.recipientRef = new SubjectRef.Tracked(recipient.getUUID());
+        this.donorRef = new SubjectRef.Tracked(donor.getUUID());
         this.donorIsPlayer = donor instanceof ServerPlayer;
         this.recipientWasNoAi = recipient instanceof Mob m && m.isNoAi();
         this.donorWasNoAi = donor instanceof Mob m && m.isNoAi();
@@ -405,20 +449,20 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         double speed = Math.max(BioSpliceConfig.MIN_OVERALL_SPEED, BioSpliceConfig.get().overallSpeedMultiplier);
         int extraArmTicks = 0;
         int extraConduitTicks = 0;
-        if (this.layout != null) {
+        if (this.layoutState instanceof LayoutState.Valid(var layout)) {
             double maxArmDist = 0.0;
-            BlockPos leftBay = this.layout.leftBayPos();
-            for (BlockPos arm : this.layout.leftArms()) {
+            BlockPos leftBay = layout.leftBayPos();
+            for (BlockPos arm : layout.leftArms()) {
                 maxArmDist = Math.max(maxArmDist, Math.hypot(arm.getX() - leftBay.getX(), arm.getZ() - leftBay.getZ()));
             }
-            BlockPos rightBay = this.layout.rightBayPos();
-            for (BlockPos arm : this.layout.rightArms()) {
+            BlockPos rightBay = layout.rightBayPos();
+            for (BlockPos arm : layout.rightArms()) {
                 maxArmDist = Math.max(maxArmDist, Math.hypot(arm.getX() - rightBay.getX(), arm.getZ() - rightBay.getZ()));
             }
             if (maxArmDist > 3.0) {
                 extraArmTicks = (int) Math.min(200, Math.round((maxArmDist - 3.0) * 6.0));
             }
-            int pipeCount = this.layout.conduitBridge().size();
+            int pipeCount = layout.conduitBridge().size();
             if (pipeCount > 4) {
                 extraConduitTicks = Math.min(240, (pipeCount - 4) * 3);
             }
@@ -444,18 +488,15 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
 
     public java.util.Set<BlockPos> collectShellBlocks() {
         java.util.Set<BlockPos> result = new java.util.HashSet<>();
-        if (this.level == null || this.layout == null) {
+        if (this.level == null || !(this.layoutState instanceof LayoutState.Valid(var layout))) {
             return result;
         }
-        collectBayShell(result, this.layout.bayAMin(), this.layout.bayAMax());
-        collectBayShell(result, this.layout.bayBMin(), this.layout.bayBMax());
+        collectBayShell(result, layout.bayAMin(), layout.bayAMax());
+        collectBayShell(result, layout.bayBMin(), layout.bayBMax());
         return result;
     }
 
     private void collectBayShell(java.util.Set<BlockPos> out, BlockPos min, BlockPos max) {
-        if (max == null) {
-            return;
-        }
         for (int x = min.getX() - 1; x <= max.getX() + 1; x++) {
             for (int y = min.getY() - 1; y <= max.getY() + 1; y++) {
                 for (int z = min.getZ() - 1; z <= max.getZ() + 1; z++) {
@@ -520,7 +561,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         if (!(this.level instanceof ServerLevel sl)) {
             return;
         }
-        if (this.validationCooldown <= 0 || this.layout == null) {
+        if (this.validationCooldown <= 0 || this.layoutState instanceof LayoutState.Unvalidated) {
             revalidateStructure();
             this.validationCooldown = this.stage.isActive() ? 20 : 40;
         } else {
@@ -531,7 +572,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             return;
         }
         ACTIVE_CONTROLLERS.add(this);
-        if (!isStructureValid() || this.layout == null) {
+        if (!isStructureValid() || !(this.layoutState instanceof LayoutState.Valid(var layout))) {
             abortActive(sl);
             return;
         }
@@ -544,12 +585,10 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             return;
         }
 
-        Entity rawRec = this.recipientId != null ? sl.getEntity(this.recipientId) : null;
-        Entity rawDon = this.donorId != null ? sl.getEntity(this.donorId) : null;
-        LivingEntity recipient = rawRec instanceof LivingEntity la && la.isAlive() ? la : null;
-        LivingEntity donor = rawDon instanceof LivingEntity lb && lb.isAlive() ? lb : null;
-
-        if (recipient == null || (!this.donorResolved && donor == null)) {
+        ResolvedSubject recResolved = ResolvedSubject.lookup(sl, this.recipientRef);
+        ResolvedSubject donResolved = ResolvedSubject.lookup(sl, this.donorRef);
+        if (!(recResolved instanceof ResolvedSubject.Present(LivingEntity recipient))
+                || (!this.donorResolved && donResolved instanceof ResolvedSubject.Missing)) {
             abortActive(sl);
             return;
         }
@@ -568,12 +607,12 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         if (t < lockEnd) {
             this.stage = FusionStage.DUAL_LOCK;
             holdAt(recipient, recCenter.x, recCenter.y + lift * 0.5, recCenter.z);
-            if (donor != null) {
+            if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor)) {
                 holdAt(donor, donCenter.x, donCenter.y + lift * 0.5, donCenter.z);
             }
             if (t % 10 == 0) {
                 applyStasisParalysis(recipient);
-                if (donor != null) applyStasisParalysis(donor);
+                if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor)) applyStasisParalysis(donor);
             }
             if (t % 4 == 0) {
                 double scanY = (t % 36) / 36.0 * 1.8;
@@ -586,7 +625,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 sl.playSound(null, this.worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.9f, 1.2f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
-            if (donor != null) {
+            if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor)) {
                 holdAt(donor, donCenter.x, donCenter.y + lift, donCenter.z);
             }
             if (t % 2 == 0) {
@@ -600,7 +639,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         } else if (t < transferEnd) {
             if (this.stage != FusionStage.CONDUIT_TRANSFER) {
                 this.stage = FusionStage.CONDUIT_TRANSFER;
-                if (donor != null) resolveDonorAfterDissolution(sl, donor, donCenter);
+                if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor)) resolveDonorAfterDissolution(sl, donor, donCenter);
                 sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 1.18f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
@@ -631,7 +670,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         } else {
             ChimeraAttachments.set(recipient, buildChimeraData(1.0f));
             restoreSubject(recipient, this.recipientWasNoAi, this.recipientWasNoGravity);
-            if (donor != null && this.donorIsPlayer) {
+            if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor) && this.donorIsPlayer) {
                 restoreSubject(donor, this.donorWasNoAi, this.donorWasNoGravity);
             }
             setAirlockDoors(sl, true);
@@ -656,16 +695,12 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         this.donorResolved = true;
         BioSpliceParticles.send(sl, new DustParticleOptions(this.donorColor, 1.5f), donCenter.x, donCenter.y + 1.0, donCenter.z, 32, 0.4, 0.8, 0.4, 0.06);
         BioSpliceParticles.send(sl, ParticleTypes.END_ROD, donCenter.x, donCenter.y + 1.5, donCenter.z, 14, 0.3, 0.6, 0.3, 0.05);
-        if (donor == null) {
-            this.donorId = null;
-            return;
-        }
         if (donor instanceof ServerPlayer) {
             restoreSubject(donor, this.donorWasNoAi, this.donorWasNoGravity);
             return;
         }
         donor.discard();
-        this.donorId = null;
+        this.donorRef = SubjectRef.None.INSTANCE;
     }
 
     private ChimeraData buildChimeraData(float progress) {
@@ -680,7 +715,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private void abortActive(ServerLevel sl) {
-        if (this.recipientId != null && sl.getEntity(this.recipientId) instanceof LivingEntity a) {
+        if (this.recipientRef instanceof SubjectRef.Tracked(UUID recId) && sl.getEntity(recId) instanceof LivingEntity a) {
             restoreSubject(a, this.recipientWasNoAi, this.recipientWasNoGravity);
             if (this.graftStarted && this.stageTicks < totalTicks) {
                 ChimeraData cur = ChimeraAttachments.get(a);
@@ -689,7 +724,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 }
             }
         }
-        if (this.donorId != null && sl.getEntity(this.donorId) instanceof LivingEntity b) {
+        if (this.donorRef instanceof SubjectRef.Tracked(UUID donId) && sl.getEntity(donId) instanceof LivingEntity b) {
             restoreSubject(b, this.donorWasNoAi, this.donorWasNoGravity);
         }
         setAirlockDoors(sl, true);
@@ -701,18 +736,18 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         ACTIVE_CONTROLLERS.remove(this);
         this.stage = FusionStage.IDLE;
         this.stageTicks = 0;
-        this.recipientId = null;
-        this.donorId = null;
+        this.recipientRef = SubjectRef.None.INSTANCE;
+        this.donorRef = SubjectRef.None.INSTANCE;
         this.donorIsPlayer = false;
         this.donorResolved = false;
         this.graftStarted = false;
     }
 
     private void setAirlockDoors(ServerLevel sl, boolean unlock) {
-        if (this.layout == null) {
+        if (!(this.layoutState instanceof LayoutState.Valid(var layout))) {
             return;
         }
-        for (BlockPos doorPos : this.layout.airlockDoors()) {
+        for (BlockPos doorPos : layout.airlockDoors()) {
             BlockState st = sl.getBlockState(doorPos);
             if (st.getBlock() instanceof AirlockDoorBlock) {
                 BlockState next = unlock
@@ -798,10 +833,10 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             return List.of();
         }
         Set<BlockPos> pipeSet = new HashSet<>(bridge);
-        BlockPos start = null;
-        double bestStartDist = Double.MAX_VALUE;
-        BlockPos goal = null;
-        double bestGoalDist = Double.MAX_VALUE;
+        BlockPos start = bridge.getFirst();
+        double bestStartDist = start.distSqr(donorHelmet);
+        BlockPos goal = start;
+        double bestGoalDist = start.distSqr(recipientHelmet);
         for (BlockPos p : pipeSet) {
             double ds = p.distSqr(donorHelmet);
             if (ds < bestStartDist) {
@@ -814,13 +849,11 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 goal = p;
             }
         }
-        if (start == null || goal == null) {
-            return List.of();
-        }
         Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
         Map<BlockPos, BlockPos> parent = new HashMap<>();
         queue.add(start);
-        parent.put(start, null);
+        visited.add(start);
         boolean found = false;
         while (!queue.isEmpty()) {
             BlockPos cur = queue.poll();
@@ -830,7 +863,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             }
             for (Direction dir : Direction.values()) {
                 BlockPos next = cur.relative(dir);
-                if (pipeSet.contains(next) && !parent.containsKey(next)) {
+                if (pipeSet.contains(next) && visited.add(next)) {
                     parent.put(next, cur);
                     queue.add(next);
                 }
@@ -841,9 +874,14 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         }
         List<BlockPos> path = new ArrayList<>();
         BlockPos step = goal;
-        while (step != null) {
+        path.add(step);
+        while (!step.equals(start)) {
+            BlockPos prev = parent.get(step);
+            if (prev == null) {
+                break;
+            }
+            step = prev;
             path.add(step);
-            step = parent.get(step);
         }
         Collections.reverse(path);
         return path;
@@ -852,10 +890,10 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     private void emitConduitParticles(ServerLevel sl, Vec3 donCenter, Vec3 recCenter, int relTick, int col) {
         double p = (relTick % 24) / 24.0;
         DustParticleOptions dust = new DustParticleOptions(col, 1.35f);
-        if (this.layout != null && !this.layout.conduitBridge().isEmpty()) {
-            BlockPos donHelmet = this.donorInLeftBay ? this.layout.leftHelmetPos() : this.layout.rightHelmetPos();
-            BlockPos recHelmet = this.donorInLeftBay ? this.layout.rightHelmetPos() : this.layout.leftHelmetPos();
-            List<BlockPos> ordered = orderConduitBridge(this.layout.conduitBridge(), donHelmet, recHelmet);
+        if (this.layoutState instanceof LayoutState.Valid(var layout) && !layout.conduitBridge().isEmpty()) {
+            BlockPos donHelmet = this.donorInLeftBay ? layout.leftHelmetPos() : layout.rightHelmetPos();
+            BlockPos recHelmet = this.donorInLeftBay ? layout.rightHelmetPos() : layout.leftHelmetPos();
+            List<BlockPos> ordered = orderConduitBridge(layout.conduitBridge(), donHelmet, recHelmet);
             if (!ordered.isEmpty()) {
                 double scaled = p * Math.max(1, ordered.size() - 1);
                 int idx = Math.min(ordered.size() - 1, (int) Math.floor(scaled));
@@ -879,12 +917,12 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private double resolveBridgeWorldY(double fallbackBaseY) {
-        if (this.layout != null && !this.layout.conduitBridge().isEmpty()) {
+        if (this.layoutState instanceof LayoutState.Valid(var layout) && !layout.conduitBridge().isEmpty()) {
             int sumY = 0;
-            for (BlockPos p : this.layout.conduitBridge()) {
+            for (BlockPos p : layout.conduitBridge()) {
                 sumY += p.getY();
             }
-            return (sumY / (double) this.layout.conduitBridge().size()) + 0.5;
+            return (sumY / (double) layout.conduitBridge().size()) + 0.5;
         }
         return fallbackBaseY + 4.5;
     }
@@ -986,8 +1024,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         output.putString("pending_donor_mob", this.pendingDonorMobId);
         output.putString("pending_donor_name", this.pendingDonorName);
         output.putString("pending_archetype", this.pendingArchetype.serializedName());
-        output.putString("recipient_id", this.recipientId != null ? this.recipientId.toString() : "");
-        output.putString("donor_id", this.donorId != null ? this.donorId.toString() : "");
+        output.putString("recipient_id", this.recipientRef.serialized());
+        output.putString("donor_id", this.donorRef.serialized());
         output.putString("air_gaps", encodePositions(this.airGaps));
     }
 
@@ -1020,23 +1058,12 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         this.pendingArchetype = ChimeraArchetype.fromSerializedName(input.getStringOr("pending_archetype", "quadruped"));
         String sa = input.getStringOr("recipient_id", "");
         String sb = input.getStringOr("donor_id", "");
-        this.recipientId = parseUuid(sa);
-        this.donorId = parseUuid(sb);
+        this.recipientRef = SubjectRef.parse(sa);
+        this.donorRef = SubjectRef.parse(sb);
         this.airGaps = decodePositions(input.getStringOr("air_gaps", ""));
         if (this.level != null && this.level.isClientSide()
                 && (prevStructureCode != this.structureCode || (prevStage != this.stage && this.stage.id() <= FusionStage.DUAL_LOCK.id()))) {
-            this.layout = null;
-        }
-    }
-
-    private static @Nullable UUID parseUuid(String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return null;
-        }
-        try {
-            return UUID.fromString(raw);
-        } catch (IllegalArgumentException ignored) {
-            return null;
+            this.layoutState = LayoutState.Unvalidated.INSTANCE;
         }
     }
 

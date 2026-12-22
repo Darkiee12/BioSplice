@@ -144,4 +144,28 @@ class RestraintRigKinematicsTest {
         assertTrue(pinScale < 0.70f);
         assertTrue(tipHalf < smallHalfY * 0.35f);
     }
+
+    @Test
+    void interiorArmFacingAlwaysPointsIntoChamber() {
+        net.minecraft.core.Direction flipped = RestraintRigKinematics.resolveInteriorArmFacing(
+                net.minecraft.core.Direction.SOUTH,
+                0.0, 0.0, -3.0,
+                dir -> dir == net.minecraft.core.Direction.NORTH
+        );
+        assertEquals(net.minecraft.core.Direction.NORTH, flipped);
+
+        net.minecraft.core.Direction rotatedFromSideways = RestraintRigKinematics.resolveInteriorArmFacing(
+                net.minecraft.core.Direction.EAST,
+                0.0, 0.0, -3.0,
+                dir -> dir == net.minecraft.core.Direction.NORTH || dir == net.minecraft.core.Direction.EAST
+        );
+        assertEquals(net.minecraft.core.Direction.NORTH, rotatedFromSideways);
+
+        net.minecraft.core.Direction kept = RestraintRigKinematics.resolveInteriorArmFacing(
+                net.minecraft.core.Direction.WEST,
+                -2.5, 0.2, 0.1,
+                dir -> dir == net.minecraft.core.Direction.WEST
+        );
+        assertEquals(net.minecraft.core.Direction.WEST, kept);
+    }
 }

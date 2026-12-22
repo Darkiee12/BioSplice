@@ -1081,27 +1081,7 @@ public final class ClientMobModelMorpher {
     }
 
     private static boolean isNeckBonePath(String partPath) {
-        if (partPath.isBlank()) {
-            return false;
-        }
-        String low = partPath.toLowerCase(java.util.Locale.ROOT);
-        int start = 0;
-        int len = low.length();
-        while (start < len) {
-            int slash = low.indexOf('/', start);
-            int end = slash < 0 ? len : slash;
-            if (end > start) {
-                String seg = low.substring(start, end);
-                if (seg.equals("neck") || seg.startsWith("neck_")) {
-                    return true;
-                }
-            }
-            if (slash < 0) {
-                break;
-            }
-            start = slash + 1;
-        }
-        return false;
+        return MorphProportionMath.isNeckPartPath(partPath);
     }
 
     private static Map<String, MorphProportionMath.ChainSegmentWindow> collectHeadAppendageSegmentWindows(

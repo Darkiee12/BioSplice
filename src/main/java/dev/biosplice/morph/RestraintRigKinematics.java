@@ -706,6 +706,51 @@ public final class RestraintRigKinematics {
         return new InjectorStrikePose(InjectorMotion.INJECTING, 0.0f, 1.0f, 1.0f, 0.0f);
     }
 
+
+    public static net.minecraft.core.Direction resolveInteriorArmFacing(
+            net.minecraft.core.Direction configuredFacing,
+            double toSubjectX,
+            double toSubjectY,
+            double toSubjectZ,
+            java.util.function.Predicate<net.minecraft.core.Direction> isOpenNeighbor
+    ) {
+        double dist = Math.sqrt(toSubjectX * toSubjectX + toSubjectY * toSubjectY + toSubjectZ * toSubjectZ);
+        if (dist <= 1.0e-4) {
+            return configuredFacing;
+        }
+        double inv = 1.0 / dist;
+        double ux = toSubjectX * inv;
+        double uy = toSubjectY * inv;
+        double uz = toSubjectZ * inv;
+        double configuredDot = configuredFacing.getStepX() * ux
+                + configuredFacing.getStepY() * uy
+                + configuredFacing.getStepZ() * uz;
+        if (configuredDot >= 0.25 && isOpenNeighbor.test(configuredFacing)) {
+            return configuredFacing;
+        }
+        net.minecraft.core.Direction bestOpen = configuredFacing;
+        double bestOpenDot = -Double.MAX_VALUE;
+        boolean foundOpen = false;
+        net.minecraft.core.Direction bestAny = configuredFacing;
+        double bestAnyDot = -Double.MAX_VALUE;
+        for (net.minecraft.core.Direction candidate : net.minecraft.core.Direction.values()) {
+            double dot = candidate.getStepX() * ux + candidate.getStepY() * uy + candidate.getStepZ() * uz;
+            if (dot > bestAnyDot) {
+                bestAnyDot = dot;
+                bestAny = candidate;
+            }
+            if (dot > 0.05 && isOpenNeighbor.test(candidate) && dot > bestOpenDot) {
+                bestOpenDot = dot;
+                bestOpen = candidate;
+                foundOpen = true;
+            }
+        }
+        if (foundOpen) {
+            return bestOpen;
+        }
+        return bestAnyDot > 0.05 ? bestAny : configuredFacing;
+    }
+
     private static float clamp01(float v) {
         if (!Float.isFinite(v)) {
             return 0.0f;
