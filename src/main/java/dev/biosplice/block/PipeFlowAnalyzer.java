@@ -118,11 +118,11 @@ public final class PipeFlowAnalyzer {
     private static StepDirection firstStepToward(BlockPos start, BlockPos target, Map<BlockPos, BlockPos> parent) {
         BlockPos cur = target;
         BlockPos prev = parent.get(cur);
-        while (prev != null && !prev.equals(start)) {
+        while (prev instanceof BlockPos && !prev.equals(start)) {
             cur = prev;
             prev = parent.get(cur);
         }
-        if (prev == null) {
+        if (!(prev instanceof BlockPos)) {
             return StepDirection.Unreachable.INSTANCE;
         }
         int dx = cur.getX() - start.getX();

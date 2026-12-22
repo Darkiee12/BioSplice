@@ -25,6 +25,6 @@ public final class ClientPreviewEntityRegistry {
 
     public static Lookup lookup(int entityId) {
         Entity entity = ENTITIES.get(entityId);
-        return entity != null ? new Lookup.Present(entity) : Lookup.Absent.INSTANCE;
+        return entity instanceof Entity ? new Lookup.Present(entity) : Lookup.Absent.INSTANCE;
     }
 }

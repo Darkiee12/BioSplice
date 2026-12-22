@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.mixin.CreeperSwellAccessor;
 import dev.tocraft.walkers.ability.impl.generic.ExplosionAbility;
@@ -151,8 +152,8 @@ public final class CreeperMorphHandler {
         SoundEvent igniteSound = held.is(Items.FIRE_CHARGE)
                 ? SoundEvents.FIRECHARGE_USE
                 : SoundEvents.FLINTANDSTEEL_USE;
-        level.playSound(null, target.getX(), target.getY(), target.getZ(), igniteSound, SoundSource.PLAYERS, 1.0f, 0.8f + level.getRandom().nextFloat() * 0.4f);
-        level.playSound(null, target.getX(), target.getY(), target.getZ(), SoundEvents.CREEPER_PRIMED, SoundSource.PLAYERS, 1.0f, 0.5f);
+        WorldAudio.play(level, target.getX(), target.getY(), target.getZ(), igniteSound, SoundSource.PLAYERS, 1.0f, 0.8f + level.getRandom().nextFloat() * 0.4f);
+        WorldAudio.play(level, target.getX(), target.getY(), target.getZ(), SoundEvents.CREEPER_PRIMED, SoundSource.PLAYERS, 1.0f, 0.5f);
         if (held.is(Items.FIRE_CHARGE)) {
             held.consume(1, actor);
         } else if (!actor.hasInfiniteMaterials()) {

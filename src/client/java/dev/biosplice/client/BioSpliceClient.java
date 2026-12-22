@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.player.LocalPlayer;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.BioSpliceMod;
@@ -119,7 +120,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null) {
+            if (!(client.player instanceof LocalPlayer)) {
                 return;
             }
             ClientMorphState.clientTick(client);

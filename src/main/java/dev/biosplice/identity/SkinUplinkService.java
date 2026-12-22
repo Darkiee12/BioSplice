@@ -99,7 +99,7 @@ public final class SkinUplinkService {
             cur = cur.getCause();
         }
         String msg = cur.getMessage();
-        if (msg == null || msg.isBlank()) {
+        if (!(msg instanceof String) || msg.isBlank()) {
             return "Skin lookup failed";
         }
         String prefix = SkinPngSanitizer.INVALID_DNA_MESSAGE + " (";
@@ -110,7 +110,7 @@ public final class SkinUplinkService {
     }
 
     private static void dispatch(MinecraftServer server, Runnable task) {
-        if (server != null) {
+        if (server instanceof MinecraftServer) {
             server.execute(task);
         }
     }

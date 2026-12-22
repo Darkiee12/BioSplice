@@ -85,7 +85,7 @@ public final class CloneVatStructureValidator {
     private CloneVatStructureValidator() {}
 
     public static BlockPos computeCenterBase(BlockPos controllerPos, Direction facing) {
-        Direction back = facing == null ? Direction.SOUTH : facing.getOpposite();
+        Direction back = !(facing instanceof Direction) ? Direction.SOUTH : facing.getOpposite();
         return controllerPos.relative(back, BASE_RADIUS);
     }
 
@@ -144,7 +144,7 @@ public final class CloneVatStructureValidator {
                             glass.add(p);
                             if (!foundTint) {
                                 Integer sampled = tintLookup.apply(p);
-                                if (sampled != null) {
+                                if (sampled instanceof Integer) {
                                     tint = sampled & 0xFFFFFF;
                                     foundTint = true;
                                 }

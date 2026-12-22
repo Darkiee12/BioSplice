@@ -161,7 +161,7 @@ public final class ClientMobTextureCache {
             return PreviewEntityResult.Unavailable.INSTANCE;
         }
         syncCachedLevel(mc.level);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (!(mobId instanceof Identifier) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return getHumanPreviewEntity(mc, variant);
         }
         String extraKey = extraData.isEmpty() ? "" : "#" + extraData;

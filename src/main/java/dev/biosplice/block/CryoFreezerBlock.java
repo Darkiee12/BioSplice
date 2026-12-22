@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -97,7 +98,7 @@ public class CryoFreezerBlock extends Block implements EntityBlock {
                     if (!player.getInventory().add(out) && level instanceof ServerLevel sl) {
                         player.spawnAtLocation(sl, out);
                     }
-                    level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.55f, 1.45f);
+                    WorldAudio.play(level, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.55f, 1.45f);
                     return InteractionResult.SUCCESS;
                 }
             }

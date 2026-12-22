@@ -8,8 +8,10 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+@NullMarked
 public final class BoundedResourceCache<K, V> {
     private static final Consumer<Object> NO_OP_DISPOSER = value -> {};
 
@@ -61,9 +63,12 @@ public final class BoundedResourceCache<K, V> {
         record Hit<V>(V value) implements Lookup<V> {}
     }
 
+    private static <V> Lookup<V> wrap(@Nullable V value) {
+        return value != null ? new Lookup.Hit<>(value) : Lookup.Miss.instance();
+    }
+
     public synchronized Lookup<V> lookup(K key) {
-        V v = map.get(key);
-        return v != null ? new Lookup.Hit<>(v) : Lookup.Miss.instance();
+        return wrap(map.get(key));
     }
 
     public synchronized @Nullable V get(K key) {
@@ -71,15 +76,17 @@ public final class BoundedResourceCache<K, V> {
     }
 
     public synchronized V getOrDefault(K key, V defaultValue) {
-        V v = map.get(key);
-        return v != null ? v : defaultValue;
+        return switch (wrap(map.get(key))) {
+            case Lookup.Hit<V>(V value) -> value;
+            case Lookup.Miss<V> _ -> defaultValue;
+        };
     }
 
-    public V put(K key, V value) {
-        V previous;
+    public @Nullable V put(K key, V value) {
+        Lookup<V> previous;
         List<V> evicted = List.of();
         synchronized (this) {
-            previous = map.put(key, value);
+            previous = wrap(map.put(key, value));
             if (map.size() > maxEntries) {
                 List<V> batch = new ArrayList<>(map.size() - maxEntries);
                 var it = map.entrySet().iterator();
@@ -90,31 +97,29 @@ public final class BoundedResourceCache<K, V> {
                 evicted = batch;
             }
         }
-        if (previous != null && !Objects.equals(previous, value)) {
-            safeDispose(previous);
+        if (previous instanceof Lookup.Hit<V>(V prevVal) && !Objects.equals(prevVal, value)) {
+            safeDispose(prevVal);
         }
         for (V v : evicted) {
             safeDispose(v);
         }
-        return previous;
+        return previous instanceof Lookup.Hit<V>(V prevVal) ? prevVal : null;
     }
 
-    public @Nullable V computeIfAbsent(K key, Function<? super K, ? extends V> mappingFunction) {
+    public @Nullable V computeIfAbsent(K key, Function<? super K, ? extends @Nullable V> mappingFunction) {
         Objects.requireNonNull(mappingFunction, "mappingFunction");
         synchronized (this) {
-            V existing = map.get(key);
-            if (existing != null) {
+            if (wrap(map.get(key)) instanceof Lookup.Hit<V>(V existing)) {
                 return existing;
             }
         }
-        V computed = mappingFunction.apply(key);
-        if (computed == null) {
+        Lookup<V> computedLookup = wrap(mappingFunction.apply(key));
+        if (!(computedLookup instanceof Lookup.Hit<V>(V computed))) {
             return null;
         }
         List<V> toDispose = List.of();
         synchronized (this) {
-            V existing = map.get(key);
-            if (existing != null) {
+            if (wrap(map.get(key)) instanceof Lookup.Hit<V>(V existing)) {
                 toDispose = List.of(computed);
                 computed = existing;
             } else {
@@ -137,14 +142,15 @@ public final class BoundedResourceCache<K, V> {
     }
 
     public @Nullable V remove(K key) {
-        V removed;
+        Lookup<V> removed;
         synchronized (this) {
-            removed = map.remove(key);
+            removed = wrap(map.remove(key));
         }
-        if (removed != null) {
-            safeDispose(removed);
+        if (removed instanceof Lookup.Hit<V>(V val)) {
+            safeDispose(val);
+            return val;
         }
-        return removed;
+        return null;
     }
 
     public void removeIf(Predicate<? super Map.Entry<K, V>> filter) {

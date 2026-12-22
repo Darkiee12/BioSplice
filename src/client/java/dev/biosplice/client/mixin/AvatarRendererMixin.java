@@ -1,7 +1,6 @@
 package dev.biosplice.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.biosplice.client.BioSpliceMorphLayer;
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMobTextureCache;
@@ -9,7 +8,6 @@ import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.DirectionalMorphSkinCache;
 import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.client.identity.ClientDisguiseCache;
-import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.morph.DirectionalSkinMath;
 import dev.biosplice.morph.FirstPersonHandPlan;
 import dev.biosplice.morph.MorphPhase;
@@ -17,7 +15,9 @@ import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -26,9 +26,9 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
-import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -62,52 +62,52 @@ public abstract class AvatarRendererMixin {
                 state.skin = customDisguiseSkin;
             }
             overrideName = ClientDisguiseCache.getOverrideName(entityUuid);
-            if (overrideName instanceof ClientDisguiseCache.OverrideName.Named(String name) && state.nameTag != null) {
+            if (overrideName instanceof ClientDisguiseCache.OverrideName.Named(String name) && state.nameTag instanceof Component) {
                 state.nameTag = Component.literal(name);
-            } else if (state.nameTag != null && ClientAvatarMorphController.isCustomAvatarActive(state.id)) {
+            } else if (state.nameTag instanceof Component && ClientAvatarMorphController.isCustomAvatarActive(state.id)) {
                 ClientAvatarMorphController.activeDisplayLabel(state.id)
                         .ifPresent(label -> state.nameTag = Component.literal(label));
             }
         }
 
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
+        if (!(mc.player instanceof LocalPlayer) || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
         try {
-            if (!isOriginalPlayerPreview && state.nameTag != null
+            if (!isOriginalPlayerPreview && state.nameTag instanceof Component
                     && (overrideName instanceof ClientDisguiseCache.OverrideName.None || ClientMorphState.subjectName().isCustom())) {
                 ClientMorphState.activeOverheadName().ifPresent(name -> state.nameTag = Component.literal(name));
             }
-            if (ClientMorphState.shouldStripClothes()) {
+            boolean activeFigura = !isOriginalPlayerPreview && ClientAvatarMorphController.isCustomAvatarActive(state.id);
+            if (ClientMorphState.shouldStripClothes() || activeFigura) {
                 state.showCape = false;
                 state.showExtraEars = false;
-                state.arrowCount = 0;
-                state.stingerCount = 0;
-                state.parrotOnLeftShoulder = null;
-                state.parrotOnRightShoulder = null;
                 state.showHat = false;
                 state.showJacket = false;
                 state.showLeftSleeve = false;
                 state.showRightSleeve = false;
                 state.showLeftPants = false;
                 state.showRightPants = false;
+            }
+            if (ClientMorphState.shouldStripClothes()) {
+                state.arrowCount = 0;
+                state.stingerCount = 0;
+                state.parrotOnLeftShoulder = null;
+                state.parrotOnRightShoulder = null;
                 state.headEquipment = ItemStack.EMPTY;
                 state.chestEquipment = ItemStack.EMPTY;
                 state.legsEquipment = ItemStack.EMPTY;
                 state.feetEquipment = ItemStack.EMPTY;
             }
-            if (!ClientMorphState.hasTargetPlayerSkin() || mc.getConnection() == null) {
+            if (!ClientMorphState.hasTargetPlayerSkin() || !(mc.getConnection() instanceof ClientPacketListener conn)) {
                 return;
             }
             try {
                 UUID targetUuid = UUID.fromString(ClientMorphState.targetSkinUuid());
-                PlayerInfo info = mc.getConnection().getPlayerInfo(targetUuid);
-                if (info != null) {
-                    PlayerSkin orig = ClientDisguiseCache.getOriginalSkin(info);
-                    if (orig != null) {
-                        state.skin = orig;
-                    }
+                if (conn.getPlayerInfo(targetUuid) instanceof PlayerInfo info
+                        && ClientDisguiseCache.getOriginalSkin(info) instanceof PlayerSkin orig) {
+                    state.skin = orig;
                 }
             } catch (IllegalArgumentException ignored) {
             }
@@ -119,7 +119,7 @@ public abstract class AvatarRendererMixin {
     @Inject(method = "setupRotations(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;FF)V", at = @At("TAIL"))
     private void biosplice$tiltQuadrupedSpine(AvatarRenderState state, PoseStack poseStack, float bodyRot, float scale, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
+        if (!(mc.player instanceof LocalPlayer) || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
         try {
@@ -156,13 +156,13 @@ public abstract class AvatarRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && (ClientAvatarMorphController.isCustomAvatarActive(mc.player.getId())
-                || ClientAvatarMorphController.isPendingProbeFor(mc.player.getId()))) {
+        if (mc.player instanceof LocalPlayer lp && (ClientAvatarMorphController.isCustomAvatarActive(lp.getId())
+                || ClientAvatarMorphController.isPendingProbeFor(lp.getId()))) {
             return;
         }
         if (ClientMorphState.phase() == MorphPhase.MORPHED
-                && mc.player != null
-                && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(mc.player) != null
+                && mc.player instanceof LocalPlayer lp
+                && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity
                 && !ClientMorphState.mobId().isEmpty()
                 && !"human".equals(ClientMorphState.mobPath())
                 && !ClientMorphState.hasTargetPlayerSkin()) {
@@ -174,9 +174,8 @@ public abstract class AvatarRendererMixin {
                 case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
                 case ClientMobTextureCache.TextureLookup.Unavailable _ -> ClientMorphState.dissolveTexture();
             };
-            if (liveTex != null) {
-                Identifier parsed = Identifier.tryParse(ClientMorphState.mobId());
-                float targetScale = (parsed != null
+            if (liveTex instanceof Identifier resolvedTex) {
+                float targetScale = (Identifier.tryParse(ClientMorphState.mobId()) instanceof Identifier parsed
                         && ClientMobTextureCache.getPreviewEntity(parsed, ClientMorphState.targetBaby(), ClientMorphState.targetVariant()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(var preview))
                         ? Math.max(0.55f, Math.min(1.35f, preview.getBbHeight() / 1.8f))
                         : 0.85f;
@@ -187,7 +186,7 @@ public abstract class AvatarRendererMixin {
                 collector.submitModelPart(
                         arm,
                         poseStack,
-                        RenderTypes.entitySolid(liveTex),
+                        RenderTypes.entitySolid(resolvedTex),
                         packedLight,
                         OverlayTexture.NO_OVERLAY,
                         null
@@ -198,11 +197,6 @@ public abstract class AvatarRendererMixin {
             }
         }
         if (!ClientMorphState.isTransforming()) {
-            return;
-        }
-        Minecraft mcForAvatar = Minecraft.getInstance();
-        if (mcForAvatar.player != null && (ClientAvatarMorphController.isCustomAvatarActive(mcForAvatar.player.getId())
-                || ClientAvatarMorphController.isPendingProbeFor(mcForAvatar.player.getId()))) {
             return;
         }
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(
@@ -226,25 +220,25 @@ public abstract class AvatarRendererMixin {
             return;
         }
         if (handPlan.style() instanceof FirstPersonHandPlan.HandMorphStyle.DissolveLimbless && handPlan.visibleFraction() < 0.98f) {
-            Identifier overlayTex = null;
-            if (mc.player != null) {
-                if (ClientMobTextureCache.resolveFilledMobPixels(
-                        ClientMorphState.mobId(),
-                        ClientMorphState.targetBaby(),
-                        ClientMorphState.targetVariant(),
-                        ClientMorphState.targetSkinUuid()
-                ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
-                    String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
-                    if (DirectionalMorphSkinCache.getOverlayTexture(
-                            mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
-                            handPlan.spreadProgress(), 0.0f, 0.0f,
-                            DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE,
-                            DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
-                    ) instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier readyTex)) {
-                        overlayTex = readyTex;
-                    }
-                }
+            DirectionalMorphSkinCache.OverlayLookup overlayLookup = DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
+            if (mc.player instanceof LocalPlayer lp
+                    && ClientMobTextureCache.resolveFilledMobPixels(
+                            ClientMorphState.mobId(),
+                            ClientMorphState.targetBaby(),
+                            ClientMorphState.targetVariant(),
+                            ClientMorphState.targetSkinUuid()
+                    ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
+                String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
+                overlayLookup = DirectionalMorphSkinCache.getOverlayTexture(
+                        lp.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
+                        handPlan.spreadProgress(), 0.0f, 0.0f,
+                        DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE,
+                        DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
+                );
             }
+            Identifier overlayTex = overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier readyTex)
+                    ? readyTex
+                    : null;
             arm.resetPose();
             arm.visible = true;
             poseStack.pushPose();
@@ -283,9 +277,9 @@ public abstract class AvatarRendererMixin {
         if (!ClientMorphState.isTransforming()) {
             return;
         }
-        Minecraft mcForAvatar = Minecraft.getInstance();
-        if (mcForAvatar.player != null && (ClientAvatarMorphController.isCustomAvatarActive(mcForAvatar.player.getId())
-                || ClientAvatarMorphController.isPendingProbeFor(mcForAvatar.player.getId()))) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player instanceof LocalPlayer lp && (ClientAvatarMorphController.isCustomAvatarActive(lp.getId())
+                || ClientAvatarMorphController.isPendingProbeFor(lp.getId()))) {
             return;
         }
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(
@@ -307,9 +301,8 @@ public abstract class AvatarRendererMixin {
         if (handPlan.isCompletelyHidden()) {
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
         DirectionalMorphSkinCache.OverlayLookup overlayLookup = DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
-        if (mc.player != null && handPlan.spreadProgress() > 0.01f) {
+        if (mc.player instanceof LocalPlayer lp && handPlan.spreadProgress() > 0.01f) {
             if (ClientMobTextureCache.resolveFilledMobPixels(
                     ClientMorphState.mobId(),
                     ClientMorphState.targetBaby(),
@@ -318,7 +311,7 @@ public abstract class AvatarRendererMixin {
             ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
                 String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
                 overlayLookup = DirectionalMorphSkinCache.getOverlayTexture(
-                        mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
+                        lp.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
                         handPlan.spreadProgress(), 0.0f, 0.0f,
                         DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS,
                         DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
@@ -344,9 +337,8 @@ public abstract class AvatarRendererMixin {
             );
             poseStack.popPose();
         } else {
-            Identifier liveTex = ClientMorphState.resolveTargetSkinTexture();
             float frac = ClientMorphState.limbDissolveAlpha(0.00f, 0.45f);
-            if (liveTex != null && frac > 0.02f) {
+            if (ClientMorphState.resolveTargetSkinTexture() instanceof Identifier liveTex && frac > 0.02f) {
                 boolean opaque = frac >= 0.90f;
                 int alpha = opaque ? 255 : Math.max(28, Math.min(255, Math.round(frac * 255.0f)));
                 int tint = (alpha << 24) | 0xFFFFFF;

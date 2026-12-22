@@ -47,7 +47,7 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
     }
 
     static ParseResult parse(String raw) {
-        if (raw == null) {
+        if (!(raw instanceof String)) {
             return new ParseResult.Valid(DEFAULT);
         }
         String filtered = StringUtil.filterText(raw);
@@ -78,7 +78,7 @@ public sealed interface SubjectName permits SubjectName.Default, SubjectName.Cus
     }
 
     static boolean isAllowedInput(String candidate) {
-        if (candidate == null) {
+        if (!(candidate instanceof String)) {
             return true;
         }
         return candidate.length() <= MAX_LENGTH && StringUtil.filterText(candidate).equals(candidate);

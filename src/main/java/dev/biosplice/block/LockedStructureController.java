@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.config.BioSpliceParticles;
@@ -203,7 +204,7 @@ public sealed interface LockedStructureController
     }
 
     private static void playLockSound(ServerLevel level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
-        level.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(level, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     default InteractionResult toggleHammerLock(ServerLevel level, ServerPlayer player) {
@@ -254,11 +255,11 @@ public sealed interface LockedStructureController
     }
 
     static Optional<LockedStructureController> findOwningController(ServerLevel level, BlockPos memberPos) {
-        if (level == null || memberPos == null) {
+        if (level == null || !(memberPos instanceof BlockPos)) {
             return Optional.empty();
         }
         BlockPos ownerPos = AssemblyLockManager.findOwnerController(level, memberPos);
-        if (ownerPos == null || !level.isLoaded(ownerPos)) {
+        if (!(ownerPos instanceof BlockPos) || !level.isLoaded(ownerPos)) {
             return Optional.empty();
         }
         BlockEntity be = level.getBlockEntity(ownerPos);
@@ -270,7 +271,7 @@ public sealed interface LockedStructureController
     }
 
     static Optional<LockedStructureManifest> findOwningManifest(ServerLevel level, BlockPos memberPos) {
-        if (level == null || memberPos == null) {
+        if (level == null || !(memberPos instanceof BlockPos)) {
             return Optional.empty();
         }
         return AssemblyLockManager.findOwnerManifest(level, memberPos);
@@ -319,7 +320,7 @@ public sealed interface LockedStructureController
         }
         Set<BlockPos> copy = new LinkedHashSet<>(source.size());
         for (BlockPos pos : source) {
-            if (pos != null) {
+            if (pos instanceof BlockPos) {
                 copy.add(pos.immutable());
             }
         }

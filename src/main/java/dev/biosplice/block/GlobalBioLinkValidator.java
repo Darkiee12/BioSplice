@@ -1,36 +1,30 @@
 package dev.biosplice.block;
 
-import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Queue;
 import java.util.Set;
 
+@NullMarked
 public final class GlobalBioLinkValidator {
     private static final int LOCAL_RADIUS = 6;
     private static final int DISH_HORIZ_RADIUS = 12;
     private static final int DISH_MAX_UP = 32;
     private static final int DISH_MAX_DOWN = 4;
 
-    private sealed interface NodeSlot permits NodeSlot.Missing, NodeSlot.Located {
+    public sealed interface NodeSlot permits NodeSlot.Missing, NodeSlot.Located {
         enum Missing implements NodeSlot { INSTANCE }
         record Located(BlockPos pos) implements NodeSlot {}
 
         default boolean isPresent() {
             return this instanceof Located;
-        }
-
-        default @Nullable BlockPos orNull() {
-            return switch (this) {
-                case Missing _ -> null;
-                case Located(BlockPos pos) -> pos;
-            };
         }
     }
 
@@ -38,10 +32,10 @@ public final class GlobalBioLinkValidator {
 
     public record ValidationResult(
             BioLinkStatus status,
-            @Nullable BlockPos routerPos,
-            @Nullable BlockPos dishPos,
-            @Nullable BlockPos analyzerPos,
-            @Nullable BlockPos grinderPos
+            NodeSlot router,
+            NodeSlot dish,
+            NodeSlot analyzer,
+            NodeSlot grinder
     ) {
         public boolean valid() {
             return status.isValid();
@@ -73,7 +67,13 @@ public final class GlobalBioLinkValidator {
         } else {
             status = BioLinkStatus.VALID;
         }
-        return new ValidationResult(status, null, null, null, null);
+        return new ValidationResult(
+                status,
+                NodeSlot.Missing.INSTANCE,
+                NodeSlot.Missing.INSTANCE,
+                NodeSlot.Missing.INSTANCE,
+                NodeSlot.Missing.INSTANCE
+        );
     }
 
     public static ValidationResult validate(Level level, BlockPos reconfigPos) {
@@ -182,19 +182,18 @@ public final class GlobalBioLinkValidator {
         );
         return new ValidationResult(
                 base.status(),
-                routerSlot.orNull(),
-                dishSlot.orNull(),
-                analyzerSlot.orNull(),
-                grinderSlot.orNull()
+                routerSlot,
+                dishSlot,
+                analyzerSlot,
+                grinderSlot
         );
     }
 
     public static ValidationResult validateUplinkOnly(Level level, BlockPos originPos) {
         ValidationResult full = validate(level, originPos);
-        boolean hasRouter = full.routerPos() != null;
-        BlockPos dishPos = full.dishPos();
-        boolean hasDish = dishPos != null;
-        boolean dishSky = dishPos != null && UplinkDishBlock.hasSkyAccess(level, dishPos);
+        boolean hasRouter = full.router().isPresent();
+        boolean hasDish = full.dish().isPresent();
+        boolean dishSky = full.dish() instanceof NodeSlot.Located(BlockPos dishPos) && UplinkDishBlock.hasSkyAccess(level, dishPos);
         BioLinkStatus status;
         if (!hasRouter) {
             status = BioLinkStatus.MISSING_ROUTER;
@@ -205,7 +204,7 @@ public final class GlobalBioLinkValidator {
         } else {
             status = BioLinkStatus.VALID;
         }
-        return new ValidationResult(status, full.routerPos(), full.dishPos(), full.analyzerPos(), full.grinderPos());
+        return new ValidationResult(status, full.router(), full.dish(), full.analyzer(), full.grinder());
     }
 
     private static NodeSlot findSkyDishNear(Level level, BlockPos routerPos) {

@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -70,7 +72,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     }
 
     public boolean acceptItem(ItemStack stack, boolean wholeStack) {
-        if (this.level == null || !isGrindable(stack)) {
+        if (!(this.level instanceof Level) || !isGrindable(stack)) {
             return false;
         }
         if (!this.buffer.isEmpty() && !ItemStack.isSameItemSameComponents(this.buffer, stack)) {
@@ -126,7 +128,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     }
 
     public void serverTick() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         if (this.level.getGameTime() % 5 == 0) {
@@ -249,7 +251,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     }
 
     private java.util.Optional<PipeRoute> findConnectedAnalyzer() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return java.util.Optional.empty();
         }
         Queue<BlockPos> queue = new ArrayDeque<>();
@@ -286,7 +288,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     }
 
     private java.util.Optional<ReconfigRoute> findConnectedReconfigurator() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return java.util.Optional.empty();
         }
         Queue<BlockPos> queue = new ArrayDeque<>();
@@ -350,11 +352,11 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
     }
 
     private static void playPortSound(ServerLevel sl, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
-        sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(sl, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     private void syncUpdate() {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -371,7 +373,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             net.minecraft.world.Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);
@@ -402,7 +404,7 @@ public class BioIntakePortBlockEntity extends BlockEntity implements WorldlyCont
                 this.buffer = ItemStack.EMPTY;
             } else {
                 Identifier id = Identifier.tryParse(itemStr);
-                if (id != null) {
+                if (id instanceof Identifier) {
                     var itemOpt = BuiltInRegistries.ITEM.getOptional(id);
                     this.buffer = itemOpt.map(item -> new ItemStack(item, count)).orElse(ItemStack.EMPTY);
                 } else {

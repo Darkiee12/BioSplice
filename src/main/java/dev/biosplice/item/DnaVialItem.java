@@ -26,13 +26,13 @@ public class DnaVialItem extends Item implements DecayableVial {
     @Override
     public int basePurity(ItemStack stack) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        return comp == null ? 0 : comp.purity();
+        return !(comp instanceof DnaVialComponent) ? 0 : comp.purity();
     }
 
     @Override
     public int effectivePurity(ItemStack stack, long gameTime) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof DnaVialComponent)) {
             return 0;
         }
         return gameTime > 0L ? comp.effectivePurity(gameTime) : comp.purity();
@@ -41,13 +41,13 @@ public class DnaVialItem extends Item implements DecayableVial {
     @Override
     public boolean isPreserved(ItemStack stack) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        return comp == null || !comp.isHuman() || comp.extractedAtTick() <= 0L;
+        return !(comp instanceof DnaVialComponent) || !comp.isHuman() || comp.extractedAtTick() <= 0L;
     }
 
     @Override
     public boolean refreshCryo(ItemStack stack, long currentGameTime) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof DnaVialComponent)) {
             return false;
         }
         stack.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, comp.refreshed(currentGameTime));
@@ -78,7 +78,7 @@ public class DnaVialItem extends Item implements DecayableVial {
     @Override
     public Component getName(ItemStack stack) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof DnaVialComponent)) {
             return super.getName(stack);
         }
         String stageSuffix = switch (comp.stage()) {
@@ -101,7 +101,7 @@ public class DnaVialItem extends Item implements DecayableVial {
             TooltipFlag flag
     ) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof DnaVialComponent)) {
             tooltipAdder.accept(Component.literal("Unsequenced Vial").withStyle(ChatFormatting.GRAY));
             return;
         }

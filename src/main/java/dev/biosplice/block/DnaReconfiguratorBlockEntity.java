@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
@@ -127,7 +128,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     private void playServerSound(ServerLevel sl, SoundEvent sound, float volume, float pitch) {
-        sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(sl, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     public boolean feedRawProtein(ItemStack stack) {
@@ -402,7 +403,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
             cur = ce.getCause();
         }
         String msg = cur.getMessage();
-        if (msg == null || msg.isBlank()) {
+        if (!(msg instanceof String) || msg.isBlank()) {
             return "Network or skin error";
         }
         String prefix = SkinPngSanitizer.INVALID_DNA_MESSAGE + " (";

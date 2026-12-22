@@ -155,7 +155,7 @@ public sealed interface FiguraNodeRole permits
     }
 
     private static boolean isLeftArmToken(String low) {
-        if (low.contains("leg") || low.contains("foot") || low.contains("shin") || low.contains("boot")) {
+        if (low.contains("leg") || low.contains("foot") || low.contains("shin") || low.contains("boot") || low.contains("shoe")) {
             return false;
         }
         return low.equals("leftarm")
@@ -167,11 +167,13 @@ public sealed interface FiguraNodeRole permits
                 || low.equals("lowerarml")
                 || low.equals("handl")
                 || low.equals("left_hand")
-                || low.equals("lefthand");
+                || low.equals("lefthand")
+                || ((low.contains("left") || low.endsWith("_l") || low.startsWith("l_"))
+                && (low.contains("arm") || low.contains("hand") || low.contains("glove") || low.contains("wrist") || low.contains("cuff") || low.contains("sleeve")));
     }
 
     private static boolean isRightArmToken(String low) {
-        if (low.contains("leg") || low.contains("foot") || low.contains("shin") || low.contains("boot")) {
+        if (low.contains("leg") || low.contains("foot") || low.contains("shin") || low.contains("boot") || low.contains("shoe")) {
             return false;
         }
         return low.equals("rightarm")
@@ -183,7 +185,9 @@ public sealed interface FiguraNodeRole permits
                 || low.equals("lowerarmr")
                 || low.equals("handr")
                 || low.equals("right_hand")
-                || low.equals("righthand");
+                || low.equals("righthand")
+                || ((low.contains("right") || low.endsWith("_r") || low.startsWith("r_"))
+                && (low.contains("arm") || low.contains("hand") || low.contains("glove") || low.contains("wrist") || low.contains("cuff") || low.contains("sleeve")));
     }
 
     private static boolean isLeftLegToken(String low) {
@@ -198,7 +202,17 @@ public sealed interface FiguraNodeRole permits
                 || low.equals("leftfoot")
                 || low.equals("left_foot")
                 || low.equals("leftthigh")
-                || low.equals("left_thigh");
+                || low.equals("left_thigh")
+                || low.equals("lshoe")
+                || low.equals("leftshoe")
+                || low.equals("left_shoe")
+                || low.equals("shoel")
+                || low.equals("lboot")
+                || low.equals("leftboot")
+                || low.equals("left_boot")
+                || low.equals("bootl")
+                || ((low.contains("left") || low.endsWith("_l") || low.startsWith("l_"))
+                && (low.contains("leg") || low.contains("foot") || low.contains("shoe") || low.contains("boot") || low.contains("sock") || low.contains("shin") || low.contains("calf") || low.contains("thigh") || low.contains("knee")));
     }
 
     private static boolean isRightLegToken(String low) {
@@ -213,7 +227,17 @@ public sealed interface FiguraNodeRole permits
                 || low.equals("rightfoot")
                 || low.equals("right_foot")
                 || low.equals("rightthigh")
-                || low.equals("right_thigh");
+                || low.equals("right_thigh")
+                || low.equals("rshoe")
+                || low.equals("rightshoe")
+                || low.equals("right_shoe")
+                || low.equals("shoer")
+                || low.equals("rboot")
+                || low.equals("rightboot")
+                || low.equals("right_boot")
+                || low.equals("bootr")
+                || ((low.contains("right") || low.endsWith("_r") || low.startsWith("r_"))
+                && (low.contains("leg") || low.contains("foot") || low.contains("shoe") || low.contains("boot") || low.contains("sock") || low.contains("shin") || low.contains("calf") || low.contains("thigh") || low.contains("knee")));
     }
 
     private static boolean isTorsoToken(String low) {

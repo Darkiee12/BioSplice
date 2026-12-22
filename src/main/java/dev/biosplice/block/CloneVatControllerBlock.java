@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
@@ -69,7 +70,7 @@ public class CloneVatControllerBlock extends Block implements EntityBlock {
         if (CloneVatResources.isRawMeatItem(stack)) {
             if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer) {
                 serverPlayer.sendOverlayMessage(net.minecraft.network.chat.Component.literal("Raw meat rejected — sterilize in Tissue Autoclave first.").withStyle(net.minecraft.ChatFormatting.RED));
-                level.playSound(null, pos, net.minecraft.sounds.SoundEvents.VILLAGER_NO, net.minecraft.sounds.SoundSource.BLOCKS, 0.7f, 0.9f);
+                WorldAudio.play(level, pos, net.minecraft.sounds.SoundEvents.VILLAGER_NO, net.minecraft.sounds.SoundSource.BLOCKS, 0.7f, 0.9f);
             }
             return InteractionResult.SUCCESS;
         }

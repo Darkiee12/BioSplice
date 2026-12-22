@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
@@ -60,7 +61,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
     }
 
     public void serverTick() {
-        if (this.level == null || this.level.getGameTime() % 4 != 0) {
+        if (!(this.level instanceof Level) || this.level.getGameTime() % 4 != 0) {
             return;
         }
         if (!(findController() instanceof ControllerLookup.Found(CloneVatControllerBlockEntity vat))) {
@@ -221,7 +222,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
 
     @Override
     public boolean stillValid(Player player) {
-        return this.level != null && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
+        return this.level instanceof Level && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
     }
 
     @Override
@@ -232,7 +233,7 @@ public class CloneVatIntakeBlockEntity extends BlockEntity implements WorldlyCon
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);

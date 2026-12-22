@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceParticles;
@@ -129,7 +131,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     }
 
     public void serverTick() {
-        if (this.level == null) return;
+        if (!(this.level instanceof Level)) return;
         if (items.get(1).is(Items.WATER_BUCKET) && waterLevel <= MAX_WATER - 25) {
             waterLevel = Math.min(MAX_WATER, waterLevel + 50);
             items.set(1, new ItemStack(Items.BUCKET));
@@ -182,7 +184,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
             } else {
                 out.grow(1);
             }
-            this.level.playSound(null, worldPosition, SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, SoundSource.BLOCKS, 0.8f, 1.4f);
+            WorldAudio.play(this.level, worldPosition, SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, SoundSource.BLOCKS, 0.8f, 1.4f);
             tryRouteCleanVial();
             setChanged();
             syncUpdate();
@@ -190,7 +192,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     }
 
     private void tryRouteCleanVial() {
-        if (this.level == null) return;
+        if (!(this.level instanceof Level)) return;
         ItemStack out = items.get(2);
         if (!out.is(BioSpliceRegistries.EMPTY_VIAL) || out.isEmpty()) return;
 
@@ -244,7 +246,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
     }
 
     private boolean hasConnectedWaterSource() {
-        if (this.level == null) return false;
+        if (!(this.level instanceof Level)) return false;
         Queue<BlockPos> q = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
         q.add(worldPosition);
@@ -307,7 +309,7 @@ public class VialPurifierBlockEntity extends BioContainerBlockEntity {
             return VialPurifierAnimation.DIRTY_RESIDUE_RGB;
         }
         DnaVialComponent dna = dirty.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        if (dna != null) {
+        if (dna instanceof DnaVialComponent) {
             if (dna.isHuman()) {
                 return 0xEF4444;
             }

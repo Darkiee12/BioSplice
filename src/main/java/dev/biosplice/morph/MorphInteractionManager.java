@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
@@ -114,7 +115,7 @@ public final class MorphInteractionManager {
     }
 
     private static void playWorldSound(ServerLevel level, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) {
-        level.playSound(null, pos, sound, source, volume, pitch);
+        WorldAudio.play(level, pos, sound, source, volume, pitch);
     }
 
     private static void dropLeadAtFence(MinecraftServer server, LeashTarget.TiedToFence fence) {
@@ -611,11 +612,11 @@ public final class MorphInteractionManager {
             while (steerIt.hasNext()) {
                 Map.Entry<UUID, Long> entry = steerIt.next();
                 ServerPlayer mount = server.getPlayerList().getPlayer(entry.getKey());
-                if (mount == null || !mount.isAlive() || mount.isSpectator()
+                if (!(mount instanceof ServerPlayer) || !mount.isAlive() || mount.isSpectator()
                         || !(mount.getFirstPassenger() instanceof ServerPlayer rider)
                         || !rider.isAlive() || rider.isSpectator()
                         || !hasEquippedSaddle(mount.getUUID())) {
-                    if (mount != null) {
+                    if (mount instanceof ServerPlayer) {
                         ServerPlayNetworking.send(mount, MountSteerApplyPayload.INACTIVE);
                     }
                     steerIt.remove();
@@ -690,8 +691,8 @@ public final class MorphInteractionManager {
                 }
                 case LeashTarget.HeldByPlayer held -> {
                     ServerPlayer holder = server.getPlayerList().getPlayer(held.holderPlayerId());
-                    if (holder == null || !holder.isAlive() || holder.isSpectator() || holder.level() != level) {
-                        if (holder != null && holder.level() instanceof ServerLevel sl) {
+                    if (!(holder instanceof ServerPlayer) || !holder.isAlive() || holder.isSpectator() || holder.level() != level) {
+                        if (holder instanceof ServerPlayer && holder.level() instanceof ServerLevel sl) {
                             returnLead(sl, holder);
                         } else {
                             Block.popResource(level, leashed.blockPosition(), new ItemStack(Items.LEAD));

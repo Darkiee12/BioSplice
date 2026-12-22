@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -157,7 +158,7 @@ public class AirlockDoorBlock extends Block {
         }
         if (player.isShiftKeyDown()) {
             if (MorphManager.isDoorLockedBySequence(pos)) {
-                level.playSound(null, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
+                WorldAudio.play(level, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
                 if (player instanceof ServerPlayer sp) {
                     sp.sendOverlayMessage(Component.literal("Airlock sealed by active sequence").withStyle(ChatFormatting.RED));
                 }
@@ -166,7 +167,7 @@ public class AirlockDoorBlock extends Block {
             Direction facing = state.getValue(FACING);
             boolean fromOutside = hitResult.getDirection() == facing;
             if (!fromOutside) {
-                level.playSound(null, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
+                WorldAudio.play(level, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
                 if (player instanceof ServerPlayer sp) {
                     sp.sendOverlayMessage(Component.literal("Airlock lock can only be toggled from outside").withStyle(ChatFormatting.GOLD));
                 }
@@ -174,7 +175,7 @@ public class AirlockDoorBlock extends Block {
             }
             boolean nextSealed = !state.getValue(SEALED);
             setDoorState(level, pos, false, nextSealed, false);
-            level.playSound(null, pos, nextSealed ? SoundEvents.IRON_DOOR_CLOSE : SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 0.95f, nextSealed ? 0.65f : 1.15f);
+            WorldAudio.play(level, pos, nextSealed ? SoundEvents.IRON_DOOR_CLOSE : SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 0.95f, nextSealed ? 0.65f : 1.15f);
             if (player instanceof ServerPlayer sp) {
                 sp.sendOverlayMessage(Component.literal(nextSealed ? "Airlock Locked (Outside)" : "Airlock Unlocked")
                         .withStyle(nextSealed ? ChatFormatting.RED : ChatFormatting.GREEN));
@@ -182,7 +183,7 @@ public class AirlockDoorBlock extends Block {
             return InteractionResult.SUCCESS;
         }
         if (state.getValue(SEALED)) {
-            level.playSound(null, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
+            WorldAudio.play(level, pos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.55f);
             if (player instanceof ServerPlayer sp) {
                 sp.sendOverlayMessage(Component.literal("Airlock locked from outside").withStyle(ChatFormatting.RED));
             }
@@ -299,9 +300,9 @@ public class AirlockDoorBlock extends Block {
                 BioSpliceParticles.send(sl, ParticleTypes.CLOUD, cx, cy, cz, 8, 0.35, 0.35, 0.35, 0.05);
             }
         }
-        level.playSound(null, anyPos, open ? SoundEvents.IRON_DOOR_OPEN : SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, open ? 1.15f : 0.75f);
+        WorldAudio.play(level, anyPos, open ? SoundEvents.IRON_DOOR_OPEN : SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, open ? 1.15f : 0.75f);
         if (ventGas && level instanceof ServerLevel sl) {
-            sl.playSound(null, anyPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.45f, 1.45f);
+            WorldAudio.play(sl, anyPos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.45f, 1.45f);
         }
     }
 }

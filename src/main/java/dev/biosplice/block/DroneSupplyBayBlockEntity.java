@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -98,7 +99,7 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);

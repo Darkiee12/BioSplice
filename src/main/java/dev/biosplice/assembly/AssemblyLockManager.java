@@ -1,5 +1,6 @@
 package dev.biosplice.assembly;
 
+import dev.biosplice.util.WorldAudio;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.biosplice.block.BioFusionControllerBlock;
@@ -172,7 +173,7 @@ public final class AssemblyLockManager {
             List<BlockPos> conflicts = new ArrayList<>();
             for (BlockPos p : exclusiveSet) {
                 String owner = exclusiveOwners.get(p.asLong());
-                if (owner != null && !owner.equals(assemblyId)) {
+                if (owner instanceof String && !owner.equals(assemblyId)) {
                     conflicts.add(p.immutable());
                 }
             }
@@ -226,7 +227,7 @@ public final class AssemblyLockManager {
                         .orElse("");
                 sp.sendOverlayMessage(Component.literal("Locked assembly — use Assembly Hammer on controller" + loc + " to unlock")
                         .withStyle(ChatFormatting.RED));
-                serverLevel.playSound(null, pos, SoundEvents.ANVIL_PLACE, SoundSource.BLOCKS, 0.35f, 1.85f);
+                WorldAudio.play(serverLevel, pos, SoundEvents.ANVIL_PLACE, SoundSource.BLOCKS, 0.35f, 1.85f);
             }
             return false;
         });

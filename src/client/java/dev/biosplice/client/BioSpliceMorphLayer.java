@@ -1,5 +1,7 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -55,7 +57,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float xRot
     ) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
+        if (!(mc.player instanceof LocalPlayer) || !(mc.level instanceof ClientLevel) || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
         try {
@@ -64,7 +66,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             }
             Entity rawSubject = mc.level.getEntity(state.id);
             Player subjectPlayer = rawSubject instanceof Player p ? p : (state.id == mc.player.getId() ? mc.player : null);
-            if (subjectPlayer == null) {
+            if (!(subjectPlayer instanceof Player)) {
                 return;
             }
             MobMorphRigLayer.markPlayerRigRendered(subjectPlayer.getId());
@@ -157,7 +159,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     }
                 } else {
                     Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
-                    if (liveMobTex != null) {
+                    if (liveMobTex instanceof Identifier) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsP, 1.06f, 0.0625f, 0.3125f);
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, limbsP, 1.06f, -0.0625f, 0.3125f);
@@ -941,7 +943,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
-        if (mc.player != null) renderConnectedArms(mc, mc.player, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, pose, vc);
+        if (mc.player instanceof LocalPlayer) renderConnectedArms(mc, mc.player, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, pose, vc);
     }
 
     static void renderConnectedArms(
@@ -1029,7 +1031,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
-        if (mc.level == null) {
+        if (!(mc.level instanceof ClientLevel)) {
             return new boolean[0];
         }
         RestraintRigKinematics.ArmRigState resolvedRig = rigState;
@@ -1128,7 +1130,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             VertexConsumer vc,
             RestraintRigKinematics.CuffAxis cuffAxis
     ) {
-        if (mc.level == null) {
+        if (!(mc.level instanceof ClientLevel)) {
             return;
         }
         if (coreRig.phase() instanceof RestraintRigKinematics.RigPhase.Stowed) {
@@ -1143,7 +1145,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         net.minecraft.world.phys.Vec3 camPos = mc.gameRenderer.mainCamera().position();
         int bestIdx = -1;
         BlockPos latchedPos = LATCHED_TORSO_ARM_BY_ENTITY.get(subject.getId());
-        if (latchedPos != null) {
+        if (latchedPos instanceof BlockPos) {
             for (int i = 0; i < cached.size(); i++) {
                 if (latchedPos.equals(cached.get(i).blockPos())) {
                     bestIdx = i;

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -119,7 +120,7 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
 
     private void syncUpdate() {
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -181,7 +182,7 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
 
     @Override
     public boolean stillValid(Player player) {
-        return this.level != null && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
+        return this.level instanceof Level && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
     }
 
     @Override
@@ -192,7 +193,7 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);

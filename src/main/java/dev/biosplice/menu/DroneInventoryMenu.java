@@ -81,7 +81,7 @@ public final class DroneInventoryMenu extends AbstractContainerMenu {
     public ItemStack quickMoveStack(Player player, int index) {
         ItemStack copy = ItemStack.EMPTY;
         Slot slot = slots.get(index);
-        if (slot != null && slot.hasItem()) {
+        if (slot instanceof Slot && slot.hasItem()) {
             ItemStack stack = slot.getItem();
             copy = stack.copy();
             if (index < DroneInventoryLayout.TOTAL_SLOTS) {

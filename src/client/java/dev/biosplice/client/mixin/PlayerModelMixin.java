@@ -1,5 +1,7 @@
 package dev.biosplice.client.mixin;
 
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
@@ -44,9 +46,9 @@ public abstract class PlayerModelMixin {
         PlayerModel self = (PlayerModel) (Object) this;
         biosplice$resetModelPartTransforms(self, state);
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && state.id >= 0 && ClientMorphState.pushRenderSubject(state.id)) {
+        if (mc.player instanceof LocalPlayer && state.id >= 0 && ClientMorphState.pushRenderSubject(state.id)) {
             try {
-                biosplice$applyRestraintPosesScoped(self);
+                biosplice$applyRestraintPosesScoped(self, ClientAvatarMorphController.isCustomAvatarActive(state.id));
             } finally {
                 ClientMorphState.popRenderSubject();
             }
@@ -70,9 +72,9 @@ public abstract class PlayerModelMixin {
     @Unique
     private static void biosplice$applyDeferredAvatarVanillaMask(Minecraft mc, PlayerModel self, AvatarRenderState state) {
         UUID uuid;
-        if (mc.level != null && mc.level.getEntity(state.id) instanceof Entity entity) {
+        if (mc.level instanceof ClientLevel && mc.level.getEntity(state.id) instanceof Entity entity) {
             uuid = entity.getUUID();
-        } else if (mc.player != null && mc.player.getId() == state.id) {
+        } else if (mc.player instanceof LocalPlayer && mc.player.getId() == state.id) {
             uuid = mc.player.getUUID();
         } else {
             return;
@@ -171,7 +173,7 @@ public abstract class PlayerModelMixin {
     }
 
     @Unique
-    private void biosplice$applyRestraintPosesScoped(PlayerModel self) {
+    private void biosplice$applyRestraintPosesScoped(PlayerModel self, boolean isCustomAvatar) {
         if (ClientMorphState.isBloodExtractorLocked()) {
             self.rightArm.xRot = -1.26f;
             self.rightArm.yRot = -0.04f;
@@ -601,7 +603,7 @@ public abstract class PlayerModelMixin {
         self.rightPants.xRot = self.rightLeg.xRot;
         self.leftPants.xRot = self.leftLeg.xRot;
 
-        if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+        if (!isCustomAvatar && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
             dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
                     dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
                             ClientMorphState.torsoProgress(),
@@ -640,7 +642,7 @@ public abstract class PlayerModelMixin {
             }
         }
 
-        if (targetProps.hasSwappableHead()) {
+        if (!isCustomAvatar && targetProps.hasSwappableHead()) {
             boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
             float align = MorphProportionMath.headSocketAlignProgress(
                     ClientMorphState.torsoProgress(),

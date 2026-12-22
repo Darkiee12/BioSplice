@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.tocraft.walkers.api.PlayerShape;
 
@@ -335,7 +336,7 @@ public final class MorphEcologyHandler {
                     && gameTime % 20 == 0) {
                 player.hurtServer(level, level.damageSources().dryOut(), 2.0f);
                 BioSpliceParticles.send(level, ParticleTypes.WHITE_ASH, player.getX(), player.getY() + 0.9, player.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
-                level.playSound(null, player.blockPosition(), SoundEvents.CREAKING_SWAY, SoundSource.PLAYERS, 0.85f, 1.0f);
+                WorldAudio.play(level, player.blockPosition(), SoundEvents.CREAKING_SWAY, SoundSource.PLAYERS, 0.85f, 1.0f);
             }
         }
 

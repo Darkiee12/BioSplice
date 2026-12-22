@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.client.ClientCctvController;
@@ -49,7 +50,7 @@ public abstract class MinecraftMixin {
 
     @Inject(method = "setScreenAndShow", at = @At("HEAD"))
     private void biosplice$exitCctvOnScreenOpen(Screen screen, CallbackInfo ci) {
-        if (screen != null && ClientCctvController.isActive()) {
+        if (screen instanceof Screen && ClientCctvController.isActive()) {
             ClientCctvController.exitFeed((Minecraft) (Object) this);
         }
     }
@@ -78,12 +79,12 @@ public abstract class MinecraftMixin {
         }
         LivingEntity shape = PlayerShape.getCurrentShape(this.player);
         if (shape instanceof Bee
-                && this.level != null
+                && this.level instanceof Level
                 && this.hitResult instanceof BlockHitResult bhr
                 && this.level.getBlockState(bhr.getBlockPos()).getBlock() instanceof BeehiveBlock) {
             return;
         }
-        if (shape != null && AbilityRegistry.has(shape) && PlayerAbilities.canUseAbility(this.player)) {
+        if (shape instanceof LivingEntity && AbilityRegistry.has(shape) && PlayerAbilities.canUseAbility(this.player)) {
             ClientPlayNetworking.send(new UseMobAbilityPayload());
         }
     }

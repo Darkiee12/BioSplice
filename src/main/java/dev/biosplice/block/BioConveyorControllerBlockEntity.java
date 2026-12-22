@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -210,7 +212,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         }
         if (stack.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            return comp != null && comp.purity() < 100;
+            return comp instanceof DnaVialComponent && comp.purity() < 100;
         }
         return false;
     }
@@ -247,7 +249,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     public void revalidateStructure() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         Direction front = getBlockState().hasProperty(BioConveyorControllerBlock.FACING)
@@ -290,7 +292,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
 
     private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
         net.minecraft.world.level.Level lvl = this.level;
-        if (lvl == null) return BioConveyorStructureValidator.BlockKind.OTHER;
+        if (!(lvl instanceof Level)) return BioConveyorStructureValidator.BlockKind.OTHER;
         return switch (lvl.getBlockState(pos).getBlock()) {
             case DissolutionBoothCoreBlock _ -> BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
             case ContainmentGlassBlock _, ContainmentGlassCubeBlock _, LabCasingBlock _ -> BioConveyorStructureValidator.BlockKind.ENCLOSURE;
@@ -597,12 +599,12 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         int availableIn = countInputVials();
         int produceCount = Math.min(targetYield, Math.min(freeOut, availableIn));
 
-        if (produceCount > 0 && targetMobId != null) {
+        if (produceCount > 0 && targetMobId instanceof Identifier) {
             int consumed = consumeInputVials(produceCount, targetMobId);
             RandomSource random = sl.getRandom();
             for (int i = 0; i < consumed; i++) {
                 DnaVialComponent component = buildDissolvedComponent(sl, subject, random);
-                if (component != null) {
+                if (component instanceof DnaVialComponent) {
                     ItemStack vial = new ItemStack(BioSpliceRegistries.DNA_VIAL);
                     vial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, component);
                     insertIntoOutput(vial);
@@ -683,7 +685,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
                 stage,
                 0L,
                 "",
-                extra == null ? new CompoundTag() : extra
+                !(extra instanceof CompoundTag) ? new CompoundTag() : extra
         );
     }
 
@@ -724,7 +726,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
             ItemStack s = items.get(i);
             if (s.is(BioSpliceRegistries.DNA_VIAL)) {
                 DnaVialComponent comp = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                if (comp != null && comp.purity() < 100 && comp.mobId().equals(targetMobId)) {
+                if (comp instanceof DnaVialComponent && comp.purity() < 100 && comp.mobId().equals(targetMobId)) {
                     s.shrink(1);
                     consumed++;
                 }
@@ -848,7 +850,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     private static void playConveyorSound(ServerLevel sl, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
-        sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(sl, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     private static void saveTrackedPos(ValueOutput output, String hasKey, String posKey, TrackedPos tracked) {

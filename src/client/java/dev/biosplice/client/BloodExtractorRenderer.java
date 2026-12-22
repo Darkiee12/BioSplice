@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.player.LocalPlayer;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -59,12 +60,12 @@ public final class BloodExtractorRenderer implements BlockEntityRenderer<BloodEx
         Minecraft mc = Minecraft.getInstance();
         boolean showArm = state.locked
                 && ClientMorphState.isBloodExtractorLocked()
-                && mc.player != null
+                && mc.player instanceof LocalPlayer
                 && mc.options != null
                 && mc.options.getCameraType().isFirstPerson()
                 && be.getBlockPos().distToCenterSqr(mc.player.position()) < 6.25;
         state.showFirstPersonArm = showArm;
-        if (showArm && mc.player != null) {
+        if (showArm && mc.player instanceof LocalPlayer) {
             PlayerSkin skin = mc.player.getSkin();
             state.playerSkin = skin.body().texturePath();
             state.slimArm = skin.model() == PlayerModelType.SLIM;

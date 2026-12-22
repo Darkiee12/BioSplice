@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -32,7 +33,7 @@ public abstract class BioContainerBlockEntity extends BlockEntity implements Wor
     }
 
     protected void syncUpdate() {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -98,7 +99,7 @@ public abstract class BioContainerBlockEntity extends BlockEntity implements Wor
 
     @Override
     public boolean stillValid(Player player) {
-        return this.level != null
+        return this.level instanceof Level
                 && !this.isRemoved()
                 && this.level.getBlockEntity(this.worldPosition) == this
                 && player.distanceToSqr(
@@ -118,7 +119,7 @@ public abstract class BioContainerBlockEntity extends BlockEntity implements Wor
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
         beforeDropContents(pos, state);
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);

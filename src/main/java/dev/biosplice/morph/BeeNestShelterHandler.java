@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -86,7 +87,7 @@ public final class BeeNestShelterHandler {
                     entity.setStingerCount(entity.getStingerCount() + 1);
                 }
                 if (attacker.level() instanceof ServerLevel sl) {
-                    sl.playSound(null, entity.blockPosition(), SoundEvents.BEE_STING, SoundSource.PLAYERS, 1.0f, 1.0f);
+                    WorldAudio.play(sl, entity.blockPosition(), SoundEvents.BEE_STING, SoundSource.PLAYERS, 1.0f, 1.0f);
                 }
             }
         });
@@ -243,7 +244,7 @@ public final class BeeNestShelterHandler {
                     player.getXRot(),
                     false
             );
-            sl.playSound(null, hivePos, SoundEvents.BEEHIVE_ENTER, SoundSource.BLOCKS, 1.0f, 1.0f);
+            WorldAudio.play(sl, hivePos, SoundEvents.BEEHIVE_ENTER, SoundSource.BLOCKS, 1.0f, 1.0f);
             BioSpliceParticles.send(sl, ParticleTypes.FALLING_NECTAR,
                     hivePos.getX() + 0.5, hivePos.getY() + 0.5, hivePos.getZ() + 0.5,
                     10, 0.35, 0.25, 0.35, 0.01);
@@ -313,7 +314,7 @@ public final class BeeNestShelterHandler {
                         int honey = blockState.getValue(BeehiveBlock.HONEY_LEVEL);
                         if (honey < BeehiveBlock.MAX_HONEY_LEVELS) {
                             level.setBlock(current.hivePos(), blockState.setValue(BeehiveBlock.HONEY_LEVEL, honey + 1), 3);
-                            level.playSound(null, current.hivePos(), SoundEvents.BEEHIVE_DRIP, SoundSource.BLOCKS, 0.8f, 1.1f);
+                            WorldAudio.play(level, current.hivePos(), SoundEvents.BEEHIVE_DRIP, SoundSource.BLOCKS, 0.8f, 1.1f);
                             player.sendOverlayMessage(Component.literal("Deposited honey in " + hiveName + "!").withStyle(ChatFormatting.GOLD));
                             depositedNow = true;
                         }
@@ -379,7 +380,7 @@ public final class BeeNestShelterHandler {
             player.teleportTo(sl, exitPos.x, exitPos.y, exitPos.z, Set.of(), player.getYRot(), player.getXRot(), true);
         }
         if (player.level() instanceof ServerLevel sl) {
-            sl.playSound(null, hivePos, SoundEvents.BEEHIVE_EXIT, SoundSource.BLOCKS, 1.0f, 1.0f);
+            WorldAudio.play(sl, hivePos, SoundEvents.BEEHIVE_EXIT, SoundSource.BLOCKS, 1.0f, 1.0f);
             BioSpliceParticles.send(sl, ParticleTypes.FALLING_NECTAR,
                     exitPos.x, exitPos.y + 0.4, exitPos.z,
                     8, 0.25, 0.2, 0.25, 0.02);

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.identity.RawProteinRegistry;
@@ -82,7 +83,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     public void serverTick() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         ItemStack in = items.get(0);
@@ -127,7 +128,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
                 out.grow(1);
             }
             if (this.level instanceof ServerLevel sl) {
-                sl.playSound(null, worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.45f, 1.35f);
+                WorldAudio.play(sl, worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.45f, 1.35f);
             }
             pushSterileTissueToConnectedVat();
             syncUpdate();
@@ -142,7 +143,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
     private void pushSterileTissueToConnectedVat() {
         ItemStack out = items.get(1);
         Level lvl = this.level;
-        if (lvl == null || out.isEmpty() || !out.is(BioSpliceRegistries.STERILE_TISSUE)) {
+        if (!(lvl instanceof Level) || out.isEmpty() || !out.is(BioSpliceRegistries.STERILE_TISSUE)) {
             return;
         }
         if (findConnectedVat(lvl) instanceof ConnectedVat.Found(CloneVatControllerBlockEntity vat)
@@ -210,7 +211,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
 
     private void syncUpdate() {
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
             PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
         }
@@ -271,7 +272,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
 
     @Override
     public boolean stillValid(Player player) {
-        return this.level != null && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
+        return this.level instanceof Level && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
     }
 
     @Override
@@ -282,7 +283,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);

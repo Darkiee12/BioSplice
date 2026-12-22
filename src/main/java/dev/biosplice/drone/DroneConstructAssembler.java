@@ -1,5 +1,6 @@
 package dev.biosplice.drone;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.block.DroneStationCoreBlockEntity;
 import dev.biosplice.block.LabCasingBlock;
@@ -53,7 +54,7 @@ public final class DroneConstructAssembler {
         }
         BlockPos bodyPos = matched.bodyPos();
         drone.setPos(bodyPos.getX() + 0.5, bodyPos.getY() + 0.35, bodyPos.getZ() + 0.5);
-        if (builder != null) {
+        if (builder instanceof ServerPlayer) {
             drone.setOwnerUuid(builder.getUUID());
         }
         level.addFreshEntity(drone);
@@ -61,8 +62,8 @@ public final class DroneConstructAssembler {
         DroneStationCoreBlockEntity station = findNearestAvailableStation(level, bodyPos);
         boolean bound = station != null && station.bindConstructedDrone(level, drone);
 
-        level.playSound(null, bodyPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.85f, 1.35f);
-        level.playSound(null, bodyPos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.55f, 1.45f);
+        WorldAudio.play(level, bodyPos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.85f, 1.35f);
+        WorldAudio.play(level, bodyPos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.55f, 1.45f);
         level.sendParticles(
                 ParticleTypes.ELECTRIC_SPARK,
                 bodyPos.getX() + 0.5,
@@ -74,7 +75,7 @@ public final class DroneConstructAssembler {
                 0.65,
                 0.08
         );
-        if (builder != null) {
+        if (builder instanceof ServerPlayer) {
             builder.sendOverlayMessage(Component.literal(
                     bound
                             ? "Lab Assist Drone assembled and bound to Station"

@@ -47,7 +47,7 @@ public final class MojangProfileResolver {
     private record CachedProfile(ResolvedSkin skin, long expiresAtMs) {}
 
     public static boolean isValidUsername(String username) {
-        return username != null && USERNAME_PATTERN.matcher(username.trim()).matches();
+        return username instanceof String && USERNAME_PATTERN.matcher(username.trim()).matches();
     }
 
     public static String validateSkinUrl(String rawUrl) {
@@ -72,7 +72,7 @@ public final class MojangProfileResolver {
             throw new IllegalArgumentException("Skin URL must not contain credentials.");
         }
         String host = uri.getHost();
-        if (host == null || host.isBlank()) {
+        if (!(host instanceof String) || host.isBlank()) {
             throw new IllegalArgumentException("Skin URL must include a valid host.");
         }
         String lowerHost = host.toLowerCase(Locale.ROOT);

@@ -366,12 +366,32 @@ final class FiguraReflectionBridge {
         }
     }
 
+    private static ObjectLookup readStaticField(Field field) throws IllegalAccessException {
+        return field.get(null) instanceof Object val ? new ObjectLookup.Present(val) : ObjectLookup.Absent.INSTANCE;
+    }
+
+    private static boolean readStaticBoolean(Field field) throws IllegalAccessException {
+        return field.getBoolean(null);
+    }
+
+    private static ObjectLookup invokeStatic(Method method, Object... args) throws ReflectiveOperationException {
+        return method.invoke(null, args) instanceof Object val ? new ObjectLookup.Present(val) : ObjectLookup.Absent.INSTANCE;
+    }
+
+    private static ObjectLookup readField(Field field, Object target) throws IllegalAccessException {
+        return field.get(target) instanceof Object val ? new ObjectLookup.Present(val) : ObjectLookup.Absent.INSTANCE;
+    }
+
+    private static ObjectLookup invokeMethod(Method method, Object target, Object... args) throws ReflectiveOperationException {
+        return method.invoke(target, args) instanceof Object val ? new ObjectLookup.Present(val) : ObjectLookup.Absent.INSTANCE;
+    }
+
+    private static void clearField(Field field, Object target) throws IllegalAccessException {
+        field.set(target, null);
+    }
+
     private static ObjectLookup resolveEnumConstant(Class<?> enumCls, String constantName) {
-        if (!enumCls.isEnum()) {
-            return ObjectLookup.Absent.INSTANCE;
-        }
-        Object[] constants = enumCls.getEnumConstants();
-        if (constants == null) {
+        if (!enumCls.isEnum() || !(enumCls.getEnumConstants() instanceof Object[] constants)) {
             return ObjectLookup.Absent.INSTANCE;
         }
         for (Object c : constants) {
@@ -393,17 +413,17 @@ final class FiguraReflectionBridge {
         }
         try {
             grantPreviewPermissions(previewUuid);
-            ready.clearAvatarsMethod().invoke(null, previewUuid);
-            if (ready.fetchedUsersField().get(null) instanceof Set<?> fetched) {
+            invokeStatic(ready.clearAvatarsMethod(), previewUuid);
+            if (readStaticField(ready.fetchedUsersField()) instanceof ObjectLookup.Present(Set<?> fetched)) {
                 ((Set<UUID>) fetched).add(previewUuid);
             }
-            if (!(ready.loadedUsersField().get(null) instanceof Map<?, ?> rawMap)) {
+            if (!(readStaticField(ready.loadedUsersField()) instanceof ObjectLookup.Present(Map<?, ?> rawMap))) {
                 return false;
             }
             Map<UUID, Object> loadedMap = (Map<UUID, Object>) rawMap;
             Object userData = ready.userDataCtor().newInstance(previewUuid);
             loadedMap.put(previewUuid, userData);
-            ready.localLoaderLoadMethod().invoke(null, sourcePath, userData);
+            invokeStatic(ready.localLoaderLoadMethod(), sourcePath, userData);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -416,11 +436,11 @@ final class FiguraReflectionBridge {
             return;
         }
         try {
-            ready.clearAvatarsMethod().invoke(null, previewUuid);
-            if (ready.loadedUsersField().get(null) instanceof Map<?, ?> rawMap) {
+            invokeStatic(ready.clearAvatarsMethod(), previewUuid);
+            if (readStaticField(ready.loadedUsersField()) instanceof ObjectLookup.Present(Map<?, ?> rawMap)) {
                 ((Map<UUID, Object>) rawMap).remove(previewUuid);
             }
-            if (ready.fetchedUsersField().get(null) instanceof Set<?> rawSet) {
+            if (readStaticField(ready.fetchedUsersField()) instanceof ObjectLookup.Present(Set<?> rawSet)) {
                 ((Set<UUID>) rawSet).remove(previewUuid);
             }
             revokePreviewPermissions(previewUuid);
@@ -434,14 +454,14 @@ final class FiguraReflectionBridge {
                 && maxPermissionCategory instanceof ObjectLookup.Present(Object maxCat)) {
             try {
                 if (permissionBackendCheckedField instanceof RefField.Bound(Field checkedF)
-                        && checkedF.get(null) instanceof Set<?> rawChecked) {
+                        && readStaticField(checkedF) instanceof ObjectLookup.Present(Set<?> rawChecked)) {
                     ((Set<UUID>) rawChecked).remove(previewUuid);
                 }
                 if (permissionPlayersField instanceof RefField.Bound(Field playersF)
-                        && playersF.get(null) instanceof Map<?, ?> rawPlayers) {
+                        && readStaticField(playersF) instanceof ObjectLookup.Present(Map<?, ?> rawPlayers)) {
                     ((Map<UUID, ?>) rawPlayers).remove(previewUuid);
                 }
-                setDef.invoke(null, previewUuid, maxCat);
+                invokeStatic(setDef, previewUuid, maxCat);
             } catch (Throwable ignored) {
             }
         }
@@ -451,11 +471,11 @@ final class FiguraReflectionBridge {
     private void revokePreviewPermissions(UUID previewUuid) {
         try {
             if (permissionPlayersField instanceof RefField.Bound(Field playersF)
-                    && playersF.get(null) instanceof Map<?, ?> rawPlayers) {
+                    && readStaticField(playersF) instanceof ObjectLookup.Present(Map<?, ?> rawPlayers)) {
                 ((Map<UUID, ?>) rawPlayers).remove(previewUuid);
             }
             if (permissionBackendCheckedField instanceof RefField.Bound(Field checkedF)
-                    && checkedF.get(null) instanceof Set<?> rawChecked) {
+                    && readStaticField(checkedF) instanceof ObjectLookup.Present(Set<?> rawChecked)) {
                 ((Set<UUID>) rawChecked).remove(previewUuid);
             }
         } catch (Throwable ignored) {
@@ -472,20 +492,17 @@ final class FiguraReflectionBridge {
             return;
         }
         try {
-            Object luaRuntime = luaField.get(avatar);
-            if (luaRuntime == null) {
+            if (!(readField(luaField, avatar) instanceof ObjectLookup.Present(Object luaRuntime))) {
                 return;
             }
-            if (getUser.invoke(luaRuntime) == null) {
+            if (invokeMethod(getUser, luaRuntime) instanceof ObjectLookup.Absent) {
                 setUser.invoke(luaRuntime, entity);
                 if (avatarInitField instanceof RefField.Bound(Field initField)
                         && instructionsPostMethod instanceof RefMethod.Bound(Method postM)
-                        && avatarRunMethod instanceof RefMethod.Bound(Method runM)) {
-                    Object initInstr = initField.get(avatar);
-                    if (initInstr != null) {
-                        Object posted = postM.invoke(initInstr);
-                        runM.invoke(avatar, "ENTITY_INIT", posted, new Object[0]);
-                    }
+                        && avatarRunMethod instanceof RefMethod.Bound(Method runM)
+                        && readField(initField, avatar) instanceof ObjectLookup.Present(Object initInstr)) {
+                    Object posted = postM.invoke(initInstr);
+                    runM.invoke(avatar, "ENTITY_INIT", posted, new Object[0]);
                 }
             }
         } catch (Throwable ignored) {
@@ -510,8 +527,8 @@ final class FiguraReflectionBridge {
         }
         ensurePreviewEntityBound(entity);
         try {
-            ready.uiDrawEntityMethod().invoke(
-                    null,
+            invokeStatic(
+                    ready.uiDrawEntityMethod(),
                     centerX,
                     centerY,
                     scale,
@@ -537,7 +554,7 @@ final class FiguraReflectionBridge {
             return false;
         }
         try {
-            return field.getBoolean(null);
+            return readStaticBoolean(field);
         } catch (Throwable ignored) {
             return false;
         }
@@ -548,7 +565,9 @@ final class FiguraReflectionBridge {
             return DirLookup.Missing.INSTANCE;
         }
         try {
-            return method.invoke(null) instanceof Path p ? new DirLookup.Found(p) : DirLookup.Missing.INSTANCE;
+            return invokeStatic(method) instanceof ObjectLookup.Present(Path p)
+                    ? new DirLookup.Found(p)
+                    : DirLookup.Missing.INSTANCE;
         } catch (Throwable ignored) {
             return DirLookup.Missing.INSTANCE;
         }
@@ -556,8 +575,9 @@ final class FiguraReflectionBridge {
 
     AvatarLookup getLoadedAvatar(UUID owner) {
         try {
-            Object res = getLoadedAvatarMethod.invoke(null, owner);
-            return res != null ? new AvatarLookup.Loaded(res) : AvatarLookup.Absent.INSTANCE;
+            return invokeStatic(getLoadedAvatarMethod, owner) instanceof ObjectLookup.Present(Object res)
+                    ? new AvatarLookup.Loaded(res)
+                    : AvatarLookup.Absent.INSTANCE;
         } catch (Throwable ignored) {
             return AvatarLookup.Absent.INSTANCE;
         }
@@ -568,7 +588,7 @@ final class FiguraReflectionBridge {
             return false;
         }
         try {
-            method.invoke(null, path);
+            invokeStatic(method, path);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -579,18 +599,18 @@ final class FiguraReflectionBridge {
     void clearLocalAvatar(UUID ownerUuid) {
         try {
             if (clearAvatarsMethod instanceof RefMethod.Bound(Method clearM)) {
-                clearM.invoke(null, ownerUuid);
+                invokeStatic(clearM, ownerUuid);
             }
             if (loadedUsersField instanceof RefField.Bound(Field loadedF)
-                    && loadedF.get(null) instanceof Map<?, ?> rawMap) {
+                    && readStaticField(loadedF) instanceof ObjectLookup.Present(Map<?, ?> rawMap)) {
                 ((Map<UUID, ?>) rawMap).remove(ownerUuid);
             }
             if (fetchedUsersField instanceof RefField.Bound(Field fetchedF)
-                    && fetchedF.get(null) instanceof Set<?> rawSet) {
+                    && readStaticField(fetchedF) instanceof ObjectLookup.Present(Set<?> rawSet)) {
                 ((Set<UUID>) rawSet).add(ownerUuid);
             }
             if (localLoaderLoadMethod instanceof RefMethod.Bound(Method loadM)) {
-                loadM.invoke(null, null, null);
+                invokeStatic(loadM, new Object[] { null, null });
             }
         } catch (Throwable ignored) {
         }
@@ -601,8 +621,7 @@ final class FiguraReflectionBridge {
             return LoadErrorLookup.None.INSTANCE;
         }
         try {
-            Object raw = method.invoke(null);
-            return raw instanceof String msg && !msg.isBlank()
+            return invokeStatic(method) instanceof ObjectLookup.Present(String msg) && !msg.isBlank()
                     ? new LoadErrorLookup.Error(msg)
                     : LoadErrorLookup.None.INSTANCE;
         } catch (Throwable ignored) {
@@ -634,11 +653,12 @@ final class FiguraReflectionBridge {
 
     boolean hasLuaScripts(Object avatar) {
         try {
-            if (avatarLuaRuntimeField instanceof RefField.Bound(Field luaField) && luaField.get(avatar) != null) {
+            if (avatarLuaRuntimeField instanceof RefField.Bound(Field luaField)
+                    && readField(luaField, avatar) instanceof ObjectLookup.Present) {
                 return true;
             }
             if (avatarNbtField instanceof RefField.Bound(Field nbtField)
-                    && nbtField.get(avatar) instanceof CompoundTag tag) {
+                    && readField(nbtField, avatar) instanceof ObjectLookup.Present(CompoundTag tag)) {
                 return tag.contains("scripts");
             }
         } catch (Throwable ignored) {
@@ -651,7 +671,7 @@ final class FiguraReflectionBridge {
             return false;
         }
         try {
-            return field.get(avatar) != null;
+            return readField(field, avatar) instanceof ObjectLookup.Present;
         } catch (Throwable ignored) {
             return false;
         }
@@ -663,12 +683,10 @@ final class FiguraReflectionBridge {
             return ObjectLookup.Absent.INSTANCE;
         }
         try {
-            Object renderer = rendererF.get(avatar);
-            if (renderer == null) {
+            if (!(readField(rendererF, avatar) instanceof ObjectLookup.Present(Object renderer))) {
                 return ObjectLookup.Absent.INSTANCE;
             }
-            Object root = rootF.get(renderer);
-            return root != null ? new ObjectLookup.Present(root) : ObjectLookup.Absent.INSTANCE;
+            return readField(rootF, renderer);
         } catch (Throwable ignored) {
             return ObjectLookup.Absent.INSTANCE;
         }
@@ -680,7 +698,7 @@ final class FiguraReflectionBridge {
             return List.of();
         }
         try {
-            return field.get(part) instanceof List<?> raw ? (List<Object>) raw : List.of();
+            return readField(field, part) instanceof ObjectLookup.Present(List<?> raw) ? (List<Object>) raw : List.of();
         } catch (Throwable ignored) {
             return List.of();
         }
@@ -691,8 +709,7 @@ final class FiguraReflectionBridge {
             return FiguraPartRole.Unmapped.INSTANCE;
         }
         try {
-            Object pt = field.get(part);
-            String name = pt instanceof Enum<?> e ? e.name() : "None";
+            String name = readField(field, part) instanceof ObjectLookup.Present(Enum<?> e) ? e.name() : "None";
             return classifyParentType(name);
         } catch (Throwable ignored) {
             return FiguraPartRole.Unmapped.INSTANCE;
@@ -721,8 +738,7 @@ final class FiguraReflectionBridge {
             return false;
         }
         try {
-            Object pt = ptF.get(part);
-            return pt != null && pivotF.getBoolean(pt);
+            return readField(ptF, part) instanceof ObjectLookup.Present(Object pt) && pivotF.getBoolean(pt);
         } catch (Throwable ignored) {
             return false;
         }
@@ -730,10 +746,12 @@ final class FiguraReflectionBridge {
 
     boolean hasPartRenderCallback(Object part) {
         try {
-            if (partPreRenderField instanceof RefField.Bound(Field preF) && preF.get(part) != null) {
+            if (partPreRenderField instanceof RefField.Bound(Field preF)
+                    && readField(preF, part) instanceof ObjectLookup.Present) {
                 return true;
             }
-            if (partMidRenderField instanceof RefField.Bound(Field midF) && midF.get(part) != null) {
+            if (partMidRenderField instanceof RefField.Bound(Field midF)
+                    && readField(midF, part) instanceof ObjectLookup.Present) {
                 return true;
             }
         } catch (Throwable ignored) {
@@ -747,8 +765,10 @@ final class FiguraReflectionBridge {
             return true;
         }
         try {
-            Object cust = custF.get(part);
-            return cust == null || visF.getBoolean(cust);
+            return switch (readField(custF, part)) {
+                case ObjectLookup.Absent _ -> true;
+                case ObjectLookup.Present(Object cust) -> visF.getBoolean(cust);
+            };
         } catch (Throwable ignored) {
             return true;
         }
@@ -761,11 +781,9 @@ final class FiguraReflectionBridge {
                 return;
             }
             if (partCustomizationField instanceof RefField.Bound(Field custF)
-                    && customizationVisibleField instanceof RefField.Bound(Field visF)) {
-                Object cust = custF.get(part);
-                if (cust != null) {
-                    visF.setBoolean(cust, visible);
-                }
+                    && customizationVisibleField instanceof RefField.Bound(Field visF)
+                    && readField(custF, part) instanceof ObjectLookup.Present(Object cust)) {
+                visF.setBoolean(cust, visible);
             }
         } catch (Throwable ignored) {
         }
@@ -776,7 +794,7 @@ final class FiguraReflectionBridge {
             return "";
         }
         try {
-            return field.get(part) instanceof String name ? name : "";
+            return readField(field, part) instanceof ObjectLookup.Present(String name) ? name : "";
         } catch (Throwable ignored) {
             return "";
         }
@@ -787,8 +805,7 @@ final class FiguraReflectionBridge {
             return "None";
         }
         try {
-            Object pt = field.get(part);
-            return pt instanceof Enum<?> e ? e.name() : "None";
+            return readField(field, part) instanceof ObjectLookup.Present(Enum<?> e) ? e.name() : "None";
         } catch (Throwable ignored) {
             return "None";
         }
@@ -804,7 +821,7 @@ final class FiguraReflectionBridge {
             return Map.of();
         }
         try {
-            if (!(vertsF.get(part) instanceof Map<?, ?> rawMap) || rawMap.isEmpty()) {
+            if (!(readField(vertsF, part) instanceof ObjectLookup.Present(Map<?, ?> rawMap)) || rawMap.isEmpty()) {
                 return Map.of();
             }
             Map<Integer, List<RawVertex>> result = new LinkedHashMap<>();
@@ -814,15 +831,15 @@ final class FiguraReflectionBridge {
                 }
                 List<RawVertex> list = new ArrayList<>(rawList.size());
                 for (Object v : rawList) {
-                    if (v == null) {
+                    if (!(v instanceof Object vertex)) {
                         continue;
                     }
                     list.add(new RawVertex(
-                            xF.getFloat(v),
-                            yF.getFloat(v),
-                            zF.getFloat(v),
-                            uF.getFloat(v),
-                            vF.getFloat(v)
+                            xF.getFloat(vertex),
+                            yF.getFloat(vertex),
+                            zF.getFloat(vertex),
+                            uF.getFloat(vertex),
+                            vF.getFloat(vertex)
                     ));
                 }
                 if (!list.isEmpty()) {
@@ -841,11 +858,10 @@ final class FiguraReflectionBridge {
             return AlphaValue.Inherited.INSTANCE;
         }
         try {
-            Object cust = custF.get(part);
-            if (cust == null) {
+            if (!(readField(custF, part) instanceof ObjectLookup.Present(Object cust))) {
                 return AlphaValue.Inherited.INSTANCE;
             }
-            return alphaF.get(cust) instanceof Float f
+            return readField(alphaF, cust) instanceof ObjectLookup.Present(Float f)
                     ? new AlphaValue.Custom(f)
                     : AlphaValue.Inherited.INSTANCE;
         } catch (Throwable ignored) {
@@ -859,12 +875,11 @@ final class FiguraReflectionBridge {
             return;
         }
         try {
-            Object cust = custF.get(part);
-            if (cust == null) {
+            if (!(readField(custF, part) instanceof ObjectLookup.Present(Object cust))) {
                 return;
             }
             switch (alpha) {
-                case AlphaValue.Inherited _ -> alphaF.set(cust, null);
+                case AlphaValue.Inherited _ -> clearField(alphaF, cust);
                 case AlphaValue.Custom(float val) -> alphaF.set(cust, val);
             }
         } catch (Throwable ignored) {
@@ -877,11 +892,10 @@ final class FiguraReflectionBridge {
             return Vec3d.ONE;
         }
         try {
-            Object cust = custF.get(part);
-            if (cust == null) {
+            if (!(readField(custF, part) instanceof ObjectLookup.Present(Object cust))) {
                 return Vec3d.ONE;
             }
-            return readVec3d(getM.invoke(cust), Vec3d.ONE);
+            return readVec3d(invokeMethod(getM, cust), Vec3d.ONE);
         } catch (Throwable ignored) {
             return Vec3d.ONE;
         }
@@ -893,8 +907,7 @@ final class FiguraReflectionBridge {
             return;
         }
         try {
-            Object cust = custF.get(part);
-            if (cust != null) {
+            if (readField(custF, part) instanceof ObjectLookup.Present(Object cust)) {
                 setM.invoke(cust, x, y, z);
             }
         } catch (Throwable ignored) {
@@ -907,18 +920,17 @@ final class FiguraReflectionBridge {
             return Vec3d.ZERO;
         }
         try {
-            Object cust = custF.get(part);
-            if (cust == null) {
+            if (!(readField(custF, part) instanceof ObjectLookup.Present(Object cust))) {
                 return Vec3d.ZERO;
             }
-            return readVec3d(getM.invoke(cust), Vec3d.ZERO);
+            return readVec3d(invokeMethod(getM, cust), Vec3d.ZERO);
         } catch (Throwable ignored) {
             return Vec3d.ZERO;
         }
     }
 
-    private Vec3d readVec3d(@org.jspecify.annotations.Nullable Object raw, Vec3d fallback) {
-        if (raw == null
+    private Vec3d readVec3d(ObjectLookup lookup, Vec3d fallback) {
+        if (!(lookup instanceof ObjectLookup.Present(Object raw))
                 || !(vec3XField instanceof RefField.Bound(Field xF))
                 || !(vec3YField instanceof RefField.Bound(Field yF))
                 || !(vec3ZField instanceof RefField.Bound(Field zF))) {
@@ -942,17 +954,19 @@ final class FiguraReflectionBridge {
             return List.of();
         }
         try {
-            Object renderer = rendererF.get(avatar);
-            if (renderer == null) {
+            if (!(readField(rendererF, avatar) instanceof ObjectLookup.Present(Object renderer))) {
                 return List.of();
             }
             List<ObjectLookup> result = new ArrayList<>();
             if (rendererTextureSetsField instanceof RefField.Bound(Field setsF)
                     && textureSetTexturesField instanceof RefField.Bound(Field arrF)
-                    && setsF.get(renderer) instanceof List<?> sets) {
+                    && readField(setsF, renderer) instanceof ObjectLookup.Present(List<?> sets)) {
                 for (Object texSet : sets) {
-                    if (texSet != null && arrF.get(texSet) instanceof Object[] texArr && texArr.length > 0 && texArr[0] != null) {
-                        result.add(new ObjectLookup.Present(texArr[0]));
+                    if (texSet instanceof Object validSet
+                            && readField(arrF, validSet) instanceof ObjectLookup.Present(Object[] texArr)
+                            && texArr.length > 0
+                            && texArr[0] instanceof Object primaryTex) {
+                        result.add(new ObjectLookup.Present(primaryTex));
                     } else {
                         result.add(ObjectLookup.Absent.INSTANCE);
                     }
@@ -962,10 +976,10 @@ final class FiguraReflectionBridge {
                 return result;
             }
             if (rendererTexturesField instanceof RefField.Bound(Field mapF)
-                    && mapF.get(renderer) instanceof Map<?, ?> texMap) {
+                    && readField(mapF, renderer) instanceof ObjectLookup.Present(Map<?, ?> texMap)) {
                 for (Object val : texMap.values()) {
-                    if (val != null) {
-                        result.add(new ObjectLookup.Present(val));
+                    if (val instanceof Object presentVal) {
+                        result.add(new ObjectLookup.Present(presentVal));
                     }
                 }
             }
@@ -983,7 +997,7 @@ final class FiguraReflectionBridge {
             if (figuraTextureClosedField instanceof RefField.Bound(Field closedF) && closedF.getBoolean(figuraTexture)) {
                 return NativeImageLookup.Absent.INSTANCE;
             }
-            return copyM.invoke(figuraTexture) instanceof NativeImage img
+            return invokeMethod(copyM, figuraTexture) instanceof ObjectLookup.Present(NativeImage img)
                     ? new NativeImageLookup.Present(img)
                     : NativeImageLookup.Absent.INSTANCE;
         } catch (Throwable ignored) {
@@ -999,7 +1013,7 @@ final class FiguraReflectionBridge {
             if (figuraTextureClosedField instanceof RefField.Bound(Field closedF) && closedF.getBoolean(figuraTexture)) {
                 return NativeImageLookup.Absent.INSTANCE;
             }
-            return imgF.get(figuraTexture) instanceof NativeImage img
+            return readField(imgF, figuraTexture) instanceof ObjectLookup.Present(NativeImage img)
                     ? new NativeImageLookup.Present(img)
                     : NativeImageLookup.Absent.INSTANCE;
         } catch (Throwable ignored) {

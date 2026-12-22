@@ -48,7 +48,7 @@ public final class LocalSkinRegistry {
             alreadyCached = CACHE.containsKey(sanitized.localKey());
             CACHE.put(sanitized.localKey(), sanitized.cleanPng().clone());
         }
-        if (server != null && !alreadyCached) {
+        if (server instanceof MinecraftServer && !alreadyCached) {
             LocalSkinSyncPayload payload = new LocalSkinSyncPayload(sanitized.localKey(), sanitized.cleanPng().clone());
             for (ServerPlayer online : server.getPlayerList().getPlayers()) {
                 ServerPlayNetworking.send(online, payload);

@@ -61,7 +61,7 @@ public final class MorphDisplayNameResolver {
 
     public static void refreshTabListName(ServerPlayer player) {
         MinecraftServer server = player.level().getServer();
-        if (server == null) {
+        if (!(server instanceof MinecraftServer)) {
             return;
         }
         server.getPlayerList().broadcastAll(new ClientboundPlayerInfoUpdatePacket(

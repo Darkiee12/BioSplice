@@ -1,5 +1,6 @@
 package dev.biosplice.compat.cobblemon;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaVialComponent;
@@ -102,7 +103,7 @@ public final class CobblemonPokeBallHandler {
     private CobblemonPokeBallHandler() {}
 
     private static void playWorldSound(ServerLevel level, Vec3 pos, SoundEvent sound, float volume, float pitch) {
-        level.playSound(null, pos.x, pos.y, pos.z, sound, SoundSource.PLAYERS, volume, pitch);
+        WorldAudio.play(level, pos.x, pos.y, pos.z, sound, SoundSource.PLAYERS, volume, pitch);
     }
 
     public static void init() {
@@ -240,7 +241,7 @@ public final class CobblemonPokeBallHandler {
             String speciesToken = PokeBallCaptureState.extractSpeciesToken(variant);
             boolean shiny = PokeBallCaptureState.isShinyVariant(variant);
             CompoundTag savedTag = SAVED_PLAYER_POKEMON_NBT.get(target.getUUID());
-            CobblemonPartyBridge.SavedPokemonData savedData = savedTag != null
+            CobblemonPartyBridge.SavedPokemonData savedData = savedTag instanceof CompoundTag
                     ? new CobblemonPartyBridge.SavedPokemonData.Restored(savedTag)
                     : CobblemonPartyBridge.SavedPokemonData.Fresh.INSTANCE;
             if (!speciesToken.isEmpty()
@@ -376,7 +377,7 @@ public final class CobblemonPokeBallHandler {
         Vec3 currentBallPos = ballRef instanceof BallEntityRef.Live(Entity liveBall)
                 ? liveBall.position()
                 : capturing.ballPos();
-        Vec3 proxyExitPos = proxyEntity != null && proxyEntity.isAlive()
+        Vec3 proxyExitPos = proxyEntity instanceof Entity && proxyEntity.isAlive()
                 ? proxyEntity.position()
                 : currentBallPos;
         PokeBallCaptureState.NativeFutureStatus futureStatus = ballRef instanceof BallEntityRef.Live(Entity liveBall)
@@ -425,7 +426,7 @@ public final class CobblemonPokeBallHandler {
                 }
             }
             case PokeBallCaptureState.NativeCaptureOutcome.CaughtIntoParty(var linked) -> {
-                if (proxyEntity != null && proxyEntity.isAlive()) {
+                if (proxyEntity instanceof Entity && proxyEntity.isAlive()) {
                     proxyEntity.discard();
                 }
                 TrainerRef ownerRef = TrainerRef.of(server.getPlayerList().getPlayer(linked.ownerId()));
@@ -464,14 +465,14 @@ public final class CobblemonPokeBallHandler {
                 }
             }
             case PokeBallCaptureState.NativeCaptureOutcome.BrokeFree(Vec3 exitPos) -> {
-                if (proxyEntity != null && proxyEntity.isAlive()) {
+                if (proxyEntity instanceof Entity && proxyEntity.isAlive()) {
                     proxyEntity.discard();
                 }
                 TrainerRef trainerRef = TrainerRef.of(server.getPlayerList().getPlayer(capturing.throwerId()));
                 releaseCapturedPlayerAt(target, capturing, exitPos, PokeBallCaptureState.ReleaseReason.BROKE_OUT_ROLL, trainerRef);
             }
             case PokeBallCaptureState.NativeCaptureOutcome.Abort(var reason, Vec3 exitPos) -> {
-                if (proxyEntity != null && proxyEntity.isAlive()) {
+                if (proxyEntity instanceof Entity && proxyEntity.isAlive()) {
                     proxyEntity.discard();
                 }
                 if (ballRef instanceof BallEntityRef.Live(Entity liveBall)) {
@@ -639,7 +640,7 @@ public final class CobblemonPokeBallHandler {
                     String speciesToken = PokeBallCaptureState.extractSpeciesToken(variant);
                     boolean shiny = PokeBallCaptureState.isShinyVariant(variant);
                     CompoundTag savedTag = SAVED_PLAYER_POKEMON_NBT.get(target.getUUID());
-                    CobblemonPartyBridge.SavedPokemonData savedData = savedTag != null
+                    CobblemonPartyBridge.SavedPokemonData savedData = savedTag instanceof CompoundTag
                             ? new CobblemonPartyBridge.SavedPokemonData.Restored(savedTag)
                             : CobblemonPartyBridge.SavedPokemonData.Fresh.INSTANCE;
                     if (!speciesToken.isEmpty()

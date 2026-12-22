@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -47,7 +48,7 @@ public class WaterDeionizerBlockEntity extends BlockEntity {
     }
 
     public void serverTick() {
-        if (this.level == null || this.level.getGameTime() % 40 != 0) {
+        if (!(this.level instanceof Level) || this.level.getGameTime() % 40 != 0) {
             return;
         }
         if (salineUnits < MAX_SALINE_UNITS && (hasAdjacentWater() || pullWaterFromConnectedPump())) {
@@ -61,7 +62,7 @@ public class WaterDeionizerBlockEntity extends BlockEntity {
     }
 
     private boolean hasAdjacentWater() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return false;
         }
         for (Direction dir : Direction.values()) {
@@ -74,7 +75,7 @@ public class WaterDeionizerBlockEntity extends BlockEntity {
     }
 
     private boolean pullWaterFromConnectedPump() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return false;
         }
         Queue<BlockPos> queue = new ArrayDeque<>();
@@ -108,7 +109,7 @@ public class WaterDeionizerBlockEntity extends BlockEntity {
     }
 
     private boolean pushSalineToConnectedReservoir() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return false;
         }
         Queue<BlockPos> queue = new ArrayDeque<>();

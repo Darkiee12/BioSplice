@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import dev.biosplice.block.LabCameraMath;
 import dev.biosplice.block.LabMonitorBlockEntity;
 import dev.biosplice.client.ClientCctvController;
@@ -329,7 +330,7 @@ public class LabMonitorScreen extends Screen {
             return PreviewVial.None.INSTANCE;
         }
         Identifier id = Identifier.tryParse(mobId);
-        if (id == null) {
+        if (!(id instanceof Identifier)) {
             return PreviewVial.None.INSTANCE;
         }
         DnaLifeStage stage = DnaVialComponent.HUMAN_DNA_ID.equals(id)
@@ -351,7 +352,7 @@ public class LabMonitorScreen extends Screen {
 
     private MonitorLookup resolveMonitor() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (!(mc.level instanceof ClientLevel)) {
             return MonitorLookup.Offline.INSTANCE;
         }
         BlockEntity be = mc.level.getBlockEntity(monitorPos);

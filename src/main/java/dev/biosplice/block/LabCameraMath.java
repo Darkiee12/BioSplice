@@ -73,7 +73,7 @@ public final class LabCameraMath {
                     }
                     BlockPos candidate = origin.offset(dx, dy, dz);
                     Direction facing = cameraFacingLookup.apply(candidate);
-                    if (facing != null) {
+                    if (facing instanceof Direction) {
                         found.add(new RawCamera(candidate, facing, candidate.distSqr(origin)));
                     }
                 }
@@ -115,7 +115,7 @@ public final class LabCameraMath {
                     continue;
                 }
                 Direction facing = cameraFacingLookup.apply(next);
-                if (facing != null) {
+                if (facing instanceof Direction) {
                     found.add(new RawCamera(next, facing, distSq));
                     queue.add(next);
                 } else if (isAssemblyMember.test(next)) {

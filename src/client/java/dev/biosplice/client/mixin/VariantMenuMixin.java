@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import net.minecraft.client.player.LocalPlayer;
 import dev.tocraft.walkers.api.PlayerShape;
 import dev.tocraft.walkers.api.variant.ShapeType;
 import dev.tocraft.walkers.api.variant.TypeProviderRegistry;
@@ -24,9 +25,9 @@ public abstract class VariantMenuMixin {
     private Object biosplice$useLiveShapeForPreview(Map<Object, Object> map, Object key, Function<Object, Object> mappingFunction) {
         if (key instanceof ShapeType<?> shapeType && TypeProviderRegistry.getProvider(shapeType.getEntityType()) == null) {
             Minecraft mc = Minecraft.getInstance();
-            if (mc.player != null) {
+            if (mc.player instanceof LocalPlayer) {
                 LivingEntity liveShape = PlayerShape.getCurrentShape(mc.player);
-                if (liveShape != null && liveShape.getType() == shapeType.getEntityType()) {
+                if (liveShape instanceof LivingEntity && liveShape.getType() == shapeType.getEntityType()) {
                     return liveShape;
                 }
             }

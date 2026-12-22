@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import net.minecraft.client.player.LocalPlayer;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.block.BlueprintHologramMath;
 import dev.biosplice.blueprint.LabBlueprintCatalog;
@@ -161,7 +162,7 @@ public class LabManualScreen extends Screen {
 
     private boolean isCreativePlayer() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player != null && mc.player.isCreative();
+        return mc.player instanceof LocalPlayer && mc.player.isCreative();
     }
 
     @Override
@@ -613,7 +614,7 @@ public class LabManualScreen extends Screen {
                     BlueprintHologramRenderer.clear();
                 } else {
                     Minecraft mc = Minecraft.getInstance();
-                    Direction facing = mc.player != null ? mc.player.getDirection() : Direction.NORTH;
+                    Direction facing = mc.player instanceof LocalPlayer ? mc.player.getDirection() : Direction.NORTH;
                     BlueprintHologramRenderer.armBlueprint(entry.id(), vIdx, facing);
                     onClose();
                 }

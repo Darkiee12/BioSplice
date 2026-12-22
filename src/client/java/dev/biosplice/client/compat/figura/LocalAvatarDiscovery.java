@@ -68,7 +68,7 @@ public final class LocalAvatarDiscovery {
     }
 
     public static Optional<DiscoveredAvatar> findByKey(String canonicalKey, Path avatarsDir) {
-        if (canonicalKey == null || canonicalKey.isBlank()) {
+        if (!(canonicalKey instanceof String) || canonicalKey.isBlank()) {
             return Optional.empty();
         }
         DiscoveredAvatar cached = CACHE.get(canonicalKey);

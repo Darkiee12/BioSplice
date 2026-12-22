@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.type.SubjectName;
 import dev.tocraft.walkers.api.PlayerShape;
@@ -167,8 +168,7 @@ public final class MorphReproductionHandler {
         if (!actor.hasInfiniteMaterials()) {
             stack.shrink(1);
         }
-        level.playSound(
-                null,
+        WorldAudio.play(level,
                 target.blockPosition(),
                 SoundEvents.EXPERIENCE_ORB_PICKUP,
                 SoundSource.PLAYERS,
@@ -264,8 +264,7 @@ public final class MorphReproductionHandler {
             stack.shrink(1);
         }
         STATES.put(target.getUUID(), new BreedingState.Cooldown(now + ALLAY_DUPLICATION_COOLDOWN_TICKS));
-        level.playSound(
-                null,
+        WorldAudio.play(level,
                 target.blockPosition(),
                 SoundEvents.AMETHYST_BLOCK_CHIME,
                 SoundSource.NEUTRAL,

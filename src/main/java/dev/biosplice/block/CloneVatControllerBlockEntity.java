@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
@@ -448,7 +449,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
         GlobalBioLinkValidator.ValidationResult uplink = GlobalBioLinkValidator.validateUplinkOnly(serverLevel, this.worldPosition);
         if (!uplink.valid()) {
-            BlockPos errPos = uplink.dishPos() instanceof BlockPos dp ? dp : this.worldPosition;
+            BlockPos errPos = uplink.dish() instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos dp) ? dp : this.worldPosition;
             return new LockValidation.Invalid(uplink.status().displayText(), List.of(errPos));
         }
         Set<BlockPos> exclusive = new HashSet<>();
@@ -457,8 +458,8 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         for (BlockPos intake : validation.intakeBlocks()) exclusive.add(intake.immutable());
         for (BlockPos glassPos : validation.glassWallBlocks()) exclusive.add(glassPos.immutable());
         for (BlockPos uplinkPos : validation.uplinkBlocks()) exclusive.add(uplinkPos.immutable());
-        if (uplink.routerPos() instanceof BlockPos rp) exclusive.add(rp.immutable());
-        if (uplink.dishPos() instanceof BlockPos dp) exclusive.add(dp.immutable());
+        if (uplink.router() instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos rp)) exclusive.add(rp.immutable());
+        if (uplink.dish() instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos dp)) exclusive.add(dp.immutable());
         for (BlockPos basePos : validation.baseBlocks()) {
             if (!exclusive.contains(basePos)) {
                 Block b = serverLevel.getBlockState(basePos).getBlock();
@@ -523,7 +524,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (!uplink.valid()) {
             player.sendOverlayMessage(Component.literal("Cannot form Bio-Replicator: " + uplink.status().displayText()).withStyle(ChatFormatting.RED));
             playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
-            BlockPos errPos = uplink.dishPos() instanceof BlockPos dp ? dp : this.worldPosition;
+            BlockPos errPos = uplink.dish() instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos dp) ? dp : this.worldPosition;
             DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.4f);
             BioSpliceParticles.send(serverLevel, red, errPos.getX() + 0.5, errPos.getY() + 0.5, errPos.getZ() + 0.5, 10, 0.3, 0.3, 0.3, 0.01);
             setChanged();
@@ -543,11 +544,11 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         for (BlockPos uplinkPos : validation.uplinkBlocks()) {
             exclusive.add(uplinkPos.immutable());
         }
-        if (uplink.routerPos() instanceof BlockPos) {
-            exclusive.add(uplink.routerPos().immutable());
+        if (uplink.router() instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos rp)) {
+            exclusive.add(rp.immutable());
         }
-        if (uplink.dishPos() instanceof BlockPos) {
-            exclusive.add(uplink.dishPos().immutable());
+        if (uplink.dish() instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos dp)) {
+            exclusive.add(dp.immutable());
         }
         for (BlockPos basePos : validation.baseBlocks()) {
             if (!exclusive.contains(basePos)) {
@@ -661,7 +662,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private void playVatSound(ServerLevel sl, SoundEvent sound, float volume, float pitch) {
-        sl.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(sl, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     private void refreshTubingNetwork() {

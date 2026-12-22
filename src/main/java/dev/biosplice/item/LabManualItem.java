@@ -30,7 +30,7 @@ public class LabManualItem extends Item {
     public InteractionResult useOn(UseOnContext context) {
         Level level = context.getLevel();
         Player player = context.getPlayer();
-        if (player != null) {
+        if (player instanceof Player) {
             if (level.isClientSide()) {
                 BlockPos targetPos = level.getBlockState(context.getClickedPos()).canBeReplaced()
                         ? context.getClickedPos()

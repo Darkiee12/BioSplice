@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.tocraft.walkers.api.PlayerShape;
@@ -67,13 +68,13 @@ public final class MorphConversionHandler {
                         convert.targetMobId(),
                         "You were infected and turned into a Zombie Villager!"
                 );
-                level.playSound(null, victim.blockPosition(), SoundEvents.ZOMBIE_INFECT, SoundSource.PLAYERS, 1.0f, 1.0f);
+                WorldAudio.play(level, victim.blockPosition(), SoundEvents.ZOMBIE_INFECT, SoundSource.PLAYERS, 1.0f, 1.0f);
             }
         });
     }
 
     public static void onLightningStrike(ServerLevel level, ServerPlayer player, LightningBolt lightning) {
-        if (player == null || !player.isAlive() || player.isSpectator()) {
+        if (!(player instanceof ServerPlayer) || !player.isAlive() || player.isSpectator()) {
             return;
         }
         if (!(MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed morphed)) {
@@ -147,7 +148,7 @@ public final class MorphConversionHandler {
                         convert.targetMobId(),
                         "The bitter cold froze you into a Stray!"
                 );
-                level.playSound(null, player.blockPosition(), SoundEvents.SKELETON_CONVERTED_TO_STRAY, SoundSource.PLAYERS, 1.0f, 1.0f);
+                WorldAudio.play(level, player.blockPosition(), SoundEvents.SKELETON_CONVERTED_TO_STRAY, SoundSource.PLAYERS, 1.0f, 1.0f);
             }
         } else {
             POWDER_SNOW_TICKS.remove(id);
@@ -176,7 +177,7 @@ public final class MorphConversionHandler {
                         ? "You zombified into a Zoglin!"
                         : "You zombified into a Zombified Piglin!";
                 MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), msg);
-                level.playSound(null, player.blockPosition(), SoundEvents.PIGLIN_CONVERTED_TO_ZOMBIFIED, SoundSource.PLAYERS, 1.0f, 1.0f);
+                WorldAudio.play(level, player.blockPosition(), SoundEvents.PIGLIN_CONVERTED_TO_ZOMBIFIED, SoundSource.PLAYERS, 1.0f, 1.0f);
             }
         } else {
             ZOMBIFY_TICKS.remove(id);
@@ -205,7 +206,7 @@ public final class MorphConversionHandler {
                         ? SoundEvents.ZOMBIE_CONVERTED_TO_DROWNED
                         : SoundEvents.HUSK_CONVERTED_TO_ZOMBIE;
                 MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), msg);
-                level.playSound(null, player.blockPosition(), sound, SoundSource.PLAYERS, 1.0f, 1.0f);
+                WorldAudio.play(level, player.blockPosition(), sound, SoundSource.PLAYERS, 1.0f, 1.0f);
             }
         } else {
             UNDERWATER_TICKS.remove(id);
@@ -213,7 +214,7 @@ public final class MorphConversionHandler {
     }
 
     private static String resolveAttackerSpeciesPath(@Nullable Entity attacker) {
-        if (attacker == null) {
+        if (!(attacker instanceof Entity)) {
             return "";
         }
         if (attacker instanceof ServerPlayer otherPlayer) {

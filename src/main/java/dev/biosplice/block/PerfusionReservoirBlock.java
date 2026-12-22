@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
@@ -88,7 +89,7 @@ public class PerfusionReservoirBlock extends Block implements EntityBlock {
                         stack.shrink(1);
                     }
                 }
-                level.playSound(null, pos, isWaterBucket ? SoundEvents.BUCKET_EMPTY : SoundEvents.BOTTLE_EMPTY, SoundSource.BLOCKS, 0.55f, 0.95f);
+                WorldAudio.play(level, pos, isWaterBucket ? SoundEvents.BUCKET_EMPTY : SoundEvents.BOTTLE_EMPTY, SoundSource.BLOCKS, 0.55f, 0.95f);
                 if (player instanceof ServerPlayer sp) {
                     sendStatus(sp, reservoir);
                 }

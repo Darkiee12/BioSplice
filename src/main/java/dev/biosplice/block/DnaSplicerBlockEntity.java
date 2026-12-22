@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -85,7 +86,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
 
     private int previewPurity() {
         Level lvl = this.level;
-        if (lvl == null
+        if (!(lvl instanceof Level)
                 || !(getVial(0) instanceof SlotVial.Present(DnaVialComponent a))
                 || !(getVial(1) instanceof SlotVial.Present(DnaVialComponent b))) {
             return 0;
@@ -102,7 +103,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
     public static boolean isValidInputVial(ItemStack stack) {
         if (!stack.is(BioSpliceRegistries.DNA_VIAL)) return false;
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        return comp != null && comp.isValid();
+        return comp instanceof DnaVialComponent && comp.isValid();
     }
 
     private SlotVial getVial(int slot) {
@@ -111,7 +112,7 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
             return SlotVial.Empty.INSTANCE;
         }
         DnaVialComponent comp = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        return comp != null ? new SlotVial.Present(comp) : SlotVial.Empty.INSTANCE;
+        return comp instanceof DnaVialComponent ? new SlotVial.Present(comp) : SlotVial.Empty.INSTANCE;
     }
 
     private static int colorFor(SlotVial slot, int fallback) {
@@ -171,19 +172,19 @@ public class DnaSplicerBlockEntity extends BioContainerBlockEntity {
             } else {
                 items.set(otherSlot, new ItemStack(BioSpliceRegistries.WASTED_VIAL));
             }
-            if (this.level != null) {
+            if (this.level instanceof Level) {
                 playSplicerSound(this.level, SoundEvents.FIRE_EXTINGUISH, 0.7f, 0.9f);
             }
         }
     }
 
     private void playSplicerSound(Level lvl, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
-        lvl.playSound(null, worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(lvl, worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
     }
 
     public void serverTick() {
         Level lvl = this.level;
-        if (lvl == null) return;
+        if (!(lvl instanceof Level)) return;
         if (!items.get(3).isEmpty() && lvl.getGameTime() % 20 == 0
                 && findConnectedPurifier(lvl) instanceof ConnectedPurifier.Found(VialPurifierBlockEntity purifier)
                 && purifier.acceptDirtyVial(1)) {

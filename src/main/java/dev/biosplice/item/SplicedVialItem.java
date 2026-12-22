@@ -21,13 +21,13 @@ public class SplicedVialItem extends Item implements DecayableVial {
     @Override
     public int basePurity(ItemStack stack) {
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        return comp == null ? 0 : comp.basePurity();
+        return !(comp instanceof SplicedVialComponent) ? 0 : comp.basePurity();
     }
 
     @Override
     public int effectivePurity(ItemStack stack, long gameTime) {
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof SplicedVialComponent)) {
             return 0;
         }
         return gameTime > 0L ? comp.combinedPurity(gameTime) : comp.basePurity();
@@ -36,7 +36,7 @@ public class SplicedVialItem extends Item implements DecayableVial {
     @Override
     public boolean isPreserved(ItemStack stack) {
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof SplicedVialComponent)) {
             return true;
         }
         return comp.splicedAtTick() <= 0L
@@ -47,7 +47,7 @@ public class SplicedVialItem extends Item implements DecayableVial {
     @Override
     public boolean refreshCryo(ItemStack stack, long currentGameTime) {
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof SplicedVialComponent)) {
             return false;
         }
         stack.set(BioSpliceRegistries.SPLICED_VIAL_COMPONENT, comp.refreshed(currentGameTime));
@@ -67,7 +67,7 @@ public class SplicedVialItem extends Item implements DecayableVial {
     @Override
     public Component getName(ItemStack stack) {
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof SplicedVialComponent)) {
             return super.getName(stack);
         }
         return Component.literal("Spliced Vial: " + comp.source().displayLabel() + " -> " + comp.target().displayLabel());
@@ -82,7 +82,7 @@ public class SplicedVialItem extends Item implements DecayableVial {
             TooltipFlag flag
     ) {
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (comp == null) {
+        if (!(comp instanceof SplicedVialComponent)) {
             tooltipAdder.accept(Component.literal("Empty Spliced Vial").withStyle(ChatFormatting.GRAY));
             return;
         }

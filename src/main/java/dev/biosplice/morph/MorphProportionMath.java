@@ -691,7 +691,7 @@ public final class MorphProportionMath {
     }
 
     public static boolean isClothingOverlayPart(String partPath) {
-        if (partPath == null || partPath.isEmpty()) {
+        if (!(partPath instanceof String) || partPath.isEmpty()) {
             return false;
         }
         String lower = partPath.toLowerCase(java.util.Locale.ROOT);

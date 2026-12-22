@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.identity.ClientDisguiseCache;
 import dev.biosplice.compat.MobArchetype;
@@ -546,9 +547,21 @@ public final class ClientMorphState {
         return ids;
     }
 
-    public static @Nullable PlayerShapeMatch matchAnyPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
-        if (mc.level == null) {
-            return null;
+    public sealed interface PlayerShapeLookup permits PlayerShapeLookup.Missing, PlayerShapeLookup.Found {
+        enum Missing implements PlayerShapeLookup { INSTANCE }
+
+        record Found(net.minecraft.world.entity.player.Player player, LivingEntity shape) implements PlayerShapeLookup {}
+    }
+
+    public sealed interface MobMorphLookup permits MobMorphLookup.Missing, MobMorphLookup.Found {
+        enum Missing implements MobMorphLookup { INSTANCE }
+
+        record Found(LivingEntity entity, MobMorphVisual visual) implements MobMorphLookup {}
+    }
+
+    public static PlayerShapeLookup matchAnyPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
+        if (!(mc.level instanceof ClientLevel)) {
+            return PlayerShapeLookup.Missing.INSTANCE;
         }
         if (state instanceof ChimeraRenderStateAccess access) {
             int ownerId = access.biosplice$getShapeOwnerId();
@@ -556,19 +569,19 @@ public final class ClientMorphState {
                 if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && lp.getId() == ownerId) {
                     if (isInsideChamberFor(LOCAL_STATE)
                             && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape) {
-                        return new PlayerShapeMatch(lp, shape);
+                        return new PlayerShapeLookup.Found(lp, shape);
                     }
                 } else if (mc.level.getEntity(ownerId) instanceof net.minecraft.world.entity.player.Player p
                         && REMOTE_PLAYER_STATES.get(ownerId) instanceof PlayerMorphState ownerState
                         && isInsideChamberFor(ownerState)
                         && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) instanceof LivingEntity shape) {
-                    return new PlayerShapeMatch(p, shape);
+                    return new PlayerShapeLookup.Found(p, shape);
                 }
             }
         }
         if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && isInsideChamberFor(LOCAL_STATE)) {
             if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape && matchesShapeState(state, lp, shape)) {
-                return new PlayerShapeMatch(lp, shape);
+                return new PlayerShapeLookup.Found(lp, shape);
             }
         }
         if (!REMOTE_PLAYER_STATES.isEmpty()) {
@@ -581,11 +594,11 @@ public final class ClientMorphState {
                     continue;
                 }
                 if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) instanceof LivingEntity shape && matchesShapeState(state, p, shape)) {
-                    return new PlayerShapeMatch(p, shape);
+                    return new PlayerShapeLookup.Found(p, shape);
                 }
             }
         }
-        return null;
+        return PlayerShapeLookup.Missing.INSTANCE;
     }
 
     private static boolean matchesShapeState(LivingEntityRenderState state, net.minecraft.world.entity.player.Player player, LivingEntity shape) {
@@ -595,14 +608,9 @@ public final class ClientMorphState {
         return dx * dx + dy * dy + dz * dz <= 0.64;
     }
 
-    public static @Nullable LivingEntity matchPlayerShapeForRenderState(LivingEntityRenderState state, Minecraft mc) {
-        PlayerShapeMatch match = matchAnyPlayerShapeForRenderState(state, mc);
-        return match == null ? null : match.shape();
-    }
-
-    public static @Nullable MobMorphMatch findMobMorphForRenderState(LivingEntityRenderState state, Minecraft mc) {
-        if (ACTIVE_MOB_MORPHS.isEmpty() || mc.level == null) {
-            return null;
+    public static MobMorphLookup findMobMorphForRenderState(LivingEntityRenderState state, Minecraft mc) {
+        if (ACTIVE_MOB_MORPHS.isEmpty() || !(mc.level instanceof ClientLevel)) {
+            return MobMorphLookup.Missing.INSTANCE;
         }
         for (MobMorphVisual visual : ACTIVE_MOB_MORPHS.values()) {
             Entity raw = mc.level.getEntity(visual.entityId());
@@ -619,12 +627,10 @@ public final class ClientMorphState {
                     || Math.abs(state.boundingBoxWidth - living.getBbWidth()) > 0.35f) {
                 continue;
             }
-            return new MobMorphMatch(living, visual);
+            return new MobMorphLookup.Found(living, visual);
         }
-        return null;
+        return MobMorphLookup.Missing.INSTANCE;
     }
-
-    public record MobMorphMatch(LivingEntity entity, MobMorphVisual visual) {}
 
     public record MobMorphVisual(
             int entityId,

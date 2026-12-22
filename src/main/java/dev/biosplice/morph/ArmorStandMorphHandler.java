@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -122,7 +123,7 @@ public final class ArmorStandMorphHandler {
     private ArmorStandMorphHandler() {}
 
     private static void playWorldSound(ServerLevel level, BlockPos pos, SoundEvent sound, float volume, float pitch) {
-        level.playSound(null, pos, sound, SoundSource.PLAYERS, volume, pitch);
+        WorldAudio.play(level, pos, sound, SoundSource.PLAYERS, volume, pitch);
     }
 
     public static void init() {
@@ -259,7 +260,7 @@ public final class ArmorStandMorphHandler {
             return InteractionResult.PASS;
         }
 
-        double relY = hitLocation != null ? (hitLocation.y - target.getY()) : 1.0;
+        double relY = hitLocation instanceof Vec3 ? (hitLocation.y - target.getY()) : 1.0;
         EquipmentSlot clickedSlot = ArmorStandRules.slotForClickHeight(relY);
         SlotChoice stripChoice = !target.getItemBySlot(clickedSlot).isEmpty()
                 ? new SlotChoice.Selected(clickedSlot)
@@ -504,8 +505,8 @@ public final class ArmorStandMorphHandler {
         MinecraftServer server = targetLevel.getServer();
         ItemizedStand activeStand = ITEMIZED.get(comp.playerId());
         ServerPlayer subject = server.getPlayerList().getPlayer(comp.playerId());
-        boolean subjectOnline = subject != null;
-        boolean subjectIsArmorStand = subject != null && isArmorStandMorph(subject);
+        boolean subjectOnline = subject instanceof ServerPlayer;
+        boolean subjectIsArmorStand = subject instanceof ServerPlayer && isArmorStandMorph(subject);
         boolean hasActiveItemization = activeStand != null;
         boolean instanceMatches = activeStand != null && activeStand.instanceId.equals(comp.instanceId());
         boolean spaceClear = targetLevel.getBlockState(placePos).canBeReplaced()
@@ -517,7 +518,7 @@ public final class ArmorStandMorphHandler {
                 instanceMatches,
                 spaceClear
         );
-        if (!(validation instanceof ArmorStandRules.PlacementValidation.Allowed) || subject == null || activeStand == null) {
+        if (!(validation instanceof ArmorStandRules.PlacementValidation.Allowed) || !(subject instanceof ServerPlayer) || activeStand == null) {
             return validation;
         }
         ITEMIZED.remove(comp.playerId());

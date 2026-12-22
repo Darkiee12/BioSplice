@@ -53,7 +53,7 @@ public class CloneVatGlassProxyBlock extends Block {
             return InteractionResult.SUCCESS;
         }
         BlockPos owner = AssemblyLockManager.findOwnerController(sl, pos);
-        if (owner != null && sl.getBlockEntity(owner) instanceof CloneVatControllerBlockEntity vat) {
+        if (owner instanceof BlockPos && sl.getBlockEntity(owner) instanceof CloneVatControllerBlockEntity vat) {
             vat.refreshStructure();
             sp.openMenu(vat);
             return InteractionResult.SUCCESS;

@@ -1,5 +1,6 @@
 package dev.biosplice.client.screen;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.BioLinkStatus;
@@ -80,7 +81,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
     private SequencerCacheKey cacheKey() {
         Minecraft mc = Minecraft.getInstance();
-        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        String dim = mc.level instanceof ClientLevel ? mc.level.dimension().identifier().toString() : "default";
         return new SequencerCacheKey(dim, menu.reconfiguratorPos().immutable());
     }
 

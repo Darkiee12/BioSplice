@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -47,7 +48,7 @@ final class CopperGolemMorphHandler {
                     SoundEvent stepSound = nextState == WeatheringCopper.WeatherState.OXIDIZED
                             ? SoundEvents.COPPER_GOLEM_OXIDIZED_STEP
                             : SoundEvents.COPPER_GOLEM_WEATHERED_STEP;
-                    level.playSound(null, player.blockPosition(), stepSound, SoundSource.PLAYERS, 0.9f, 0.9f);
+                    WorldAudio.play(level, player.blockPosition(), stepSound, SoundSource.PLAYERS, 0.9f, 0.9f);
                     BioSpliceParticles.send(level, ParticleTypes.SCRAPE, player.getX(), player.getY() + 0.6, player.getZ(), 14, 0.35, 0.4, 0.35, 0.04);
                     player.sendOverlayMessage(Component.literal("Your copper chassis oxidized to " + nextState.getSerializedName() + "!")
                             .withStyle(ChatFormatting.AQUA));
@@ -75,7 +76,7 @@ final class CopperGolemMorphHandler {
                 && level.getRandom().nextFloat() < MorphManager.COPPER_TURN_TO_STATUE_CHANCE) {
             current = current.locked();
             session.copperOxidation = current;
-            level.playSound(null, player.blockPosition(), SoundEvents.COPPER_GOLEM_BECOME_STATUE, SoundSource.PLAYERS, 1.0f, 1.0f);
+            WorldAudio.play(level, player.blockPosition(), SoundEvents.COPPER_GOLEM_BECOME_STATUE, SoundSource.PLAYERS, 1.0f, 1.0f);
             BioSpliceParticles.send(level, ParticleTypes.SCRAPE, player.getX(), player.getY() + 0.5, player.getZ(), 20, 0.35, 0.45, 0.35, 0.05);
             player.sendOverlayMessage(Component.literal("Fully oxidized! You froze into a copper statue — scrape with an axe to move again.")
                     .withStyle(ChatFormatting.RED));
@@ -101,7 +102,7 @@ final class CopperGolemMorphHandler {
     }
 
     static boolean tryWax(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, @Nullable MorphSession session) {
-        if (session == null || session.phase != MorphPhase.MORPHED
+        if (!(session instanceof MorphSession) || session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())
                 || session.copperOxidation.isWaxed()) {
             return false;
@@ -110,7 +111,7 @@ final class CopperGolemMorphHandler {
         if (!actor.isCreative()) {
             held.shrink(1);
         }
-        level.playSound(null, target.blockPosition(), SoundEvents.HONEYCOMB_WAX_ON, SoundSource.PLAYERS, 1.0f, 1.0f);
+        WorldAudio.play(level, target.blockPosition(), SoundEvents.HONEYCOMB_WAX_ON, SoundSource.PLAYERS, 1.0f, 1.0f);
         BioSpliceParticles.send(level, ParticleTypes.WAX_ON, target.getX(), target.getY() + 0.6, target.getZ(), 14, 0.35, 0.4, 0.35, 0.04);
         target.sendOverlayMessage(Component.literal("Copper chassis waxed — oxidation halted").withStyle(ChatFormatting.GOLD));
         MorphManager.saveMorphedState(level.getServer(), target.getUUID(), session);
@@ -119,7 +120,7 @@ final class CopperGolemMorphHandler {
     }
 
     static boolean tryScrape(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, @Nullable MorphSession session) {
-        if (session == null || session.phase != MorphPhase.MORPHED
+        if (!(session instanceof MorphSession) || session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())) {
             return false;
         }
@@ -128,7 +129,7 @@ final class CopperGolemMorphHandler {
             if (!actor.isCreative()) {
                 held.hurtAndBreak(1, actor, EquipmentSlot.MAINHAND);
             }
-            level.playSound(null, target.blockPosition(), SoundEvents.AXE_WAX_OFF.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
+            WorldAudio.play(level, target.blockPosition(), SoundEvents.AXE_WAX_OFF.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
             BioSpliceParticles.send(level, ParticleTypes.WAX_OFF, target.getX(), target.getY() + 0.6, target.getZ(), 14, 0.35, 0.4, 0.35, 0.04);
             target.sendOverlayMessage(Component.literal("Wax scraped off — oxidation resumed").withStyle(ChatFormatting.YELLOW));
             MorphManager.saveMorphedState(level.getServer(), target.getUUID(), session);
@@ -150,7 +151,7 @@ final class CopperGolemMorphHandler {
         if (!actor.isCreative()) {
             held.hurtAndBreak(1, actor, EquipmentSlot.MAINHAND);
         }
-        level.playSound(null, target.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
+        WorldAudio.play(level, target.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
         BioSpliceParticles.send(level, ParticleTypes.SCRAPE, target.getX(), target.getY() + 0.6, target.getZ(), 14, 0.35, 0.4, 0.35, 0.04);
         target.sendOverlayMessage(Component.literal("Scraped copper chassis to " + prev.getSerializedName()).withStyle(ChatFormatting.AQUA));
         MorphManager.saveMorphedState(level.getServer(), target.getUUID(), session);
@@ -159,7 +160,7 @@ final class CopperGolemMorphHandler {
     }
 
     static void cleanByLightning(ServerLevel level, ServerPlayer target, MorphSession session) {
-        if (session == null || session.phase != MorphPhase.MORPHED
+        if (!(session instanceof MorphSession) || session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())
                 || session.copperOxidation.isWaxed()) {
             return;

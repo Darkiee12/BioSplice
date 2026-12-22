@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
@@ -68,7 +69,7 @@ public class SampleExtractorBlock extends Block implements EntityBlock {
         if (level.getBlockEntity(pos) instanceof SampleExtractorBlockEntity extractor) {
             ItemStack source = player.getAbilities().instabuild ? stack.copyWithCount(Math.min(stack.getCount(), SampleExtractorBlockEntity.MAX_VIAL_CAPACITY)) : stack;
             if (extractor.insertEmptyVials(source)) {
-                level.playSound(null, pos, SoundEvents.GLASS_PLACE, SoundSource.BLOCKS, 0.45f, 1.25f);
+                WorldAudio.play(level, pos, SoundEvents.GLASS_PLACE, SoundSource.BLOCKS, 0.45f, 1.25f);
                 if (player instanceof ServerPlayer sp) {
                     sp.sendOverlayMessage(Component.literal("Sample Extractor: " + extractor.emptyVialCount() + "/" + SampleExtractorBlockEntity.MAX_VIAL_CAPACITY + " Empty Bio-Vials loaded.").withStyle(ChatFormatting.AQUA));
                 }
@@ -93,7 +94,7 @@ public class SampleExtractorBlock extends Block implements EntityBlock {
                 if (!sp.getInventory().add(extracted)) {
                     Containers.dropItemStack(level, sp.getX(), sp.getY() + 0.5, sp.getZ(), extracted);
                 }
-                level.playSound(null, pos, SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, 0.5f, 1.2f);
+                WorldAudio.play(level, pos, SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, 0.5f, 1.2f);
                 sp.sendOverlayMessage(Component.literal("Collected " + extracted.getCount() + "x DNA Vials from Sample Extractor.").withStyle(ChatFormatting.GREEN));
             } else {
                 sp.sendOverlayMessage(Component.literal("Sample Extractor: " + extractor.emptyVialCount() + "/" + SampleExtractorBlockEntity.MAX_VIAL_CAPACITY + " Empty Vials ready for lysis.").withStyle(ChatFormatting.AQUA));

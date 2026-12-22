@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -73,14 +74,14 @@ public class VialPurifierBlock extends Block implements EntityBlock {
         if (level.getBlockEntity(pos) instanceof VialPurifierBlockEntity be) {
             if (player.isShiftKeyDown()) {
                 if (VialPurifierBlockEntity.isPurifiableVial(stack) && be.quickInsertDirty(stack)) {
-                    level.playSound(null, pos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.55f, 1.5f);
+                    WorldAudio.play(level, pos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.55f, 1.5f);
                     return InteractionResult.SUCCESS;
                 }
                 if (stack.is(Items.WATER_BUCKET) && be.quickPourWater()) {
                     if (!player.getAbilities().instabuild) {
                         player.setItemInHand(hand, new ItemStack(Items.BUCKET));
                     }
-                    level.playSound(null, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.7f, 1.2f);
+                    WorldAudio.play(level, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.7f, 1.2f);
                     return InteractionResult.SUCCESS;
                 }
             }
@@ -102,7 +103,7 @@ public class VialPurifierBlock extends Block implements EntityBlock {
                     if (!player.getInventory().add(clean) && level instanceof ServerLevel sl) {
                         player.spawnAtLocation(sl, clean);
                     }
-                    level.playSound(null, pos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, 1.45f);
+                    WorldAudio.play(level, pos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, 1.45f);
                     return InteractionResult.SUCCESS;
                 }
             }

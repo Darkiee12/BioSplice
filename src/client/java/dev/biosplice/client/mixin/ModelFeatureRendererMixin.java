@@ -1,5 +1,7 @@
 package dev.biosplice.client.mixin;
 
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.domain.avatar.BodyRegion;
@@ -73,7 +75,7 @@ public abstract class ModelFeatureRendererMixin {
         }
         boolean firstPersonWorldSelf = mc.options.getCameraType().isFirstPerson()
                 && mc.gui.screen() == null
-                && mc.player != null
+                && mc.player instanceof LocalPlayer
                 && avatarState.id == mc.player.getId();
         this.biosplice$activeOverride = new ActiveOverride.Applied(playerModel, avatarState);
         if (firstPersonWorldSelf) {
@@ -157,13 +159,13 @@ public abstract class ModelFeatureRendererMixin {
 
     @Unique
     private static PlayerUuidLookup biosplice$resolvePlayerUuid(Minecraft mc, int entityId) {
-        if (mc.level != null) {
+        if (mc.level instanceof ClientLevel) {
             Entity entity = mc.level.getEntity(entityId);
-            if (entity != null) {
+            if (entity instanceof Entity) {
                 return new PlayerUuidLookup.Found(entity.getUUID());
             }
         }
-        if (mc.player != null && mc.player.getId() == entityId) {
+        if (mc.player instanceof LocalPlayer && mc.player.getId() == entityId) {
             return new PlayerUuidLookup.Found(mc.player.getUUID());
         }
         return PlayerUuidLookup.Missing.INSTANCE;

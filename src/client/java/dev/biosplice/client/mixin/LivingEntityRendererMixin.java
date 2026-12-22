@@ -1,5 +1,7 @@
 package dev.biosplice.client.mixin;
 
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.biosplice.chimera.ChimeraAttachments;
@@ -41,13 +43,10 @@ public abstract class LivingEntityRendererMixin {
 
     @Unique
     private static AvatarUuidLookup biosplice$resolveAvatarUuid(Minecraft mc, int entityId) {
-        if (mc.level != null) {
-            Entity entity = mc.level.getEntity(entityId);
-            if (entity != null) {
-                return new AvatarUuidLookup.Found(entity.getUUID());
-            }
+        if (mc.level instanceof ClientLevel && mc.level.getEntity(entityId) instanceof Entity entity) {
+            return new AvatarUuidLookup.Found(entity.getUUID());
         }
-        if (mc.player != null && mc.player.getId() == entityId) {
+        if (mc.player instanceof LocalPlayer && mc.player.getId() == entityId) {
             return new AvatarUuidLookup.Found(mc.player.getUUID());
         }
         return AvatarUuidLookup.Missing.INSTANCE;
@@ -124,7 +123,7 @@ public abstract class LivingEntityRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (!(mc.level instanceof ClientLevel)) {
             return;
         }
 
@@ -133,14 +132,13 @@ public abstract class LivingEntityRendererMixin {
         boolean targetQuad = false;
         boolean matched = false;
 
-        ClientMorphState.PlayerShapeMatch matchedPlayer = ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc);
-        if (matchedPlayer != null && ClientMorphState.pushRenderSubject(matchedPlayer.player().getId())) {
+        if (ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc) instanceof ClientMorphState.PlayerShapeLookup.Found(var matchedOwner, var shape)
+                && ClientMorphState.pushRenderSubject(matchedOwner.getId())) {
             try {
                 matched = true;
-                LivingEntity shape = matchedPlayer.shape();
                 float delta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(matchedPlayer.player()).getScale(delta));
-                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(matchedPlayer.player()).getScale(delta));
+                float playerW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(matchedOwner).getScale(delta));
+                float playerH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(matchedOwner).getScale(delta));
                 float shapeW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(shape).getScale(delta));
                 float shapeH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(shape).getScale(delta));
                 float relW = playerW / shapeW;
@@ -159,22 +157,20 @@ public abstract class LivingEntityRendererMixin {
             }
         }
 
-        if (!matched) {
-            ClientMorphState.MobMorphMatch match = ClientMorphState.findMobMorphForRenderState(state, mc);
-            if (match != null) {
-                matched = true;
-                growth = match.visual().spineTiltProgress();
-                MobArchetype srcArch = MobCompatRegistry.inferArchetype(match.entity());
-                String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(match.entity().getType()).toString();
-                sourceQuad = srcArch == MobArchetype.QUADRUPED
-                        || srcArch == MobArchetype.AQUATIC
-                        || ClientMorphState.isQuadrupedMobId(srcId, false, "");
-                targetQuad = ClientMorphState.isQuadrupedMobId(
-                        match.visual().targetMobId(),
-                        match.visual().targetBaby(),
-                        match.visual().targetVariant()
-                );
-            }
+        if (!matched
+                && ClientMorphState.findMobMorphForRenderState(state, mc) instanceof ClientMorphState.MobMorphLookup.Found(var mobEntity, var mobVis)) {
+            matched = true;
+            growth = mobVis.spineTiltProgress();
+            MobArchetype srcArch = MobCompatRegistry.inferArchetype(mobEntity);
+            String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(mobEntity.getType()).toString();
+            sourceQuad = srcArch == MobArchetype.QUADRUPED
+                    || srcArch == MobArchetype.AQUATIC
+                    || ClientMorphState.isQuadrupedMobId(srcId, false, "");
+            targetQuad = ClientMorphState.isQuadrupedMobId(
+                    mobVis.targetMobId(),
+                    mobVis.targetBaby(),
+                    mobVis.targetVariant()
+            );
         }
 
         if (!matched || growth <= 0.02f) {

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
@@ -1152,6 +1153,6 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private static void playWorldSound(ServerLevel sl, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
-        sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
+        WorldAudio.play(sl, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 }

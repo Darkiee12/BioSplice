@@ -246,7 +246,7 @@ public class BioSpliceJadePlugin implements IWailaPlugin {
                     continue;
                 }
                 SplicedVialComponent spliced = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-                if (spliced == null) {
+                if (!(spliced instanceof SplicedVialComponent)) {
                     continue;
                 }
                 int purity = now > 0L ? spliced.combinedPurity(now) : spliced.basePurity();

@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.tocraft.walkers.api.PlayerShape;
@@ -363,7 +364,7 @@ public final class BucketedPlayerHandler {
             target.setCamera(actor);
         }
 
-        level.playSound(null, target.blockPosition(), pickupSound, SoundSource.PLAYERS, 1.0f, 1.0f);
+        WorldAudio.play(level, target.blockPosition(), pickupSound, SoundSource.PLAYERS, 1.0f, 1.0f);
         if (species.isAquatic()) {
             BioSpliceParticles.send(level, ParticleTypes.SPLASH, target.getX(), target.getY() + 0.4, target.getZ(), 14, 0.25, 0.2, 0.25, 0.08);
         } else {
@@ -455,8 +456,8 @@ public final class BucketedPlayerHandler {
         MinecraftServer server = targetLevel.getServer();
         BucketedStand active = BUCKETED.get(comp.playerId());
         ServerPlayer subject = server.getPlayerList().getPlayer(comp.playerId());
-        boolean subjectOnline = subject != null;
-        boolean subjectIsBucketable = subject != null && isBucketableMorph(subject);
+        boolean subjectOnline = subject instanceof ServerPlayer;
+        boolean subjectIsBucketable = subject instanceof ServerPlayer && isBucketableMorph(subject);
         boolean hasActive = active != null;
         boolean instanceMatches = active != null && active.instanceId.equals(comp.instanceId());
         boolean spaceClear = isReleaseSpaceClear(targetLevel, placePos, stack);
@@ -467,7 +468,7 @@ public final class BucketedPlayerHandler {
                 instanceMatches,
                 spaceClear
         );
-        if (!(validation instanceof BucketedPlayerRules.ReleaseValidation.Allowed) || subject == null || active == null) {
+        if (!(validation instanceof BucketedPlayerRules.ReleaseValidation.Allowed) || !(subject instanceof ServerPlayer) || active == null) {
             return validation;
         }
         if (stack.getItem() instanceof MobBucketItem mobBucket) {
@@ -475,7 +476,7 @@ public final class BucketedPlayerHandler {
                 return BucketedPlayerRules.ReleaseValidation.BlockedSpace.INSTANCE;
             }
         } else {
-            targetLevel.playSound(null, placePos, SoundEvents.BUCKET_EMPTY_FISH, SoundSource.PLAYERS, 1.0f, 1.0f);
+            WorldAudio.play(targetLevel, placePos, SoundEvents.BUCKET_EMPTY_FISH, SoundSource.PLAYERS, 1.0f, 1.0f);
         }
 
         BUCKETED.remove(comp.playerId());

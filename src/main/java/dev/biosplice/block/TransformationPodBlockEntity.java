@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import net.minecraft.world.level.Level;
 import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.dna.DnaLifeStage;
@@ -1218,7 +1219,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         SplicedVialComponent slotComp = !loadedSlot.isEmpty() && isValidSplicedStack(loadedSlot)
                 ? loadedSlot.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT)
                 : null;
-        if (slotComp != null) {
+        if (slotComp instanceof SplicedVialComponent) {
             this.loadedVial = new LoadedVial.Loaded(slotComp);
         } else if (input.getBooleanOr("has_spliced", false)
                 && loadDna(input, "src_") instanceof CreativeDnaChoice.Selected(DnaVialComponent s)
@@ -1344,7 +1345,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
 
     private void playPodSound(net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
         if (this.level instanceof Level) {
-            this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+            WorldAudio.play(this.level, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
         }
     }
 }

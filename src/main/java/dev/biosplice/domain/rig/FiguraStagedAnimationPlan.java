@@ -15,7 +15,7 @@ import org.jspecify.annotations.NullMarked;
 public final class FiguraStagedAnimationPlan {
     private static final float FEATURE_MIN_SCALE = 0.06f;
     private static final float FEATURE_MIN_ALPHA = 0.18f;
-    private static final float CORE_EMERGE_START_SCALE = 0.94f;
+    private static final float CORE_EMERGE_START_SCALE = 0.88f;
 
     private FiguraStagedAnimationPlan() {}
 
@@ -164,14 +164,16 @@ public final class FiguraStagedAnimationPlan {
     }
 
     private static PartVisualState evaluateCrossfade(float swapFactor) {
-        if (swapFactor <= RenderOpacity.HIDDEN_THRESHOLD) {
+        if (swapFactor < MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD) {
             return PartVisualState.Hidden.INSTANCE;
         }
-        if (swapFactor >= RenderOpacity.OPAQUE_THRESHOLD) {
+        float remapped = (swapFactor - MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD)
+                / Math.max(0.01f, 1.0f - MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD);
+        if (remapped >= RenderOpacity.OPAQUE_THRESHOLD) {
             return PartVisualState.FullVisible.INSTANCE;
         }
-        float alpha = MorphProportionMath.swapVisualAlpha(swapFactor);
-        float scale = CORE_EMERGE_START_SCALE + (1.0f - CORE_EMERGE_START_SCALE) * swapFactor;
+        float alpha = MorphProportionMath.swapVisualAlpha(remapped);
+        float scale = CORE_EMERGE_START_SCALE + (1.0f - CORE_EMERGE_START_SCALE) * remapped;
         return new PartVisualState.Emerging(UnitInterval.ofClamped(alpha), scale);
     }
 

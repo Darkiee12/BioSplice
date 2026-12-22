@@ -76,7 +76,7 @@ public final class AvatarContentHasher {
 
     public static String normalizeCanonicalKey(AvatarSourceKind kind, String relativePath) {
         Objects.requireNonNull(kind, "kind");
-        if (relativePath == null || relativePath.isBlank()) {
+        if (!(relativePath instanceof String) || relativePath.isBlank()) {
             throw new IllegalArgumentException("Avatar path cannot be blank");
         }
         String raw = relativePath.replace('\\', '/').trim().toLowerCase(Locale.ROOT);

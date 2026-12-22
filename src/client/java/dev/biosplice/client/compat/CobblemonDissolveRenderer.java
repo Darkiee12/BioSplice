@@ -92,7 +92,7 @@ public final class CobblemonDissolveRenderer {
     }
 
     private static DissolveTarget resolveTarget(ReflectionHandles.Ready handles, LivingEntityRenderState state, Minecraft mc) {
-        if (ClientMorphState.matchPlayerShapeForRenderState(state, mc) instanceof LivingEntity shape
+        if (ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc) instanceof ClientMorphState.PlayerShapeLookup.Found(_, LivingEntity shape)
                 && handles.pokemonEntityClass().isInstance(shape)) {
             MorphPhase phase = ClientMorphState.phase();
             float dissolveP = ClientMorphState.dissolveProgress();
@@ -115,22 +115,21 @@ public final class CobblemonDissolveRenderer {
             }
             return DissolveTarget.None.INSTANCE;
         }
-        if (ClientMorphState.findMobMorphForRenderState(state, mc) instanceof ClientMorphState.MobMorphMatch match
-                && handles.pokemonEntityClass().isInstance(match.entity())) {
-            ClientMorphState.MobMorphVisual vis = match.visual();
+        if (ClientMorphState.findMobMorphForRenderState(state, mc) instanceof ClientMorphState.MobMorphLookup.Found(LivingEntity mobEntity, ClientMorphState.MobMorphVisual vis)
+                && handles.pokemonEntityClass().isInstance(mobEntity)) {
             MorphPhase phase = vis.phase();
             float dissolveP = vis.dissolveProgress();
             if ((phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH)
                     && dissolveP > 0.02f
                     && vis.dissolveTexture() instanceof Identifier dissolveTex) {
-                MobArchetype srcArch = MobCompatRegistry.inferArchetype(match.entity());
-                String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(match.entity().getType()).toString();
+                MobArchetype srcArch = MobCompatRegistry.inferArchetype(mobEntity);
+                String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(mobEntity.getType()).toString();
                 boolean sourceQuad = srcArch == MobArchetype.QUADRUPED
                         || srcArch == MobArchetype.AQUATIC
                         || ClientMorphState.isQuadrupedMobId(srcId, false, "");
                 boolean targetQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
                 return new DissolveTarget.Active(
-                        match.entity(),
+                        mobEntity,
                         dissolveTex,
                         dissolveP,
                         vis.anatomyGrowthProgress(),

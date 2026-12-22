@@ -115,7 +115,8 @@ public final class AvatarProbeStateMachine {
                         atomicRevealed ? PartRegionMask.ALL_CORE : hiddenVanillaMask;
                 case VANILLA_ONLY_FALLBACK -> PartRegionMask.EMPTY;
             };
-            return new EnforceMask(effectiveHidden, stripOuterLayers);
+            boolean effectiveStripOuter = stripOuterLayers || atomicRevealed || !effectiveHidden.isEmpty();
+            return new EnforceMask(effectiveHidden, effectiveStripOuter);
         }
     }
 

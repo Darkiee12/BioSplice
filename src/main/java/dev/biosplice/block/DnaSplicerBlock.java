@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -72,7 +73,7 @@ public class DnaSplicerBlock extends Block implements EntityBlock {
         if (level.getBlockEntity(pos) instanceof DnaSplicerBlockEntity be) {
             if (player.isShiftKeyDown() && stack.is(BioSpliceRegistries.DNA_VIAL)) {
                 if (be.quickInsertVial(stack)) {
-                    level.playSound(null, pos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.55f, 1.55f);
+                    WorldAudio.play(level, pos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.55f, 1.55f);
                     return InteractionResult.SUCCESS;
                 }
             }
@@ -94,7 +95,7 @@ public class DnaSplicerBlock extends Block implements EntityBlock {
                     if (!player.getInventory().add(out) && level instanceof ServerLevel sl) {
                         player.spawnAtLocation(sl, out);
                     }
-                    level.playSound(null, pos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, 1.45f);
+                    WorldAudio.play(level, pos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.55f, 1.45f);
                     return InteractionResult.SUCCESS;
                 }
             }

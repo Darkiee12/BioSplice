@@ -1,5 +1,6 @@
 package dev.biosplice.drone;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.block.AirlockDoorBlock;
 import dev.biosplice.block.DroneStationCoreBlockEntity;
@@ -1707,6 +1708,6 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     }
 
     private static void playDroneSound(ServerLevel level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, SoundSource source, float volume, float pitch) {
-        level.playSound(null, pos, sound, source, volume, pitch);
+        WorldAudio.play(level, pos, sound, source, volume, pitch);
     }
 }

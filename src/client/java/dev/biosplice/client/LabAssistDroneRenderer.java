@@ -43,7 +43,7 @@ public final class LabAssistDroneRenderer extends EntityRenderer<LabAssistDroneE
         state.hasTarget = false;
         if (targetId >= 0 && entity.level() != null) {
             Entity target = entity.level().getEntity(targetId);
-            if (target != null && target.isAlive()) {
+            if (target instanceof Entity && target.isAlive()) {
                 double ex = Mth.lerp(partialTick, entity.xo, entity.getX());
                 double ey = Mth.lerp(partialTick, entity.yo, entity.getY());
                 double ez = Mth.lerp(partialTick, entity.zo, entity.getZ());

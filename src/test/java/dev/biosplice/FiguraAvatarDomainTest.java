@@ -340,7 +340,7 @@ class FiguraAvatarDomainTest {
                         true,
                         false
                 );
-        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.ALL_CORE, false), complete);
+        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.ALL_CORE, true), complete);
 
         AvatarProbeStateMachine.VanillaVisibilityPlan unhealthy =
                 AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(

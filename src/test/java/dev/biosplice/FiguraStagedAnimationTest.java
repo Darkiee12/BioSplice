@@ -52,6 +52,23 @@ class FiguraStagedAnimationTest {
         );
 
         assertEquals(
+                new FiguraNodeRole.CoreRegion(BodyRegion.LEFT_LEG),
+                FiguraNodeRole.classify("None", "LeftShoe", "Sonic/LeftShoe", true, root)
+        );
+        assertEquals(
+                new FiguraNodeRole.CoreRegion(BodyRegion.RIGHT_LEG),
+                FiguraNodeRole.classify("None", "shoe_r", "Sonic/shoe_r", true, root)
+        );
+        assertEquals(
+                new FiguraNodeRole.CoreRegion(BodyRegion.LEFT_ARM),
+                FiguraNodeRole.classify("None", "LeftGlove", "Sonic/LeftGlove", true, root)
+        );
+        assertEquals(
+                new FiguraNodeRole.CoreRegion(BodyRegion.RIGHT_ARM),
+                FiguraNodeRole.classify("None", "glove_r", "Sonic/glove_r", true, root)
+        );
+
+        assertEquals(
                 FiguraNodeRole.BodyFeature.INSTANCE,
                 FiguraNodeRole.classify("None", "tail", "Sonic/torso/tail", true, torso)
         );
@@ -151,6 +168,56 @@ class FiguraStagedAnimationTest {
         );
         assertTrue(hiddenAfterTorso.contains(BodyRegion.TORSO));
         assertFalse(hiddenAfterTorso.contains(BodyRegion.HEAD));
+    }
+
+    @Test
+    void limbsStayHiddenUntilVanillaHideThresholdThenEmergeWithoutOverlap() {
+        FiguraNodeRole leftLeg = new FiguraNodeRole.CoreRegion(BodyRegion.LEFT_LEG);
+        StageProgresses midLimbs = StageProgresses.ofClamped(1.0f, 0.85f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
+        assertEquals(
+                FiguraStagedAnimationPlan.PartVisualState.Hidden.INSTANCE,
+                FiguraStagedAnimationPlan.evaluatePart(
+                        leftLeg,
+                        false,
+                        FiguraStagedAnimationPlan.ChainPosition.ROOT,
+                        MorphPhase.PARTIAL_MORPH,
+                        RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                        midLimbs,
+                        false,
+                        true,
+                        true
+                )
+        );
+        assertFalse(FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                MorphPhase.PARTIAL_MORPH,
+                RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                PartRegionMask.ALL_CORE,
+                midLimbs,
+                false
+        ).contains(BodyRegion.LEFT_LEG));
+
+        StageProgresses handoffLimbs = StageProgresses.ofClamped(1.0f, 0.92f, 0.0f, 0.0f, 0.0f, 0.0f, 0.30f);
+        assertInstanceOf(
+                FiguraStagedAnimationPlan.PartVisualState.Emerging.class,
+                FiguraStagedAnimationPlan.evaluatePart(
+                        leftLeg,
+                        false,
+                        FiguraStagedAnimationPlan.ChainPosition.ROOT,
+                        MorphPhase.PARTIAL_MORPH,
+                        RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                        handoffLimbs,
+                        false,
+                        true,
+                        true
+                )
+        );
+        assertTrue(FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                MorphPhase.PARTIAL_MORPH,
+                RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                PartRegionMask.ALL_CORE,
+                handoffLimbs,
+                false
+        ).contains(BodyRegion.LEFT_LEG));
     }
 
     @Test

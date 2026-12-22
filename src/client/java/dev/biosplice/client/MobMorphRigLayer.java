@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
@@ -31,8 +32,8 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
     }
 
     public static boolean wasPlayerRigRenderedRecently(int entityId, long windowMs) {
-        Long last = LAST_PLAYER_RIG_RENDER_MS.get(entityId);
-        return last != null && (System.currentTimeMillis() - last) < windowMs;
+        return LAST_PLAYER_RIG_RENDER_MS.get(entityId) instanceof Long last
+                && (System.currentTimeMillis() - last) < windowMs;
     }
 
     public static void reset() {
@@ -53,11 +54,11 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             float xRot
     ) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (!(mc.level instanceof ClientLevel)) {
             return;
         }
-        net.minecraft.world.entity.LivingEntity subjectEntity = null;
-        net.minecraft.world.entity.LivingEntity renderedShape = null;
+        final net.minecraft.world.entity.LivingEntity subjectEntity;
+        final net.minecraft.world.entity.LivingEntity renderedShape;
         MorphPhase phase = MorphPhase.IDLE;
         float helmetP = 0.0f;
         float wristP = 0.0f;
@@ -65,7 +66,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         int ticks = 0;
         double helmetWorldY = 0.0;
         boolean restrained = false;
-        Identifier liveMobTex = null;
+        ClientMobTextureCache.TextureLookup liveMobTex = ClientMobTextureCache.TextureLookup.Unavailable.INSTANCE;
         float dissolveP = 0.0f;
         float limbsP = 0.0f;
         float torsoP = 0.0f;
@@ -82,13 +83,13 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         boolean matchedLocalOrRemotePlayer = false;
         RestraintRigKinematics.ArmRigState rigState = RestraintRigKinematics.ArmRigState.IDLE;
 
-        ClientMorphState.PlayerShapeMatch matchedPlayer = ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc);
-        if (matchedPlayer != null && ClientMorphState.pushRenderSubject(matchedPlayer.player().getId())) {
+        if (ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc) instanceof ClientMorphState.PlayerShapeLookup.Found(var matchedOwner, var matchedShape)
+                && ClientMorphState.pushRenderSubject(matchedOwner.getId())) {
             try {
                 matchedLocalOrRemotePlayer = true;
-                subjectEntity = matchedPlayer.player();
-                renderedShape = matchedPlayer.shape();
-                markPlayerRigRendered(matchedPlayer.player().getId());
+                subjectEntity = matchedOwner;
+                renderedShape = matchedShape;
+                markPlayerRigRendered(matchedOwner.getId());
                 phase = ClientMorphState.phase();
                 swapPlan = ClientMorphState.bodySwapPlan();
                 morphPolicy = ClientMorphState.targetMorphPolicy();
@@ -101,7 +102,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 ticks = ClientMorphState.elapsedTicks();
                 helmetWorldY = ClientMorphState.helmetY();
                 restrained = ClientMorphState.isRestrained();
-                liveMobTex = ClientMorphState.dissolveTexture(matchedPlayer.player());
+                if (ClientMorphState.dissolveTexture(matchedOwner) instanceof Identifier resolvedTex) {
+                    liveMobTex = new ClientMobTextureCache.TextureLookup.Resolved(resolvedTex);
+                }
                 dissolveP = ClientMorphState.dissolveProgress();
                 limbsP = ClientMorphState.limbsProgress();
                 torsoP = ClientMorphState.torsoProgress();
@@ -114,16 +117,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             } finally {
                 ClientMorphState.popRenderSubject();
             }
-        }
-
-        if (subjectEntity == null) {
-            ClientMorphState.MobMorphMatch match = ClientMorphState.findMobMorphForRenderState(state, mc);
-            if (match == null) {
-                return;
-            }
-            subjectEntity = match.entity();
-            renderedShape = match.entity();
-            ClientMorphState.MobMorphVisual vis = match.visual();
+        } else if (ClientMorphState.findMobMorphForRenderState(state, mc) instanceof ClientMorphState.MobMorphLookup.Found(var mobEntity, var vis)) {
+            subjectEntity = mobEntity;
+            renderedShape = mobEntity;
             phase = vis.phase();
             helmetP = vis.helmetProgress();
             wristP = vis.wristRestraintProgress();
@@ -131,7 +127,9 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             ticks = vis.elapsedTicks();
             helmetWorldY = vis.helmetY();
             restrained = vis.isRestrained();
-            liveMobTex = vis.dissolveTexture();
+            if (vis.dissolveTexture() instanceof Identifier resolvedTex) {
+                liveMobTex = new ClientMobTextureCache.TextureLookup.Resolved(resolvedTex);
+            }
             dissolveP = vis.dissolveProgress();
             limbsP = vis.limbsProgress();
             torsoP = vis.torsoProgress();
@@ -159,6 +157,8 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 ankleP = RestraintRigKinematics.resolveLimbArmExtend(ankleP, mobLimbState);
             }
             rigState = vis.rigState();
+        } else {
+            return;
         }
 
         MorphProportionMath.TargetProportions mobSwapTargetProps = !targetMobId.isEmpty()
@@ -168,10 +168,8 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 && mobSwapTargetProps.valid()
                 && (phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK);
 
-        MobArchetype srcArchetypeForTilt = renderedShape != null ? MobCompatRegistry.inferArchetype(renderedShape) : MobArchetype.BIPED;
-        String srcIdForTilt = renderedShape != null
-                ? net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(renderedShape.getType()).toString()
-                : "";
+        MobArchetype srcArchetypeForTilt = MobCompatRegistry.inferArchetype(renderedShape);
+        String srcIdForTilt = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(renderedShape.getType()).toString();
         boolean sourceIsQuadForTilt = srcArchetypeForTilt == MobArchetype.QUADRUPED
                 || srcArchetypeForTilt == MobArchetype.AQUATIC
                 || ClientMorphState.isQuadrupedMobId(srcIdForTilt, false, "");
@@ -267,7 +265,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                         ? Math.max(0.0f, 1.0f - Math.max(swapPlan.targetLimbsSwapFactor(), Math.max(swapPlan.torso().targetSwapFactor(), swapPlan.head().targetSwapFactor())))
                         : 1.0f;
                 float effectiveDissolve = dissolveP * overlayScale;
-                if (liveMobTex != null && effectiveDissolve > 0.02f) {
+                if (liveMobTex instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier resolvedTex) && effectiveDissolve > 0.02f) {
                     boolean opaque = effectiveDissolve >= 0.94f;
                     int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(effectiveDissolve * 245.0f)));
                     int tint = (alpha << 24) | 0xFFFFFF;
@@ -280,7 +278,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             getParentModel(),
                             state,
                             poseStack,
-                            opaque ? RenderTypes.entitySolidZOffsetForward(liveMobTex) : RenderTypes.entityTranslucent(liveMobTex),
+                            opaque ? RenderTypes.entitySolidZOffsetForward(resolvedTex) : RenderTypes.entityTranslucent(resolvedTex),
                             packedLight,
                             OverlayTexture.NO_OVERLAY,
                             tint,
@@ -476,7 +474,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 ? bodyBounds[1] + (bodyBounds[4] - bodyBounds[1]) * 0.78f
                 : 1.50f - bbH * 0.18f;
         float bodyCenterZ = foundBody[0] ? (bodyBounds[2] + bodyBounds[5]) * 0.5f : 0.0f;
-        MobArchetype arch = renderedShape != null ? MobCompatRegistry.inferArchetype(renderedShape) : MobArchetype.BIPED;
+        MobArchetype arch = MobCompatRegistry.inferArchetype(renderedShape);
         boolean quadruped = arch == MobArchetype.QUADRUPED || (foundBody[0] && bodyDepth > bodyHeight * 0.90f);
         float standBlend = (quadruped && !targetIsQuad) ? spineP : 0.0f;
         boolean sourceLimbless = !foundLimb[0] && !foundLimb[1] && !foundLimb[2] && !foundLimb[3];

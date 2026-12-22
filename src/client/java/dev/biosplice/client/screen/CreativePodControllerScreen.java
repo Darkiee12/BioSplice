@@ -1,5 +1,7 @@
 package dev.biosplice.client.screen;
 
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.PodStatus;
@@ -205,7 +207,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     private PodCacheKey cacheKey() {
         Minecraft mc = Minecraft.getInstance();
-        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        String dim = mc.level instanceof ClientLevel ? mc.level.dimension().identifier().toString() : "default";
         return new PodCacheKey(dim, menu.podPos().immutable());
     }
 
@@ -294,7 +296,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (!(mc.level instanceof ClientLevel)) {
             return;
         }
         if (mc.level.getBlockEntity(menu.podPos()) instanceof TransformationPodBlockEntity pod) {
@@ -311,7 +313,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         List<CreativePodCatalog.Entry> players = new ArrayList<>();
         Set<UUID> seenPlayers = new HashSet<>();
-        if (mc.player != null) {
+        if (mc.player instanceof LocalPlayer) {
             GameProfile self = mc.player.getGameProfile();
             seenPlayers.add(self.id());
             players.add(CreativePodCatalog.Entry.player(self.id(), self.name()));
@@ -369,7 +371,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     private void selectEntry(PickerColumn col, CreativePodCatalog.Entry entry) {
         Minecraft mc = Minecraft.getInstance();
-        long gameTime = mc.level != null ? mc.level.getGameTime() : 0L;
+        long gameTime = mc.level instanceof ClientLevel ? mc.level.getGameTime() : 0L;
         col.selected = new CreativeDnaChoice.Selected(entry.toDnaComponent(gameTime));
         col.listOpen = false;
         col.scrollOffset = 0;
@@ -379,7 +381,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
     private void selectSelf(PickerColumn col) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
+        if (!(mc.player instanceof LocalPlayer)) {
             return;
         }
         GameProfile self = mc.player.getGameProfile();

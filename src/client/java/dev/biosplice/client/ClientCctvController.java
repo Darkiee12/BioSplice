@@ -1,12 +1,14 @@
 package dev.biosplice.client;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.LabCameraBlock;
 import dev.biosplice.block.LabCameraMath;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -14,9 +16,12 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
+@NullMarked
 public final class ClientCctvController {
     private static final int CCTV_DUMMY_CAMERA_ENTITY_ID = -40001;
     public static final float MIN_ZOOM = 1.0f;
@@ -144,30 +149,30 @@ public final class ClientCctvController {
 
     public static boolean enterFeed(BlockPos sourceMonitorPos, List<LabCameraMath.CameraEntry> availableCameras, int startIndex) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || availableCameras.isEmpty()) {
+        if (!(mc.player instanceof LocalPlayer player) || !(mc.level instanceof ClientLevel level) || availableCameras.isEmpty()) {
             return false;
         }
-        if (!mc.player.isAlive() || mc.player.hurtTime > 0) {
+        if (!player.isAlive() || player.hurtTime > 0) {
             return false;
         }
         int clampedIndex = Math.max(0, Math.min(availableCameras.size() - 1, startIndex));
         LabCameraMath.CameraEntry entry = availableCameras.get(clampedIndex);
-        if (!mc.level.hasChunkAt(entry.pos()) || !mc.level.getBlockState(entry.pos()).is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
+        if (!level.hasChunkAt(entry.pos()) || !level.getBlockState(entry.pos()).is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
             return false;
         }
         CameraType priorCameraType = switch (feedState) {
             case FeedState.Inactive _ -> mc.options.getCameraType();
             case FeedState.Active existing -> existing.previousCameraType;
         };
-        ArmorStand existingDummy = feedState instanceof FeedState.Active existing && existing.dummyCamera.level() == mc.level
+        ArmorStand existingDummy = feedState instanceof FeedState.Active existing && existing.dummyCamera.level() == level
                 ? existing.dummyCamera
-                : createDummyCamera(mc.level, LabCameraMath.lensPosition(entry.pos(), entry.facing()));
+                : createDummyCamera(level, LabCameraMath.lensPosition(entry.pos(), entry.facing()));
         FeedState.Active next = new FeedState.Active(
                 sourceMonitorPos,
                 List.copyOf(availableCameras),
                 clampedIndex,
-                mc.level.dimension(),
-                mc.player.getHealth(),
+                level.dimension(),
+                player.getHealth(),
                 priorCameraType,
                 existingDummy,
                 InputConstants.isKeyDown(InputConstants.KEY_LEFT),
@@ -177,7 +182,7 @@ public final class ClientCctvController {
         feedState = next;
 
         suppressPlayerInputs(mc);
-        positionDummyForCurrentCamera(mc, next);
+        positionDummyForCurrentCamera(level, next);
         mc.options.setCameraType(CameraType.FIRST_PERSON);
         mc.setCameraEntity(next.dummyCamera);
         clearActiveScreen(mc);
@@ -189,8 +194,8 @@ public final class ClientCctvController {
             return;
         }
         feedState = FeedState.Inactive.INSTANCE;
-        if (mc.player != null) {
-            mc.setCameraEntity(mc.player);
+        if (mc.player instanceof LocalPlayer player) {
+            mc.setCameraEntity(player);
         }
         mc.options.setCameraType(active.previousCameraType);
         zoom = 1.0f;
@@ -200,28 +205,28 @@ public final class ClientCctvController {
         if (!(feedState instanceof FeedState.Active active)) {
             return;
         }
-        if (mc.player == null || mc.level == null) {
+        if (!(mc.player instanceof LocalPlayer player) || !(mc.level instanceof ClientLevel level)) {
             exitFeed(mc);
             return;
         }
-        if (!mc.player.isAlive() || mc.player.hurtTime > 0 || mc.player.getHealth() < active.entryHealth - 0.01f) {
+        if (!player.isAlive() || player.hurtTime > 0 || player.getHealth() < active.entryHealth - 0.01f) {
             exitFeed(mc);
             return;
         }
-        if (!mc.level.dimension().equals(active.entryDimension)) {
+        if (!level.dimension().equals(active.entryDimension)) {
             exitFeed(mc);
             return;
         }
-        if (mc.player.distanceToSqr(Vec3.atCenterOf(active.monitorPos)) > 64.0 * 64.0) {
+        if (player.distanceToSqr(Vec3.atCenterOf(active.monitorPos)) > 64.0 * 64.0) {
             exitFeed(mc);
             return;
         }
         LabCameraMath.CameraEntry cam = active.currentCamera();
-        if (!mc.level.hasChunkAt(cam.pos())) {
+        if (!level.hasChunkAt(cam.pos())) {
             exitFeed(mc);
             return;
         }
-        BlockState state = mc.level.getBlockState(cam.pos());
+        BlockState state = level.getBlockState(cam.pos());
         if (!state.is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
             exitFeed(mc);
             return;
@@ -231,9 +236,9 @@ public final class ClientCctvController {
         boolean rightDown = InputConstants.isKeyDown(InputConstants.KEY_RIGHT);
         if (active.cameras.size() > 1) {
             if (leftDown && !active.prevLeftDown) {
-                cycleCamera(mc, active, -1);
+                cycleCamera(mc, level, active, -1);
             } else if (rightDown && !active.prevRightDown) {
-                cycleCamera(mc, active, 1);
+                cycleCamera(mc, level, active, 1);
             }
         }
         active.prevLeftDown = leftDown;
@@ -249,38 +254,37 @@ public final class ClientCctvController {
             return;
         }
         suppressPlayerInputs(mc);
-        positionDummyForCurrentCamera(mc, current);
+        positionDummyForCurrentCamera(level, current);
         if (mc.getCameraEntity() != current.dummyCamera) {
             mc.setCameraEntity(current.dummyCamera);
         }
     }
 
     private static void suppressPlayerInputs(Minecraft mc) {
-        if (mc.options == null) {
+        if (!(mc.options instanceof Options opts)) {
             return;
         }
-        mc.options.keyUp.setDown(false);
-        mc.options.keyDown.setDown(false);
-        mc.options.keyLeft.setDown(false);
-        mc.options.keyRight.setDown(false);
-        mc.options.keyJump.setDown(false);
-        mc.options.keyShift.setDown(false);
-        mc.options.keySprint.setDown(false);
-        mc.options.keyAttack.setDown(false);
-        mc.options.keyUse.setDown(false);
+        opts.keyUp.setDown(false);
+        opts.keyDown.setDown(false);
+        opts.keyLeft.setDown(false);
+        opts.keyRight.setDown(false);
+        opts.keyJump.setDown(false);
+        opts.keyShift.setDown(false);
+        opts.keySprint.setDown(false);
+        opts.keyAttack.setDown(false);
+        opts.keyUse.setDown(false);
     }
 
-    private static void cycleCamera(Minecraft mc, FeedState.Active active, int delta) {
+    private static void cycleCamera(Minecraft mc, ClientLevel level, FeedState.Active active, int delta) {
         int count = active.cameras.size();
         for (int attempt = 1; attempt <= count; attempt++) {
             int nextIdx = Math.floorMod(active.activeIndex + delta * attempt, count);
             LabCameraMath.CameraEntry candidate = active.cameras.get(nextIdx);
-            if (mc.level != null
-                    && mc.level.hasChunkAt(candidate.pos())
-                    && mc.level.getBlockState(candidate.pos()).is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
+            if (level.hasChunkAt(candidate.pos())
+                    && level.getBlockState(candidate.pos()).is(BioSpliceRegistries.LAB_CAMERA_BLOCK)) {
                 active.activeIndex = nextIdx;
                 zoom = 1.0f;
-                positionDummyForCurrentCamera(mc, active);
+                positionDummyForCurrentCamera(level, active);
                 return;
             }
         }
@@ -297,12 +301,9 @@ public final class ClientCctvController {
         return stand;
     }
 
-    private static void positionDummyForCurrentCamera(Minecraft mc, FeedState.Active active) {
-        if (mc.level == null) {
-            return;
-        }
+    private static void positionDummyForCurrentCamera(ClientLevel level, FeedState.Active active) {
         LabCameraMath.CameraEntry cam = active.currentCamera();
-        BlockState state = mc.level.getBlockState(cam.pos());
+        BlockState state = level.getBlockState(cam.pos());
         Direction facing = state.hasProperty(LabCameraBlock.FACING)
                 ? state.getValue(LabCameraBlock.FACING)
                 : cam.facing();
@@ -311,8 +312,8 @@ public final class ClientCctvController {
         float yaw = LabCameraMath.yawForFacing(facing);
         float pitch = LabCameraMath.pitchForFacing(facing);
 
-        if (active.dummyCamera.level() != mc.level) {
-            active.dummyCamera = createDummyCamera(mc.level, currentLensPos);
+        if (active.dummyCamera.level() != level) {
+            active.dummyCamera = createDummyCamera(level, currentLensPos);
         }
         ArmorStand dummy = active.dummyCamera;
         dummy.setPosRaw(currentLensPos.x, currentLensPos.y, currentLensPos.z);

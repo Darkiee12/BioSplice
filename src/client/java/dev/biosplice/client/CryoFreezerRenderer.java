@@ -51,7 +51,7 @@ public final class CryoFreezerRenderer implements BlockEntityRenderer<CryoFreeze
             if (s.is(BioSpliceRegistries.DNA_VIAL)) {
                 DnaVialComponent c = s.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
                 state.hasVial[i] = true;
-                if (c == null) {
+                if (!(c instanceof DnaVialComponent)) {
                     state.vialColors[i] = 0xFF38BDF8;
                 } else if (c.isHuman()) {
                     state.vialColors[i] = 0xFFEF4444;

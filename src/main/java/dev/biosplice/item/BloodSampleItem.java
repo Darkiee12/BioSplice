@@ -19,7 +19,7 @@ public class BloodSampleItem extends Item {
     @Override
     public Component getName(ItemStack stack) {
         DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-        if (comp != null && !comp.ownerName().isEmpty()) {
+        if (comp instanceof DnaVialComponent && !comp.ownerName().isEmpty()) {
             return Component.literal(comp.ownerName() + " Blood Sample");
         }
         return super.getName(stack);

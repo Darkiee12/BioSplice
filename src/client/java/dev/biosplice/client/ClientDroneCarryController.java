@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.drone.DroneFlightPlanner;
 import dev.biosplice.drone.DroneMissionState;
@@ -31,7 +32,7 @@ public final class ClientDroneCarryController {
 
     public static void clientTick(Minecraft client) {
         LocalPlayer player = client.player;
-        if (player == null || client.level == null) {
+        if (!(player instanceof LocalPlayer) || !(client.level instanceof ClientLevel)) {
             carriedNoGravityActive = false;
             return;
         }
@@ -58,7 +59,7 @@ public final class ClientDroneCarryController {
     }
 
     private static CarryMode resolveCarryMode(Minecraft client, LocalPlayer player) {
-        if (client.level == null) return new CarryMode.None();
+        if (!(client.level instanceof ClientLevel)) return new CarryMode.None();
         AABB search = player.getBoundingBox().inflate(10.0);
         List<LabAssistDroneEntity> drones = client.level.getEntitiesOfClass(
                 LabAssistDroneEntity.class,

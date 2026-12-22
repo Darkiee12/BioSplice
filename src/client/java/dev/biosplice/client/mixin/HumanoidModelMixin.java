@@ -27,11 +27,9 @@ public abstract class HumanoidModelMixin {
         HumanoidModel<?> self = (HumanoidModel<?>) (Object) this;
         biosplice$resetHumanoidTransforms(self);
         Minecraft mc = Minecraft.getInstance();
-        ClientMorphState.MobMorphMatch match = ClientMorphState.findMobMorphForRenderState(state, mc);
-        if (match == null) {
+        if (!(ClientMorphState.findMobMorphForRenderState(state, mc) instanceof ClientMorphState.MobMorphLookup.Found(_, ClientMorphState.MobMorphVisual vis))) {
             return;
         }
-        ClientMorphState.MobMorphVisual vis = match.visual();
         if (!vis.isRestrained()) {
             return;
         }

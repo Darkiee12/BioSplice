@@ -1,5 +1,6 @@
 package dev.biosplice.identity;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.network.PlayerDisguiseFeedbackPayload;
 import dev.biosplice.network.PlayerDisguiseRequestPayload;
@@ -98,7 +99,7 @@ public final class PlayerDisguiseManager {
     }
 
     private static void playImprintSound(ServerPlayer player) {
-        player.level().playSound(null, player.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.PLAYERS, 0.7f, 1.35f);
+        WorldAudio.play(player.level(), player.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.PLAYERS, 0.7f, 1.35f);
     }
 
     public static void imprintByUsername(ServerPlayer player, String username) {

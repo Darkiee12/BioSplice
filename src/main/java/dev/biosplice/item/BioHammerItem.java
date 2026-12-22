@@ -1,5 +1,6 @@
 package dev.biosplice.item;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.block.LockedStructureController;
 import dev.biosplice.block.PipeNetwork;
@@ -35,7 +36,7 @@ public final class BioHammerItem extends Item {
         BlockPos pos = context.getClickedPos();
         Player player = context.getPlayer();
         ItemStack stack = context.getItemInHand();
-        if (player == null) {
+        if (!(player instanceof Player)) {
             return InteractionResult.PASS;
         }
         BlockState state = level.getBlockState(pos);
@@ -54,7 +55,7 @@ public final class BioHammerItem extends Item {
             String sideName = side.getName().substring(0, 1).toUpperCase(java.util.Locale.ROOT) + side.getName().substring(1);
             sp.sendOverlayMessage(Component.literal("Pipe " + sideName + " side: " + (connected ? "Connected" : "Blocked"))
                     .withStyle(connected ? ChatFormatting.AQUA : ChatFormatting.GOLD));
-            serverLevel.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.55f, connected ? 1.55f : 1.05f);
+            WorldAudio.play(serverLevel, pos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.55f, connected ? 1.55f : 1.05f);
             sp.getCooldowns().addCooldown(stack, 4);
             return InteractionResult.SUCCESS;
         }

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.dna.DnaVialComponent;
@@ -124,7 +125,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     public void serverTick() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         long interval = this.podRunning ? 10L : 20L;
@@ -135,7 +136,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     public void refreshNow() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         String nextMode = "NONE";
@@ -327,7 +328,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     public List<LabCameraMath.CameraEntry> discoverNearbyCameras() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return List.of();
         }
         refreshNow();
@@ -353,7 +354,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
             }
         }
         net.minecraft.world.level.Level lvl = this.level;
-        if (lvl == null) return List.of();
+        if (!(lvl instanceof Level)) return List.of();
         return LabCameraMath.discoverConnectedCameras(
                 this.worldPosition,
                 LabCameraMath.DEFAULT_DISCOVERY_RADIUS,
@@ -406,7 +407,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     private AdjacentBlock findAdjacentBlock(Class<?> blockClass) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return AdjacentBlock.None.INSTANCE;
         }
         for (Direction dir : Direction.values()) {
@@ -419,7 +420,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     private PodLookup findLinkedPodFrom(BlockPos origin) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return PodLookup.None.INSTANCE;
         }
         if (this.level instanceof ServerLevel sl) {
@@ -490,7 +491,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     private MachineLookup findLinkedMachine() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return MachineLookup.None.INSTANCE;
         }
         if (this.level instanceof ServerLevel sl) {

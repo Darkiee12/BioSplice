@@ -45,7 +45,7 @@ public class PlayerDisguiseScreen extends Screen {
     }
 
     private void updateHint() {
-        if (inputBox == null) {
+        if (!(inputBox instanceof EditBox)) {
             return;
         }
         if (urlMode) {
@@ -189,7 +189,7 @@ public class PlayerDisguiseScreen extends Screen {
         if (inRect(mx, my, x0 + 14, tabY, tabW, 20)) {
             if (urlMode) {
                 urlMode = false;
-                if (inputBox != null) {
+                if (inputBox instanceof EditBox) {
                     inputBox.setValue("");
                 }
                 updateHint();
@@ -199,7 +199,7 @@ public class PlayerDisguiseScreen extends Screen {
         if (inRect(mx, my, x0 + 20 + tabW, tabY, tabW, 20)) {
             if (!urlMode) {
                 urlMode = true;
-                if (inputBox != null) {
+                if (inputBox instanceof EditBox) {
                     inputBox.setValue("");
                 }
                 updateHint();

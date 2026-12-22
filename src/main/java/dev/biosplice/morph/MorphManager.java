@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -972,7 +973,7 @@ public final class MorphManager {
         Entity raw = level.getEntity(session.entityId);
         if (!(raw instanceof LivingEntity subject) || !subject.isAlive()) {
             openChamberDoors(level, session.chamber, true);
-            boolean mobDied = raw != null;
+            boolean mobDied = raw instanceof Entity;
             updatePod(level, session.podPos, MorphPhase.IDLE, 0, session.totalTicks, mobDied);
             MorphNetworkSync.syncMobIdle(level, session);
             return false;
@@ -1570,7 +1571,7 @@ public final class MorphManager {
     }
 
     private static void playWorldSound(ServerLevel level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, SoundSource source, float volume, float pitch) {
-        level.playSound(null, pos, sound, source, volume, pitch);
+        WorldAudio.play(level, pos, sound, source, volume, pitch);
     }
 
     private static void triggerPodExplosion(ServerLevel level, Vec3 c) {

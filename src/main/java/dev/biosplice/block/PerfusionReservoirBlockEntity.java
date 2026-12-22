@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.vat.CloneVatResources;
@@ -161,7 +162,7 @@ public class PerfusionReservoirBlockEntity extends BlockEntity implements Worldl
     }
 
     private void notifyFluidNeighbors() {
-        if (this.level != null && !this.level.isClientSide()) {
+        if (this.level instanceof Level && !this.level.isClientSide()) {
             this.level.updateNeighborsAt(this.worldPosition, getBlockState().getBlock());
         }
     }
@@ -252,7 +253,7 @@ public class PerfusionReservoirBlockEntity extends BlockEntity implements Worldl
 
     @Override
     public boolean stillValid(Player player) {
-        return this.level != null && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
+        return this.level instanceof Level && !this.isRemoved() && this.level.getBlockEntity(this.worldPosition) == this;
     }
 
     @Override
@@ -263,7 +264,7 @@ public class PerfusionReservoirBlockEntity extends BlockEntity implements Worldl
 
     @Override
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);

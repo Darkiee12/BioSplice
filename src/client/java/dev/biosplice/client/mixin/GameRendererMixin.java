@@ -22,13 +22,13 @@ public abstract class GameRendererMixin {
                 && player == mc.player
                 && ClientMorphState.shouldApplyTargetMobVision(mc)) {
             LivingEntity shape = PlayerShape.getCurrentShape(player);
-            if (shape != null) {
+            if (shape instanceof LivingEntity) {
                 return shape;
             }
             String mobId = ClientMorphState.mobId();
-            if (mobId != null && !mobId.isBlank()) {
+            if (mobId instanceof String && !mobId.isBlank()) {
                 Identifier parsed = Identifier.tryParse(mobId);
-                if (parsed != null) {
+                if (parsed instanceof Identifier) {
                     if (ClientMobTextureCache.getPreviewEntity(
                             parsed,
                             ClientMorphState.targetBaby(),

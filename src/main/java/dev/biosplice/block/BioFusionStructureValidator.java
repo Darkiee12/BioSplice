@@ -410,7 +410,7 @@ public final class BioFusionStructureValidator {
 
     private static PosLookup parentOf(Map<BlockPos, BlockPos> parent, BlockPos cur) {
         BlockPos next = parent.get(cur);
-        return next != null ? new PosLookup.Found(next) : PosLookup.Missing.INSTANCE;
+        return next instanceof BlockPos ? new PosLookup.Found(next) : PosLookup.Missing.INSTANCE;
     }
 
     private static PosLookup findWallHoleOnPath(BlockPos escapePos, Map<BlockPos, BlockPos> parent, Function<BlockPos, BlockKind> lookup) {

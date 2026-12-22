@@ -33,7 +33,7 @@ public abstract class EntityPassengerMixin {
             return;
         }
         LivingEntity shape = PlayerShape.getCurrentShape(player);
-        if (shape == null) {
+        if (!(shape instanceof LivingEntity)) {
             return;
         }
         EntityPassengerMixin shapeAccess = (EntityPassengerMixin) (Object) shape;

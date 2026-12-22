@@ -282,7 +282,7 @@ public final class MobCompatRegistry {
         if (profile.isPresent()) {
             return profile.get().targetScale();
         }
-        if (sampleEntity != null) {
+        if (sampleEntity instanceof LivingEntity) {
             for (MobCompatAdapter adapter : ADAPTERS) {
                 if (adapter.supports(mobId)) {
                     Optional<Float> custom = adapter.targetScale(sampleEntity);

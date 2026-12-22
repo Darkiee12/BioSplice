@@ -1,5 +1,6 @@
 package dev.biosplice.client;
 
+import net.minecraft.client.player.LocalPlayer;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.StageCommentary;
 import net.minecraft.ChatFormatting;
@@ -23,7 +24,7 @@ public final class ClientPodCommentaryTracker {
     }
 
     public static void tick(Minecraft mc) {
-        if (mc.player == null || mc.gui == null) {
+        if (!(mc.player instanceof LocalPlayer) || mc.gui == null) {
             return;
         }
         if (!BioSpliceConfig.get().enablePodCommentary) {

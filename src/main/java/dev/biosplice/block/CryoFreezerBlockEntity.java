@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -70,7 +72,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
     }
 
     public void serverTick() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         ItemStack coolantStack = this.items.get(9);
@@ -118,8 +120,8 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
             stack.shrink(1);
         }
         setChanged();
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.GLASS_PLACE, SoundSource.BLOCKS, 0.7f, 1.6f);
+        if (this.level instanceof Level) {
+            WorldAudio.play(this.level, this.worldPosition, SoundEvents.GLASS_PLACE, SoundSource.BLOCKS, 0.7f, 1.6f);
         }
         syncUpdate();
         return true;
@@ -142,8 +144,8 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
                 this.items.set(i, stack.split(1));
                 setChanged();
                 syncUpdate();
-                if (this.level != null) {
-                    this.level.playSound(null, this.worldPosition, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.6f, 1.4f);
+                if (this.level instanceof Level) {
+                    WorldAudio.play(this.level, this.worldPosition, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.6f, 1.4f);
                 }
                 return true;
             }
@@ -234,7 +236,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
             return LegacyVial.Missing.INSTANCE;
         }
         Identifier mob = Identifier.tryParse(raw);
-        if (mob == null || mob.getPath().isEmpty()) {
+        if (!(mob instanceof Identifier) || mob.getPath().isEmpty()) {
             return LegacyVial.Missing.INSTANCE;
         }
         DnaVialComponent comp = new DnaVialComponent(
@@ -255,7 +257,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
             return LegacyVial.Missing.INSTANCE;
         }
         Identifier mob = Identifier.tryParse(raw);
-        if (mob == null || mob.getPath().isEmpty()) {
+        if (!(mob instanceof Identifier) || mob.getPath().isEmpty()) {
             return LegacyVial.Missing.INSTANCE;
         }
         DnaVialComponent candidate = new DnaVialComponent(
@@ -280,7 +282,7 @@ public class CryoFreezerBlockEntity extends BioContainerBlockEntity {
         int coolantCount = input.getIntOr("coolant_count", 0);
         if (!coolantItemId.isEmpty() && coolantCount > 0) {
             Identifier parsedCoolant = Identifier.tryParse(coolantItemId);
-            if (parsedCoolant != null) {
+            if (parsedCoolant instanceof Identifier) {
                 var item = BuiltInRegistries.ITEM.getValue(parsedCoolant);
                 if (item != Items.AIR) {
                     this.items.set(9, new ItemStack(item, Math.min(coolantCount, item.getDefaultMaxStackSize())));

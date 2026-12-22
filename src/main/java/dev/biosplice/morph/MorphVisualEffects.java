@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.config.BioSpliceParticles;
 
 import dev.biosplice.block.TransformationPodBlockEntity;
@@ -62,9 +63,9 @@ final class MorphVisualEffects {
         double baseY = c.y + lift;
 
         @Nullable BlockPos helmetPos = chamber.helmetRigPos();
-        double headTopX = helmetPos != null ? helmetPos.getX() + 0.5 : c.x;
-        double headTopY = helmetPos != null ? helmetPos.getY() + 0.2 : baseY + 2.55;
-        double headTopZ = helmetPos != null ? helmetPos.getZ() + 0.5 : c.z;
+        double headTopX = helmetPos instanceof BlockPos ? helmetPos.getX() + 0.5 : c.x;
+        double headTopY = helmetPos instanceof BlockPos ? helmetPos.getY() + 0.2 : baseY + 2.55;
+        double headTopZ = helmetPos instanceof BlockPos ? helmetPos.getZ() + 0.5 : c.z;
         double curHeadX = headTopX + (c.x - headTopX) * phase;
         double curHeadY = headTopY + ((baseY + 1.80) - headTopY) * phase;
         double curHeadZ = headTopZ + (c.z - headTopZ) * phase;
@@ -115,9 +116,9 @@ final class MorphVisualEffects {
             case HOLDING -> {
                 if (ticks % 10 == 0) {
                     @Nullable BlockPos helmetPos = chamber.helmetRigPos();
-                    double hx = helmetPos != null ? helmetPos.getX() + 0.5 : c.x;
-                    double hy = helmetPos != null ? helmetPos.getY() + 0.05 : c.y + lift + 2.35;
-                    double hz = helmetPos != null ? helmetPos.getZ() + 0.5 : c.z;
+                    double hx = helmetPos instanceof BlockPos ? helmetPos.getX() + 0.5 : c.x;
+                    double hy = helmetPos instanceof BlockPos ? helmetPos.getY() + 0.05 : c.y + lift + 2.35;
+                    double hz = helmetPos instanceof BlockPos ? helmetPos.getZ() + 0.5 : c.z;
                     BioSpliceParticles.send(level, ParticleTypes.DRIPPING_WATER, hx, hy, hz, 2, 0.42, 0.04, 0.42, 0.0);
                 }
             }
@@ -188,11 +189,11 @@ final class MorphVisualEffects {
     }
 
     private static void playWorldSound(ServerLevel level, BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch) {
-        level.playSound(null, pos, sound, source, volume, pitch);
+        WorldAudio.play(level, pos, sound, source, volume, pitch);
     }
 
     private static void playCoordSound(ServerLevel level, double x, double y, double z, SoundEvent sound, SoundSource source, float volume, float pitch) {
-        level.playSound(null, x, y, z, sound, source, volume, pitch);
+        WorldAudio.play(level, x, y, z, sound, source, volume, pitch);
     }
 
     static int speciesParticleColor(DnaVialComponent targetDna) {

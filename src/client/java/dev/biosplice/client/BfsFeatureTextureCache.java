@@ -234,7 +234,7 @@ public final class BfsFeatureTextureCache {
             AbstractTexture existing = mc.getTextureManager().getTexture(tex);
             if (existing instanceof DynamicTexture dt) {
                 NativeImage pixels = dt.getPixels();
-                if (pixels != null) {
+                if (pixels instanceof NativeImage) {
                     return copyFromNativeImage(pixels);
                 }
             }

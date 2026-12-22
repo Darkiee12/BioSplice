@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
@@ -79,7 +80,7 @@ public class WaterDeionizerBlock extends Block implements EntityBlock {
                         Containers.dropItemStack(level, player.getX(), player.getY() + 0.5, player.getZ(), emptyBucket);
                     }
                 }
-                level.playSound(null, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.55f, 1.15f);
+                WorldAudio.play(level, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.55f, 1.15f);
                 if (player instanceof ServerPlayer sp) {
                     sp.sendOverlayMessage(Component.literal("Deionized +1000 mL Lab-Grade Saline (" + (deionizer.salineUnits() * 1000) + "/" + (WaterDeionizerBlockEntity.MAX_SALINE_UNITS * 1000) + " mL).").withStyle(ChatFormatting.AQUA));
                 }
@@ -104,7 +105,7 @@ public class WaterDeionizerBlock extends Block implements EntityBlock {
                 if (!sp.getInventory().add(flask)) {
                     Containers.dropItemStack(level, sp.getX(), sp.getY() + 0.5, sp.getZ(), flask);
                 }
-                level.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 0.5f, 1.2f);
+                WorldAudio.play(level, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 0.5f, 1.2f);
                 sp.sendOverlayMessage(Component.literal("Collected Lab-Grade Saline Flask (" + (deionizer.salineUnits() * 1000) + " mL remaining).").withStyle(ChatFormatting.GREEN));
             } else {
                 sp.sendOverlayMessage(Component.literal("Water Deionizer: 0 mL saline. Pipe from a Bio-Fluid Pump, feed Water Buckets, or place next to water.").withStyle(ChatFormatting.AQUA));

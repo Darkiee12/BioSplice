@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaVialComponent;
@@ -135,7 +136,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     private void playBlockSound(SoundEvent sound, float volume, float pitch) {
         if (this.level instanceof Level) {
-            this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+            WorldAudio.play(this.level, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
         }
     }
 

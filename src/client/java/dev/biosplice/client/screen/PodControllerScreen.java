@@ -72,7 +72,7 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
 
     private PodCacheKey cacheKey() {
         Minecraft mc = Minecraft.getInstance();
-        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        String dim = mc.level instanceof ClientLevel ? mc.level.dimension().identifier().toString() : "default";
         return new PodCacheKey(dim, menu.podPos().immutable());
     }
 

@@ -108,7 +108,7 @@ public final class ClientMobModelMorpher {
         }
 
         static PosedRoot of(@Nullable ModelPart root) {
-            return root != null ? new Ready(root) : Missing.INSTANCE;
+            return root instanceof ModelPart ? new Ready(root) : Missing.INSTANCE;
         }
     }
 
@@ -121,7 +121,7 @@ public final class ClientMobModelMorpher {
         }
 
         static BfsTexturePass of(@Nullable Identifier texture) {
-            return texture != null ? new Masked(texture) : Skipped.INSTANCE;
+            return texture instanceof Identifier ? new Masked(texture) : Skipped.INSTANCE;
         }
     }
 
@@ -185,7 +185,7 @@ public final class ClientMobModelMorpher {
         }
 
         static OverlayLayer of(@Nullable Identifier texture) {
-            return texture != null ? new Texture(texture) : None.INSTANCE;
+            return texture instanceof Identifier ? new Texture(texture) : None.INSTANCE;
         }
     }
 
@@ -198,7 +198,7 @@ public final class ClientMobModelMorpher {
         }
 
         static OuterLayer of(boolean showOuter, @Nullable ModelPart part) {
-            return (showOuter && part != null) ? new Part(part) : None.INSTANCE;
+            return (showOuter && part instanceof ModelPart) ? new Part(part) : None.INSTANCE;
         }
     }
 

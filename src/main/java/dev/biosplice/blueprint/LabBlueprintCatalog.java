@@ -1,5 +1,6 @@
 package dev.biosplice.blueprint;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.block.BioFusionBlueprint;
 import dev.biosplice.block.BlueprintHologramMath;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -148,8 +149,8 @@ public final class LabBlueprintCatalog {
             level.setBlock(worldPos, state, Block.UPDATE_ALL);
             placed++;
         }
-        level.playSound(null, origin, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.9f, 1.25f);
-        level.playSound(null, origin, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.8f, 1.35f);
+        WorldAudio.play(level, origin, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.9f, 1.25f);
+        WorldAudio.play(level, origin, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.8f, 1.35f);
         level.sendParticles(ParticleTypes.END_ROD, origin.getX() + 0.5, origin.getY() + 1.5, origin.getZ() + 0.5, 24, 1.5, 1.5, 1.5, 0.04);
         player.sendOverlayMessage(Component.literal("Built " + variant.title() + " (" + placed + " blocks)").withStyle(ChatFormatting.AQUA));
     }

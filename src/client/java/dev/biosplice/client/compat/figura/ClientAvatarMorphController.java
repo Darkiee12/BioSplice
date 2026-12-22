@@ -1,5 +1,6 @@
 package dev.biosplice.client.compat.figura;
 
+import net.minecraft.client.player.LocalPlayer;
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.domain.avatar.AvatarContentHash;
@@ -120,7 +121,7 @@ public final class ClientAvatarMorphController {
             }
             case FiguraAvatarRuntimePort.StageInitResult.Staged(AvatarContentHash verifiedDigest) -> {
                 Minecraft mc = Minecraft.getInstance();
-                if (mc.player != null) {
+                if (mc.player instanceof LocalPlayer) {
                     pendingProbeSubject = new PendingProbeSubject.Entity(mc.player.getId());
                 }
                 PROBE_MACHINE.begin(payload.transactionId(), payload.avatarRef(), verifiedDigest);
@@ -161,7 +162,7 @@ public final class ClientAvatarMorphController {
     }
 
     public static void clientTick(Minecraft client) {
-        if (client.player == null) {
+        if (!(client.player instanceof LocalPlayer)) {
             return;
         }
         if (PROBE_MACHINE.isAwaitingLoad()) {
@@ -220,7 +221,7 @@ public final class ClientAvatarMorphController {
         switch (PROBE_MACHINE.poll(observation)) {
             case AvatarProbeStateMachine.StepOutcome.NoOp _ -> {}
             case AvatarProbeStateMachine.StepOutcome.ContinueWaiting _ -> {
-                if (client.player != null) {
+                if (client.player instanceof LocalPlayer) {
                     port.hideForInitialStaging(client.player.getUUID());
                 }
             }
@@ -358,7 +359,7 @@ public final class ClientAvatarMorphController {
 
     private static void applyLocalVisibilityIfApplicable(ActiveAvatarState state) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.player.getId() != state.entityId()) {
+        if (!(mc.player instanceof LocalPlayer) || mc.player.getId() != state.entityId()) {
             return;
         }
         FiguraCompatBootstrap.livePort().ifPresent(port -> {
@@ -377,6 +378,6 @@ public final class ClientAvatarMorphController {
 
     private static boolean isLocalPlayerEntity(int entityId) {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player != null && mc.player.getId() == entityId;
+        return mc.player instanceof LocalPlayer && mc.player.getId() == entityId;
     }
 }

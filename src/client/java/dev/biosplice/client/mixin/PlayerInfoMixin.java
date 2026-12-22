@@ -23,7 +23,7 @@ public abstract class PlayerInfoMixin {
             return;
         }
         GameProfile profile = this.getProfile();
-        if (profile == null) {
+        if (!(profile instanceof GameProfile)) {
             return;
         }
         if (ClientDisguiseCache.getCustomSkin(profile.id(), cir.getReturnValue()) instanceof ClientDisguiseCache.CustomSkinResult.Custom(PlayerSkin custom)) {
@@ -37,7 +37,7 @@ public abstract class PlayerInfoMixin {
             return;
         }
         GameProfile profile = this.getProfile();
-        if (profile == null) {
+        if (!(profile instanceof GameProfile)) {
             return;
         }
         if (ClientMorphState.hasCustomSubjectNameForEntity(-1, profile.id())) {

@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.compat.MobCompatRegistry;
@@ -96,7 +97,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     private void playBlockSound(SoundEvent sound, float volume, float pitch) {
         if (this.level instanceof Level) {
-            this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+            WorldAudio.play(this.level, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
         }
     }
 
@@ -550,7 +551,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         this.hasVial = input.getBooleanOr("has_vial", false);
         String mobStr = input.getStringOr("mob_id", "");
         Identifier parsed = mobStr.isEmpty() ? null : Identifier.tryParse(mobStr);
-        this.vialSpecies = parsed != null ? new VialSpecies.Identified(parsed) : VialSpecies.None.INSTANCE;
+        this.vialSpecies = parsed instanceof Identifier ? new VialSpecies.Identified(parsed) : VialSpecies.None.INSTANCE;
         this.sampleUnits = input.getDoubleOr("sample_units", 0.0);
         this.purity = input.getIntOr("purity", 0);
         this.variant = input.getStringOr("variant", "");

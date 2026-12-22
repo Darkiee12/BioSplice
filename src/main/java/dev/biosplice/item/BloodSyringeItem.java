@@ -1,5 +1,6 @@
 package dev.biosplice.item;
 
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.ChatFormatting;
@@ -64,7 +65,7 @@ public class BloodSyringeItem extends Item {
             collector.spawnAtLocation(serverLevel, sample);
         }
         collector.getCooldowns().addCooldown(syringe, 25);
-        serverLevel.playSound(null, subject.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.PLAYERS, 0.65f, 1.5f);
+        WorldAudio.play(serverLevel, subject.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.PLAYERS, 0.65f, 1.5f);
     }
 
     @Override

@@ -64,7 +64,7 @@ final class FiguraRigProfileExtractor {
 
     private static final class DraftNode {
         final Object part;
-        final FiguraNodeRole role;
+        FiguraNodeRole role;
         final boolean inheritsSameCoreParent;
         final boolean initialVisible;
         final FiguraReflectionBridge.AlphaValue initialAlpha;
@@ -348,12 +348,17 @@ final class FiguraRigProfileExtractor {
                 partBounds = partBounds.includePoint(mx, my, mz);
             }
             DecodedTextureSlot slot = resolveTextureSlot(textures, entry.getKey());
-            if (slot != null) {
+            if (slot instanceof DecodedTextureSlot) {
                 markVertexUvs(node, verts, slot);
             }
         }
         if (!partBounds.isValid()) {
             return;
+        }
+        if (node.role instanceof FiguraNodeRole.Container) {
+            BodyRegion inferred = inferRegionFromBounds(partBounds);
+            node.role = new FiguraNodeRole.CoreRegion(inferred);
+            state.mappedCoreRegions = state.mappedCoreRegions.with(inferred);
         }
         state.whole = state.whole.union(partBounds);
         switch (node.role) {
@@ -373,6 +378,21 @@ final class FiguraRigProfileExtractor {
             case FiguraNodeRole.HeadFeature _ -> state.headFeature = state.headFeature.union(partBounds);
             case FiguraNodeRole.Container _, FiguraNodeRole.CosmeticExcluded _ -> {}
         }
+    }
+
+    private static BodyRegion inferRegionFromBounds(MorphProportionMath.PartBounds bounds) {
+        float cy = bounds.centerY();
+        float cx = bounds.centerX();
+        if (cy > 0.72f) {
+            return cx >= 0.0f ? BodyRegion.LEFT_LEG : BodyRegion.RIGHT_LEG;
+        }
+        if (cy < 0.05f) {
+            return BodyRegion.HEAD;
+        }
+        if (Math.abs(cx) > 0.28f) {
+            return cx >= 0.0f ? BodyRegion.LEFT_ARM : BodyRegion.RIGHT_ARM;
+        }
+        return BodyRegion.TORSO;
     }
 
     private static @org.jspecify.annotations.Nullable DecodedTextureSlot resolveTextureSlot(
@@ -516,13 +536,13 @@ final class FiguraRigProfileExtractor {
         float ly = hasLeg ? clampScale(repLeg.sizeY() / MorphProportionMath.PLAYER_LIMB_H) : 1.0f;
         float lz = hasLeg ? clampScale(repLeg.sizeZ() / MorphProportionMath.PLAYER_LIMB_D) : 1.0f;
 
-        float hcx = hasHead ? state.head.centerX() : 0.0f;
-        float hcy = hasHead ? state.head.centerY() : -0.25f;
-        float hcz = hasHead ? state.head.centerZ() : 0.0f;
+        float hcx = 0.0f;
+        float hcy = -0.25f;
+        float hcz = 0.0f;
 
-        float tcx = hasTorso ? state.torso.centerX() : 0.0f;
-        float tcy = hasTorso ? state.torso.centerY() : 0.375f;
-        float tcz = hasTorso ? state.torso.centerZ() : 0.0f;
+        float tcx = 0.0f;
+        float tcy = 0.375f;
+        float tcz = 0.0f;
 
         int legCount = (state.leftLeg.isValid() ? 1 : 0) + (state.rightLeg.isValid() ? 1 : 0);
 

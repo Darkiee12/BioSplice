@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import dev.biosplice.util.WorldAudio;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
@@ -65,7 +66,7 @@ public class BioConveyorControllerBlock extends Block implements EntityBlock {
         }
         if (level.getBlockEntity(pos) instanceof BioConveyorControllerBlockEntity be) {
             if (player.isShiftKeyDown() && BioConveyorControllerBlockEntity.isAcceptedInput(stack) && be.quickInsertInput(stack)) {
-                level.playSound(null, pos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.55f, 1.45f);
+                WorldAudio.play(level, pos, SoundEvents.PISTON_CONTRACT, SoundSource.BLOCKS, 0.55f, 1.45f);
                 return InteractionResult.SUCCESS;
             }
             be.revalidateStructure();

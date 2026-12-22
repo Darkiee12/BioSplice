@@ -1,5 +1,6 @@
 package dev.biosplice.client.compat.figura;
 
+import net.minecraft.client.player.LocalPlayer;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.domain.avatar.AvatarContentHash;
 import dev.biosplice.domain.avatar.AvatarRef;
@@ -222,7 +223,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
             ));
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
+        if (!(mc.player instanceof LocalPlayer)) {
             return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
                     "no-local-player"
@@ -254,7 +255,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
             ));
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
+        if (!(mc.player instanceof LocalPlayer)) {
             return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
                     "no-local-player"
@@ -631,7 +632,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
 
     private void restoreSinglePartVisibility(Object part) {
         Boolean saved = savedPartVisibility.get(part);
-        if (saved != null) {
+        if (saved instanceof Boolean) {
             bridge.setPartVisible(part, saved);
         }
     }

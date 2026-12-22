@@ -1,5 +1,7 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
+import dev.biosplice.util.WorldAudio;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -20,14 +22,14 @@ public class BioFluidPumpBlockEntity extends BlockEntity {
     }
 
     public void serverTick() {
-        if (this.level == null || this.level.getGameTime() % 10 != 0 || this.waterBuckets >= MAX_BUCKETS) {
+        if (!(this.level instanceof Level) || this.level.getGameTime() % 10 != 0 || this.waterBuckets >= MAX_BUCKETS) {
             return;
         }
         refillFromAdjacentWater();
     }
 
     private boolean refillFromAdjacentWater() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return false;
         }
         for (Direction dir : Direction.values()) {
@@ -46,8 +48,8 @@ public class BioFluidPumpBlockEntity extends BlockEntity {
         }
         this.waterBuckets++;
         setChanged();
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.8f, 1.1f);
+        if (this.level instanceof Level) {
+            WorldAudio.play(this.level, this.worldPosition, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.8f, 1.1f);
         }
         return true;
     }
