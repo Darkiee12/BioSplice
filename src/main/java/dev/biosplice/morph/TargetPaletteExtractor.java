@@ -14,7 +14,7 @@ public final class TargetPaletteExtractor {
     private TargetPaletteExtractor() {}
 
     public static int[] extractPalette(int[] argbPixels) {
-        if (argbPixels == null || argbPixels.length == 0) {
+        if (argbPixels.length == 0) {
             return new int[]{FALLBACK_COLOR};
         }
         Map<Integer, Bucket> buckets = new HashMap<>();
@@ -97,7 +97,7 @@ public final class TargetPaletteExtractor {
             float maxU,
             float maxV
     ) {
-        if (mask == null || width <= 0 || height <= 0 || mask.length < width * height) {
+        if (width <= 0 || height <= 0 || mask.length < width * height) {
             return;
         }
         float u0 = Math.max(0.0f, Math.min(1.0f, Math.min(minU, maxU)));
@@ -117,7 +117,7 @@ public final class TargetPaletteExtractor {
     }
 
     public static int[] maskPixelsByUv(int[] argbPixels, boolean[] usedUvMask) {
-        if (argbPixels == null || usedUvMask == null || usedUvMask.length != argbPixels.length) {
+        if (usedUvMask == null || usedUvMask.length != argbPixels.length) {
             return argbPixels;
         }
         boolean anyMarked = false;
@@ -138,7 +138,7 @@ public final class TargetPaletteExtractor {
     }
 
     public static int colorAt(int[] palette, int pulseIndex) {
-        if (palette == null || palette.length == 0) {
+        if (palette.length == 0) {
             return FALLBACK_COLOR;
         }
         return palette[Math.floorMod(pulseIndex, palette.length)];

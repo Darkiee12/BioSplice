@@ -209,7 +209,7 @@ public final class CloneVatStructureValidator {
     }
 
     public static BlockKind classify(Level level, BlockPos pos) {
-        if (level == null || !level.isLoaded(pos)) {
+        if (!level.isLoaded(pos)) {
             return BlockKind.OTHER;
         }
         BlockState state = level.getBlockState(pos);

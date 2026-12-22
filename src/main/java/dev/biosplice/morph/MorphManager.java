@@ -93,9 +93,6 @@ public final class MorphManager {
     }
 
     public static Optional<String> activeDisplayName(UUID playerUuid) {
-        if (playerUuid == null) {
-            return Optional.empty();
-        }
         MorphSession session = SESSIONS.get(playerUuid);
         if (session == null || session.phase == MorphPhase.IDLE || session.phase == MorphPhase.FAILED) {
             return Optional.empty();
@@ -115,9 +112,6 @@ public final class MorphManager {
     }
 
     public static boolean hasCustomSubjectName(UUID playerUuid) {
-        if (playerUuid == null) {
-            return false;
-        }
         MorphSession session = SESSIONS.get(playerUuid);
         return session != null
                 && session.phase != MorphPhase.IDLE
@@ -270,9 +264,6 @@ public final class MorphManager {
     }
 
     public static boolean isDoorLockedBySequence(BlockPos doorPos) {
-        if (doorPos == null) {
-            return false;
-        }
         for (MorphSession session : SESSIONS.values()) {
             if (session.phase.isTransforming() && session.podBinding.locksDoor(doorPos)) {
                 return true;
@@ -313,9 +304,6 @@ public final class MorphManager {
     }
 
     public static boolean isPodActive(BlockPos podPos) {
-        if (podPos == null) {
-            return false;
-        }
         if (MOB_SESSIONS.containsKey(podPos)) {
             return true;
         }
@@ -328,9 +316,6 @@ public final class MorphManager {
     }
 
     public static void onPodRemoved(ServerLevel level, BlockPos podPos) {
-        if (level == null || podPos == null) {
-            return;
-        }
         for (var entry : List.copyOf(SESSIONS.entrySet())) {
             MorphSession session = entry.getValue();
             if (session.phase.isTransforming() && session.podBinding.isBoundToPod(podPos)) {
@@ -604,7 +589,7 @@ public final class MorphManager {
     }
 
     public static void applyFusionTransformation(ServerLevel level, ServerPlayer player, DnaVialComponent targetDna) {
-        if (player == null || targetDna == null || !targetDna.isValid()) {
+        if (targetDna == null || !targetDna.isValid()) {
             return;
         }
         MorphInteractionManager.onPlayerUnmorphed(player);
@@ -657,9 +642,6 @@ public final class MorphManager {
     }
 
     private static void ejectIntruders(ServerLevel level, TransformationPodBlockEntity.ChamberLayout chamber, UUID activeSubjectId) {
-        if (chamber == null) {
-            return;
-        }
         Vec3 center = chamber.center();
         for (LivingEntity other : level.getEntitiesOfClass(
                 LivingEntity.class,
@@ -1353,9 +1335,6 @@ public final class MorphManager {
     }
 
     private static void clearSavedState(MinecraftServer server, UUID playerId) {
-        if (server == null) {
-            return;
-        }
         MorphPersistenceData.get(server).clearMorph(playerId);
     }
 }

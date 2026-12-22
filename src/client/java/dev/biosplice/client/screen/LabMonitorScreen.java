@@ -322,7 +322,7 @@ public class LabMonitorScreen extends Screen {
     }
 
     private static TransformStage parseStage(String name) {
-        if (name == null || name.isEmpty()) {
+        if (name.isEmpty()) {
             return TransformStage.IDLE;
         }
         try {
@@ -342,9 +342,6 @@ public class LabMonitorScreen extends Screen {
     }
 
     private String fitText(String text, int maxW) {
-        if (text == null) {
-            return "";
-        }
         if (font.width(text) <= maxW) {
             return text;
         }

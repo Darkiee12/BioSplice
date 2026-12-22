@@ -5,9 +5,6 @@ public final class BlueprintHologramMath {
     private BlueprintHologramMath() {}
 
     public static int[] rotateOffset(int dx, int dz, Direction playerFacing) {
-        if (playerFacing == null) {
-            return new int[]{dx, dz};
-        }
         return switch (playerFacing) {
             case NORTH -> new int[]{dx, dz};
             case SOUTH -> new int[]{-dx, -dz};

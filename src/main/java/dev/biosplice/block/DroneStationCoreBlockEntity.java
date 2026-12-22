@@ -179,7 +179,7 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     public boolean bindConstructedDrone(ServerLevel level, LabAssistDroneEntity drone) {
-        if (drone == null || !drone.isAlive()) {
+        if (!drone.isAlive()) {
             return false;
         }
         drone.setHomeStationPos(worldPosition);

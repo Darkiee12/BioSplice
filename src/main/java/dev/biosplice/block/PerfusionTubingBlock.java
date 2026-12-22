@@ -164,7 +164,7 @@ public class PerfusionTubingBlock extends Block {
     }
 
     public static void refreshConnectedNetwork(net.minecraft.world.level.Level level, BlockPos origin) {
-        if (level == null || level.isClientSide()) {
+        if (level.isClientSide()) {
             return;
         }
         Set<BlockPos> visited = new HashSet<>();

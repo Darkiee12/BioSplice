@@ -64,9 +64,6 @@ public enum ChimeraSlot {
     }
 
     public static List<ChimeraSlot> slotsForArchetype(ChimeraArchetype archetype) {
-        if (archetype == null) {
-            return List.of(HEAD_CREST, TAIL_APPENDAGE, LIMB_ACCENT);
-        }
         return switch (archetype) {
             case QUADRUPED -> List.of(HEAD_CREST, TAIL_APPENDAGE, LIMB_ACCENT);
             case BIPED -> List.of(HEAD_CREST, LIMB_ACCENT, AURA_TRAIL);

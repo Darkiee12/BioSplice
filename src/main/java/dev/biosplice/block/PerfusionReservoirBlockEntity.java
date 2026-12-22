@@ -167,7 +167,7 @@ public class PerfusionReservoirBlockEntity extends BlockEntity implements Worldl
     }
 
     public static ReservoirFluid classifyInput(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return ReservoirFluid.EMPTY;
         }
         if (stack.is(BioSpliceRegistries.SALINE_FLASK)) {

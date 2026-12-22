@@ -52,7 +52,7 @@ public class TissueAutoclaveBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     public boolean insertRawMeat(ItemStack source) {
-        if (source == null || source.isEmpty() || !RawProteinRegistry.isRawProtein(source)) {
+        if (source.isEmpty() || !RawProteinRegistry.isRawProtein(source)) {
             return false;
         }
         ItemStack in = items.get(0);

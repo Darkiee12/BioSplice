@@ -971,7 +971,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
 
     @SuppressWarnings("unchecked")
     private void invokePrimaryAfterAction(Object primary) {
-        if (primary == null || primaryAnimGetAfterAction == null
+        if (primaryAnimGetAfterAction == null
                 || !primaryAnimGetAfterAction.getDeclaringClass().isInstance(primary)) {
             return;
         }
@@ -1104,7 +1104,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     private void applyDelegateAspects(LivingEntity entity, Set<String> aspects) {
-        if (aspects == null || delegateSetCurrentAspects == null) {
+        if (delegateSetCurrentAspects == null) {
             return;
         }
         try {
@@ -1302,7 +1302,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     private static String extractSpeciesToken(String variant) {
-        if (variant == null || variant.isBlank()) {
+        if (variant.isBlank()) {
             return "";
         }
         for (String part : variant.trim().split("\\s+")) {
@@ -1320,7 +1320,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     private static boolean isShinyVariant(String variant) {
-        if (variant == null || variant.isBlank()) {
+        if (variant.isBlank()) {
             return false;
         }
         for (String part : variant.trim().split("\\s+")) {

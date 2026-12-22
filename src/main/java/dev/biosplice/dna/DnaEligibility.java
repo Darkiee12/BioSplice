@@ -34,9 +34,6 @@ public final class DnaEligibility {
     private static final Verdict ALLOWED = new Verdict.Allowed();
 
     public static Verdict evaluate(LivingEntity entity) {
-        if (entity == null) {
-            return new Verdict.Rejected(RejectionReason.UNSUPPORTED_ENTITY);
-        }
         if (entity instanceof LabAssistDroneEntity) {
             return new Verdict.Rejected(RejectionReason.MECHANICAL_CONSTRUCT);
         }

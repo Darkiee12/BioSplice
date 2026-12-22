@@ -28,7 +28,7 @@ public final class PipeFlowAnalyzer {
     private PipeFlowAnalyzer() {}
 
     public static FlowInfo analyze(Level level, BlockPos pipePos) {
-        if (level == null || pipePos == null) {
+        if (pipePos == null) {
             return new FlowInfo(PerfusionTubingBlock.FluidType.EMPTY, null, "", "");
         }
         Map<BlockPos, BlockPos> parent = new HashMap<>();

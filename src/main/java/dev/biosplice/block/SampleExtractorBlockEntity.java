@@ -42,7 +42,7 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     public boolean canReceiveLysate(DnaVialComponent component) {
-        if (component == null || emptyVialCount() <= 0) {
+        if (emptyVialCount() <= 0) {
             return false;
         }
         ItemStack out = items.get(1);
@@ -86,7 +86,7 @@ public class SampleExtractorBlockEntity extends BlockEntity implements WorldlyCo
     }
 
     public boolean insertEmptyVials(ItemStack source) {
-        if (source == null || source.isEmpty() || !source.is(BioSpliceRegistries.EMPTY_VIAL)) {
+        if (source.isEmpty() || !source.is(BioSpliceRegistries.EMPTY_VIAL)) {
             return false;
         }
         ItemStack in = items.get(0);

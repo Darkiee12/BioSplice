@@ -177,7 +177,7 @@ public record DnaVialComponent(
     }
 
     public boolean isSameTargetAs(DnaVialComponent other) {
-        if (other == null || !this.mobId.equals(other.mobId)) {
+        if (!this.mobId.equals(other.mobId)) {
             return false;
         }
         if (this.isHuman()) {
@@ -193,7 +193,7 @@ public record DnaVialComponent(
     }
 
     public boolean canRefineWith(DnaVialComponent other, long currentGameTime) {
-        if (other == null || !this.isValid() || !other.isValid() || !this.isSameTargetAs(other)) {
+        if (!this.isValid() || !other.isValid() || !this.isSameTargetAs(other)) {
             return false;
         }
         int pA = this.effectivePurity(currentGameTime);

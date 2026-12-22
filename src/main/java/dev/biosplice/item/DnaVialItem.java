@@ -67,9 +67,6 @@ public class DnaVialItem extends Item implements DecayableVial {
     }
 
     public static String formatStage(DnaLifeStage stage) {
-        if (stage == null) {
-            return "Adult";
-        }
         return switch (stage) {
             case BABY -> "Baby";
             case BABY_LOCKED -> "Baby (Permanent)";

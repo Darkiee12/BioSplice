@@ -193,7 +193,7 @@ public final class BioSpliceConfig {
     }
 
     public static BioSpliceConfig load(Path path) {
-        if (path == null || !Files.exists(path)) {
+        if (!Files.exists(path)) {
             BioSpliceConfig defaults = new BioSpliceConfig();
             defaults.clampAll();
             if (path != null) {
@@ -222,9 +222,6 @@ public final class BioSpliceConfig {
     }
 
     public static void save(BioSpliceConfig config, Path path) {
-        if (config == null || path == null) {
-            return;
-        }
         BioSpliceConfig snapshot = config.copy();
         Path tmp = null;
         try {

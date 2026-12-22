@@ -155,7 +155,7 @@ public final class ClientDisguiseCache {
     }
 
     public static void registerPreviewSkin(UUID previewUuid, String skinUrl, boolean slim) {
-        if (previewUuid == null || skinUrl == null || skinUrl.isBlank()) {
+        if (skinUrl == null || skinUrl.isBlank()) {
             return;
         }
         PREVIEW_SKINS.put(previewUuid, new PlayerDisguiseState(previewUuid, "", skinUrl, slim, false));
@@ -213,7 +213,7 @@ public final class ClientDisguiseCache {
     }
 
     public static void registerLocalSkinBytes(String localKey, byte[] rawOrSanitizedPng) {
-        if (localKey == null || localKey.isBlank() || rawOrSanitizedPng == null || rawOrSanitizedPng.length == 0) {
+        if (localKey.isBlank() || rawOrSanitizedPng == null || rawOrSanitizedPng.length == 0) {
             return;
         }
         try {
@@ -253,9 +253,6 @@ public final class ClientDisguiseCache {
     }
 
     private static void releaseSkinTexture(Identifier id) {
-        if (id == null) {
-            return;
-        }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getTextureManager() == null) {
             return;

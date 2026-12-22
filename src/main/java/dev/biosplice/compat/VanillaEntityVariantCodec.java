@@ -44,9 +44,6 @@ public final class VanillaEntityVariantCodec {
     private VanillaEntityVariantCodec() {}
 
     public static boolean isBiologicalComponent(Identifier id) {
-        if (id == null) {
-            return false;
-        }
         String path = id.getPath();
         if (path.isEmpty() || EXCLUDED_PATHS.contains(path)) {
             return false;
@@ -64,9 +61,6 @@ public final class VanillaEntityVariantCodec {
     }
 
     public static int primaryLabelPriority(Identifier id) {
-        if (id == null) {
-            return 99;
-        }
         String path = id.getPath();
         if (path.endsWith("/variant")) {
             return 0;
@@ -84,7 +78,7 @@ public final class VanillaEntityVariantCodec {
     }
 
     public static String normalizeVariantLabel(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw.isBlank()) {
             return "";
         }
         String trimmed = raw.trim();
@@ -114,9 +108,6 @@ public final class VanillaEntityVariantCodec {
     }
 
     public static String extractVariant(LivingEntity entity) {
-        if (entity == null) {
-            return "";
-        }
         if (entity instanceof CopperGolem golem) {
             return MobDnaProfile.formatCopperVariant(golem.getWeatherState(), false);
         }
@@ -141,9 +132,6 @@ public final class VanillaEntityVariantCodec {
 
     public static CompoundTag extractExtraData(LivingEntity entity) {
         CompoundTag out = new CompoundTag();
-        if (entity == null) {
-            return out;
-        }
         if (entity instanceof Panda panda) {
             out.putString(KEY_PANDA_MAIN_GENE, panda.getMainGene().getSerializedName());
             out.putString(KEY_PANDA_HIDDEN_GENE, panda.getHiddenGene().getSerializedName());
@@ -163,7 +151,7 @@ public final class VanillaEntityVariantCodec {
     }
 
     public static void applyToEntity(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
-        if (level == null || entity == null) {
+        if (entity == null) {
             return;
         }
         String safeVariant = variant == null ? "" : variant;

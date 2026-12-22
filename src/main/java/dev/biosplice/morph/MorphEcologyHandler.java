@@ -48,7 +48,7 @@ public final class MorphEcologyHandler {
         WARM;
 
         public static FroglightDropKind fromVariantPath(String variantPath) {
-            if (variantPath == null || variantPath.isBlank()) {
+            if (variantPath.isBlank()) {
                 return TEMPERATE;
             }
             return switch (variantPath.toLowerCase(java.util.Locale.ROOT)) {

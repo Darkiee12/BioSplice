@@ -98,9 +98,6 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public static boolean isSubjectActive(UUID entityId) {
-        if (entityId == null) {
-            return false;
-        }
         for (BioFusionControllerBlockEntity be : ACTIVE_CONTROLLERS) {
             if (be.stage.isActive() && !be.isRemoved()
                     && (entityId.equals(be.recipientId) || entityId.equals(be.donorId))) {
@@ -111,9 +108,6 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public static void onPlayerDisconnect(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
         UUID playerId = player.getUUID();
         for (BioFusionControllerBlockEntity be : List.copyOf(ACTIVE_CONTROLLERS)) {
             if (!be.stage.isActive()) {
@@ -459,7 +453,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private void collectBayShell(java.util.Set<BlockPos> out, BlockPos min, BlockPos max) {
-        if (min == null || max == null) {
+        if (max == null) {
             return;
         }
         for (int x = min.getX() - 1; x <= max.getX() + 1; x++) {
@@ -730,7 +724,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private static void applyStasisParalysis(LivingEntity entity) {
-        if (entity == null || !entity.isAlive()) {
+        if (!entity.isAlive()) {
             return;
         }
         entity.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 25, 6, false, false, false));
@@ -738,9 +732,6 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private static void holdAt(LivingEntity entity, double x, double y, double z) {
-        if (entity == null) {
-            return;
-        }
         entity.teleportTo(x, y, z);
         entity.setDeltaMovement(Vec3.ZERO);
         entity.fallDistance = 0.0f;
@@ -803,7 +794,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public static List<BlockPos> orderConduitBridge(List<BlockPos> bridge, BlockPos donorHelmet, BlockPos recipientHelmet) {
-        if (bridge == null || bridge.isEmpty()) {
+        if (bridge.isEmpty()) {
             return List.of();
         }
         Set<BlockPos> pipeSet = new HashSet<>(bridge);
@@ -929,7 +920,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private static String encodePositions(List<BlockPos> list) {
-        if (list == null || list.isEmpty()) {
+        if (list.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
@@ -941,7 +932,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private static List<BlockPos> decodePositions(String raw) {
-        if (raw == null || raw.isEmpty()) {
+        if (raw.isEmpty()) {
             return List.of();
         }
         String[] parts = raw.split(",");

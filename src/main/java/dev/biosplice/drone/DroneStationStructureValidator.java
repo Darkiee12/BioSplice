@@ -26,9 +26,6 @@ public final class DroneStationStructureValidator {
     }
 
     public static ValidationResult validate(BlockPos corePos, Function<BlockPos, BlockKind> lookup) {
-        if (corePos == null || lookup == null) {
-            return new ValidationResult.Invalid("missing core");
-        }
         if (lookup.apply(corePos) != BlockKind.CORE) {
             return new ValidationResult.Invalid("missing Drone Station Core");
         }

@@ -162,7 +162,7 @@ public final class ClientCctvController {
         if (!active) {
             return;
         }
-        if (mc == null || mc.player == null || mc.level == null) {
+        if (mc.player == null || mc.level == null) {
             exitFeed(mc);
             return;
         }
@@ -218,7 +218,7 @@ public final class ClientCctvController {
     }
 
     private static void suppressPlayerInputs(Minecraft mc) {
-        if (mc == null || mc.options == null) {
+        if (mc.options == null) {
             return;
         }
         mc.options.keyUp.setDown(false);

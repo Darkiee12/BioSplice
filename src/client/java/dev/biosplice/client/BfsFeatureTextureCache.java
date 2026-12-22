@@ -239,7 +239,7 @@ public final class BfsFeatureTextureCache {
     }
 
     private static void dispose(CachedFeatureTexture entry) {
-        if (entry == null || entry.unreadable) {
+        if (entry.unreadable) {
             return;
         }
         try {

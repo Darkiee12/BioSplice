@@ -815,7 +815,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     }
 
     private String fitText(String text, int maxW) {
-        if (text == null || text.isEmpty()) {
+        if (text.isEmpty()) {
             return "";
         }
         if (font.width(text) <= maxW) {

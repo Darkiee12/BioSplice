@@ -816,9 +816,6 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
     }
 
     private String fit(String s, int maxWidth) {
-        if (s == null) {
-            return "";
-        }
         if (this.font.width(s) <= maxWidth) {
             return s;
         }

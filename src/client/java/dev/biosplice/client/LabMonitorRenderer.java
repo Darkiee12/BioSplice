@@ -157,7 +157,7 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
     }
 
     private void drawWrapped(PoseStack ps, SubmitNodeCollector collector, String text, float x, float y, int maxWidth, int maxLines, int color, int light) {
-        if (text == null || text.isEmpty()) {
+        if (text.isEmpty()) {
             return;
         }
         List<FormattedCharSequence> lines = font.split(Component.literal(text), maxWidth);

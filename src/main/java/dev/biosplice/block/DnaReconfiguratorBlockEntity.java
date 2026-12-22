@@ -302,7 +302,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     private void startLocalSynthesis(ServerPlayer player, byte[] pngBytes, String customSubject, boolean slim) {
-        if (pngBytes == null || pngBytes.length == 0 || pngBytes.length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
+        if (pngBytes.length == 0 || pngBytes.length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
             sendStatus(player, false, SkinPngSanitizer.INVALID_DNA_MESSAGE, "", "", false);
             return;
         }

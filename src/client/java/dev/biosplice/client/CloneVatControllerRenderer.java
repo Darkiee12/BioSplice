@@ -45,7 +45,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
             new BoundedResourceCache<>(64, CacheScope.CLIENT_SESSION, ignored -> {});
 
     private static int[] resolveActiveSkinPalette(String skinSource) {
-        if (skinSource == null || skinSource.isEmpty()) {
+        if (skinSource.isEmpty()) {
             return DNA_PALETTE;
         }
         int[] pixels = ClientDisguiseCache.getSkinPixels(skinSource);

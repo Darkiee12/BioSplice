@@ -34,7 +34,7 @@ public final class SkinPngSanitizer {
     }
 
     public static SanitizedSkin sanitize(byte[] raw) {
-        if (raw == null || raw.length < 33 || raw.length > MAX_INPUT_BYTES) {
+        if (raw.length < 33 || raw.length > MAX_INPUT_BYTES) {
             throw new InvalidSkinException("Empty or exceeds 256 KB limit");
         }
         for (int i = 0; i < PNG_SIGNATURE.length; i++) {

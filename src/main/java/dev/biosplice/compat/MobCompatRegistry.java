@@ -72,7 +72,7 @@ public final class MobCompatRegistry {
     }
 
     public static void syncUniversalEntityState(LivingEntity shape, LivingEntity sourcePlayer, float partialTicks) {
-        if (shape == null || sourcePlayer == null) {
+        if (sourcePlayer == null) {
             return;
         }
         boolean newTick = shape.tickCount != sourcePlayer.tickCount;
@@ -180,7 +180,7 @@ public final class MobCompatRegistry {
     }
 
     public static void syncClientShape(Level level, LivingEntity living, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
-        if (level == null || living == null) {
+        if (living == null) {
             return;
         }
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
@@ -203,7 +203,7 @@ public final class MobCompatRegistry {
             Identifier dissolveTexture,
             float dissolveProgress
     ) {
-        if (entity == null || renderer == null || dissolveTexture == null || dissolveProgress <= 0.02f) {
+        if (dissolveProgress <= 0.02f) {
             return false;
         }
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
@@ -231,9 +231,6 @@ public final class MobCompatRegistry {
     }
 
     public static MobArchetype inferArchetype(LivingEntity entity) {
-        if (entity == null) {
-            return MobArchetype.BIPED;
-        }
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
@@ -269,7 +266,7 @@ public final class MobCompatRegistry {
     }
 
     public static float resolveTargetScale(Identifier mobId, @Nullable LivingEntity sampleEntity) {
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 1.0f;
         }
         Optional<MobDnaProfile> profile = MobDnaProfile.byId(mobId);
@@ -296,7 +293,7 @@ public final class MobCompatRegistry {
     }
 
     public static int resolveAccentColor(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 0xFFEF4444;
         }
         CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
@@ -321,9 +318,6 @@ public final class MobCompatRegistry {
     }
 
     public static String resolveDisplayName(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
-        if (mobId == null) {
-            return "Unknown";
-        }
         CompoundTag safeExtra = extraData == null ? new CompoundTag() : extraData;
         String safeVariant = variant == null ? "" : variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
@@ -346,7 +340,7 @@ public final class MobCompatRegistry {
     }
 
     public static double resolveTarget90(Identifier mobId) {
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return DnaVialComponent.PLAYER_TARGET_90;
         }
         Optional<MobDnaProfile> profile = MobDnaProfile.byId(mobId);
@@ -365,9 +359,6 @@ public final class MobCompatRegistry {
     }
 
     public static boolean resolveSupportsBaby(Identifier mobId, LivingEntity sampleEntity) {
-        if (mobId == null) {
-            return false;
-        }
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
                 Optional<Boolean> custom = adapter.supportsBabyForm(mobId);
@@ -383,7 +374,7 @@ public final class MobCompatRegistry {
     }
 
     private static String prettifyPath(String path) {
-        if (path == null || path.isEmpty()) {
+        if (path.isEmpty()) {
             return "Unknown";
         }
         String[] parts = path.split("_");

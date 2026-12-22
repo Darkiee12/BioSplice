@@ -170,9 +170,6 @@ public final class BoundedResourceCache<K, V> {
     }
 
     private void safeDispose(V value) {
-        if (value == null) {
-            return;
-        }
         try {
             disposer.accept(value);
         } catch (Throwable ignored) {

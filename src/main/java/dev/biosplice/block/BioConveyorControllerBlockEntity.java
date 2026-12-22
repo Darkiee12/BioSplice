@@ -162,9 +162,6 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     public static boolean isSubjectActive(UUID entityId) {
-        if (entityId == null) {
-            return false;
-        }
         for (BioConveyorControllerBlockEntity be : ACTIVE_CONTROLLERS) {
             if (!be.isRemoved() && be.isAlreadyTracked(entityId)) {
                 return true;
@@ -174,9 +171,6 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     public static void onPlayerDisconnect(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
         UUID playerId = player.getUUID();
         for (BioConveyorControllerBlockEntity be : List.copyOf(ACTIVE_CONTROLLERS)) {
             boolean removed = be.activeSubjects.removeIf(entry -> playerId.equals(entry.uuid));

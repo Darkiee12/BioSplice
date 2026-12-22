@@ -51,7 +51,7 @@ public final class MojangProfileResolver {
     }
 
     public static String validateSkinUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.isBlank()) {
+        if (rawUrl.isBlank()) {
             throw new IllegalArgumentException("Skin URL cannot be empty.");
         }
         String trimmed = rawUrl.trim();

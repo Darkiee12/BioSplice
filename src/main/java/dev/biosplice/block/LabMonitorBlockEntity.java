@@ -45,7 +45,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         }
 
         public static LinkMode parse(String raw) {
-            if (raw == null || raw.isBlank()) {
+            if (raw.isBlank()) {
                 return NONE;
             }
             for (LinkMode mode : values()) {

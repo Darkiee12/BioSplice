@@ -119,9 +119,6 @@ public final class DirectionalMorphSkinCache {
     }
 
     public static void release(UUID entityId) {
-        if (entityId == null) {
-            return;
-        }
         OVERLAYS.remove(entityId);
     }
 

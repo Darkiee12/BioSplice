@@ -77,7 +77,7 @@ public final class VanillaShapeBehaviorExtractor {
             String mobPath
     ) {
         List<PhobiaRule.ThreatPoint> threats = new ArrayList<>();
-        if (level == null || subject == null) {
+        if (subject == null) {
             return threats;
         }
         List<AvoidClassSpec> avoidSpecs = new ArrayList<>();
@@ -174,7 +174,7 @@ public final class VanillaShapeBehaviorExtractor {
 
     public static List<Vec3> collectTemptLures(Level level, Player subject, @Nullable LivingEntity shape) {
         List<Vec3> lures = new ArrayList<>();
-        if (level == null || subject == null || shape == null) {
+        if (subject == null || shape == null) {
             return lures;
         }
         List<Predicate<ItemStack>> itemPredicates = new ArrayList<>();
@@ -204,7 +204,7 @@ public final class VanillaShapeBehaviorExtractor {
     }
 
     private static boolean matchesAny(List<Predicate<ItemStack>> predicates, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return false;
         }
         for (Predicate<ItemStack> pred : predicates) {

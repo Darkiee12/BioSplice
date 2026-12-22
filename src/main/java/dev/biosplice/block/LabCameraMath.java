@@ -37,9 +37,6 @@ public final class LabCameraMath {
     }
 
     public static float yawForFacing(Direction facing) {
-        if (facing == null) {
-            return 0.0f;
-        }
         return switch (facing) {
             case SOUTH -> 0.0f;
             case WEST -> 90.0f;
@@ -50,9 +47,6 @@ public final class LabCameraMath {
     }
 
     public static float pitchForFacing(Direction facing) {
-        if (facing == null) {
-            return 0.0f;
-        }
         return switch (facing) {
             case UP -> -89.0f;
             case DOWN -> 89.0f;

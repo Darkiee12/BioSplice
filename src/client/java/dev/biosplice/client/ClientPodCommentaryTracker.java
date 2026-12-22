@@ -23,7 +23,7 @@ public final class ClientPodCommentaryTracker {
     }
 
     public static void tick(Minecraft mc) {
-        if (mc == null || mc.player == null || mc.gui == null) {
+        if (mc.player == null || mc.gui == null) {
             return;
         }
         if (!BioSpliceConfig.get().enablePodCommentary) {

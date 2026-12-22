@@ -127,7 +127,7 @@ public sealed interface LockedStructureController
         }
 
         public List<BlockPos> findMembers(Level level, Predicate<BlockState> predicate) {
-            if (level == null || predicate == null) {
+            if (predicate == null) {
                 return List.of();
             }
             List<BlockPos> matched = new ArrayList<>();
@@ -140,14 +140,14 @@ public sealed interface LockedStructureController
         }
 
         public <B extends Block> List<BlockPos> findBlocks(Level level, Class<B> blockClass) {
-            if (level == null || blockClass == null) {
+            if (blockClass == null) {
                 return List.of();
             }
             return findMembers(level, state -> blockClass.isInstance(state.getBlock()));
         }
 
         public <BE extends BlockEntity> List<BE> findBlockEntities(Level level, Class<BE> beClass) {
-            if (level == null || beClass == null) {
+            if (beClass == null) {
                 return List.of();
             }
             List<BE> matched = new ArrayList<>();
@@ -322,7 +322,7 @@ public sealed interface LockedStructureController
     }
 
     private static Set<BlockPos> immutableCopy(Set<BlockPos> source) {
-        if (source == null || source.isEmpty()) {
+        if (source.isEmpty()) {
             return Set.of();
         }
         Set<BlockPos> copy = new LinkedHashSet<>(source.size());
@@ -335,7 +335,7 @@ public sealed interface LockedStructureController
     }
 
     private static void emitErrorParticles(ServerLevel level, List<BlockPos> positions) {
-        if (positions == null || positions.isEmpty()) {
+        if (positions.isEmpty()) {
             return;
         }
         DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.45f);

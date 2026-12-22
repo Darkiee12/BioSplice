@@ -117,7 +117,7 @@ public final class CreativePodCatalog {
     }
 
     public static List<Entry> filter(List<Entry> entries, String query) {
-        if (entries == null || entries.isEmpty()) {
+        if (entries.isEmpty()) {
             return List.of();
         }
         String trimmed = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
@@ -151,7 +151,7 @@ public final class CreativePodCatalog {
     }
 
     public static String prettifyPath(String path) {
-        if (path == null || path.isBlank()) {
+        if (path.isBlank()) {
             return "Unknown";
         }
         String[] parts = path.split("[_\\-]");

@@ -250,7 +250,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     public boolean insertEmptyVial(ItemStack source) {
-        if (source == null || source.isEmpty() || !source.is(BioSpliceRegistries.EMPTY_VIAL)) {
+        if (source.isEmpty() || !source.is(BioSpliceRegistries.EMPTY_VIAL)) {
             return false;
         }
         ItemStack slot = items.get(0);
@@ -288,7 +288,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     public boolean hasRoomForIngredient(ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
+        if (stack.isEmpty() || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
             return false;
         }
         if (CloneVatResources.boneUnitsForStack(stack) > 0) {
@@ -307,7 +307,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     public boolean feedIngredient(ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
+        if (stack.isEmpty() || !(this.vatState instanceof CloneVatState.AcceptingInput input)) {
             return false;
         }
         int boneYield = CloneVatResources.boneUnitsForStack(stack);

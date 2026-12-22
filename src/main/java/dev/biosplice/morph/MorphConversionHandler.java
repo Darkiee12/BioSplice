@@ -69,7 +69,7 @@ public final class MorphConversionHandler {
     }
 
     public static void onLightningStrike(ServerLevel level, ServerPlayer player, LightningBolt lightning) {
-        if (level == null || player == null || !player.isAlive() || player.isSpectator()) {
+        if (player == null || !player.isAlive() || player.isSpectator()) {
             return;
         }
         if (!(MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed morphed)) {

@@ -62,7 +62,7 @@ public final class GlobalBioLinkValidator {
     }
 
     public static ValidationResult validate(Level level, BlockPos reconfigPos) {
-        if (level == null || reconfigPos == null) {
+        if (reconfigPos == null) {
             return evaluate(false, false, false, false, false);
         }
 

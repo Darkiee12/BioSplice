@@ -141,9 +141,6 @@ public final class ArmorStandMorphHandler {
     }
 
     public static boolean isArmorStandMorph(ServerPlayer player) {
-        if (player == null) {
-            return false;
-        }
         return MorphManager.activeMorph(player.getUUID()).isSpecies("armor_stand");
     }
 
@@ -686,7 +683,7 @@ public final class ArmorStandMorphHandler {
     }
 
     private static boolean matchesStandStack(ItemStack stack, UUID playerId) {
-        if (stack == null || stack.isEmpty() || !stack.is(Items.ARMOR_STAND)) {
+        if (stack.isEmpty() || !stack.is(Items.ARMOR_STAND)) {
             return false;
         }
         ArmorStandPlayerComponent comp = stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT);

@@ -35,7 +35,7 @@ public final class PodEffectsRenderer {
             PodTransformationFxPlan.SubdermalCreepSample sample,
             float ticks
     ) {
-        if (sample == null || !sample.active()) {
+        if (!sample.active()) {
             return;
         }
         float yFront = 1.45f - sample.leadFront() * 1.40f;
@@ -88,7 +88,7 @@ public final class PodEffectsRenderer {
             PodTransformationFxPlan.ElementalReaction reaction,
             float ticks
     ) {
-        if (reaction == null || reaction instanceof PodTransformationFxPlan.ElementalReaction.None) {
+        if (reaction instanceof PodTransformationFxPlan.ElementalReaction.None) {
             return;
         }
         switch (reaction) {
@@ -155,7 +155,7 @@ public final class PodEffectsRenderer {
             float headY,
             int speciesArgb
     ) {
-        if (sample == null || !sample.active()) {
+        if (!sample.active()) {
             return;
         }
         int alpha = Math.clamp(Math.round(sample.alpha() * 220.0f), 0, 255);
@@ -171,7 +171,7 @@ public final class PodEffectsRenderer {
             PodTransformationFxPlan.EmergencyAbortSample sample,
             float ticks
     ) {
-        if (sample == null || !sample.active()) {
+        if (!sample.active()) {
             return;
         }
         int redAlpha = Math.clamp(Math.round(sample.alarmFlash() * 115.0f), 16, 130);

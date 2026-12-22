@@ -35,9 +35,6 @@ public final class MorphDisplayNameResolver {
     }
 
     public static ResolvedName resolve(Player player) {
-        if (player == null) {
-            return ResolvedName.NONE;
-        }
         if (player.level().isClientSide()) {
             return clientLookup.apply(player.getId(), player.getUUID())
                     .filter(s -> !s.isBlank())
@@ -48,9 +45,6 @@ public final class MorphDisplayNameResolver {
     }
 
     public static ResolvedName resolveServer(UUID playerUuid) {
-        if (playerUuid == null) {
-            return ResolvedName.NONE;
-        }
         Optional<String> morphName = MorphManager.activeDisplayName(playerUuid);
         if (MorphManager.hasCustomSubjectName(playerUuid) && morphName.isPresent()) {
             return new ResolvedName.Override(morphName.get());
@@ -66,9 +60,6 @@ public final class MorphDisplayNameResolver {
     }
 
     public static void refreshTabListName(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
         MinecraftServer server = player.level().getServer();
         if (server == null) {
             return;

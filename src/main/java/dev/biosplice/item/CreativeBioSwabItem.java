@@ -100,7 +100,7 @@ public class CreativeBioSwabItem extends Item {
         }
 
         public static SwabMode parseOrAdult(String raw) {
-            if (raw == null || raw.isBlank()) {
+            if (raw.isBlank()) {
                 return ADULT;
             }
             return switch (raw.trim().toLowerCase(Locale.ROOT)) {
@@ -116,7 +116,7 @@ public class CreativeBioSwabItem extends Item {
     }
 
     public static SwabMode getMode(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return SwabMode.ADULT;
         }
         SwabMode mode = stack.get(BioSpliceRegistries.CREATIVE_SWAB_MODE_COMPONENT);

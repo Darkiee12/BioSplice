@@ -631,7 +631,7 @@ public class GlobalBioLinkScreen extends AbstractContainerScreen<DnaReconfigurat
 
     @Override
     public void onFilesDrop(List<Path> files) {
-        if (files == null || files.isEmpty()) {
+        if (files.isEmpty()) {
             return;
         }
         for (Path dropped : files) {

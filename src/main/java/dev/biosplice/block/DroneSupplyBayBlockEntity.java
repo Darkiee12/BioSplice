@@ -39,7 +39,7 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
     }
 
     public static boolean isSlownessPotion(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return false;
         }
         if (!stack.is(Items.POTION) && !stack.is(Items.SPLASH_POTION) && !stack.is(Items.LINGERING_POTION)) {
@@ -70,7 +70,7 @@ public final class DroneSupplyBayBlockEntity extends BlockEntity implements Worl
     }
 
     public ItemStack storeRecoveredItem(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+        if (stack.isEmpty()) {
             return ItemStack.EMPTY;
         }
         ItemStack remaining = stack.copy();
