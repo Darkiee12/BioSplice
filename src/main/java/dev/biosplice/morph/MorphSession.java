@@ -3,6 +3,7 @@ package dev.biosplice.morph;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.domain.rig.AvatarRigTopology;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.target.MorphTarget;
 import dev.biosplice.type.Purity;
@@ -99,7 +100,7 @@ final class MorphSession {
     final DnaVialComponent targetDna;
     final MorphTarget target;
     final Purity purity;
-    final SubjectName subjectName;
+    SubjectName subjectName;
     final int totalTicks;
     final boolean imperfect;
     boolean isCurrentlyBaby;
@@ -170,6 +171,12 @@ final class MorphSession {
         s.morphedTicks = 0;
         s.stability = UnitInterval.ONE;
         s.progress.completeImmediately();
+        if (s.target instanceof MorphTarget.CustomAvatar custom) {
+            RigExecutionPolicy restoredPolicy = RigExecutionPolicy.forTopology(
+                    new AvatarRigTopology.CustomLuaRootRig(custom.avatarRef().contentHash(), 1, true, false)
+            );
+            s.avatarState = new AvatarSessionState.Active(UUID.randomUUID(), restoredPolicy);
+        }
         return s;
     }
 
@@ -191,6 +198,12 @@ final class MorphSession {
         );
         s.stability = UnitInterval.ONE;
         s.progress.completeImmediately();
+        if (s.target instanceof MorphTarget.CustomAvatar custom) {
+            RigExecutionPolicy restoredPolicy = RigExecutionPolicy.forTopology(
+                    new AvatarRigTopology.CustomLuaRootRig(custom.avatarRef().contentHash(), 1, true, false)
+            );
+            s.avatarState = new AvatarSessionState.Active(UUID.randomUUID(), restoredPolicy);
+        }
         return s;
     }
 }

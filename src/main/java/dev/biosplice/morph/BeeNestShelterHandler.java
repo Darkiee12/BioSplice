@@ -2,6 +2,7 @@ package dev.biosplice.morph;
 
 import dev.biosplice.config.BioSpliceParticles;
 import dev.tocraft.walkers.api.PlayerShape;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -12,8 +13,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,12 +23,13 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.animal.bee.Bee;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BeehiveBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -35,19 +38,32 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class BeeNestShelterHandler {
     private static final Identifier SHELTER_USE_PHASE = Identifier.fromNamespaceAndPath("biosplice", "bee_nest_shelter");
     private static final int EXIT_GRACE_TICKS = 4;
-    private static final Map<UUID, BeeNestShelterState.ShelterSession.Inside> SHELTERED = new HashMap<>();
+    private static final Map<UUID, ActiveShelter> SHELTERED = new HashMap<>();
+
+    private record ActiveShelter(
+            BeeNestShelterState.ShelterSession.Inside state,
+            GameType previousGameMode
+    ) {}
 
     private BeeNestShelterHandler() {}
 
     public static void init() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayer sp && SHELTERED.containsKey(sp.getUUID())) {
+                return false;
+            }
+            return true;
+        });
+
         UseBlockCallback.EVENT.addPhaseOrdering(SHELTER_USE_PHASE, Event.DEFAULT_PHASE);
         UseBlockCallback.EVENT.register(SHELTER_USE_PHASE, (player, world, hand, hitResult) -> {
-            if (hand != InteractionHand.MAIN_HAND || world.isClientSide() || !(player instanceof ServerPlayer sp)) {
+            if (hand != InteractionHand.MAIN_HAND) {
                 return InteractionResult.PASS;
             }
             BlockPos pos = hitResult.getBlockPos();
@@ -55,12 +71,20 @@ public final class BeeNestShelterHandler {
             if (!(state.getBlock() instanceof BeehiveBlock)) {
                 return InteractionResult.PASS;
             }
-            ItemStack held = sp.getItemInHand(hand);
+            ItemStack held = player.getItemInHand(hand);
             if (held.is(Items.SHEARS) || held.is(Items.GLASS_BOTTLE)) {
                 return InteractionResult.PASS;
             }
-            boolean isBee = isBeeMorph(sp);
-            if (!isBee) {
+            if (world.isClientSide()) {
+                if (!player.isSpectator() && !player.isOnFire() && PlayerShape.getCurrentShape(player) instanceof Bee) {
+                    return InteractionResult.SUCCESS;
+                }
+                return InteractionResult.PASS;
+            }
+            if (!(player instanceof ServerPlayer sp)) {
+                return InteractionResult.PASS;
+            }
+            if (!isBeeMorph(sp)) {
                 return InteractionResult.PASS;
             }
             int existingBees = world.getBlockEntity(pos) instanceof BeehiveBlockEntity beehive
@@ -80,17 +104,18 @@ public final class BeeNestShelterHandler {
                     enterHive(sp, pos);
                     yield InteractionResult.SUCCESS;
                 }
-                case BeeNestShelterState.EntryEligibility.Denied(var reason) -> {
-                    if (reason == BeeNestShelterState.DeniedReason.HIVE_FULL) {
+                case BeeNestShelterState.EntryEligibility.Denied(var reason) -> switch (reason) {
+                    case HIVE_FULL -> {
                         sp.sendOverlayMessage(Component.literal("Bee Nest is full (3/3)").withStyle(ChatFormatting.YELLOW));
                         yield InteractionResult.SUCCESS;
                     }
-                    if (reason == BeeNestShelterState.DeniedReason.ON_FIRE) {
+                    case ON_FIRE -> {
                         sp.sendOverlayMessage(Component.literal("Cannot enter Bee Nest while burning!").withStyle(ChatFormatting.RED));
                         yield InteractionResult.SUCCESS;
                     }
-                    yield InteractionResult.PASS;
-                }
+                    case ALREADY_SHELTERED -> InteractionResult.SUCCESS;
+                    case NOT_BEE_MORPH, SPECTATOR -> InteractionResult.PASS;
+                };
             };
         });
 
@@ -119,6 +144,14 @@ public final class BeeNestShelterHandler {
         });
     }
 
+    public static void onPlayerUnmorphed(ServerPlayer player) {
+        ActiveShelter active = SHELTERED.get(player.getUUID());
+        if (active == null) {
+            return;
+        }
+        releasePlayer(player, active, active.state().entryPos(), BeeNestShelterState.EjectReason.UNMORPHED);
+    }
+
     private static boolean isBeeMorph(ServerPlayer player) {
         return MorphManager.activeMorph(player.getUUID()).isSpecies("bee")
                 || PlayerShape.getCurrentShape(player) instanceof Bee;
@@ -128,9 +161,10 @@ public final class BeeNestShelterHandler {
         return SHELTERED.containsKey(playerId);
     }
 
-    private static int countShelteredInHive(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dim, BlockPos pos) {
+    private static int countShelteredInHive(ResourceKey<Level> dim, BlockPos pos) {
         int count = 0;
-        for (BeeNestShelterState.ShelterSession.Inside inside : SHELTERED.values()) {
+        for (ActiveShelter active : SHELTERED.values()) {
+            BeeNestShelterState.ShelterSession.Inside inside = active.state();
             if (inside.dimension().equals(dim) && inside.hivePos().equals(pos)) {
                 count++;
             }
@@ -140,6 +174,10 @@ public final class BeeNestShelterHandler {
 
     private static void enterHive(ServerPlayer player, BlockPos hivePos) {
         Vec3 entryPos = player.position();
+        GameType prevMode = player.gameMode.getGameModeForPlayer();
+        if (prevMode == GameType.SPECTATOR) {
+            prevMode = GameType.SURVIVAL;
+        }
         BeeNestShelterState.ShelterSession.Inside session = new BeeNestShelterState.ShelterSession.Inside(
                 player.level().dimension(),
                 hivePos,
@@ -147,14 +185,22 @@ public final class BeeNestShelterHandler {
                 0,
                 false
         );
-        SHELTERED.put(player.getUUID(), session);
+        SHELTERED.put(player.getUUID(), new ActiveShelter(session, prevMode));
         player.stopRiding();
         player.setDeltaMovement(Vec3.ZERO);
-        player.setNoGravity(true);
-        player.setInvisible(true);
-        player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 30, 4, true, false, false));
-        player.teleportTo(hivePos.getX() + 0.5, hivePos.getY() + 0.25, hivePos.getZ() + 0.5);
+        player.setGameMode(GameType.SPECTATOR);
+        player.setCamera(player);
         if (player.level() instanceof ServerLevel sl) {
+            player.teleportTo(
+                    sl,
+                    hivePos.getX() + 0.5,
+                    hivePos.getY() + 0.5,
+                    hivePos.getZ() + 0.5,
+                    Set.of(),
+                    player.getYRot(),
+                    player.getXRot(),
+                    false
+            );
             sl.playSound(null, hivePos, SoundEvents.BEEHIVE_ENTER, SoundSource.BLOCKS, 1.0f, 1.0f);
             BioSpliceParticles.send(sl, ParticleTypes.FALLING_NECTAR,
                     hivePos.getX() + 0.5, hivePos.getY() + 0.5, hivePos.getZ() + 0.5,
@@ -169,10 +215,11 @@ public final class BeeNestShelterHandler {
         }
         List<UUID> ids = new ArrayList<>(SHELTERED.keySet());
         for (UUID id : ids) {
-            BeeNestShelterState.ShelterSession.Inside current = SHELTERED.get(id);
-            if (current == null) {
+            ActiveShelter active = SHELTERED.get(id);
+            if (active == null) {
                 continue;
             }
+            BeeNestShelterState.ShelterSession.Inside current = active.state();
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             if (player == null || !player.isAlive()) {
                 SHELTERED.remove(id);
@@ -180,7 +227,7 @@ public final class BeeNestShelterHandler {
             }
             ServerLevel level = player.level();
             boolean sameDim = level.dimension().equals(current.dimension());
-            BlockState blockState = sameDim ? level.getBlockState(current.hivePos()) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            BlockState blockState = sameDim ? level.getBlockState(current.hivePos()) : Blocks.AIR.defaultBlockState();
             boolean hiveIntact = sameDim && blockState.getBlock() instanceof BeehiveBlock;
             boolean hiveBurning = sameDim && level.getBlockEntity(current.hivePos()) instanceof BeehiveBlockEntity be && be.isFireNearby();
             boolean stillBee = isBeeMorph(player);
@@ -188,7 +235,7 @@ public final class BeeNestShelterHandler {
                     ? blockState.getValue(BeehiveBlock.FACING)
                     : Direction.SOUTH;
             Vec3 exitPos = hiveIntact
-                    ? BeeNestShelterState.computeExitPosition(current.hivePos(), facing)
+                    ? resolveSafeExitPosition(level, current.hivePos(), facing, current.entryPos())
                     : current.entryPos();
 
             BeeNestShelterState.TickOutcome outcome = BeeNestShelterState.step(
@@ -203,60 +250,81 @@ public final class BeeNestShelterHandler {
 
             switch (outcome) {
                 case BeeNestShelterState.TickOutcome.Continue(var next, boolean shouldHeal, boolean shouldDepositHoney) -> {
-                    SHELTERED.put(id, next);
+                    SHELTERED.put(id, new ActiveShelter(next, active.previousGameMode()));
+                    if (player.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+                        player.setGameMode(GameType.SPECTATOR);
+                    }
+                    player.setCamera(player);
                     player.setDeltaMovement(Vec3.ZERO);
-                    player.setNoGravity(true);
-                    player.setInvisible(true);
-                    player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 30, 4, true, false, false));
                     double cx = current.hivePos().getX() + 0.5;
-                    double cy = current.hivePos().getY() + 0.25;
+                    double cy = current.hivePos().getY() + 0.5;
                     double cz = current.hivePos().getZ() + 0.5;
-                    if (player.distanceToSqr(cx, cy, cz) > 0.16) {
-                        player.teleportTo(cx, cy, cz);
+                    if (player.distanceToSqr(cx, cy, cz) > 0.04) {
+                        player.teleportTo(level, cx, cy, cz, Set.of(), player.getYRot(), player.getXRot(), false);
                     }
                     if (shouldHeal && player.getHealth() < player.getMaxHealth()) {
                         player.heal(1.0f);
                     }
+                    boolean depositedNow = false;
                     if (shouldDepositHoney && hiveIntact && blockState.hasProperty(BeehiveBlock.HONEY_LEVEL)) {
                         int honey = blockState.getValue(BeehiveBlock.HONEY_LEVEL);
                         if (honey < BeehiveBlock.MAX_HONEY_LEVELS) {
                             level.setBlock(current.hivePos(), blockState.setValue(BeehiveBlock.HONEY_LEVEL, honey + 1), 3);
                             level.playSound(null, current.hivePos(), SoundEvents.BEEHIVE_DRIP, SoundSource.BLOCKS, 0.8f, 1.1f);
                             player.sendOverlayMessage(Component.literal("Deposited honey in Bee Nest!").withStyle(ChatFormatting.GOLD));
+                            depositedNow = true;
                         }
+                    }
+                    if (!depositedNow && next.ticksInside() % 40 == 0) {
+                        player.sendOverlayMessage(Component.literal("Sheltered inside Bee Nest — press Sneak to exit").withStyle(ChatFormatting.GOLD));
                     }
                 }
                 case BeeNestShelterState.TickOutcome.Eject(var reason, Vec3 targetExit) -> {
-                    releasePlayer(player, current.hivePos(), targetExit, reason);
+                    releasePlayer(player, active, targetExit, reason);
                 }
             }
         }
     }
 
+    private static Vec3 resolveSafeExitPosition(ServerLevel level, BlockPos hivePos, Direction facing, Vec3 fallbackEntry) {
+        BlockPos front = hivePos.relative(facing);
+        if (level.getBlockState(front).getCollisionShape(level, front).isEmpty()) {
+            return BeeNestShelterState.computeExitPosition(hivePos, facing);
+        }
+        return fallbackEntry;
+    }
+
     private static void ejectAllInHive(ServerLevel level, BlockPos hivePos, BeeNestShelterState.EjectReason reason) {
-        List<Map.Entry<UUID, BeeNestShelterState.ShelterSession.Inside>> toEject = new ArrayList<>();
-        for (Map.Entry<UUID, BeeNestShelterState.ShelterSession.Inside> entry : SHELTERED.entrySet()) {
-            if (entry.getValue().dimension().equals(level.dimension()) && entry.getValue().hivePos().equals(hivePos)) {
+        List<Map.Entry<UUID, ActiveShelter>> toEject = new ArrayList<>();
+        for (Map.Entry<UUID, ActiveShelter> entry : SHELTERED.entrySet()) {
+            BeeNestShelterState.ShelterSession.Inside inside = entry.getValue().state();
+            if (inside.dimension().equals(level.dimension()) && inside.hivePos().equals(hivePos)) {
                 toEject.add(entry);
             }
         }
-        for (Map.Entry<UUID, BeeNestShelterState.ShelterSession.Inside> entry : toEject) {
+        for (Map.Entry<UUID, ActiveShelter> entry : toEject) {
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(entry.getKey());
             if (player != null) {
-                releasePlayer(player, hivePos, entry.getValue().entryPos(), reason);
+                releasePlayer(player, entry.getValue(), entry.getValue().state().entryPos(), reason);
             } else {
                 SHELTERED.remove(entry.getKey());
             }
         }
     }
 
-    private static void releasePlayer(ServerPlayer player, BlockPos hivePos, Vec3 exitPos, BeeNestShelterState.EjectReason reason) {
+    private static void releasePlayer(
+            ServerPlayer player,
+            ActiveShelter active,
+            Vec3 exitPos,
+            BeeNestShelterState.EjectReason reason
+    ) {
         SHELTERED.remove(player.getUUID());
-        player.setInvisible(false);
-        player.setNoGravity(false);
+        BlockPos hivePos = active.state().hivePos();
+        player.setCamera(player);
+        player.setGameMode(active.previousGameMode());
         player.setDeltaMovement(Vec3.ZERO);
-        if (reason != BeeNestShelterState.EjectReason.DIMENSION_CHANGED) {
-            player.teleportTo(exitPos.x, exitPos.y, exitPos.z);
+        if (reason != BeeNestShelterState.EjectReason.DIMENSION_CHANGED && player.level() instanceof ServerLevel sl) {
+            player.teleportTo(sl, exitPos.x, exitPos.y, exitPos.z, Set.of(), player.getYRot(), player.getXRot(), true);
         }
         if (player.level() instanceof ServerLevel sl) {
             sl.playSound(null, hivePos, SoundEvents.BEEHIVE_EXIT, SoundSource.BLOCKS, 1.0f, 1.0f);
@@ -275,12 +343,15 @@ public final class BeeNestShelterHandler {
     }
 
     private static void forceReleaseOnDisconnect(ServerPlayer player) {
-        BeeNestShelterState.ShelterSession.Inside inside = SHELTERED.remove(player.getUUID());
-        if (inside == null) {
+        ActiveShelter active = SHELTERED.remove(player.getUUID());
+        if (active == null) {
             return;
         }
-        player.setInvisible(false);
-        player.setNoGravity(false);
-        player.teleportTo(inside.entryPos().x, inside.entryPos().y, inside.entryPos().z);
+        player.setCamera(player);
+        player.setGameMode(active.previousGameMode());
+        Vec3 entry = active.state().entryPos();
+        if (player.level() instanceof ServerLevel sl) {
+            player.teleportTo(sl, entry.x, entry.y, entry.z, Set.of(), player.getYRot(), player.getXRot(), true);
+        }
     }
 }

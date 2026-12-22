@@ -5,6 +5,8 @@ import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.domain.avatar.BodyRegion;
+import dev.biosplice.domain.avatar.PartRegionMask;
+import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.CubeMobKind;
 import dev.biosplice.morph.CubeMorphGeometry;
@@ -49,41 +51,71 @@ public abstract class PlayerModelMixin {
                 ClientMorphState.popRenderSubject();
             }
         }
-        if (mc.level != null && state.id >= 0 && ClientAvatarMorphController.isCustomAvatarActive(state.id)) {
-            Entity entity = mc.level.getEntity(state.id);
-            UUID uuid = entity != null ? entity.getUUID() : (mc.player != null && mc.player.getId() == state.id ? mc.player.getUUID() : null);
-            if (uuid != null) {
-                biosplice$applyAvatarVanillaVisibility(self, state.id, uuid);
-            }
+        if (ClientAvatarMorphController.isInLayerAndAvatarSetup()
+                && state.id >= 0
+                && (ClientAvatarMorphController.isCustomAvatarActive(state.id)
+                || ClientAvatarMorphController.isPendingProbeFor(state.id))) {
+            self.head.visible = true;
+            self.body.visible = true;
+            self.leftArm.visible = true;
+            self.rightArm.visible = true;
+            self.leftLeg.visible = true;
+            self.rightLeg.visible = true;
+        }
+        if (!ClientAvatarMorphController.isInLayerAndAvatarSetup() && state.id >= 0) {
+            biosplice$applyDeferredAvatarVanillaMask(mc, self, state);
         }
     }
 
     @Unique
-    private static void biosplice$applyAvatarVanillaVisibility(PlayerModel self, int entityId, UUID uuid) {
-        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.HEAD)) {
-            self.head.visible = false;
-            self.hat.visible = false;
+    private static void biosplice$applyDeferredAvatarVanillaMask(Minecraft mc, PlayerModel self, AvatarRenderState state) {
+        UUID uuid;
+        if (mc.level != null && mc.level.getEntity(state.id) instanceof Entity entity) {
+            uuid = entity.getUUID();
+        } else if (mc.player != null && mc.player.getId() == state.id) {
+            uuid = mc.player.getUUID();
+        } else {
+            return;
         }
-        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.TORSO)) {
-            self.body.visible = false;
-            self.jacket.visible = false;
+        boolean stripOuter = false;
+        if (ClientMorphState.pushRenderSubject(state.id)) {
+            try {
+                stripOuter = ClientMorphState.shouldStripClothes();
+            } finally {
+                ClientMorphState.popRenderSubject();
+            }
         }
-        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.LEFT_ARM)) {
-            self.leftArm.visible = false;
-            self.leftSleeve.visible = false;
+        AvatarProbeStateMachine.VanillaVisibilityPlan plan =
+                ClientAvatarMorphController.resolveVanillaVisibilityPlan(state.id, uuid, stripOuter);
+        if (!(plan instanceof AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(
+                PartRegionMask hiddenCoreMask,
+                boolean stripOuterLayers
+        ))) {
+            return;
         }
-        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.RIGHT_ARM)) {
-            self.rightArm.visible = false;
-            self.rightSleeve.visible = false;
-        }
-        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.LEFT_LEG)) {
-            self.leftLeg.visible = false;
-            self.leftPants.visible = false;
-        }
-        if (ClientAvatarMorphController.isVanillaRegionHidden(entityId, uuid, BodyRegion.RIGHT_LEG)) {
-            self.rightLeg.visible = false;
-            self.rightPants.visible = false;
-        }
+        boolean headVisible = !hiddenCoreMask.contains(BodyRegion.HEAD);
+        self.head.visible = headVisible;
+        self.hat.visible = headVisible && !stripOuterLayers && state.showHat;
+
+        boolean torsoVisible = !hiddenCoreMask.contains(BodyRegion.TORSO);
+        self.body.visible = torsoVisible;
+        self.jacket.visible = torsoVisible && !stripOuterLayers && state.showJacket;
+
+        boolean leftArmVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_ARM);
+        self.leftArm.visible = leftArmVisible;
+        self.leftSleeve.visible = leftArmVisible && !stripOuterLayers && state.showLeftSleeve;
+
+        boolean rightArmVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_ARM);
+        self.rightArm.visible = rightArmVisible;
+        self.rightSleeve.visible = rightArmVisible && !stripOuterLayers && state.showRightSleeve;
+
+        boolean leftLegVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_LEG);
+        self.leftLeg.visible = leftLegVisible;
+        self.leftPants.visible = leftLegVisible && !stripOuterLayers && state.showLeftPants;
+
+        boolean rightLegVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_LEG);
+        self.rightLeg.visible = rightLegVisible;
+        self.rightPants.visible = rightLegVisible && !stripOuterLayers && state.showRightPants;
     }
 
     @Unique

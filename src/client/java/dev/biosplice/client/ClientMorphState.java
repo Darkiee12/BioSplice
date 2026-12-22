@@ -444,6 +444,18 @@ public final class ClientMorphState {
                     : (!st.targetVariant.isEmpty() ? st.targetVariant : st.activeShapeVariant);
         }
         MobCompatRegistry.syncClientShape(mc.level, shape, targetPlayer, variantToSync, new net.minecraft.nbt.CompoundTag(), partialTicks);
+        if (st instanceof PlayerMorphState
+                && st.phase != MorphPhase.IDLE
+                && st.phase != MorphPhase.FAILED
+                && st.subjectName instanceof SubjectName.Custom(String customName)
+                && !customName.isBlank()) {
+            net.minecraft.network.chat.Component desired = net.minecraft.network.chat.Component.literal(customName);
+            if (!desired.equals(shape.getCustomName())) {
+                shape.setCustomName(desired);
+            }
+        } else if (shape.hasCustomName()) {
+            shape.setCustomName(null);
+        }
     }
 
     public static void updateLeashes(LeashSyncPayload payload) {

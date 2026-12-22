@@ -5,26 +5,87 @@ import com.mojang.math.Axis;
 import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.client.ChimeraRenderLayer;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.compat.cobblemon.CobblemonMotionPose;
 import java.util.Optional;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Matrix4f;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import virtuoel.pehkui.api.ScaleTypes;
 
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin {
+    @Unique
+    private sealed interface AvatarUuidLookup permits AvatarUuidLookup.Missing, AvatarUuidLookup.Found {
+        enum Missing implements AvatarUuidLookup { INSTANCE }
+
+        record Found(UUID uuid) implements AvatarUuidLookup {}
+    }
+
+    @Unique
+    private static AvatarUuidLookup biosplice$resolveAvatarUuid(Minecraft mc, int entityId) {
+        if (mc.level != null) {
+            Entity entity = mc.level.getEntity(entityId);
+            if (entity != null) {
+                return new AvatarUuidLookup.Found(entity.getUUID());
+            }
+        }
+        if (mc.player != null && mc.player.getId() == entityId) {
+            return new AvatarUuidLookup.Found(mc.player.getUUID());
+        }
+        return AvatarUuidLookup.Missing.INSTANCE;
+    }
+
+    @Inject(method = "getRenderType", at = @At("HEAD"), cancellable = true)
+    private void biosplice$suppressVanillaBodyForActiveAvatar(
+            LivingEntityRenderState state,
+            boolean bodyVisible,
+            boolean translucent,
+            boolean glowing,
+            CallbackInfoReturnable<@Nullable RenderType> cir
+    ) {
+        if (!(state instanceof AvatarRenderState avatarState) || avatarState.id < 0) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (biosplice$resolveAvatarUuid(mc, avatarState.id) instanceof AvatarUuidLookup.Found(UUID playerUuid)
+                && ClientAvatarMorphController.shouldSuppressVanillaModelSubmit(avatarState.id, playerUuid)) {
+            cir.setReturnValue(null);
+        }
+    }
+
+    @Inject(
+            method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;setupAnim(Ljava/lang/Object;)V", shift = At.Shift.BEFORE)
+    )
+    private void biosplice$beginLayerSetup(CallbackInfo ci) {
+        ClientAvatarMorphController.beginLayerAndAvatarSetup();
+    }
+
+    @Inject(
+            method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;setupAnim(Ljava/lang/Object;)V", shift = At.Shift.AFTER)
+    )
+    private void biosplice$endLayerSetup(CallbackInfo ci) {
+        ClientAvatarMorphController.endLayerAndAvatarSetup();
+    }
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
     private void biosplice$captureChimeraState(LivingEntity entity, LivingEntityRenderState state, float partialTicks, CallbackInfo ci) {
         ChimeraRenderLayer.recordState(state, ChimeraAttachments.get(entity));

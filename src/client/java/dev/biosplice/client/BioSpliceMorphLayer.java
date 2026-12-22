@@ -105,12 +105,13 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         ? DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE
                         : DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS;
                 DirectionalSkinMath.HeadSpreadOrigin headOrigin = morphPolicy.headSpreadOrigin();
-                boolean headOutwardGrowth = !swapPlan.isFusedBody()
-                        && MorphProportionMath.needsHeadOutwardGrowth(targetProps);
+                MorphProportionMath.HeadResizeMode headResizeMode = swapPlan.isFusedBody()
+                        ? MorphProportionMath.HeadResizeMode.NONE
+                        : MorphProportionMath.classifyHeadResizeMode(targetProps);
                 float headSkinP = swapPlan.isFusedBody()
                         ? MorphProportionMath.fusedHeadSkinSpreadProgress(headP)
-                        : MorphProportionMath.headSkinSpreadProgress(headP, headOutwardGrowth);
-                float headOutwardLayerP = headOutwardGrowth
+                        : MorphProportionMath.headSkinSpreadProgress(headP, headResizeMode.delaysResizeUntilPainted());
+                float headOutwardLayerP = headResizeMode == MorphProportionMath.HeadResizeMode.GROW_OUTWARD
                         ? MorphProportionMath.headOutwardLayerProgress(headP, true)
                         : 0.0f;
                 boolean wipingTorso = swapPlan.torso() instanceof BodySwapPlan.RegionState.DissolvingToOrbit;
@@ -133,11 +134,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         : DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
                 if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                     if (limbsP > 0.005f) {
-                        if (!wipingArms) {
+                        if (!wipingArms && !swapPlan.hidePlayerArms()) {
                             submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f);
                             submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightArm, 1.06f, -0.0625f, 0.3125f);
                         }
-                        if (!wipingLegs) {
+                        if (!wipingLegs && !swapPlan.hidePlayerLegs()) {
                             submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftLeg, 1.06f, 0.0f, 0.375f);
                             submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightLeg, 1.06f, 0.0f, 0.375f);
                         }
@@ -157,11 +158,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 } else {
                     Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
                     if (liveMobTex != null) {
-                        if (!wipingArms) {
+                        if (!wipingArms && !swapPlan.hidePlayerArms()) {
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsP, 1.06f, 0.0625f, 0.3125f);
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, limbsP, 1.06f, -0.0625f, 0.3125f);
                         }
-                        if (!wipingLegs) {
+                        if (!wipingLegs && !swapPlan.hidePlayerLegs()) {
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftLeg, limbsP, 1.06f, 0.0f, 0.375f);
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightLeg, limbsP, 1.06f, 0.0f, 0.375f);
                         }
@@ -310,9 +311,9 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         pm.body.xScale, pm.body.yScale, pm.body.zScale, babyCuffScale, torsoCuffAxis
                 );
             }
-            float headScaleX = Math.max(0.40f, Math.min(4.50f, Math.abs(pm.head.xScale)));
-            float headScaleY = Math.max(0.40f, Math.min(4.50f, Math.abs(pm.head.yScale)));
-            float headScaleZ = Math.max(0.40f, Math.min(4.50f, Math.abs(pm.head.zScale)));
+            float headScaleX = Math.max(0.25f, Math.min(4.50f, Math.abs(pm.head.xScale)));
+            float headScaleY = Math.max(0.25f, Math.min(4.50f, Math.abs(pm.head.yScale)));
+            float headScaleZ = Math.max(0.25f, Math.min(4.50f, Math.abs(pm.head.zScale)));
 
             poseStack.pushPose();
             if (hasSpineTilt || hasAvatarScale) {

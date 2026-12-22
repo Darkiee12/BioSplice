@@ -585,7 +585,7 @@ public final class MorphProportionMath {
                     || "layer2".equals(seg)) {
                 return PartRegion.TAIL;
             }
-            if (containsAny(seg, "beak", "bill", "snout", "muzzle", "nose", "horn", "antler", "crest", "feather", "comb", "wattle", "gill", "antenna", "mandible", "tusk", "trunk")
+            if (containsAny(seg, "beak", "bill", "snout", "muzzle", "nose", "horn", "antler", "crest", "feather", "comb", "wattle", "gill", "antenna", "mandible", "tusk", "trunk", "bristle")
                     || containsEarToken(seg)
                     || isNumberedPart(seg, "spike")) {
                 return PartRegion.HEAD_APPENDAGE;
@@ -798,7 +798,7 @@ public final class MorphProportionMath {
         boolean hasArm = singleArmOrWing.isValid();
         boolean hasLeg = singleLeg.isValid();
         boolean horizontalTorso = hasCoreTorso
-                ? (coreTorso.sizeZ() > coreTorso.sizeY() * 1.05f)
+                ? (coreTorso.sizeZ() > coreTorso.sizeY() * 1.20f)
                 : (!orbitingOnlyTorso && effectiveWhole.sizeZ() > effectiveWhole.sizeY() * 1.25f);
         boolean quadrupedModel = legPartCount >= 4 || (hasLeg && horizontalTorso);
         boolean hasHangingAppendages = whole.maxY() > effectiveWhole.maxY() + effectiveWhole.sizeY() * 0.25f;
@@ -835,9 +835,9 @@ public final class MorphProportionMath {
                 float headToTorsoW = head.sizeX() / effectiveTorso.sizeX();
                 rawHx = Math.min(rawHx, headToTorsoW * tx);
             }
-            hx = clampScale(rawHx, 0.32f, 4.20f);
-            hy = clampScale(rawHy, 0.32f, 4.20f);
-            hz = clampScale(rawHz, 0.32f, 4.20f);
+            hx = clampScale(rawHx, 0.22f, 4.20f);
+            hy = clampScale(rawHy, 0.22f, 4.20f);
+            hz = clampScale(rawHz, 0.22f, 4.20f);
         }
 
         float ax = 1.0f;
@@ -921,17 +921,38 @@ public final class MorphProportionMath {
     }
 
     public static final float HEAD_OUTWARD_GROWTH_THRESHOLD = 1.12f;
+    public static final float HEAD_INWARD_SHRINK_THRESHOLD = 0.65f;
     public static final float HEAD_PAINT_COMPLETE_FOR_GROWTH = 0.52f;
 
-    public static boolean needsHeadOutwardGrowth(TargetProportions props) {
-        if (!props.valid() || !props.hasHeadParts()) {
-            return false;
+    public enum HeadResizeMode {
+        NONE,
+        GROW_OUTWARD,
+        SHRINK_INWARD;
+
+        public boolean delaysResizeUntilPainted() {
+            return this != NONE;
         }
-        return Math.max(props.headX(), Math.max(props.headY(), props.headZ())) > HEAD_OUTWARD_GROWTH_THRESHOLD;
     }
 
-    public static float headSkinSpreadProgress(float headProgress, boolean needsOutwardGrowth) {
-        if (!needsOutwardGrowth) {
+    public static HeadResizeMode classifyHeadResizeMode(TargetProportions props) {
+        if (!props.valid() || !props.hasHeadParts()) {
+            return HeadResizeMode.NONE;
+        }
+        if (Math.max(props.headX(), Math.max(props.headY(), props.headZ())) > HEAD_OUTWARD_GROWTH_THRESHOLD) {
+            return HeadResizeMode.GROW_OUTWARD;
+        }
+        if (Math.min(props.headX(), Math.min(props.headY(), props.headZ())) < HEAD_INWARD_SHRINK_THRESHOLD) {
+            return HeadResizeMode.SHRINK_INWARD;
+        }
+        return HeadResizeMode.NONE;
+    }
+
+    public static boolean needsHeadOutwardGrowth(TargetProportions props) {
+        return classifyHeadResizeMode(props) == HeadResizeMode.GROW_OUTWARD;
+    }
+
+    public static float headSkinSpreadProgress(float headProgress, boolean delaysResizeUntilPainted) {
+        if (!delaysResizeUntilPainted) {
             return Math.max(0.0f, Math.min(1.0f, headProgress));
         }
         return smoothRange(headProgress, 0.0f, HEAD_PAINT_COMPLETE_FOR_GROWTH);
@@ -942,6 +963,13 @@ public final class MorphProportionMath {
             return 0.0f;
         }
         return smoothRange(headProgress, HEAD_PAINT_COMPLETE_FOR_GROWTH * 0.85f, SWAP_START);
+    }
+
+    public static float headInwardShrinkProgress(float headProgress, boolean needsInwardShrink) {
+        if (!needsInwardShrink) {
+            return 0.0f;
+        }
+        return smoothRange(headProgress, HEAD_PAINT_COMPLETE_FOR_GROWTH, SWAP_START);
     }
 
     public static float headScaleProgress(float torsoProgress, float headProgress, boolean hasSwappableTorso) {
@@ -957,12 +985,29 @@ public final class MorphProportionMath {
             boolean hasSwappableTorso,
             boolean needsOutwardGrowth
     ) {
-        if (!needsOutwardGrowth) {
-            return headScaleProgress(torsoProgress, headProgress, hasSwappableTorso);
-        }
-        float prePaintHint = hasSwappableTorso ? smoothRange(torsoProgress, 0.30f, 1.0f) * 0.12f : 0.0f;
-        float outward = headOutwardLayerProgress(headProgress, true);
-        return Math.max(prePaintHint, outward);
+        return headScaleProgress(
+                torsoProgress,
+                headProgress,
+                hasSwappableTorso,
+                needsOutwardGrowth ? HeadResizeMode.GROW_OUTWARD : HeadResizeMode.NONE
+        );
+    }
+
+    public static float headScaleProgress(
+            float torsoProgress,
+            float headProgress,
+            boolean hasSwappableTorso,
+            HeadResizeMode resizeMode
+    ) {
+        return switch (resizeMode) {
+            case NONE -> headScaleProgress(torsoProgress, headProgress, hasSwappableTorso);
+            case GROW_OUTWARD -> {
+                float prePaintHint = hasSwappableTorso ? smoothRange(torsoProgress, 0.30f, 1.0f) * 0.12f : 0.0f;
+                float outward = headOutwardLayerProgress(headProgress, true);
+                yield Math.max(prePaintHint, outward);
+            }
+            case SHRINK_INWARD -> headInwardShrinkProgress(headProgress, true);
+        };
     }
 
     public static float torsoAlignProgress(float torsoProgress, boolean hasSwappableTorso) {
@@ -1246,7 +1291,8 @@ public final class MorphProportionMath {
         String p = mobPath.toLowerCase(Locale.ROOT);
         return switch (p) {
             case "squid", "glow_squid", "ghast", "slime", "magma_cube", "sulfur_cube",
-                 "shulker", "bee", "endermite", "silverfish", "pufferfish", "tadpole" -> true;
+                 "shulker", "bee", "endermite", "silverfish", "pufferfish", "tadpole",
+                 "strider" -> true;
             default -> false;
         };
     }
@@ -1263,7 +1309,7 @@ public final class MorphProportionMath {
                  "piglin", "piglin_brute", "zombified_piglin",
                  "creeper", "enderman", "slime", "magma_cube", "sulfur_cube", "shulker", "iron_golem", "snow_golem",
                  "copper_golem", "pig", "cow", "mooshroom", "sheep", "warden",
-                 "breeze", "blaze", "creaking" -> false;
+                 "breeze", "blaze", "creaking", "strider" -> false;
             default -> true;
         };
     }
@@ -1527,8 +1573,8 @@ public final class MorphProportionMath {
         if (containsAny(low, "snout", "muzzle", "nose", "beak", "bill", "trunk", "tusk", "mandible")) {
             return ClipDirection.NEG_Z;
         }
-        if (low.contains("gill")) {
-            if (low.contains("top")) {
+        if (low.contains("gill") || low.contains("bristle")) {
+            if (low.contains("top") && low.contains("gill")) {
                 return ClipDirection.NEG_Y;
             }
             if (low.contains("left")) {

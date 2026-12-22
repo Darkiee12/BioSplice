@@ -60,6 +60,9 @@ public final class ClientMobModelMorpher {
         if (!(mobId instanceof Identifier) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return MorphProportionMath.TargetProportions.IDENTITY;
         }
+        if (DnaVialComponent.AVATAR_DNA_ID.equals(mobId)) {
+            return dev.biosplice.client.compat.figura.ClientAvatarMorphController.activeTargetProportions();
+        }
         String path = mobId.getPath();
         if (CubeMobKind.isCubeMob(path)) {
             return MorphProportionMath.TargetProportions.IDENTITY;
@@ -559,7 +562,9 @@ public final class ClientMobModelMorpher {
                 : Math.max(MorphProportionMath.swapVisualAlpha(torsoSwap), smoothTorsoBlend);
         float torsoScale = (!orbitingOnly && torsoSmoothEligible && props.hasSwappableTorso() && torsoSwap < 0.99f)
                 ? torsoInfusionPhase.mobTorsoShellScale()
-                : 1.0f;
+                : ((!orbitingOnly && swapPlan.isFusedBody() && torsoSwap > RenderOpacity.HIDDEN_THRESHOLD && torsoSwap < 0.99f)
+                        ? (0.90f + 0.10f * torsoSwap)
+                        : 1.0f);
         float headAlpha = MorphProportionMath.swapVisualAlpha(headSwap);
         float wingAlpha = wingGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;
         float tailAlpha = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD ? 1.0f : 0.0f;

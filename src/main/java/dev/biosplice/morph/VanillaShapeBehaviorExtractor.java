@@ -3,7 +3,12 @@ package dev.biosplice.morph;
 import org.jspecify.annotations.Nullable;
 import com.google.common.collect.ImmutableMap;
 import dev.biosplice.mixin.AvoidEntityGoalAccessor;
+import dev.biosplice.mixin.BrainAccessor;
 import dev.biosplice.mixin.TemptGoalAccessor;
+import dev.biosplice.mixin.TemptingSensorAccessor;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.sensing.Sensor;
+import net.minecraft.world.entity.ai.sensing.TemptingSensor;
 import dev.biosplice.mixin.VillagerHostilesSensorAccessor;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -177,6 +182,14 @@ public final class VanillaShapeBehaviorExtractor {
                 if (wrapped.getGoal() instanceof TemptGoal tempt
                         && ((TemptGoalAccessor) tempt).biosplice$getItems() instanceof Predicate<ItemStack> pred) {
                     itemPredicates.add(pred);
+                }
+            }
+            if (activeShape instanceof PathfinderMob pathfinder) {
+                for (Sensor<?> sensor : ((BrainAccessor) mob.getBrain()).biosplice$getSensors().values()) {
+                    if (sensor instanceof TemptingSensor temptingSensor
+                            && ((TemptingSensorAccessor) temptingSensor).biosplice$getTemptations() instanceof java.util.function.BiPredicate<PathfinderMob, ItemStack> pred) {
+                        itemPredicates.add(stack -> pred.test(pathfinder, stack));
+                    }
                 }
             }
         }

@@ -281,7 +281,7 @@ public record BodySwapPlan(
                         torsoP,
                         headP,
                         safeProps.hasSwappableTorso(),
-                        MorphProportionMath.needsHeadOutwardGrowth(safeProps)
+                        MorphProportionMath.classifyHeadResizeMode(safeProps)
                 );
         float bodyFeatP = progresses.bodyFeatures().value();
         float headFeatP = progresses.headFeatures().value();

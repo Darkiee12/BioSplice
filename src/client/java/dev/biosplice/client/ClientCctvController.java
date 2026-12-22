@@ -18,6 +18,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 
 public final class ClientCctvController {
+    private static final int CCTV_DUMMY_CAMERA_ENTITY_ID = -40001;
     public static final float MIN_ZOOM = 1.0f;
     public static final float MAX_ZOOM = 4.0f;
     public static final float MIN_SUBJECT_ZOOM = 1.15f;
@@ -288,6 +289,7 @@ public final class ClientCctvController {
 
     private static ArmorStand createDummyCamera(Level level, Vec3 lensPos) {
         ArmorStand stand = new ArmorStand(level, lensPos.x, lensPos.y, lensPos.z);
+        stand.setId(CCTV_DUMMY_CAMERA_ENTITY_ID);
         stand.setInvisible(true);
         stand.setNoGravity(true);
         stand.setSilent(true);

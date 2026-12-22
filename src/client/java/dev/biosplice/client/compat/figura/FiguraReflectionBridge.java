@@ -1,5 +1,6 @@
 package dev.biosplice.client.compat.figura;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.domain.avatar.BodyRegion;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -12,6 +13,8 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -73,8 +76,35 @@ final class FiguraReflectionBridge {
         record Found(Path path) implements DirLookup {}
     }
 
+    sealed interface LoadErrorLookup permits LoadErrorLookup.None, LoadErrorLookup.Error {
+        enum None implements LoadErrorLookup { INSTANCE }
+        record Error(String message) implements LoadErrorLookup {}
+    }
+
+    sealed interface AlphaValue permits AlphaValue.Inherited, AlphaValue.Custom {
+        enum Inherited implements AlphaValue { INSTANCE }
+        record Custom(float value) implements AlphaValue {}
+    }
+
+    sealed interface NativeImageLookup permits NativeImageLookup.Absent, NativeImageLookup.Present {
+        enum Absent implements NativeImageLookup { INSTANCE }
+        record Present(NativeImage image) implements NativeImageLookup {}
+    }
+
+    record Vec3d(double x, double y, double z) {
+        static final Vec3d ONE = new Vec3d(1.0, 1.0, 1.0);
+        static final Vec3d ZERO = new Vec3d(0.0, 0.0, 0.0);
+    }
+
+    record RawVertex(float x, float y, float z, float u, float v) {}
+
     private final Method getLoadedAvatarMethod;
     private final RefMethod loadLocalAvatarMethod;
+    private final RefField loadedUsersField;
+    private final RefField fetchedUsersField;
+    private final RefMethod clearAvatarsMethod;
+    private final RefMethod localLoaderLoadMethod;
+    private final RefMethod localLoaderGetErrorMethod;
     private final RefField panicField;
     private final RefMethod getLocalAvatarDirMethod;
     private final RefField avatarNbtField;
@@ -83,13 +113,34 @@ final class FiguraReflectionBridge {
     private final RefField avatarRendererField;
     private final RefField avatarLuaRuntimeField;
     private final RefField rendererRootField;
+    private final RefField rendererTextureSetsField;
+    private final RefField rendererTexturesField;
+    private final RefField partNameField;
     private final RefField partChildrenField;
     private final RefField partParentTypeField;
     private final RefField partCustomizationField;
+    private final RefField partVerticesField;
     private final RefField partPreRenderField;
     private final RefField partMidRenderField;
     private final RefMethod partSetVisibleMethod;
     private final RefField customizationVisibleField;
+    private final RefField customizationAlphaField;
+    private final RefMethod customizationGetOffsetScaleMethod;
+    private final RefMethod customizationOffsetScaleMethod;
+    private final RefMethod customizationGetPivotMethod;
+    private final RefField vec3XField;
+    private final RefField vec3YField;
+    private final RefField vec3ZField;
+    private final RefField vertexXField;
+    private final RefField vertexYField;
+    private final RefField vertexZField;
+    private final RefField vertexUField;
+    private final RefField vertexVField;
+    private final RefField textureSetTexturesField;
+    private final RefMethod figuraTextureCopyMethod;
+    private final RefMethod figuraTextureUpdateMethod;
+    private final RefField figuraTextureNativeImageField;
+    private final RefField figuraTextureClosedField;
     private final RefField parentTypeIsPivotField;
     private final RefField avatarInitField;
     private final RefMethod avatarRunMethod;
@@ -113,6 +164,20 @@ final class FiguraReflectionBridge {
 
         this.getLoadedAvatarMethod = avatarManagerCls.getMethod("getLoadedAvatar", UUID.class);
         this.loadLocalAvatarMethod = findMethod(avatarManagerCls, "loadLocalAvatar", Path.class);
+        this.loadedUsersField = findDeclaredField(avatarManagerCls, "LOADED_USERS");
+        this.fetchedUsersField = findDeclaredField(avatarManagerCls, "FETCHED_USERS");
+        this.clearAvatarsMethod = findMethod(avatarManagerCls, "clearAvatars", UUID.class);
+        RefClass localLoaderCls = findClass("org.figuramc.figura.avatar.local.LocalAvatarLoader");
+        RefClass userDataCls = findClass("org.figuramc.figura.avatar.UserData");
+        if (localLoaderCls instanceof RefClass.Bound(Class<?> loaderType)) {
+            this.localLoaderGetErrorMethod = findMethod(loaderType, "getLoadError");
+            this.localLoaderLoadMethod = userDataCls instanceof RefClass.Bound(Class<?> udType)
+                    ? findMethod(loaderType, "loadAvatar", Path.class, udType)
+                    : RefMethod.Missing.INSTANCE;
+        } else {
+            this.localLoaderGetErrorMethod = RefMethod.Missing.INSTANCE;
+            this.localLoaderLoadMethod = RefMethod.Missing.INSTANCE;
+        }
         this.panicField = findField(avatarManagerCls, "panic");
         this.getLocalAvatarDirMethod = findMethod(localFetcherCls, "getLocalAvatarDirectory");
         this.avatarNbtField = findField(avatarCls, "nbt");
@@ -121,13 +186,61 @@ final class FiguraReflectionBridge {
         this.avatarRendererField = findField(avatarCls, "renderer");
         this.avatarLuaRuntimeField = findField(avatarCls, "luaRuntime");
         this.rendererRootField = findField(rendererCls, "root");
+        this.rendererTextureSetsField = findDeclaredField(rendererCls, "textureSets");
+        this.rendererTexturesField = findField(rendererCls, "textures");
+        this.partNameField = findField(modelPartCls, "name");
         this.partChildrenField = findField(modelPartCls, "children");
         this.partParentTypeField = findField(modelPartCls, "parentType");
         this.partCustomizationField = findField(modelPartCls, "customization");
+        this.partVerticesField = findField(modelPartCls, "vertices");
         this.partPreRenderField = findField(modelPartCls, "preRender");
         this.partMidRenderField = findField(modelPartCls, "midRender");
         this.partSetVisibleMethod = findMethod(modelPartCls, "setVisible", boolean.class);
         this.customizationVisibleField = findField(customizationCls, "visible");
+        this.customizationAlphaField = findField(customizationCls, "alpha");
+        this.customizationGetOffsetScaleMethod = findMethod(customizationCls, "getOffsetScale");
+        this.customizationOffsetScaleMethod = findMethod(customizationCls, "offsetScale", double.class, double.class, double.class);
+        this.customizationGetPivotMethod = findMethod(customizationCls, "getPivot");
+        RefClass vec3Cls = findClass("org.figuramc.figura.math.vector.FiguraVec3");
+        if (vec3Cls instanceof RefClass.Bound(Class<?> vecType)) {
+            this.vec3XField = findField(vecType, "x");
+            this.vec3YField = findField(vecType, "y");
+            this.vec3ZField = findField(vecType, "z");
+        } else {
+            this.vec3XField = RefField.Missing.INSTANCE;
+            this.vec3YField = RefField.Missing.INSTANCE;
+            this.vec3ZField = RefField.Missing.INSTANCE;
+        }
+        RefClass vertexCls = findClass("org.figuramc.figura.model.rendering.Vertex");
+        if (vertexCls instanceof RefClass.Bound(Class<?> vType)) {
+            this.vertexXField = findField(vType, "x");
+            this.vertexYField = findField(vType, "y");
+            this.vertexZField = findField(vType, "z");
+            this.vertexUField = findField(vType, "u");
+            this.vertexVField = findField(vType, "v");
+        } else {
+            this.vertexXField = RefField.Missing.INSTANCE;
+            this.vertexYField = RefField.Missing.INSTANCE;
+            this.vertexZField = RefField.Missing.INSTANCE;
+            this.vertexUField = RefField.Missing.INSTANCE;
+            this.vertexVField = RefField.Missing.INSTANCE;
+        }
+        RefClass texSetCls = findClass("org.figuramc.figura.model.rendering.texture.FiguraTextureSet");
+        this.textureSetTexturesField = texSetCls instanceof RefClass.Bound(Class<?> tsType)
+                ? findField(tsType, "textures")
+                : RefField.Missing.INSTANCE;
+        RefClass figTexCls = findClass("org.figuramc.figura.model.rendering.texture.FiguraTexture");
+        if (figTexCls instanceof RefClass.Bound(Class<?> ftType)) {
+            this.figuraTextureCopyMethod = findMethod(ftType, "copy");
+            this.figuraTextureUpdateMethod = findMethod(ftType, "update");
+            this.figuraTextureNativeImageField = findDeclaredField(ftType, "nativeImageTexture");
+            this.figuraTextureClosedField = findDeclaredField(ftType, "isClosed");
+        } else {
+            this.figuraTextureCopyMethod = RefMethod.Missing.INSTANCE;
+            this.figuraTextureUpdateMethod = RefMethod.Missing.INSTANCE;
+            this.figuraTextureNativeImageField = RefField.Missing.INSTANCE;
+            this.figuraTextureClosedField = RefField.Missing.INSTANCE;
+        }
         this.parentTypeIsPivotField = findField(parentTypeCls, "isPivot");
         this.avatarInitField = findField(avatarCls, "init");
         RefClass instructionsCls = findClass("org.figuramc.figura.avatar.Avatar$Instructions");
@@ -462,6 +575,41 @@ final class FiguraReflectionBridge {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    void clearLocalAvatar(UUID ownerUuid) {
+        try {
+            if (clearAvatarsMethod instanceof RefMethod.Bound(Method clearM)) {
+                clearM.invoke(null, ownerUuid);
+            }
+            if (loadedUsersField instanceof RefField.Bound(Field loadedF)
+                    && loadedF.get(null) instanceof Map<?, ?> rawMap) {
+                ((Map<UUID, ?>) rawMap).remove(ownerUuid);
+            }
+            if (fetchedUsersField instanceof RefField.Bound(Field fetchedF)
+                    && fetchedF.get(null) instanceof Set<?> rawSet) {
+                ((Set<UUID>) rawSet).add(ownerUuid);
+            }
+            if (localLoaderLoadMethod instanceof RefMethod.Bound(Method loadM)) {
+                loadM.invoke(null, null, null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    LoadErrorLookup getLocalLoadError() {
+        if (!(localLoaderGetErrorMethod instanceof RefMethod.Bound(Method method))) {
+            return LoadErrorLookup.None.INSTANCE;
+        }
+        try {
+            Object raw = method.invoke(null);
+            return raw instanceof String msg && !msg.isBlank()
+                    ? new LoadErrorLookup.Error(msg)
+                    : LoadErrorLookup.None.INSTANCE;
+        } catch (Throwable ignored) {
+            return LoadErrorLookup.None.INSTANCE;
+        }
+    }
+
     boolean isAvatarLoaded(Object avatar) {
         if (!(avatarLoadedField instanceof RefField.Bound(Field field))) {
             return true;
@@ -619,6 +767,255 @@ final class FiguraReflectionBridge {
                     visF.setBoolean(cust, visible);
                 }
             }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    String getPartName(Object part) {
+        if (!(partNameField instanceof RefField.Bound(Field field))) {
+            return "";
+        }
+        try {
+            return field.get(part) instanceof String name ? name : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    String getPartParentTypeName(Object part) {
+        if (!(partParentTypeField instanceof RefField.Bound(Field field))) {
+            return "None";
+        }
+        try {
+            Object pt = field.get(part);
+            return pt instanceof Enum<?> e ? e.name() : "None";
+        } catch (Throwable ignored) {
+            return "None";
+        }
+    }
+
+    Map<Integer, List<RawVertex>> getPartVertices(Object part) {
+        if (!(partVerticesField instanceof RefField.Bound(Field vertsF))
+                || !(vertexXField instanceof RefField.Bound(Field xF))
+                || !(vertexYField instanceof RefField.Bound(Field yF))
+                || !(vertexZField instanceof RefField.Bound(Field zF))
+                || !(vertexUField instanceof RefField.Bound(Field uF))
+                || !(vertexVField instanceof RefField.Bound(Field vF))) {
+            return Map.of();
+        }
+        try {
+            if (!(vertsF.get(part) instanceof Map<?, ?> rawMap) || rawMap.isEmpty()) {
+                return Map.of();
+            }
+            Map<Integer, List<RawVertex>> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                if (!(entry.getKey() instanceof Integer texIdx) || !(entry.getValue() instanceof List<?> rawList)) {
+                    continue;
+                }
+                List<RawVertex> list = new ArrayList<>(rawList.size());
+                for (Object v : rawList) {
+                    if (v == null) {
+                        continue;
+                    }
+                    list.add(new RawVertex(
+                            xF.getFloat(v),
+                            yF.getFloat(v),
+                            zF.getFloat(v),
+                            uF.getFloat(v),
+                            vF.getFloat(v)
+                    ));
+                }
+                if (!list.isEmpty()) {
+                    result.put(texIdx, list);
+                }
+            }
+            return result;
+        } catch (Throwable ignored) {
+            return Map.of();
+        }
+    }
+
+    AlphaValue getPartAlpha(Object part) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(customizationAlphaField instanceof RefField.Bound(Field alphaF))) {
+            return AlphaValue.Inherited.INSTANCE;
+        }
+        try {
+            Object cust = custF.get(part);
+            if (cust == null) {
+                return AlphaValue.Inherited.INSTANCE;
+            }
+            return alphaF.get(cust) instanceof Float f
+                    ? new AlphaValue.Custom(f)
+                    : AlphaValue.Inherited.INSTANCE;
+        } catch (Throwable ignored) {
+            return AlphaValue.Inherited.INSTANCE;
+        }
+    }
+
+    void setPartAlpha(Object part, AlphaValue alpha) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(customizationAlphaField instanceof RefField.Bound(Field alphaF))) {
+            return;
+        }
+        try {
+            Object cust = custF.get(part);
+            if (cust == null) {
+                return;
+            }
+            switch (alpha) {
+                case AlphaValue.Inherited _ -> alphaF.set(cust, null);
+                case AlphaValue.Custom(float val) -> alphaF.set(cust, val);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    Vec3d getPartOffsetScale(Object part) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(customizationGetOffsetScaleMethod instanceof RefMethod.Bound(Method getM))) {
+            return Vec3d.ONE;
+        }
+        try {
+            Object cust = custF.get(part);
+            if (cust == null) {
+                return Vec3d.ONE;
+            }
+            return readVec3d(getM.invoke(cust), Vec3d.ONE);
+        } catch (Throwable ignored) {
+            return Vec3d.ONE;
+        }
+    }
+
+    void setPartOffsetScale(Object part, double x, double y, double z) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(customizationOffsetScaleMethod instanceof RefMethod.Bound(Method setM))) {
+            return;
+        }
+        try {
+            Object cust = custF.get(part);
+            if (cust != null) {
+                setM.invoke(cust, x, y, z);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    Vec3d getPartPivot(Object part) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(customizationGetPivotMethod instanceof RefMethod.Bound(Method getM))) {
+            return Vec3d.ZERO;
+        }
+        try {
+            Object cust = custF.get(part);
+            if (cust == null) {
+                return Vec3d.ZERO;
+            }
+            return readVec3d(getM.invoke(cust), Vec3d.ZERO);
+        } catch (Throwable ignored) {
+            return Vec3d.ZERO;
+        }
+    }
+
+    private Vec3d readVec3d(@org.jspecify.annotations.Nullable Object raw, Vec3d fallback) {
+        if (raw == null
+                || !(vec3XField instanceof RefField.Bound(Field xF))
+                || !(vec3YField instanceof RefField.Bound(Field yF))
+                || !(vec3ZField instanceof RefField.Bound(Field zF))) {
+            return fallback;
+        }
+        try {
+            double x = xF.getDouble(raw);
+            double y = yF.getDouble(raw);
+            double z = zF.getDouble(raw);
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+                return fallback;
+            }
+            return new Vec3d(x, y, z);
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    List<ObjectLookup> getRendererPrimaryTextures(Object avatar) {
+        if (!(avatarRendererField instanceof RefField.Bound(Field rendererF))) {
+            return List.of();
+        }
+        try {
+            Object renderer = rendererF.get(avatar);
+            if (renderer == null) {
+                return List.of();
+            }
+            List<ObjectLookup> result = new ArrayList<>();
+            if (rendererTextureSetsField instanceof RefField.Bound(Field setsF)
+                    && textureSetTexturesField instanceof RefField.Bound(Field arrF)
+                    && setsF.get(renderer) instanceof List<?> sets) {
+                for (Object texSet : sets) {
+                    if (texSet != null && arrF.get(texSet) instanceof Object[] texArr && texArr.length > 0 && texArr[0] != null) {
+                        result.add(new ObjectLookup.Present(texArr[0]));
+                    } else {
+                        result.add(ObjectLookup.Absent.INSTANCE);
+                    }
+                }
+            }
+            if (!result.isEmpty()) {
+                return result;
+            }
+            if (rendererTexturesField instanceof RefField.Bound(Field mapF)
+                    && mapF.get(renderer) instanceof Map<?, ?> texMap) {
+                for (Object val : texMap.values()) {
+                    if (val != null) {
+                        result.add(new ObjectLookup.Present(val));
+                    }
+                }
+            }
+            return result;
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
+    NativeImageLookup copyTextureImage(Object figuraTexture) {
+        if (!(figuraTextureCopyMethod instanceof RefMethod.Bound(Method copyM))) {
+            return NativeImageLookup.Absent.INSTANCE;
+        }
+        try {
+            if (figuraTextureClosedField instanceof RefField.Bound(Field closedF) && closedF.getBoolean(figuraTexture)) {
+                return NativeImageLookup.Absent.INSTANCE;
+            }
+            return copyM.invoke(figuraTexture) instanceof NativeImage img
+                    ? new NativeImageLookup.Present(img)
+                    : NativeImageLookup.Absent.INSTANCE;
+        } catch (Throwable ignored) {
+            return NativeImageLookup.Absent.INSTANCE;
+        }
+    }
+
+    NativeImageLookup getLiveTextureImage(Object figuraTexture) {
+        if (!(figuraTextureNativeImageField instanceof RefField.Bound(Field imgF))) {
+            return NativeImageLookup.Absent.INSTANCE;
+        }
+        try {
+            if (figuraTextureClosedField instanceof RefField.Bound(Field closedF) && closedF.getBoolean(figuraTexture)) {
+                return NativeImageLookup.Absent.INSTANCE;
+            }
+            return imgF.get(figuraTexture) instanceof NativeImage img
+                    ? new NativeImageLookup.Present(img)
+                    : NativeImageLookup.Absent.INSTANCE;
+        } catch (Throwable ignored) {
+            return NativeImageLookup.Absent.INSTANCE;
+        }
+    }
+
+    void markTextureDirty(Object figuraTexture) {
+        if (!(figuraTextureUpdateMethod instanceof RefMethod.Bound(Method updateM))) {
+            return;
+        }
+        try {
+            if (figuraTextureClosedField instanceof RefField.Bound(Field closedF) && closedF.getBoolean(figuraTexture)) {
+                return;
+            }
+            updateM.invoke(figuraTexture);
         } catch (Throwable ignored) {
         }
     }

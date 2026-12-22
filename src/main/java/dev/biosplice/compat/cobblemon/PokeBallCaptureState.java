@@ -31,12 +31,41 @@ public final class PokeBallCaptureState {
         record Denied(DeniedReason reason) implements CaptureEligibility {}
     }
 
-    public sealed interface CapturePhase permits CapturePhase.Shaking, CapturePhase.Captured, CapturePhase.PartyLinked {
+    public enum StorageKind {
+        PARTY,
+        PC_BOX
+    }
+
+    public sealed interface CapturePhase permits
+            CapturePhase.NativeCapturing,
+            CapturePhase.Shaking,
+            CapturePhase.Captured,
+            CapturePhase.PartyLinked {
         UUID throwerId();
         UUID ballEntityId();
         String pokeBallId();
         ResourceKey<Level> dimension();
         Vec3 ballPos();
+
+        record NativeCapturing(
+                UUID throwerId,
+                UUID ballEntityId,
+                UUID proxyEntityId,
+                UUID proxyPokemonUuid,
+                String pokeBallId,
+                String syncedSpecies,
+                ResourceKey<Level> dimension,
+                Vec3 ballPos,
+                int elapsedTicks,
+                int settledGraceTicks
+        ) implements CapturePhase {
+            public NativeCapturing {
+                pokeBallId = pokeBallId.isEmpty() ? "poke_ball" : pokeBallId;
+                syncedSpecies = normalizeSpeciesPath(syncedSpecies);
+                elapsedTicks = Math.max(0, elapsedTicks);
+                settledGraceTicks = Math.max(0, settledGraceTicks);
+            }
+        }
 
         record Shaking(
                 UUID throwerId,
@@ -79,6 +108,7 @@ public final class PokeBallCaptureState {
                 UUID proxyPokemonUuid,
                 String pokeBallId,
                 String syncedSpecies,
+                StorageKind storageKind,
                 ResourceKey<Level> dimension,
                 Vec3 ballPos,
                 int ticksLinked,
@@ -133,6 +163,7 @@ public final class PokeBallCaptureState {
                 boolean ownerChanged,
                 String evolvedToSpecies,
                 boolean sentOutStateChanged,
+                boolean storageKindChanged,
                 boolean strugglePulse
         ) implements PartyTickOutcome {
             public boolean didEvolve() {
@@ -202,6 +233,101 @@ public final class PokeBallCaptureState {
             return new CaptureEligibility.Denied(DeniedReason.COOLDOWN);
         }
         return CaptureEligibility.Allowed.INSTANCE;
+    }
+
+    public enum NativeFutureStatus {
+        PENDING,
+        CAUGHT,
+        BROKEN_FREE
+    }
+
+    public sealed interface NativeCaptureOutcome permits
+            NativeCaptureOutcome.ContinueCapturing,
+            NativeCaptureOutcome.CaughtIntoParty,
+            NativeCaptureOutcome.BrokeFree,
+            NativeCaptureOutcome.Abort {
+        record ContinueCapturing(CapturePhase.NativeCapturing next) implements NativeCaptureOutcome {}
+
+        record CaughtIntoParty(CapturePhase.PartyLinked linked) implements NativeCaptureOutcome {}
+
+        record BrokeFree(Vec3 exitPos) implements NativeCaptureOutcome {}
+
+        record Abort(ReleaseReason reason, Vec3 exitPos) implements NativeCaptureOutcome {}
+    }
+
+    public static NativeCaptureOutcome stepNativeCapturing(
+            CapturePhase.NativeCapturing state,
+            boolean stillPokemonMorph,
+            boolean sameDimension,
+            boolean ballPresent,
+            NativeFutureStatus futureStatus,
+            boolean proxyInStorage,
+            StorageKind resolvedStorageKind,
+            UUID resolvedOwnerId,
+            String resolvedSpecies,
+            Vec3 currentBallPos,
+            Vec3 proxyExitPos
+    ) {
+        if (!sameDimension) {
+            return new NativeCaptureOutcome.Abort(ReleaseReason.DIMENSION_CHANGED, proxyExitPos);
+        }
+        if (!stillPokemonMorph) {
+            return new NativeCaptureOutcome.Abort(ReleaseReason.UNMORPHED, proxyExitPos);
+        }
+        if (proxyInStorage) {
+            String species = normalizeSpeciesPath(resolvedSpecies);
+            return new NativeCaptureOutcome.CaughtIntoParty(new CapturePhase.PartyLinked(
+                    resolvedOwnerId,
+                    state.proxyPokemonUuid(),
+                    state.pokeBallId(),
+                    species.isEmpty() ? state.syncedSpecies() : species,
+                    resolvedStorageKind,
+                    state.dimension(),
+                    currentBallPos,
+                    0,
+                    0,
+                    false
+            ));
+        }
+        if (futureStatus == NativeFutureStatus.BROKEN_FREE) {
+            return new NativeCaptureOutcome.BrokeFree(proxyExitPos);
+        }
+        int nextElapsed = state.elapsedTicks() + 1;
+        if (futureStatus == NativeFutureStatus.CAUGHT || !ballPresent) {
+            int nextGrace = state.settledGraceTicks() + 1;
+            if (nextGrace >= 4) {
+                return futureStatus == NativeFutureStatus.CAUGHT
+                        ? new NativeCaptureOutcome.Abort(ReleaseReason.BALL_DESTROYED, proxyExitPos)
+                        : new NativeCaptureOutcome.BrokeFree(proxyExitPos);
+            }
+            return new NativeCaptureOutcome.ContinueCapturing(new CapturePhase.NativeCapturing(
+                    state.throwerId(),
+                    state.ballEntityId(),
+                    state.proxyEntityId(),
+                    state.proxyPokemonUuid(),
+                    state.pokeBallId(),
+                    state.syncedSpecies(),
+                    state.dimension(),
+                    currentBallPos,
+                    nextElapsed,
+                    nextGrace
+            ));
+        }
+        if (nextElapsed >= 300) {
+            return new NativeCaptureOutcome.Abort(ReleaseReason.BALL_DESTROYED, proxyExitPos);
+        }
+        return new NativeCaptureOutcome.ContinueCapturing(new CapturePhase.NativeCapturing(
+                state.throwerId(),
+                state.ballEntityId(),
+                state.proxyEntityId(),
+                state.proxyPokemonUuid(),
+                state.pokeBallId(),
+                state.syncedSpecies(),
+                state.dimension(),
+                currentBallPos,
+                nextElapsed,
+                0
+        ));
     }
 
     public static CaptureTickOutcome stepShaking(
@@ -289,11 +415,6 @@ public final class PokeBallCaptureState {
         if (trainerRequestedRelease) {
             return new CaptureTickOutcome.Release(ReleaseReason.TRAINER_RELEASED, state.ballPos());
         }
-        int nextSneak = playerSneaking ? state.sneakHoldTicks() + 1 : 0;
-        if (nextSneak >= BREAKOUT_SNEAK_TICKS) {
-            return new CaptureTickOutcome.Release(ReleaseReason.PLAYER_BROKE_FREE, state.ballPos());
-        }
-        boolean strugglePulse = playerSneaking && nextSneak > 0 && nextSneak % 10 == 0;
         return new CaptureTickOutcome.StayCaptured(
                 new CapturePhase.Captured(
                         state.throwerId(),
@@ -302,9 +423,9 @@ public final class PokeBallCaptureState {
                         state.dimension(),
                         state.ballPos(),
                         state.ticksInside() + 1,
-                        nextSneak
+                        0
                 ),
-                strugglePulse
+                false
         );
     }
 
@@ -312,6 +433,7 @@ public final class PokeBallCaptureState {
             CapturePhase.PartyLinked state,
             boolean stillPokemonMorph,
             boolean proxyInStorage,
+            StorageKind currentStorageKind,
             UUID currentOwnerId,
             String currentSpecies,
             ResourceKey<Level> anchorDimension,
@@ -325,26 +447,23 @@ public final class PokeBallCaptureState {
         if (!proxyInStorage) {
             return new PartyTickOutcome.Release(ReleaseReason.TRAINER_RELEASED, anchorPos);
         }
-        int nextSneak = playerSneaking ? state.sneakHoldTicks() + 1 : 0;
-        if (nextSneak >= BREAKOUT_SNEAK_TICKS) {
-            return new PartyTickOutcome.Release(ReleaseReason.PLAYER_BROKE_FREE, anchorPos);
-        }
         String normalizedSpecies = normalizeSpeciesPath(currentSpecies);
         boolean evolved = !normalizedSpecies.isEmpty()
                 && !state.syncedSpecies().isEmpty()
                 && !normalizedSpecies.equals(state.syncedSpecies());
         boolean ownerChanged = !currentOwnerId.equals(state.ownerId());
         boolean sentOutChanged = sentOutNow != state.sentOut();
-        boolean strugglePulse = playerSneaking && nextSneak > 0 && nextSneak % 10 == 0;
+        boolean storageKindChanged = currentStorageKind != state.storageKind();
         CapturePhase.PartyLinked next = new CapturePhase.PartyLinked(
                 currentOwnerId,
                 state.proxyPokemonUuid(),
                 state.pokeBallId(),
                 normalizedSpecies.isEmpty() ? state.syncedSpecies() : normalizedSpecies,
+                currentStorageKind,
                 anchorDimension,
                 anchorPos,
                 state.ticksLinked() + 1,
-                nextSneak,
+                0,
                 sentOutNow
         );
         return new PartyTickOutcome.Synced(
@@ -352,7 +471,8 @@ public final class PokeBallCaptureState {
                 ownerChanged,
                 evolved ? normalizedSpecies : "",
                 sentOutChanged,
-                strugglePulse
+                storageKindChanged,
+                false
         );
     }
 

@@ -1,0 +1,748 @@
+package dev.biosplice.client.compat.figura;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.biosplice.domain.avatar.BodyRegion;
+import dev.biosplice.domain.avatar.PartRegionMask;
+import dev.biosplice.domain.rig.FiguraFeatureBfsPlan;
+import dev.biosplice.domain.rig.FiguraNodeRole;
+import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
+import dev.biosplice.morph.ArmPoseArchetype;
+import dev.biosplice.morph.BfsPixelDiscovery;
+import dev.biosplice.morph.DirectionalSkinMath;
+import dev.biosplice.morph.MorphProportionMath;
+import dev.biosplice.morph.TargetPaletteExtractor;
+import org.jspecify.annotations.NullMarked;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+@NullMarked
+final class FiguraRigProfileExtractor {
+    private static final float MIN_PART_SCALE = 0.22f;
+    private static final float MAX_PART_SCALE = 3.20f;
+    private static final int ALPHA_OPAQUE_THRESHOLD = 160;
+    private static final int REGION_HEAD = 0;
+    private static final int REGION_TORSO = 1;
+    private static final int REGION_ARM = 2;
+    private static final int REGION_LEG = 3;
+    private static final int REGION_COUNT = 4;
+
+    private FiguraRigProfileExtractor() {}
+
+    record ClassifiedNode(
+            Object part,
+            FiguraNodeRole role,
+            boolean inheritsSameCoreParent,
+            FiguraStagedAnimationPlan.ChainPosition chain,
+            boolean initialVisible,
+            FiguraReflectionBridge.AlphaValue initialAlpha,
+            FiguraReflectionBridge.Vec3d initialOffsetScale
+    ) {}
+
+    record FeatureTextureTarget(
+            Object figuraTexture,
+            FiguraFeatureBfsPlan.MaskState.Active plan
+    ) {}
+
+    record FiguraRigProfile(
+            MorphProportionMath.TargetProportions proportions,
+            PartRegionMask mappedCoreRegions,
+            boolean hasBodyFeatures,
+            boolean hasHeadFeatures,
+            boolean declaresHudOrWorldParts,
+            int nonStandardRootCount,
+            int extraSpecialPartCount,
+            List<ClassifiedNode> nodes,
+            int[] filledSkinPixels,
+            int[] palette,
+            List<FeatureTextureTarget> featureTextures
+    ) {}
+
+    private static final class DraftNode {
+        final Object part;
+        final FiguraNodeRole role;
+        final boolean inheritsSameCoreParent;
+        final boolean initialVisible;
+        final FiguraReflectionBridge.AlphaValue initialAlpha;
+        final FiguraReflectionBridge.Vec3d initialOffsetScale;
+        final Map<Integer, List<FiguraReflectionBridge.RawVertex>> vertices;
+        final List<DraftNode> children = new ArrayList<>();
+        FiguraStagedAnimationPlan.ChainPosition chain = FiguraStagedAnimationPlan.ChainPosition.ROOT;
+
+        DraftNode(
+                Object part,
+                FiguraNodeRole role,
+                boolean inheritsSameCoreParent,
+                boolean initialVisible,
+                FiguraReflectionBridge.AlphaValue initialAlpha,
+                FiguraReflectionBridge.Vec3d initialOffsetScale,
+                Map<Integer, List<FiguraReflectionBridge.RawVertex>> vertices
+        ) {
+            this.part = part;
+            this.role = role;
+            this.inheritsSameCoreParent = inheritsSameCoreParent;
+            this.initialVisible = initialVisible;
+            this.initialAlpha = initialAlpha;
+            this.initialOffsetScale = initialOffsetScale;
+            this.vertices = vertices;
+        }
+    }
+
+    private static final class DecodedTextureSlot {
+        final Object figuraTexture;
+        final int width;
+        final int height;
+        final int[] argb;
+        final boolean[] anyUsedMask;
+        final boolean[] coreUsedMask;
+        final boolean[][] regionMasks;
+        final List<FiguraFeatureBfsPlan.FeatureUvRect> bodyFeatureRects = new ArrayList<>();
+        final List<FiguraFeatureBfsPlan.FeatureUvRect> headFeatureRects = new ArrayList<>();
+
+        DecodedTextureSlot(Object figuraTexture, int width, int height, int[] argb) {
+            this.figuraTexture = figuraTexture;
+            this.width = width;
+            this.height = height;
+            this.argb = argb;
+            int total = width * height;
+            this.anyUsedMask = new boolean[total];
+            this.coreUsedMask = new boolean[total];
+            this.regionMasks = new boolean[REGION_COUNT][total];
+        }
+    }
+
+    private static final class ExtractionState {
+        PartRegionMask mappedCoreRegions = PartRegionMask.EMPTY;
+        boolean hasBodyFeatures = false;
+        boolean hasHeadFeatures = false;
+        boolean declaresHudOrWorldParts = false;
+        int nonStandardRootCount = 0;
+        int extraSpecialPartCount = 0;
+        MorphProportionMath.PartBounds whole = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds coreWhole = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds head = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds torso = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds leftArm = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds rightArm = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds leftLeg = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds rightLeg = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds tailOrBodyFeature = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds headFeature = MorphProportionMath.PartBounds.EMPTY;
+        MorphProportionMath.PartBounds wings = MorphProportionMath.PartBounds.EMPTY;
+    }
+
+    static FiguraRigProfile extract(FiguraReflectionBridge bridge, Object avatar, Object root) {
+        ExtractionState state = new ExtractionState();
+        List<DraftNode> allNodes = new ArrayList<>();
+        DraftNode rootDraft = new DraftNode(
+                root,
+                FiguraNodeRole.Container.INSTANCE,
+                false,
+                bridge.getPartVisible(root),
+                bridge.getPartAlpha(root),
+                bridge.getPartOffsetScale(root),
+                Map.of()
+        );
+        collectTree(bridge, root, rootDraft, FiguraNodeRole.Container.INSTANCE, "", true, state, allNodes);
+        assignBfsFeatureChains(rootDraft, FiguraNodeRole.Container.INSTANCE);
+
+        List<DecodedTextureSlot> textures = decodeTextures(bridge, avatar);
+        for (DraftNode node : allNodes) {
+            accumulateNodeGeometryAndUvs(node, state, textures);
+        }
+
+        MorphProportionMath.TargetProportions proportions = buildProportions(state);
+        int[] palette = extractCombinedPalette(textures);
+        int[] filledSkin = synthesizeRegionAwareSkin(textures, palette);
+        List<FeatureTextureTarget> featureTextures = buildFeatureBfsTextures(textures);
+
+        List<ClassifiedNode> classified = new ArrayList<>(allNodes.size());
+        for (DraftNode node : allNodes) {
+            classified.add(new ClassifiedNode(
+                    node.part,
+                    node.role,
+                    node.inheritsSameCoreParent,
+                    node.chain,
+                    node.initialVisible,
+                    node.initialAlpha,
+                    node.initialOffsetScale
+            ));
+        }
+        return new FiguraRigProfile(
+                proportions,
+                state.mappedCoreRegions,
+                state.hasBodyFeatures,
+                state.hasHeadFeatures,
+                state.declaresHudOrWorldParts,
+                state.nonStandardRootCount,
+                state.extraSpecialPartCount,
+                List.copyOf(classified),
+                filledSkin,
+                palette,
+                List.copyOf(featureTextures)
+        );
+    }
+
+    private static void collectTree(
+            FiguraReflectionBridge bridge,
+            Object parentPart,
+            DraftNode parentDraft,
+            FiguraNodeRole inheritedRole,
+            String parentPath,
+            boolean isRoot,
+            ExtractionState state,
+            List<DraftNode> outNodes
+    ) {
+        for (Object child : bridge.getPartChildren(parentPart)) {
+            if (bridge.isParentTypePivot(child)) {
+                continue;
+            }
+            String parentTypeName = bridge.getPartParentTypeName(child);
+            switch (bridge.getPartRole(child)) {
+                case FiguraReflectionBridge.FiguraPartRole.HudOrWorld _ -> {
+                    state.declaresHudOrWorldParts = true;
+                    state.nonStandardRootCount++;
+                    continue;
+                }
+                case FiguraReflectionBridge.FiguraPartRole.NonStandardRoot _ -> {
+                    if (isRoot) {
+                        state.nonStandardRootCount++;
+                    }
+                    continue;
+                }
+                default -> {}
+            }
+            String name = bridge.getPartName(child);
+            String fullPath = parentPath.isEmpty() ? name : (parentPath + "/" + name);
+            boolean initialVisible = bridge.getPartVisible(child);
+            FiguraNodeRole role = FiguraNodeRole.classify(
+                    parentTypeName,
+                    name,
+                    fullPath,
+                    initialVisible,
+                    inheritedRole
+            );
+            if (role instanceof FiguraNodeRole.CosmeticExcluded) {
+                continue;
+            }
+            boolean inheritsSameCore = role instanceof FiguraNodeRole.CoreRegion(BodyRegion cur)
+                    && inheritedRole instanceof FiguraNodeRole.CoreRegion(BodyRegion prev)
+                    && cur == prev;
+            if (role instanceof FiguraNodeRole.CoreRegion(BodyRegion region)) {
+                state.mappedCoreRegions = state.mappedCoreRegions.with(region);
+                if (region == BodyRegion.CAPE || region == BodyRegion.ELYTRA) {
+                    state.extraSpecialPartCount++;
+                }
+            } else if (role instanceof FiguraNodeRole.BodyFeature) {
+                state.hasBodyFeatures = true;
+            } else if (role instanceof FiguraNodeRole.HeadFeature) {
+                state.hasHeadFeatures = true;
+            }
+            DraftNode draft = new DraftNode(
+                    child,
+                    role,
+                    inheritsSameCore,
+                    initialVisible,
+                    bridge.getPartAlpha(child),
+                    bridge.getPartOffsetScale(child),
+                    bridge.getPartVertices(child)
+            );
+            parentDraft.children.add(draft);
+            outNodes.add(draft);
+            collectTree(bridge, child, draft, role, fullPath, false, state, outNodes);
+        }
+    }
+
+    private static void assignBfsFeatureChains(DraftNode node, FiguraNodeRole parentRole) {
+        boolean isBodyRoot = node.role instanceof FiguraNodeRole.BodyFeature
+                && !(parentRole instanceof FiguraNodeRole.BodyFeature);
+        boolean isHeadRoot = node.role instanceof FiguraNodeRole.HeadFeature
+                && !(parentRole instanceof FiguraNodeRole.HeadFeature);
+        if (isBodyRoot || isHeadRoot) {
+            assignSubtreeBfsDepths(node, node.role);
+        }
+        for (DraftNode child : node.children) {
+            assignBfsFeatureChains(child, node.role);
+        }
+    }
+
+    private static void assignSubtreeBfsDepths(DraftNode featureRoot, FiguraNodeRole targetRole) {
+        Map<DraftNode, Integer> depths = new IdentityHashMap<>();
+        List<DraftNode> visited = new ArrayList<>();
+        ArrayDeque<DraftNode> queue = new ArrayDeque<>();
+        depths.put(featureRoot, 0);
+        queue.add(featureRoot);
+        int maxDepth = 0;
+        while (!queue.isEmpty()) {
+            DraftNode cur = queue.poll();
+            int curDepth = depths.getOrDefault(cur, 0);
+            visited.add(cur);
+            if (curDepth > maxDepth) {
+                maxDepth = curDepth;
+            }
+            for (DraftNode child : cur.children) {
+                if (child.role.equals(targetRole) && !depths.containsKey(child)) {
+                    depths.put(child, curDepth + 1);
+                    queue.add(child);
+                }
+            }
+        }
+        for (DraftNode member : visited) {
+            int d = depths.getOrDefault(member, 0);
+            member.chain = new FiguraStagedAnimationPlan.ChainPosition(d, maxDepth);
+        }
+    }
+
+    private static List<DecodedTextureSlot> decodeTextures(FiguraReflectionBridge bridge, Object avatar) {
+        List<FiguraReflectionBridge.ObjectLookup> rawTextures = bridge.getRendererPrimaryTextures(avatar);
+        List<DecodedTextureSlot> slots = new ArrayList<>(rawTextures.size());
+        for (FiguraReflectionBridge.ObjectLookup lookup : rawTextures) {
+            if (!(lookup instanceof FiguraReflectionBridge.ObjectLookup.Present(Object figTex))) {
+                continue;
+            }
+            if (!(bridge.copyTextureImage(figTex) instanceof FiguraReflectionBridge.NativeImageLookup.Present(NativeImage img))) {
+                continue;
+            }
+            try (NativeImage owned = img) {
+                int w = owned.getWidth();
+                int h = owned.getHeight();
+                if (w <= 0 || h <= 0) {
+                    continue;
+                }
+                int[] pixels = new int[w * h];
+                for (int y = 0; y < h; y++) {
+                    int row = y * w;
+                    for (int x = 0; x < w; x++) {
+                        pixels[row + x] = owned.getPixel(x, y);
+                    }
+                }
+                slots.add(new DecodedTextureSlot(figTex, w, h, pixels));
+            } catch (Throwable ignored) {
+            }
+        }
+        return slots;
+    }
+
+    private static void accumulateNodeGeometryAndUvs(
+            DraftNode node,
+            ExtractionState state,
+            List<DecodedTextureSlot> textures
+    ) {
+        if (node.vertices.isEmpty()) {
+            return;
+        }
+        MorphProportionMath.PartBounds partBounds = MorphProportionMath.PartBounds.EMPTY;
+        for (Map.Entry<Integer, List<FiguraReflectionBridge.RawVertex>> entry : node.vertices.entrySet()) {
+            List<FiguraReflectionBridge.RawVertex> verts = entry.getValue();
+            for (FiguraReflectionBridge.RawVertex v : verts) {
+                if (!Float.isFinite(v.x()) || !Float.isFinite(v.y()) || !Float.isFinite(v.z())) {
+                    continue;
+                }
+                float mx = v.x() / 16.0f;
+                float my = MorphProportionMath.PLAYER_FLOOR_Y - (v.y() / 16.0f);
+                float mz = v.z() / 16.0f;
+                partBounds = partBounds.includePoint(mx, my, mz);
+            }
+            DecodedTextureSlot slot = resolveTextureSlot(textures, entry.getKey());
+            if (slot != null) {
+                markVertexUvs(node, verts, slot);
+            }
+        }
+        if (!partBounds.isValid()) {
+            return;
+        }
+        state.whole = state.whole.union(partBounds);
+        switch (node.role) {
+            case FiguraNodeRole.CoreRegion(BodyRegion region) -> {
+                state.coreWhole = state.coreWhole.union(partBounds);
+                switch (region) {
+                    case HEAD -> state.head = state.head.union(partBounds);
+                    case TORSO -> state.torso = state.torso.union(partBounds);
+                    case LEFT_ARM -> state.leftArm = state.leftArm.union(partBounds);
+                    case RIGHT_ARM -> state.rightArm = state.rightArm.union(partBounds);
+                    case LEFT_LEG -> state.leftLeg = state.leftLeg.union(partBounds);
+                    case RIGHT_LEG -> state.rightLeg = state.rightLeg.union(partBounds);
+                    case CAPE, ELYTRA -> state.wings = state.wings.union(partBounds);
+                }
+            }
+            case FiguraNodeRole.BodyFeature _ -> state.tailOrBodyFeature = state.tailOrBodyFeature.union(partBounds);
+            case FiguraNodeRole.HeadFeature _ -> state.headFeature = state.headFeature.union(partBounds);
+            case FiguraNodeRole.Container _, FiguraNodeRole.CosmeticExcluded _ -> {}
+        }
+    }
+
+    private static @org.jspecify.annotations.Nullable DecodedTextureSlot resolveTextureSlot(
+            List<DecodedTextureSlot> textures,
+            int texIndex
+    ) {
+        if (textures.isEmpty()) {
+            return null;
+        }
+        if (texIndex >= 0 && texIndex < textures.size()) {
+            return textures.get(texIndex);
+        }
+        return textures.getFirst();
+    }
+
+    private static void markVertexUvs(
+            DraftNode node,
+            List<FiguraReflectionBridge.RawVertex> verts,
+            DecodedTextureSlot slot
+    ) {
+        int count = verts.size();
+        int step = count >= 4 ? 4 : count;
+        int regionIndex = skinRegionIndex(node.role);
+        boolean isCore = node.role instanceof FiguraNodeRole.CoreRegion;
+        boolean isBodyFeat = node.role instanceof FiguraNodeRole.BodyFeature;
+        boolean isHeadFeat = node.role instanceof FiguraNodeRole.HeadFeature;
+        float winStart = featureWindowStart(node.chain);
+        float winEnd = featureWindowEnd(node.chain);
+
+        for (int i = 0; i < count; i += step) {
+            int end = Math.min(count, i + step);
+            float minU = Float.POSITIVE_INFINITY;
+            float minV = Float.POSITIVE_INFINITY;
+            float maxU = Float.NEGATIVE_INFINITY;
+            float maxV = Float.NEGATIVE_INFINITY;
+            for (int j = i; j < end; j++) {
+                FiguraReflectionBridge.RawVertex v = verts.get(j);
+                if (!Float.isFinite(v.u()) || !Float.isFinite(v.v())) {
+                    continue;
+                }
+                if (v.u() < minU) minU = v.u();
+                if (v.v() < minV) minV = v.v();
+                if (v.u() > maxU) maxU = v.u();
+                if (v.v() > maxV) maxV = v.v();
+            }
+            if (!Float.isFinite(minU) || !Float.isFinite(minV)) {
+                continue;
+            }
+            int x0 = Math.max(0, Math.min(slot.width - 1, (int) Math.floor(minU)));
+            int x1 = Math.max(x0 + 1, Math.min(slot.width, (int) Math.ceil(maxU)));
+            int y0 = Math.max(0, Math.min(slot.height - 1, (int) Math.floor(minV)));
+            int y1 = Math.max(y0 + 1, Math.min(slot.height, (int) Math.ceil(maxV)));
+            for (int y = y0; y < y1; y++) {
+                int row = y * slot.width;
+                for (int x = x0; x < x1; x++) {
+                    int idx = row + x;
+                    slot.anyUsedMask[idx] = true;
+                    if (isCore) {
+                        slot.coreUsedMask[idx] = true;
+                    }
+                    if (regionIndex >= 0) {
+                        slot.regionMasks[regionIndex][idx] = true;
+                    }
+                }
+            }
+            if (isBodyFeat) {
+                BfsPixelDiscovery.SeedEdge edge = (x1 - x0) >= (y1 - y0)
+                        ? BfsPixelDiscovery.SeedEdge.MIN_X
+                        : BfsPixelDiscovery.SeedEdge.MIN_Y;
+                slot.bodyFeatureRects.add(new FiguraFeatureBfsPlan.FeatureUvRect(
+                        x0, y0, x1, y1, edge, winStart, winEnd
+                ));
+            } else if (isHeadFeat) {
+                BfsPixelDiscovery.SeedEdge edge = (x1 - x0) >= (y1 - y0)
+                        ? BfsPixelDiscovery.SeedEdge.MIN_X
+                        : BfsPixelDiscovery.SeedEdge.MAX_Y;
+                slot.headFeatureRects.add(new FiguraFeatureBfsPlan.FeatureUvRect(
+                        x0, y0, x1, y1, edge, winStart, winEnd
+                ));
+            }
+        }
+    }
+
+    private static float featureWindowStart(FiguraStagedAnimationPlan.ChainPosition chain) {
+        if (chain.maxDepth() <= 0) {
+            return 0.0f;
+        }
+        float span = 1.0f / (chain.maxDepth() + 1);
+        return Math.max(0.0f, Math.min(0.85f, chain.depth() * span * 0.65f));
+    }
+
+    private static float featureWindowEnd(FiguraStagedAnimationPlan.ChainPosition chain) {
+        if (chain.maxDepth() <= 0) {
+            return 1.0f;
+        }
+        float start = featureWindowStart(chain);
+        float span = 1.0f / (chain.maxDepth() + 1);
+        return Math.max(start + 0.15f, Math.min(1.0f, start + span + 0.35f));
+    }
+
+    private static int skinRegionIndex(FiguraNodeRole role) {
+        if (!(role instanceof FiguraNodeRole.CoreRegion(BodyRegion region))) {
+            return -1;
+        }
+        return switch (region) {
+            case HEAD -> REGION_HEAD;
+            case TORSO -> REGION_TORSO;
+            case LEFT_ARM, RIGHT_ARM -> REGION_ARM;
+            case LEFT_LEG, RIGHT_LEG -> REGION_LEG;
+            case CAPE, ELYTRA -> -1;
+        };
+    }
+
+    private static MorphProportionMath.TargetProportions buildProportions(ExtractionState state) {
+        if (!state.whole.isValid() || state.whole.sizeY() < 0.05f) {
+            return MorphProportionMath.TargetProportions.IDENTITY;
+        }
+        MorphProportionMath.PartBounds repArm = pickLarger(state.leftArm, state.rightArm);
+        MorphProportionMath.PartBounds repLeg = pickLarger(state.leftLeg, state.rightLeg);
+        boolean hasHead = state.head.isValid();
+        boolean hasTorso = state.torso.isValid();
+        boolean hasArm = repArm.isValid();
+        boolean hasLeg = repLeg.isValid();
+        boolean hasTail = state.tailOrBodyFeature.isValid();
+        boolean hasHeadApp = state.headFeature.isValid();
+        boolean hasWings = state.wings.isValid();
+
+        float hx = hasHead ? clampScale(state.head.sizeX() / MorphProportionMath.PLAYER_HEAD_W) : 1.0f;
+        float hy = hasHead ? clampScale(state.head.sizeY() / MorphProportionMath.PLAYER_HEAD_H) : 1.0f;
+        float hz = hasHead ? clampScale(state.head.sizeZ() / MorphProportionMath.PLAYER_HEAD_D) : 1.0f;
+
+        float tx = hasTorso ? clampScale(state.torso.sizeX() / MorphProportionMath.PLAYER_TORSO_W) : 1.0f;
+        float ty = hasTorso ? clampScale(state.torso.sizeY() / MorphProportionMath.PLAYER_TORSO_H) : 1.0f;
+        float tz = hasTorso ? clampScale(state.torso.sizeZ() / MorphProportionMath.PLAYER_TORSO_D) : 1.0f;
+
+        float ax = hasArm ? clampScale(repArm.sizeX() / MorphProportionMath.PLAYER_LIMB_W) : 1.0f;
+        float ay = hasArm ? clampScale(repArm.sizeY() / MorphProportionMath.PLAYER_LIMB_H) : 1.0f;
+        float az = hasArm ? clampScale(repArm.sizeZ() / MorphProportionMath.PLAYER_LIMB_D) : 1.0f;
+
+        float lx = hasLeg ? clampScale(repLeg.sizeX() / MorphProportionMath.PLAYER_LIMB_W) : 1.0f;
+        float ly = hasLeg ? clampScale(repLeg.sizeY() / MorphProportionMath.PLAYER_LIMB_H) : 1.0f;
+        float lz = hasLeg ? clampScale(repLeg.sizeZ() / MorphProportionMath.PLAYER_LIMB_D) : 1.0f;
+
+        float hcx = hasHead ? state.head.centerX() : 0.0f;
+        float hcy = hasHead ? state.head.centerY() : -0.25f;
+        float hcz = hasHead ? state.head.centerZ() : 0.0f;
+
+        float tcx = hasTorso ? state.torso.centerX() : 0.0f;
+        float tcy = hasTorso ? state.torso.centerY() : 0.375f;
+        float tcz = hasTorso ? state.torso.centerZ() : 0.0f;
+
+        int legCount = (state.leftLeg.isValid() ? 1 : 0) + (state.rightLeg.isValid() ? 1 : 0);
+
+        return new MorphProportionMath.TargetProportions(
+                true,
+                hx, hy, hz,
+                tx, ty, tz,
+                ax, ay, az,
+                lx, ly, lz,
+                MorphProportionMath.PLAYER_FLOOR_Y,
+                MorphProportionMath.PLAYER_HEIGHT,
+                hcx, hcy, hcz,
+                hasHead,
+                hasTorso,
+                hasArm,
+                hasLeg,
+                hasTail,
+                hasHeadApp,
+                hasWings,
+                false,
+                tcx, tcy, tcz,
+                false,
+                hasTorso,
+                1.0f,
+                ArmPoseArchetype.HANGING_VERTICAL,
+                legCount
+        );
+    }
+
+    private static MorphProportionMath.PartBounds pickLarger(
+            MorphProportionMath.PartBounds a,
+            MorphProportionMath.PartBounds b
+    ) {
+        if (!a.isValid()) {
+            return b;
+        }
+        if (!b.isValid()) {
+            return a;
+        }
+        return a.volume() >= b.volume() ? a : b;
+    }
+
+    private static float clampScale(float ratio) {
+        if (!Float.isFinite(ratio) || ratio <= 0.0f) {
+            return 1.0f;
+        }
+        return Math.max(MIN_PART_SCALE, Math.min(MAX_PART_SCALE, ratio));
+    }
+
+    private static int[] extractCombinedPalette(List<DecodedTextureSlot> textures) {
+        List<Integer> maskedPixels = new ArrayList<>();
+        for (DecodedTextureSlot slot : textures) {
+            int[] masked = TargetPaletteExtractor.maskPixelsByUv(slot.argb, slot.anyUsedMask);
+            for (int px : masked) {
+                if (((px >>> 24) & 0xFF) >= 128) {
+                    maskedPixels.add(px);
+                }
+            }
+        }
+        if (maskedPixels.isEmpty()) {
+            for (DecodedTextureSlot slot : textures) {
+                for (int px : slot.argb) {
+                    if (((px >>> 24) & 0xFF) >= 128) {
+                        maskedPixels.add(px);
+                    }
+                }
+            }
+        }
+        if (maskedPixels.isEmpty()) {
+            return new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
+        }
+        int[] arr = new int[maskedPixels.size()];
+        for (int i = 0; i < maskedPixels.size(); i++) {
+            arr[i] = maskedPixels.get(i);
+        }
+        return TargetPaletteExtractor.extractPalette(arr);
+    }
+
+    private record PatchPool(List<int[]> patches, int patchSize, List<Integer> fallbackPixels) {
+        boolean isEmpty() {
+            return patches.isEmpty() && fallbackPixels.isEmpty();
+        }
+    }
+
+    private static int[] synthesizeRegionAwareSkin(List<DecodedTextureSlot> textures, int[] palette) {
+        int[] out = new int[64 * 64];
+        int fallbackColor = palette.length > 0 ? (palette[0] | 0xFF000000) : TargetPaletteExtractor.FALLBACK_COLOR;
+        PatchPool globalPool = collectPatchPool(textures, -1);
+        PatchPool[] regionPools = new PatchPool[REGION_COUNT];
+        for (int r = 0; r < REGION_COUNT; r++) {
+            PatchPool candidate = collectPatchPool(textures, r);
+            regionPools[r] = candidate.isEmpty() ? globalPool : candidate;
+        }
+        for (int y = 0; y < 64; y++) {
+            int row = y * 64;
+            for (int x = 0; x < 64; x++) {
+                DirectionalSkinMath.BodyRegion region = DirectionalSkinMath.lookup(x, y).region();
+                PatchPool pool = switch (region) {
+                    case HEAD -> regionPools[REGION_HEAD];
+                    case TORSO -> regionPools[REGION_TORSO];
+                    case ARM -> regionPools[REGION_ARM];
+                    case LEG -> regionPools[REGION_LEG];
+                    case NONE -> globalPool;
+                };
+                out[row + x] = sampleFromPool(pool, x, y, fallbackColor);
+            }
+        }
+        return out;
+    }
+
+    private static PatchPool collectPatchPool(List<DecodedTextureSlot> textures, int regionIdx) {
+        List<int[]> patches4 = new ArrayList<>();
+        List<int[]> patches2 = new ArrayList<>();
+        List<Integer> pixels = new ArrayList<>();
+        for (DecodedTextureSlot slot : textures) {
+            boolean[] mask = regionIdx >= 0 ? slot.regionMasks[regionIdx] : slot.anyUsedMask;
+            int w = slot.width;
+            int h = slot.height;
+            for (int y = 0; y < h; y++) {
+                int row = y * w;
+                for (int x = 0; x < w; x++) {
+                    int idx = row + x;
+                    if (mask[idx] && ((slot.argb[idx] >>> 24) & 0xFF) >= ALPHA_OPAQUE_THRESHOLD) {
+                        pixels.add(slot.argb[idx] | 0xFF000000);
+                    }
+                }
+            }
+            for (int y = 0; y <= h - 4; y += 2) {
+                for (int x = 0; x <= w - 4; x += 2) {
+                    if (isOpaquePatch(slot, mask, x, y, 4)) {
+                        patches4.add(copyPatch(slot, x, y, 4));
+                    }
+                }
+            }
+            if (patches4.size() < 4) {
+                for (int y = 0; y <= h - 2; y++) {
+                    for (int x = 0; x <= w - 2; x++) {
+                        if (isOpaquePatch(slot, mask, x, y, 2)) {
+                            patches2.add(copyPatch(slot, x, y, 2));
+                        }
+                    }
+                }
+            }
+        }
+        if (pixels.isEmpty() && regionIdx < 0) {
+            for (DecodedTextureSlot slot : textures) {
+                for (int px : slot.argb) {
+                    if (((px >>> 24) & 0xFF) >= ALPHA_OPAQUE_THRESHOLD) {
+                        pixels.add(px | 0xFF000000);
+                    }
+                }
+            }
+        }
+        if (patches4.size() >= 4) {
+            return new PatchPool(patches4, 4, pixels);
+        }
+        if (!patches2.isEmpty()) {
+            return new PatchPool(patches2, 2, pixels);
+        }
+        return new PatchPool(patches4, 4, pixels);
+    }
+
+    private static boolean isOpaquePatch(DecodedTextureSlot slot, boolean[] mask, int x0, int y0, int size) {
+        int w = slot.width;
+        for (int dy = 0; dy < size; dy++) {
+            int row = (y0 + dy) * w;
+            for (int dx = 0; dx < size; dx++) {
+                int idx = row + x0 + dx;
+                if (!mask[idx] || ((slot.argb[idx] >>> 24) & 0xFF) < ALPHA_OPAQUE_THRESHOLD) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static int[] copyPatch(DecodedTextureSlot slot, int x0, int y0, int size) {
+        int[] out = new int[size * size];
+        int w = slot.width;
+        for (int dy = 0; dy < size; dy++) {
+            int srcRow = (y0 + dy) * w;
+            int dstRow = dy * size;
+            for (int dx = 0; dx < size; dx++) {
+                out[dstRow + dx] = slot.argb[srcRow + x0 + dx] | 0xFF000000;
+            }
+        }
+        return out;
+    }
+
+    private static int sampleFromPool(PatchPool pool, int x, int y, int fallbackColor) {
+        if (!pool.patches().isEmpty()) {
+            int size = pool.patchSize();
+            int bx = x / size;
+            int by = y / size;
+            int h = Math.abs((bx * 73856093) ^ (by * 19349663) ^ 0x5F3759DF);
+            int[] patch = pool.patches().get(h % pool.patches().size());
+            return patch[(y % size) * size + (x % size)];
+        }
+        if (!pool.fallbackPixels().isEmpty()) {
+            int h = Math.abs(((x / 2) * 73856093) ^ ((y / 2) * 19349663) ^ 0x5F3759DF);
+            return pool.fallbackPixels().get(h % pool.fallbackPixels().size());
+        }
+        return fallbackColor;
+    }
+
+    private static List<FeatureTextureTarget> buildFeatureBfsTextures(List<DecodedTextureSlot> textures) {
+        List<FeatureTextureTarget> targets = new ArrayList<>();
+        for (DecodedTextureSlot slot : textures) {
+            FiguraFeatureBfsPlan.MaskState state = FiguraFeatureBfsPlan.build(
+                    slot.width,
+                    slot.height,
+                    slot.argb,
+                    slot.coreUsedMask,
+                    slot.bodyFeatureRects,
+                    slot.headFeatureRects
+            );
+            if (state instanceof FiguraFeatureBfsPlan.MaskState.Active active) {
+                targets.add(new FeatureTextureTarget(slot.figuraTexture, active));
+            }
+        }
+        return targets;
+    }
+}

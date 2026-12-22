@@ -9,6 +9,7 @@
     "LivingEntityRendererAccessor",
     "LivingEntityRenderStateMixin",
     "HumanoidModelMixin",
+    "ModelFeatureRendererMixin",
     "PlayerModelMixin",
     "PlayerInfoMixin",
     "CameraMixin",

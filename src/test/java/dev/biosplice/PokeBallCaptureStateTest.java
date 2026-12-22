@@ -70,15 +70,13 @@ final class PokeBallCaptureStateTest {
                 assertInstanceOf(PokeBallCaptureState.CaptureTickOutcome.Release.class, trainerOut);
         assertEquals(PokeBallCaptureState.ReleaseReason.TRAINER_RELEASED, trainerRel.reason());
 
-        PokeBallCaptureState.CapturePhase.Captured almostFree = new PokeBallCaptureState.CapturePhase.Captured(
-                thrower, ball, "cobblemon:ultra_ball", ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld")), pos, 50, PokeBallCaptureState.BREAKOUT_SNEAK_TICKS - 1
+        PokeBallCaptureState.CapturePhase.Captured sneakingInside = new PokeBallCaptureState.CapturePhase.Captured(
+                thrower, ball, "cobblemon:ultra_ball", ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld")), pos, 50, PokeBallCaptureState.BREAKOUT_SNEAK_TICKS
         );
-        PokeBallCaptureState.CaptureTickOutcome selfOut = PokeBallCaptureState.stepCaptured(
-                almostFree, true, true, true, true, false
+        PokeBallCaptureState.CaptureTickOutcome stillTrapped = PokeBallCaptureState.stepCaptured(
+                sneakingInside, true, true, true, true, false
         );
-        PokeBallCaptureState.CaptureTickOutcome.Release selfRel =
-                assertInstanceOf(PokeBallCaptureState.CaptureTickOutcome.Release.class, selfOut);
-        assertEquals(PokeBallCaptureState.ReleaseReason.PLAYER_BROKE_FREE, selfRel.reason());
+        assertInstanceOf(PokeBallCaptureState.CaptureTickOutcome.StayCaptured.class, stillTrapped);
     }
 
     @Test
@@ -102,11 +100,11 @@ final class PokeBallCaptureStateTest {
         Vec3 pos = new Vec3(12.0, 65.0, -3.0);
 
         PokeBallCaptureState.CapturePhase.PartyLinked linked = new PokeBallCaptureState.CapturePhase.PartyLinked(
-                trainer1, proxyId, "cobblemon:ultra_ball", "charmander", overworld, pos, 0, 0, false
+                trainer1, proxyId, "cobblemon:ultra_ball", "charmander", PokeBallCaptureState.StorageKind.PARTY, overworld, pos, 0, 0, false
         );
 
         PokeBallCaptureState.PartyTickOutcome evoAndTrade = PokeBallCaptureState.stepPartyLinked(
-                linked, true, true, trainer2, "cobblemon:charmeleon", overworld, pos, true, false
+                linked, true, true, PokeBallCaptureState.StorageKind.PARTY, trainer2, "cobblemon:charmeleon", overworld, pos, true, false
         );
         PokeBallCaptureState.PartyTickOutcome.Synced synced =
                 assertInstanceOf(PokeBallCaptureState.PartyTickOutcome.Synced.class, evoAndTrade);
@@ -117,15 +115,76 @@ final class PokeBallCaptureStateTest {
         assertTrue(synced.next().sentOut());
         assertEquals(trainer2, synced.next().ownerId());
 
+        PokeBallCaptureState.PartyTickOutcome sneakStaysLinked = PokeBallCaptureState.stepPartyLinked(
+                synced.next(), true, true, PokeBallCaptureState.StorageKind.PARTY, trainer2, "charmeleon", overworld, pos, true, true
+        );
+        assertInstanceOf(PokeBallCaptureState.PartyTickOutcome.Synced.class, sneakStaysLinked);
+
+        Vec3 pcPos = new Vec3(40.5, 69.85, -170.5);
+        PokeBallCaptureState.PartyTickOutcome movedToPc = PokeBallCaptureState.stepPartyLinked(
+                synced.next(), true, true, PokeBallCaptureState.StorageKind.PC_BOX, trainer2, "charmeleon", overworld, pcPos, false, false
+        );
+        PokeBallCaptureState.PartyTickOutcome.Synced inPc =
+                assertInstanceOf(PokeBallCaptureState.PartyTickOutcome.Synced.class, movedToPc);
+        assertTrue(inPc.storageKindChanged());
+        assertEquals(PokeBallCaptureState.StorageKind.PC_BOX, inPc.next().storageKind());
+        assertEquals(pcPos, inPc.next().ballPos());
+
         PokeBallCaptureState.PartyTickOutcome released = PokeBallCaptureState.stepPartyLinked(
-                synced.next(), true, false, trainer2, "charmeleon", overworld, pos, false, false
+                inPc.next(), true, false, PokeBallCaptureState.StorageKind.PC_BOX, trainer2, "charmeleon", overworld, pcPos, false, false
         );
         PokeBallCaptureState.PartyTickOutcome.Release rel =
                 assertInstanceOf(PokeBallCaptureState.PartyTickOutcome.Release.class, released);
         assertEquals(PokeBallCaptureState.ReleaseReason.TRAINER_RELEASED, rel.reason());
+        assertEquals(pcPos, rel.exitPos());
 
         assertEquals("charmander", PokeBallCaptureState.extractSpeciesToken("species=charmander shiny=true"));
         assertEquals("species=charmeleon shiny=true", PokeBallCaptureState.replaceSpeciesToken("species=charmander shiny=true", "cobblemon:charmeleon"));
         assertTrue(PokeBallCaptureState.isShinyVariant("species=charmander shiny=true"));
+    }
+
+    @Test
+    void nativeCapturingTransitionsToPartyBrokeFreeOrAbort() {
+        ResourceKey<Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
+        UUID trainer = UUID.randomUUID();
+        UUID ball = UUID.randomUUID();
+        UUID proxyEntity = UUID.randomUUID();
+        UUID proxyPokemon = UUID.randomUUID();
+        Vec3 pos = new Vec3(20.0, 69.0, -178.0);
+
+        PokeBallCaptureState.CapturePhase.NativeCapturing capturing = new PokeBallCaptureState.CapturePhase.NativeCapturing(
+                trainer, ball, proxyEntity, proxyPokemon, "cobblemon:poke_ball", "lopunny", overworld, pos, 0, 0
+        );
+
+        PokeBallCaptureState.NativeCaptureOutcome pending = PokeBallCaptureState.stepNativeCapturing(
+                capturing, true, true, true, PokeBallCaptureState.NativeFutureStatus.PENDING,
+                false, PokeBallCaptureState.StorageKind.PARTY, trainer, "lopunny", pos, pos
+        );
+        PokeBallCaptureState.NativeCaptureOutcome.ContinueCapturing cont =
+                assertInstanceOf(PokeBallCaptureState.NativeCaptureOutcome.ContinueCapturing.class, pending);
+        assertEquals(1, cont.next().elapsedTicks());
+
+        PokeBallCaptureState.NativeCaptureOutcome caught = PokeBallCaptureState.stepNativeCapturing(
+                cont.next(), true, true, true, PokeBallCaptureState.NativeFutureStatus.CAUGHT,
+                true, PokeBallCaptureState.StorageKind.PARTY, trainer, "cobblemon:lopunny", pos, pos
+        );
+        PokeBallCaptureState.NativeCaptureOutcome.CaughtIntoParty partyOutcome =
+                assertInstanceOf(PokeBallCaptureState.NativeCaptureOutcome.CaughtIntoParty.class, caught);
+        assertEquals(proxyPokemon, partyOutcome.linked().proxyPokemonUuid());
+        assertEquals("lopunny", partyOutcome.linked().syncedSpecies());
+
+        PokeBallCaptureState.NativeCaptureOutcome broke = PokeBallCaptureState.stepNativeCapturing(
+                cont.next(), true, true, true, PokeBallCaptureState.NativeFutureStatus.BROKEN_FREE,
+                false, PokeBallCaptureState.StorageKind.PARTY, trainer, "lopunny", pos, pos
+        );
+        assertInstanceOf(PokeBallCaptureState.NativeCaptureOutcome.BrokeFree.class, broke);
+
+        PokeBallCaptureState.NativeCaptureOutcome unmorphed = PokeBallCaptureState.stepNativeCapturing(
+                cont.next(), false, true, true, PokeBallCaptureState.NativeFutureStatus.PENDING,
+                false, PokeBallCaptureState.StorageKind.PARTY, trainer, "lopunny", pos, pos
+        );
+        PokeBallCaptureState.NativeCaptureOutcome.Abort abort =
+                assertInstanceOf(PokeBallCaptureState.NativeCaptureOutcome.Abort.class, unmorphed);
+        assertEquals(PokeBallCaptureState.ReleaseReason.UNMORPHED, abort.reason());
     }
 }

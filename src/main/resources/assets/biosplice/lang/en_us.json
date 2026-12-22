@@ -45,6 +45,8 @@
   "item.biosplice.creative_pod_controller": "Creative Pod Controller",
   "death.attack.biosplice.dna_rejection": "%1$s's DNA failed to stabilize",
   "death.attack.biosplice.containment_breach": "%1$s was vaporized in a BioSplice containment breach",
+  "death.attack.biosplice.armor_stand_despawn": "%1$s was killed due to despawning",
+  "death.attack.biosplice.armor_stand_despawn.player": "%1$s was killed due to despawning",
   "block.biosplice.stasis_helmet_rig": "Stasis Helmet Rig",
   "item.biosplice.stasis_helmet_rig": "Stasis Helmet Rig",
   "item.biosplice.horse_hair": "Horse Leather",

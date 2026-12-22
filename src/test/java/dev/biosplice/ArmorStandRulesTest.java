@@ -98,4 +98,76 @@ class ArmorStandRulesTest {
         assertEquals("0:00", ArmorStandRules.formatDespawnRemaining(ArmorStandRules.DESPAWN_LIFETIME_TICKS));
         assertEquals(ArmorStandRules.DamageOutcome.PASSTHROUGH, ArmorStandRules.classifyDamage(base()));
     }
+
+    @Test
+    void placementRejectsStaleCopiesOfflineSubjectsAndBlockedSpaces() {
+        assertEquals(
+                ArmorStandRules.PlacementValidation.Allowed.INSTANCE,
+                ArmorStandRules.evaluatePlacement(true, true, true, true, true)
+        );
+        assertEquals(
+                ArmorStandRules.PlacementValidation.StaleCopy.INSTANCE,
+                ArmorStandRules.evaluatePlacement(true, true, false, false, true)
+        );
+        assertEquals(
+                ArmorStandRules.PlacementValidation.StaleCopy.INSTANCE,
+                ArmorStandRules.evaluatePlacement(true, true, true, false, true)
+        );
+        assertEquals(
+                ArmorStandRules.PlacementValidation.StaleCopy.INSTANCE,
+                ArmorStandRules.evaluatePlacement(true, false, true, true, true)
+        );
+        assertEquals(
+                ArmorStandRules.PlacementValidation.SubjectOffline.INSTANCE,
+                ArmorStandRules.evaluatePlacement(false, false, true, true, true)
+        );
+        assertEquals(
+                ArmorStandRules.PlacementValidation.BlockedSpace.INSTANCE,
+                ArmorStandRules.evaluatePlacement(true, true, true, true, false)
+        );
+    }
+
+    @Test
+    void copyDispositionKeepsOnlyOneCanonicalActiveInstanceAndPurgesExtras() {
+        assertEquals(
+                ArmorStandRules.CopyDisposition.KeepCanonical.INSTANCE,
+                ArmorStandRules.evaluateCopy(true, true, false)
+        );
+        assertEquals(
+                ArmorStandRules.CopyDisposition.PurgeDuplicate.INSTANCE,
+                ArmorStandRules.evaluateCopy(true, true, true)
+        );
+        assertEquals(
+                ArmorStandRules.CopyDisposition.PurgeStale.INSTANCE,
+                ArmorStandRules.evaluateCopy(true, false, false)
+        );
+        assertEquals(
+                ArmorStandRules.CopyDisposition.PurgeStale.INSTANCE,
+                ArmorStandRules.evaluateCopy(false, true, false)
+        );
+    }
+
+    @Test
+    void creativeSlotGuardBlocksClonesStaleCopiesAndOverstackedStands() {
+        assertEquals(
+                ArmorStandRules.CreativeSlotAction.Allow.INSTANCE,
+                ArmorStandRules.evaluateCreativeSlot(false, false, false, 64)
+        );
+        assertEquals(
+                ArmorStandRules.CreativeSlotAction.Allow.INSTANCE,
+                ArmorStandRules.evaluateCreativeSlot(true, true, false, 1)
+        );
+        assertEquals(
+                ArmorStandRules.CreativeSlotAction.RejectAndResync.INSTANCE,
+                ArmorStandRules.evaluateCreativeSlot(true, true, true, 1)
+        );
+        assertEquals(
+                ArmorStandRules.CreativeSlotAction.RejectAndResync.INSTANCE,
+                ArmorStandRules.evaluateCreativeSlot(true, false, false, 1)
+        );
+        assertEquals(
+                ArmorStandRules.CreativeSlotAction.RejectAndResync.INSTANCE,
+                ArmorStandRules.evaluateCreativeSlot(true, true, false, 2)
+        );
+    }
 }

@@ -293,6 +293,13 @@ public final class MorphInteractionManager {
             }
         }
 
+        if ("creeper".equals(mob)) {
+            InteractionResult igniteResult = CreeperMorphHandler.tryIgnitePlayer(level, actor, target, held);
+            if (igniteResult != InteractionResult.PASS) {
+                return igniteResult;
+            }
+        }
+
         if ("armadillo".equals(mob) && held.is(Items.BRUSH)) {
             long now = level.getGameTime();
             long until = BRUSH_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
@@ -821,7 +828,11 @@ public final class MorphInteractionManager {
 
     public static void onPlayerUnmorphed(ServerPlayer player) {
         ArmorStandMorphHandler.onPlayerUnmorphed(player);
+        BucketedPlayerHandler.onPlayerUnmorphed(player);
+        BeeNestShelterHandler.onPlayerUnmorphed(player);
+        dev.biosplice.compat.cobblemon.CobblemonPokeBallHandler.onPlayerUnmorphed(player);
         UUID id = player.getUUID();
+        CreeperMorphHandler.clearFuse(id);
         MILK_COOLDOWNS.remove(id);
         BRUSH_COOLDOWNS.remove(id);
         ACTIVE_STEER_TICKS.remove(id);

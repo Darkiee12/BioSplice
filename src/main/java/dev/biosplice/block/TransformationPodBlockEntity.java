@@ -494,29 +494,59 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     public static boolean matchesSubjectDna(ServerPlayer subject, DnaVialComponent expectedSource) {
         LivingEntity currentShape = PlayerShape.getCurrentShape(subject);
         if (!(currentShape instanceof LivingEntity)) {
+            java.util.Optional<DnaVialComponent> activeAvatar = MorphManager.activeMorphDna(subject.getUUID())
+                    .filter(DnaVialComponent::isCustomAvatar);
+            if (activeAvatar.isPresent()) {
+                return expectedSource.isCustomAvatar()
+                        && expectedSource.avatarTarget().map(t -> t.ref().canonicalKey())
+                                .equals(activeAvatar.get().avatarTarget().map(t -> t.ref().canonicalKey()));
+            }
             if (!expectedSource.isHuman()) {
                 return false;
             }
-            String variant = expectedSource.variant();
-            if (!variant.isBlank() && isUuidString(variant)) {
-                return subject.getUUID().toString().equalsIgnoreCase(variant.trim());
-            }
-            return true;
+            dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm activeForm = resolveActiveHumanForm(subject);
+            return dev.biosplice.dna.HumanSubjectIdentityMatcher.matches(activeForm, expectedSource);
         }
-        if (expectedSource.isHuman()) {
+        if (expectedSource.isHuman() || expectedSource.isCustomAvatar()) {
             return false;
         }
         Identifier currentId = EntityType.getKey(currentShape.getType());
         return currentId.equals(expectedSource.mobId());
     }
 
-    private static boolean isUuidString(String value) {
-        try {
-            java.util.UUID.fromString(value.trim());
-            return true;
-        } catch (IllegalArgumentException ignored) {
-            return false;
+    private static dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm resolveActiveHumanForm(ServerPlayer subject) {
+        dev.biosplice.identity.PlayerDisguiseState disguise =
+                dev.biosplice.identity.PlayerDisguiseManager.getDisguise(subject.getUUID());
+        if (disguise != null) {
+            return new dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm.DisguisedSkin(
+                    disguise.skinUrl(),
+                    disguise.displayName(),
+                    disguise.overrideName()
+            );
         }
+        java.util.Optional<DnaVialComponent> humanMorph = MorphManager.activeHumanMorphDna(subject.getUUID());
+        if (humanMorph.isPresent()) {
+            DnaVialComponent active = humanMorph.get();
+            if (active.hasCustomSkinUrl()) {
+                return new dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm.DisguisedSkin(
+                        active.customSkinUrl(),
+                        active.ownerName(),
+                        active.overridesPlayerName()
+                );
+            }
+            try {
+                java.util.UUID morphedUuid = java.util.UUID.fromString(active.variant().trim());
+                return new dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm.MorphedIntoPlayer(
+                        morphedUuid,
+                        active.ownerName()
+                );
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return new dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm.NaturalSelf(
+                subject.getUUID(),
+                subject.getGameProfile().name()
+        );
     }
 
     public ValidationResult validateChamber() {

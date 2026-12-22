@@ -227,4 +227,138 @@ class FusedHeadDissolveTest {
         assertEquals(1.0f, MorphProportionMath.headOutwardLayerProgress(MorphProportionMath.SWAP_START, true), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.headScaleProgress(1.0f, MorphProportionMath.SWAP_START, true, true), 1e-4f);
     }
+
+    @Test
+    void striderStaysUprightArmlessFusedBipedWithSideGrowingBristles() {
+        assertTrue(MorphProportionMath.isFusedBodySpecies("strider"));
+        assertFalse(MorphProportionMath.hasBodyFeaturesForSpecies("strider"));
+        assertTrue(MorphProportionMath.hasHeadFeaturesForSpecies("strider"));
+        assertEquals(
+                MorphProportionMath.PartRegion.HEAD_APPENDAGE,
+                MorphProportionMath.classifyPartPath("root/body/right_top_bristle")
+        );
+        assertEquals(
+                MorphProportionMath.PartRegion.HEAD_APPENDAGE,
+                MorphProportionMath.classifyPartPath("root/body/left_middle_bristle")
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.NEG_X,
+                MorphProportionMath.pickHeadAppendageDirection("root/body/right_top_bristle", 0.75f, 0.06f, 1.0f, -0.5f)
+        );
+        assertEquals(
+                MorphProportionMath.ClipDirection.POS_X,
+                MorphProportionMath.pickHeadAppendageDirection("root/body/left_top_bristle", 0.75f, 0.06f, 1.0f, 0.5f)
+        );
+
+        MorphProportionMath.PartBounds body = new MorphProportionMath.PartBounds(-0.5f, -0.375f, -0.5f, 0.5f, 0.5f, 0.5f);
+        MorphProportionMath.PartBounds leg = new MorphProportionMath.PartBounds(-0.375f, 0.5f, -0.125f, -0.125f, 1.5f, 0.125f);
+        MorphProportionMath.PartBounds bristles = new MorphProportionMath.PartBounds(-1.0f, -0.25f, -0.5f, 1.0f, 0.25f, 0.5f);
+        MorphProportionMath.PartBounds whole = body.union(leg).union(bristles);
+        MorphProportionMath.PartBounds coreWhole = body.union(leg);
+
+        MorphProportionMath.TargetProportions props = MorphProportionMath.computeProportions(
+                whole,
+                MorphProportionMath.PartBounds.EMPTY,
+                body,
+                MorphProportionMath.PartBounds.EMPTY,
+                leg,
+                MorphProportionMath.PartBounds.EMPTY,
+                bristles,
+                MorphProportionMath.PartBounds.EMPTY,
+                2,
+                coreWhole,
+                body
+        );
+        assertTrue(props.valid());
+        assertFalse(props.horizontalTorso());
+        assertFalse(props.quadrupedModel());
+        assertFalse(props.hasHeadParts());
+        assertTrue(props.hasTorsoParts());
+        assertTrue(props.hasLegParts());
+        assertFalse(props.hasArmOrWingParts());
+        assertTrue(props.hasHeadAppendages());
+
+        MorphTopology topo = MorphTopology.classify("strider", props, false, false, true);
+        assertEquals(MorphTopology.LimbLayout.LEGS_ONLY, topo.limbLayout());
+        assertEquals(MorphTopology.BodyAxis.VERTICAL_Y, topo.bodyAxis());
+        assertEquals(MorphTopology.HeadCoupling.FUSED_INTO_TORSO, topo.headCoupling());
+        TopologyMorphPolicy policy = TopologyMorphPolicy.derive(topo);
+        assertEquals(DirectionalSkinMath.HeadSpreadOrigin.CROWN_DOWN, policy.headSpreadOrigin());
+        assertEquals(MorphProportionMath.ClipDirection.NEG_Y, policy.headDissolveClipDirection());
+    }
+
+    @Test
+    void armorStandHeadPaintsFullWoodBeforeShrinkingToPostSize() {
+        MorphProportionMath.PartBounds head = new MorphProportionMath.PartBounds(-0.0625f, -0.4375f, -0.0625f, 0.0625f, 0.0f, 0.0625f);
+        MorphProportionMath.PartBounds torso = new MorphProportionMath.PartBounds(-0.375f, 0.0f, -0.09375f, 0.375f, 0.75f, 0.09375f);
+        MorphProportionMath.PartBounds arm = new MorphProportionMath.PartBounds(-0.4375f, 0.0f, -0.0625f, -0.3125f, 0.75f, 0.0625f);
+        MorphProportionMath.PartBounds leg = new MorphProportionMath.PartBounds(-0.1875f, 0.75f, -0.0625f, -0.0625f, 1.4375f, 0.0625f);
+        MorphProportionMath.PartBounds whole = head.union(torso).union(arm).union(leg);
+
+        MorphProportionMath.TargetProportions armorStandProps = MorphProportionMath.computeProportions(
+                whole,
+                head,
+                torso,
+                arm,
+                leg,
+                MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY,
+                MorphProportionMath.PartBounds.EMPTY,
+                2,
+                whole,
+                torso
+        );
+        assertTrue(armorStandProps.valid());
+        assertEquals(0.2666f, armorStandProps.headX(), 0.03f);
+        assertEquals(0.9333f, armorStandProps.headY(), 0.05f);
+        assertEquals(0.2666f, armorStandProps.headZ(), 0.03f);
+        assertEquals(
+                MorphProportionMath.HeadResizeMode.SHRINK_INWARD,
+                MorphProportionMath.classifyHeadResizeMode(armorStandProps)
+        );
+        assertFalse(MorphProportionMath.needsHeadOutwardGrowth(armorStandProps));
+
+        BodySwapPlan duringTorso = BodySwapPlan.evaluate(
+                armorStandProps,
+                RigAnatomy.STANDARD_BIPED,
+                new StageProgresses(UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ZERO, UnitInterval.ZERO),
+                false
+        );
+        assertEquals(0.0f, duringTorso.headScaleProgress().value(), 1e-4f);
+
+        BodySwapPlan midPaint = BodySwapPlan.evaluate(
+                armorStandProps,
+                RigAnatomy.STANDARD_BIPED,
+                new StageProgresses(UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(0.30f), UnitInterval.ZERO),
+                false
+        );
+        assertEquals(0.0f, midPaint.headScaleProgress().value(), 1e-4f);
+        assertTrue(MorphProportionMath.headSkinSpreadProgress(0.30f, true) > 0.50f);
+
+        BodySwapPlan paintDone = BodySwapPlan.evaluate(
+                armorStandProps,
+                RigAnatomy.STANDARD_BIPED,
+                new StageProgresses(UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(MorphProportionMath.HEAD_PAINT_COMPLETE_FOR_GROWTH), UnitInterval.ZERO),
+                false
+        );
+        assertEquals(1.0f, MorphProportionMath.headSkinSpreadProgress(MorphProportionMath.HEAD_PAINT_COMPLETE_FOR_GROWTH, true), 1e-4f);
+        assertEquals(0.0f, paintDone.headScaleProgress().value(), 1e-4f);
+
+        BodySwapPlan midShrink = BodySwapPlan.evaluate(
+                armorStandProps,
+                RigAnatomy.STANDARD_BIPED,
+                new StageProgresses(UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(0.68f), UnitInterval.ZERO),
+                false
+        );
+        assertTrue(midShrink.headScaleProgress().value() > 0.40f && midShrink.headScaleProgress().value() < 0.60f);
+        assertFalse(midShrink.hidePlayerHead());
+
+        BodySwapPlan atSwapStart = BodySwapPlan.evaluate(
+                armorStandProps,
+                RigAnatomy.STANDARD_BIPED,
+                new StageProgresses(UnitInterval.ONE, UnitInterval.ONE, UnitInterval.ONE, new UnitInterval(MorphProportionMath.SWAP_START), UnitInterval.ZERO),
+                false
+        );
+        assertEquals(1.0f, atSwapStart.headScaleProgress().value(), 1e-4f);
+    }
 }

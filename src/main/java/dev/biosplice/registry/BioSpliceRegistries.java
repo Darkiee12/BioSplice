@@ -142,6 +142,7 @@ import net.minecraft.world.level.storage.loot.providers.number.ints.ConstantValu
 public final class BioSpliceRegistries {
     public static final ResourceKey<DamageType> DNA_REJECTION_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE, id("dna_rejection"));
     public static final ResourceKey<DamageType> CONTAINMENT_BREACH_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE, id("containment_breach"));
+    public static final ResourceKey<DamageType> ARMOR_STAND_DESPAWN_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE, id("armor_stand_despawn"));
 
     public static final DataComponentType<DnaVialComponent> DNA_VIAL_COMPONENT = Registry.register(
             BuiltInRegistries.DATA_COMPONENT_TYPE, id("dna_vial"),
@@ -163,6 +164,14 @@ public final class BioSpliceRegistries {
             DataComponentType.<dev.biosplice.morph.ArmorStandPlayerComponent>builder()
                     .persistent(dev.biosplice.morph.ArmorStandPlayerComponent.CODEC)
                     .networkSynchronized(dev.biosplice.morph.ArmorStandPlayerComponent.STREAM_CODEC)
+                    .build()
+    );
+
+    public static final DataComponentType<dev.biosplice.morph.BucketedPlayerComponent> BUCKETED_PLAYER_COMPONENT = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("bucketed_player"),
+            DataComponentType.<dev.biosplice.morph.BucketedPlayerComponent>builder()
+                    .persistent(dev.biosplice.morph.BucketedPlayerComponent.CODEC)
+                    .networkSynchronized(dev.biosplice.morph.BucketedPlayerComponent.STREAM_CODEC)
                     .build()
     );
 

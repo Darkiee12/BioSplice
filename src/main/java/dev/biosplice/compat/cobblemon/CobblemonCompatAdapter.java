@@ -5,6 +5,7 @@ import dev.biosplice.BioSpliceMod;
 import dev.biosplice.compat.MobArchetype;
 import dev.biosplice.compat.MobCompatAdapter;
 import dev.biosplice.compat.MobCompatRegistry;
+import dev.biosplice.util.WeakIdentityCache;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -15,16 +16,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -106,6 +106,11 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         record Named(String name) implements PoseName {}
     }
 
+    private sealed interface CreatedPokemon permits CreatedPokemon.Failed, CreatedPokemon.Ready {
+        enum Failed implements CreatedPokemon { INSTANCE }
+        record Ready(Object pokemon, Object appliedProps) implements CreatedPokemon {}
+    }
+
     private static final Identifier POKEMON_ID = Identifier.fromNamespaceAndPath("cobblemon", "pokemon");
     private static final String KEY_PROPS = "pokemon_props";
     private static final String KEY_SPECIES_ID = "species_id";
@@ -147,13 +152,19 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final OptionalMethod entitySetEnablePoseRecalc;
     private final OptionalMethod entitySetBehaviourFlag;
 
+    private final Constructor<?> pokemonNoArgCtor;
     private final Method pokemonGetSpecies;
+    private final Method pokemonSetSpecies;
     private final Method pokemonGetForm;
     private final Method pokemonGetShiny;
+    private final OptionalMethod pokemonSetShiny;
     private final Method pokemonGetAspects;
     private final Method pokemonGetScaleModifier;
     private final Method pokemonSetScaleModifier;
     private final Method pokemonCreateProperties;
+    private final OptionalMethod pokemonInitialize;
+    private final OptionalMethod pokemonUpdateAspects;
+    private final OptionalMethod pokemonSetClient;
 
     private final Object poseStand;
     private final Object poseWalk;
@@ -187,8 +198,8 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final ReflectedValue kotlinUnitInstance;
     private final OptionalMethod delegateTick;
 
-    private final Map<LivingEntity, CachedClientPokemon> clientCache = Collections.synchronizedMap(new WeakHashMap<>());
-    private final Map<LivingEntity, Integer> lastTickedMap = Collections.synchronizedMap(new WeakHashMap<>());
+    private final WeakIdentityCache<LivingEntity, CachedClientPokemon> clientCache = new WeakIdentityCache<>();
+    private final WeakIdentityCache<LivingEntity, Integer> lastTickedMap = new WeakIdentityCache<>();
     private final Set<String> warnedKeys = ConcurrentHashMap.newKeySet();
 
     private record CachedClientPokemon(String key, String speciesId, Object pokemon, SyncedAspects aspects, float scaleModifier) {}
@@ -198,8 +209,10 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Object propsCompanion;
     private final Method propsParse;
     private final Method propsCreate;
+    private final Method propsApplyPokemon;
     private final Method propsApplyEntity;
     private final Method propsAsString;
+    private final OptionalMethod propsGetAspects;
 
     private final Method speciesGetName;
     private final Method speciesGetTranslatedName;
@@ -212,6 +225,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     private final Method formGetBehaviour;
     private final Method formGetHitbox;
     private final Method formGetBaseScale;
+    private final OptionalMethod formGetAspects;
     private final Method typeGetHue;
     private final Method behaviourGetMoving;
     private final Method movingGetFly;
@@ -350,13 +364,19 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.flagFlying = flyingFlagObj;
         this.flagLooking = lookingFlagObj;
 
+        this.pokemonNoArgCtor = pokemonClass.getConstructor();
         this.pokemonGetSpecies = pokemonClass.getMethod("getSpecies");
+        this.pokemonSetSpecies = pokemonClass.getMethod("setSpecies", speciesClass);
         this.pokemonGetForm = pokemonClass.getMethod("getForm");
         this.pokemonGetShiny = pokemonClass.getMethod("getShiny");
+        this.pokemonSetShiny = OptionalMethod.find(pokemonClass, "setShiny", boolean.class);
         this.pokemonGetAspects = pokemonClass.getMethod("getAspects");
         this.pokemonGetScaleModifier = pokemonClass.getMethod("getScaleModifier");
         this.pokemonSetScaleModifier = pokemonClass.getMethod("setScaleModifier", float.class);
         this.pokemonCreateProperties = pokemonClass.getMethod("createPokemonProperties", List.class);
+        this.pokemonInitialize = OptionalMethod.find(pokemonClass, "initialize");
+        this.pokemonUpdateAspects = OptionalMethod.find(pokemonClass, "updateAspects");
+        this.pokemonSetClient = OptionalMethod.find(pokemonClass, "setClient$com_cobblemon_mod_common", boolean.class);
 
         this.poseStand = requireStaticField(poseTypeClass, "STAND");
         this.poseWalk = requireStaticField(poseTypeClass, "WALK");
@@ -404,8 +424,10 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.propsCompanion = requireStaticField(propsClass, "Companion");
         this.propsParse = propsCompanionClass.getMethod("parse", String.class);
         this.propsCreate = propsClass.getMethod("create");
+        this.propsApplyPokemon = propsClass.getMethod("apply", pokemonClass);
         this.propsApplyEntity = propsClass.getMethod("apply", pokemonEntityClass);
         this.propsAsString = propsClass.getMethod("asString", String.class);
+        this.propsGetAspects = OptionalMethod.find(propsClass, "getAspects");
 
         this.speciesGetName = speciesClass.getMethod("getName");
         this.speciesGetTranslatedName = speciesClass.getMethod("getTranslatedName");
@@ -418,6 +440,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         this.formGetBehaviour = formClass.getMethod("getBehaviour");
         this.formGetHitbox = formClass.getMethod("getHitbox");
         this.formGetBaseScale = formClass.getMethod("getBaseScale");
+        this.formGetAspects = OptionalMethod.find(formClass, "getAspects");
         this.typeGetHue = typeClass.getMethod("getHue");
         this.behaviourGetMoving = behaviourClass.getMethod("getMoving");
         this.movingGetFly = movingClass.getMethod("getFly");
@@ -634,7 +657,6 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public void applyToEntity(Level level, LivingEntity entity, String variant, @Nullable CompoundTag extraData) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
@@ -645,27 +667,32 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
         float scaleMod = resolveScaleModifier(extraData);
         try {
-            Object props = propsParse.invoke(propsCompanion, propsString);
-            if (!(ReflectedValue.of(propsCreate.invoke(props)) instanceof ReflectedValue.Present(Object createdPokemon))) {
+            Object parsedProps = propsParse.invoke(propsCompanion, propsString);
+            if (!(createPokemonForProps(level, parsedProps, propsString, extraData)
+                    instanceof CreatedPokemon.Ready(Object createdPokemon, Object appliedProps))) {
                 return;
             }
             pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
             entitySetPokemon.invoke(entity, createdPokemon);
-            propsApplyEntity.invoke(props, entity);
+            if (!level.isClientSide()) {
+                propsApplyEntity.invoke(appliedProps, entity);
+            }
+            if (level.isClientSide()) {
+                ensureClientDelegateInitialized(entity);
+            }
             boolean updatedSpecies = false;
             EntityDataAccessor<String> speciesAccessor = requireStaticAccessor(entityGetSpeciesAccessor);
-            if (ReflectedValue.of(createdPokemon).call(pokemonGetSpecies).call(speciesGetResourceId)
+            ReflectedValue desiredSpeciesRef = lookupSpecies(propsString, extraData);
+            if (ReflectedValue.of(createdPokemon).call(pokemonGetSpecies).orElse(desiredSpeciesRef).call(speciesGetResourceId)
                     instanceof ReflectedValue.Present(Object rawId)
                     && rawId instanceof Identifier speciesId) {
                 entity.getEntityData().set(speciesAccessor, speciesId.toString());
                 updatedSpecies = true;
             }
-            SyncedAspects syncedAspects = SyncedAspects.Missing.INSTANCE;
+            SyncedAspects syncedAspects = resolveClientSafeAspects(createdPokemon, appliedProps, propsString);
             EntityDataAccessor<Set<String>> aspectsAccessor = requireStaticAccessor(entityGetAspectsAccessor);
-            if (pokemonGetAspects.invoke(createdPokemon) instanceof Set<?> rawAspects) {
-                Set<String> aspects = (Set<String>) rawAspects;
+            if (syncedAspects instanceof SyncedAspects.Present(Set<String> aspects)) {
                 entity.getEntityData().set(aspectsAccessor, aspects);
-                syncedAspects = new SyncedAspects.Present(aspects);
             }
             EntityDataAccessor<Float> scaleAccessor = requireStaticAccessor(entityGetScaleAccessor);
             entity.getEntityData().set(scaleAccessor, scaleMod);
@@ -680,7 +707,150 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             }
             entity.refreshDimensions();
         } catch (Throwable t) {
-            BioSpliceMod.LOGGER.debug("Failed to apply Cobblemon properties '{}'", propsString, t);
+            warnOnce("apply_entity_" + propsString, "Failed to apply Cobblemon properties '" + propsString + "'", t);
+        }
+    }
+
+    private CreatedPokemon createPokemonForProps(
+            Level level,
+            Object parsedProps,
+            String propsString,
+            @Nullable CompoundTag extraData
+    ) throws ReflectiveOperationException {
+        ReflectedValue desiredSpeciesRef = lookupSpecies(propsString, extraData);
+        if (level.isClientSide()) {
+            Object pokemon = pokemonNoArgCtor.newInstance();
+            pokemonSetClient.invokeIfInstance(pokemon, true);
+            propsApplyPokemon.invoke(parsedProps, pokemon);
+            Object appliedProps = parsedProps;
+            if (desiredSpeciesRef instanceof ReflectedValue.Present(Object desiredSpecies)) {
+                Object currentSpecies = pokemonGetSpecies.invoke(pokemon);
+                if (!desiredSpecies.equals(currentSpecies)) {
+                    String fallbackProps = (speciesGetResourceId.invoke(desiredSpecies) instanceof Identifier desiredId)
+                            ? desiredId.getPath()
+                            : extractSpeciesToken(propsString);
+                    if (isShinyVariant(propsString)) {
+                        fallbackProps = fallbackProps + " shiny";
+                    }
+                    Object fallbackParsed = propsParse.invoke(propsCompanion, fallbackProps);
+                    propsApplyPokemon.invoke(fallbackParsed, pokemon);
+                    appliedProps = fallbackParsed;
+                    if (!desiredSpecies.equals(pokemonGetSpecies.invoke(pokemon))) {
+                        pokemonSetSpecies.invoke(pokemon, desiredSpecies);
+                        if (isShinyVariant(propsString)) {
+                            pokemonSetShiny.invokeIfInstance(pokemon, true);
+                        }
+                    }
+                }
+            }
+            pokemonInitialize.invokeIfInstance(pokemon);
+            try {
+                pokemonSetClient.invokeIfInstance(pokemon, false);
+                pokemonUpdateAspects.invokeIfInstance(pokemon);
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    pokemonSetClient.invokeIfInstance(pokemon, true);
+                } catch (Throwable ignored) {
+                }
+            }
+            return new CreatedPokemon.Ready(pokemon, appliedProps);
+        }
+
+        Object activeProps = parsedProps;
+        ReflectedValue createdRef = ReflectedValue.of(propsCreate.invoke(activeProps));
+        if (createdRef instanceof ReflectedValue.Present(Object created)
+                && desiredSpeciesRef instanceof ReflectedValue.Present(Object desiredSpecies)) {
+            Object createdSpecies = pokemonGetSpecies.invoke(created);
+            if (!desiredSpecies.equals(createdSpecies)) {
+                String fallbackProps = (speciesGetResourceId.invoke(desiredSpecies) instanceof Identifier desiredId)
+                        ? desiredId.getPath()
+                        : extractSpeciesToken(propsString);
+                if (isShinyVariant(propsString)) {
+                    fallbackProps = fallbackProps + " shiny";
+                }
+                Object fallbackParsed = propsParse.invoke(propsCompanion, fallbackProps);
+                ReflectedValue fallbackCreated = ReflectedValue.of(propsCreate.invoke(fallbackParsed));
+                if (fallbackCreated instanceof ReflectedValue.Present) {
+                    activeProps = fallbackParsed;
+                    createdRef = fallbackCreated;
+                }
+            }
+        }
+        return switch (createdRef) {
+            case ReflectedValue.Empty _ -> CreatedPokemon.Failed.INSTANCE;
+            case ReflectedValue.Present(Object createdPokemon) -> new CreatedPokemon.Ready(createdPokemon, activeProps);
+        };
+    }
+
+    private SyncedAspects resolveClientSafeAspects(Object pokemon, Object appliedProps, String propsString) {
+        Set<String> merged = new LinkedHashSet<>();
+        try {
+            if (pokemonGetAspects.invoke(pokemon) instanceof Set<?> rawAspects) {
+                for (Object entry : rawAspects) {
+                    if (entry instanceof String s && !s.isBlank()) {
+                        merged.add(s);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (propsGetAspects.invokeIfInstance(appliedProps) instanceof ReflectedValue.Present(Object rawObj)
+                    && rawObj instanceof Set<?> propAspects) {
+                for (Object entry : propAspects) {
+                    if (entry instanceof String s && !s.isBlank()) {
+                        merged.add(s);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (ReflectedValue.of(pokemon).call(pokemonGetForm).callIfInstance(formGetAspects)
+                    instanceof ReflectedValue.Present(Object rawFormAspects)
+                    && rawFormAspects instanceof Iterable<?> formAspects) {
+                for (Object entry : formAspects) {
+                    if (entry instanceof String s && !s.isBlank()) {
+                        merged.add(s);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (ReflectedValue.of(pokemon).call(pokemonGetShiny).isTrue() || isShinyVariant(propsString)) {
+                merged.add("shiny");
+            }
+        } catch (Throwable ignored) {
+            if (isShinyVariant(propsString)) {
+                merged.add("shiny");
+            }
+        }
+        return merged.isEmpty() ? SyncedAspects.Missing.INSTANCE : new SyncedAspects.Present(Set.copyOf(merged));
+    }
+
+    private void ensureClientDelegateInitialized(LivingEntity entity) {
+        try {
+            if (!(ReflectedValue.of(entityGetDelegate.invoke(entity)) instanceof ReflectedValue.Present(Object delegate))) {
+                return;
+            }
+            if (delegateGetCurrentEntity.supports(delegate) && delegateInitialize.supports(delegate)) {
+                boolean needsInit;
+                try {
+                    needsInit = delegateGetCurrentEntity.invokeIfInstance(delegate) instanceof ReflectedValue.Empty;
+                } catch (Throwable ignored) {
+                    needsInit = true;
+                }
+                if (needsInit) {
+                    try {
+                        delegateInitialize.invokeIfInstance(delegate, entity);
+                    } catch (Throwable t) {
+                        warnOnce("delegate_init", "Cobblemon delegate.initialize failed", t);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -699,7 +869,6 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         syncClientShapeInternal(level, entity, ReflectedValue.of(sourcePlayer), variant, extraData, partialTicks);
     }
 
-    @SuppressWarnings("unchecked")
     private void syncClientShapeInternal(Level level, LivingEntity entity, ReflectedValue sourcePlayerRef, String variant, @Nullable CompoundTag extraData, float partialTicks) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
@@ -712,30 +881,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 EntityDataAccessor<Set<String>> aspectsAccessor = requireStaticAccessor(entityGetAspectsAccessor);
                 EntityDataAccessor<Float> scaleAccessor = requireStaticAccessor(entityGetScaleAccessor);
 
-                CachedClientPokemon cached = clientCache.get(entity);
-                if (cached == null || !cached.key().equals(propsString) || Math.abs(cached.scaleModifier() - scaleMod) > 0.001f) {
-                    Object props = propsParse.invoke(propsCompanion, propsString);
-                    ReflectedValue createdRef = ReflectedValue.of(propsCreate.invoke(props));
+                WeakIdentityCache.Lookup<CachedClientPokemon> lookup = clientCache.lookup(entity);
+                boolean needsRebuild = switch (lookup) {
+                    case WeakIdentityCache.Lookup.Miss<CachedClientPokemon> _ -> true;
+                    case WeakIdentityCache.Lookup.Hit<CachedClientPokemon>(CachedClientPokemon hit) ->
+                            !hit.key().equals(propsString) || Math.abs(hit.scaleModifier() - scaleMod) > 0.001f;
+                };
+                if (needsRebuild) {
+                    Object parsedProps = propsParse.invoke(propsCompanion, propsString);
                     ReflectedValue desiredSpeciesRef = lookupSpecies(propsString, extraData);
-                    if (createdRef instanceof ReflectedValue.Present(Object created)
-                            && desiredSpeciesRef instanceof ReflectedValue.Present(Object desiredSpecies)) {
-                        Object createdSpecies = pokemonGetSpecies.invoke(created);
-                        if (!desiredSpecies.equals(createdSpecies)) {
-                            String fallbackProps = (speciesGetResourceId.invoke(desiredSpecies) instanceof Identifier desiredId)
-                                    ? desiredId.getPath()
-                                    : extractSpeciesToken(propsString);
-                            if (isShinyVariant(propsString)) {
-                                fallbackProps = fallbackProps + " shiny";
-                            }
-                            Object fallbackParsed = propsParse.invoke(propsCompanion, fallbackProps);
-                            ReflectedValue fallbackCreated = ReflectedValue.of(propsCreate.invoke(fallbackParsed));
-                            if (fallbackCreated instanceof ReflectedValue.Present) {
-                                props = fallbackParsed;
-                                createdRef = fallbackCreated;
-                            }
-                        }
-                    }
-                    if (createdRef instanceof ReflectedValue.Present(Object createdPokemon)) {
+                    if (createPokemonForProps(level, parsedProps, propsString, extraData)
+                            instanceof CreatedPokemon.Ready(Object createdPokemon, Object appliedProps)) {
                         try {
                             pokemonSetScaleModifier.invoke(createdPokemon, scaleMod);
                         } catch (Throwable ignored) {
@@ -744,9 +900,13 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                             entitySetPokemon.invoke(entity, createdPokemon);
                         } catch (Throwable ignored) {
                         }
-                        try {
-                            propsApplyEntity.invoke(props, entity);
-                        } catch (Throwable ignored) {
+                        if (!level.isClientSide()) {
+                            try {
+                                propsApplyEntity.invoke(appliedProps, entity);
+                            } catch (Throwable ignored) {
+                            }
+                        } else {
+                            ensureClientDelegateInitialized(entity);
                         }
                         String speciesIdStr = "";
                         ReflectedValue speciesRef = ReflectedValue.of(pokemonGetSpecies.invoke(createdPokemon)).orElse(desiredSpeciesRef);
@@ -755,14 +915,12 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                             speciesIdStr = speciesId.toString();
                             entity.getEntityData().set(speciesAccessor, speciesIdStr);
                         }
-                        SyncedAspects syncedAspects = SyncedAspects.Missing.INSTANCE;
-                        if (pokemonGetAspects.invoke(createdPokemon) instanceof Set<?> rawAspects) {
-                            Set<String> aspects = (Set<String>) rawAspects;
+                        SyncedAspects syncedAspects = resolveClientSafeAspects(createdPokemon, appliedProps, propsString);
+                        if (syncedAspects instanceof SyncedAspects.Present(Set<String> aspects)) {
                             entity.getEntityData().set(aspectsAccessor, aspects);
-                            syncedAspects = new SyncedAspects.Present(aspects);
                         }
                         entity.getEntityData().set(scaleAccessor, scaleMod);
-                        cached = new CachedClientPokemon(propsString, speciesIdStr, createdPokemon, syncedAspects, scaleMod);
+                        CachedClientPokemon cached = new CachedClientPokemon(propsString, speciesIdStr, createdPokemon, syncedAspects, scaleMod);
                         clientCache.put(entity, cached);
                         if (level.isClientSide()) {
                             try {
@@ -781,16 +939,21 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                         } catch (Throwable ignored) {
                         }
                     }
-                } else {
+                } else if (lookup instanceof WeakIdentityCache.Lookup.Hit<CachedClientPokemon>(CachedClientPokemon cached)) {
+                    boolean replacedPokemon = false;
                     try {
                         Object currentPokemon = entityGetPokemon.invoke(entity);
                         if (currentPokemon != cached.pokemon()) {
                             entitySetPokemon.invoke(entity, cached.pokemon());
+                            replacedPokemon = true;
                         }
                     } catch (Throwable ignored) {
                     }
+                    if (level.isClientSide()) {
+                        ensureClientDelegateInitialized(entity);
+                    }
                     String currentSpecies = entity.getEntityData().get(speciesAccessor);
-                    if (!cached.speciesId().isEmpty() && !cached.speciesId().equals(currentSpecies)) {
+                    if (!cached.speciesId().isEmpty() && (replacedPokemon || !cached.speciesId().equals(currentSpecies))) {
                         entity.getEntityData().set(speciesAccessor, cached.speciesId());
                         if (level.isClientSide()) {
                             try {
@@ -801,7 +964,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                     }
                     if (cached.aspects() instanceof SyncedAspects.Present(Set<String> aspects)) {
                         Set<String> currentAspects = entity.getEntityData().get(aspectsAccessor);
-                        if (!aspects.equals(currentAspects)) {
+                        if (replacedPokemon || !aspects.equals(currentAspects)) {
                             entity.getEntityData().set(aspectsAccessor, aspects);
                             if (level.isClientSide()) {
                                 try {
@@ -819,7 +982,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
                 }
             }
         } catch (Throwable t) {
-            BioSpliceMod.LOGGER.debug("Cobblemon species sync failed for '{}': {}", propsString, t.getMessage());
+            warnOnce("sync_species_" + propsString, "Cobblemon species sync failed for '" + propsString + "'", t);
         }
 
         syncDisplayFlags(entity);
@@ -1056,24 +1219,13 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             if (!(ReflectedValue.of(entityGetDelegate.invoke(entity)) instanceof ReflectedValue.Present(Object delegate))) {
                 return;
             }
-            if (delegateGetCurrentEntity.supports(delegate) && delegateInitialize.supports(delegate)) {
-                boolean needsInit;
-                try {
-                    needsInit = delegateGetCurrentEntity.invokeIfInstance(delegate) instanceof ReflectedValue.Empty;
-                } catch (Throwable ignored) {
-                    needsInit = true;
-                }
-                if (needsInit) {
-                    try {
-                        delegateInitialize.invokeIfInstance(delegate, entity);
-                    } catch (Throwable t) {
-                        warnOnce("delegate_init", "Cobblemon delegate.initialize failed", t);
-                    }
-                }
-            }
+            ensureClientDelegateInitialized(entity);
             float clampedPt = Math.max(0.0f, Math.min(1.0f, partialTicks));
-            Integer prevTick = lastTickedMap.get(entity);
-            if (prevTick == null || prevTick != sourcePlayer.tickCount) {
+            boolean needsTick = switch (lastTickedMap.lookup(entity)) {
+                case WeakIdentityCache.Lookup.Miss<Integer> _ -> true;
+                case WeakIdentityCache.Lookup.Hit<Integer>(Integer prevTick) -> prevTick != sourcePlayer.tickCount;
+            };
+            if (needsTick) {
                 lastTickedMap.put(entity, sourcePlayer.tickCount);
                 invokeUpdatePartialTicks(delegate, 0.0f);
                 boolean ticked = false;

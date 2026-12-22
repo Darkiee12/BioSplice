@@ -54,6 +54,84 @@ public final class ArmorStandRules {
         record StoredInContainer(ResourceKey<Level> dimension, BlockPos containerPos) implements ItemizedLocation {}
     }
 
+    public sealed interface PlacementValidation permits
+            PlacementValidation.Allowed,
+            PlacementValidation.StaleCopy,
+            PlacementValidation.SubjectOffline,
+            PlacementValidation.BlockedSpace {
+        enum Allowed implements PlacementValidation { INSTANCE }
+        enum StaleCopy implements PlacementValidation { INSTANCE }
+        enum SubjectOffline implements PlacementValidation { INSTANCE }
+        enum BlockedSpace implements PlacementValidation { INSTANCE }
+    }
+
+    public sealed interface CopyDisposition permits
+            CopyDisposition.KeepCanonical,
+            CopyDisposition.PurgeDuplicate,
+            CopyDisposition.PurgeStale {
+        enum KeepCanonical implements CopyDisposition { INSTANCE }
+        enum PurgeDuplicate implements CopyDisposition { INSTANCE }
+        enum PurgeStale implements CopyDisposition { INSTANCE }
+    }
+
+    public sealed interface CreativeSlotAction permits
+            CreativeSlotAction.Allow,
+            CreativeSlotAction.RejectAndResync {
+        enum Allow implements CreativeSlotAction { INSTANCE }
+        enum RejectAndResync implements CreativeSlotAction { INSTANCE }
+    }
+
+    public static PlacementValidation evaluatePlacement(
+            boolean subjectOnline,
+            boolean subjectIsArmorStand,
+            boolean hasActiveItemization,
+            boolean instanceMatches,
+            boolean spaceClear
+    ) {
+        if (!hasActiveItemization || !instanceMatches) {
+            return PlacementValidation.StaleCopy.INSTANCE;
+        }
+        if (!subjectOnline) {
+            return PlacementValidation.SubjectOffline.INSTANCE;
+        }
+        if (!subjectIsArmorStand) {
+            return PlacementValidation.StaleCopy.INSTANCE;
+        }
+        if (!spaceClear) {
+            return PlacementValidation.BlockedSpace.INSTANCE;
+        }
+        return PlacementValidation.Allowed.INSTANCE;
+    }
+
+    public static CopyDisposition evaluateCopy(
+            boolean hasActiveItemization,
+            boolean instanceMatches,
+            boolean canonicalAlreadyClaimed
+    ) {
+        if (!hasActiveItemization || !instanceMatches) {
+            return CopyDisposition.PurgeStale.INSTANCE;
+        }
+        if (canonicalAlreadyClaimed) {
+            return CopyDisposition.PurgeDuplicate.INSTANCE;
+        }
+        return CopyDisposition.KeepCanonical.INSTANCE;
+    }
+
+    public static CreativeSlotAction evaluateCreativeSlot(
+            boolean packetHasPlayerStand,
+            boolean stackIsActiveInstance,
+            boolean anotherCopyExistsElsewhere,
+            int stackCount
+    ) {
+        if (!packetHasPlayerStand) {
+            return CreativeSlotAction.Allow.INSTANCE;
+        }
+        if (!stackIsActiveInstance || anotherCopyExistsElsewhere || stackCount != 1) {
+            return CreativeSlotAction.RejectAndResync.INSTANCE;
+        }
+        return CreativeSlotAction.Allow.INSTANCE;
+    }
+
     public static DamageOutcome classifyDamage(DamageContext ctx) {
         if (ctx.cactus() || ctx.drownOrWallOrStarve() || ctx.lavaWhileInWater()) {
             return DamageOutcome.CANCEL_IMMUNE;

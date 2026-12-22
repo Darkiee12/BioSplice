@@ -51,6 +51,7 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
@@ -71,19 +72,30 @@ public final class ArmorStandMorphHandler {
     private static final Map<UUID, Long> LAST_HIT_TICK = new HashMap<>();
     private static final Map<UUID, ItemizedStand> ITEMIZED = new HashMap<>();
 
+    private static final int CREATIVE_CURSOR_GRACE_TICKS = 600;
+
+    private sealed interface CreativeCursorHold permits CreativeCursorHold.None, CreativeCursorHold.Held {
+        enum None implements CreativeCursorHold { INSTANCE }
+        record Held(UUID carrierId, String carrierName, int remainingTicks) implements CreativeCursorHold {}
+    }
+
     private static final class ItemizedStand {
         final UUID playerId;
+        final UUID instanceId;
         final GameType previousGameMode;
         ArmorStandRules.ItemizedLocation location;
         int groundAgeTicks;
         int missingGraceTicks;
+        CreativeCursorHold cursorHold;
 
-        ItemizedStand(UUID playerId, GameType previousGameMode, ArmorStandRules.ItemizedLocation location) {
+        ItemizedStand(UUID playerId, UUID instanceId, GameType previousGameMode, ArmorStandRules.ItemizedLocation location) {
             this.playerId = playerId;
+            this.instanceId = instanceId;
             this.previousGameMode = previousGameMode;
             this.location = location;
             this.groundAgeTicks = 0;
             this.missingGraceTicks = 0;
+            this.cursorHold = CreativeCursorHold.None.INSTANCE;
         }
     }
 
@@ -117,28 +129,50 @@ public final class ArmorStandMorphHandler {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(ArmorStandMorphHandler::onAllowDamage);
 
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (world.isClientSide() || !(player instanceof ServerPlayer actor)) {
-                return InteractionResult.PASS;
-            }
-            ItemStack stack = actor.getItemInHand(hand);
+            ItemStack stack = player.getItemInHand(hand);
             if (!stack.is(Items.ARMOR_STAND)) {
                 return InteractionResult.PASS;
             }
             if (!(stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp)) {
                 return InteractionResult.PASS;
             }
-            ServerLevel serverLevel = (ServerLevel) world;
+            if (world.isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            if (!(player instanceof ServerPlayer actor) || !(world instanceof ServerLevel serverLevel)) {
+                return InteractionResult.PASS;
+            }
             BlockPos clickedPos = hitResult.getBlockPos();
             BlockPos placePos = serverLevel.getBlockState(clickedPos).canBeReplaced()
                     ? clickedPos
                     : clickedPos.relative(hitResult.getDirection());
             float yaw = ArmorStandRules.snapPlacementYaw(actor.getYRot());
-            if (placeItemizedPlayer(serverLevel, placePos, yaw, stack, comp)) {
-                return InteractionResult.SUCCESS;
-            }
-            actor.sendOverlayMessage(Component.literal(comp.playerName() + " is not online or cannot be placed here")
-                    .withStyle(ChatFormatting.YELLOW));
-            return InteractionResult.FAIL;
+            ArmorStandRules.PlacementValidation result = placeItemizedPlayer(serverLevel, placePos, yaw, stack, comp);
+            return switch (result) {
+                case ArmorStandRules.PlacementValidation.Allowed _ -> {
+                    actor.setItemInHand(hand, ItemStack.EMPTY);
+                    actor.inventoryMenu.broadcastFullState();
+                    yield InteractionResult.SUCCESS;
+                }
+                case ArmorStandRules.PlacementValidation.StaleCopy _ -> {
+                    stack.setCount(0);
+                    actor.setItemInHand(hand, ItemStack.EMPTY);
+                    actor.inventoryMenu.broadcastFullState();
+                    actor.sendOverlayMessage(Component.literal("That Armor Stand copy is no longer active")
+                            .withStyle(ChatFormatting.YELLOW));
+                    yield InteractionResult.SUCCESS;
+                }
+                case ArmorStandRules.PlacementValidation.SubjectOffline _ -> {
+                    actor.sendOverlayMessage(Component.literal(comp.playerName() + " is not online")
+                            .withStyle(ChatFormatting.YELLOW));
+                    yield InteractionResult.FAIL;
+                }
+                case ArmorStandRules.PlacementValidation.BlockedSpace _ -> {
+                    actor.sendOverlayMessage(Component.literal("Not enough room to place " + comp.playerName())
+                            .withStyle(ChatFormatting.YELLOW));
+                    yield InteractionResult.FAIL;
+                }
+            };
         });
 
         ServerTickEvents.END_SERVER_TICK.register(ArmorStandMorphHandler::tickItemizedPlayers);
@@ -250,17 +284,77 @@ public final class ArmorStandMorphHandler {
         if (!(stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp)) {
             return false;
         }
-        return placeItemizedPlayer(level, targetPos, facing.toYRot(), stack, comp);
+        ArmorStandRules.PlacementValidation result = placeItemizedPlayer(level, targetPos, facing.toYRot(), stack, comp);
+        return switch (result) {
+            case ArmorStandRules.PlacementValidation.Allowed _ -> true;
+            case ArmorStandRules.PlacementValidation.StaleCopy _ -> {
+                stack.setCount(0);
+                yield false;
+            }
+            case ArmorStandRules.PlacementValidation.SubjectOffline _,
+                    ArmorStandRules.PlacementValidation.BlockedSpace _ -> false;
+        };
+    }
+
+    public static void onCreativeSlotCleared(ServerPlayer actor, ItemStack previousStack) {
+        if (!(previousStack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp)) {
+            return;
+        }
+        if (ITEMIZED.get(comp.playerId()) instanceof ItemizedStand stand
+                && stand.instanceId.equals(comp.instanceId())) {
+            stand.cursorHold = new CreativeCursorHold.Held(
+                    actor.getUUID(),
+                    actor.getName().getString(),
+                    CREATIVE_CURSOR_GRACE_TICKS
+            );
+        }
+    }
+
+    public static void onCreativeInventoryClosed(UUID actorId) {
+        for (ItemizedStand stand : ITEMIZED.values()) {
+            if (stand.cursorHold instanceof CreativeCursorHold.Held held && held.carrierId().equals(actorId)) {
+                stand.cursorHold = CreativeCursorHold.None.INSTANCE;
+            }
+        }
+    }
+
+    public static boolean allowCreativeSlotPacket(ServerPlayer actor, int targetSlotNum, ItemStack incoming) {
+        if (!(incoming.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp)) {
+            return true;
+        }
+        if (!(actor.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        if (!(ITEMIZED.get(comp.playerId()) instanceof ItemizedStand stand)
+                || !stand.instanceId.equals(comp.instanceId())) {
+            return false;
+        }
+        boolean anotherCopyExists = existsActiveCopyElsewhere(level.getServer(), stand, actor, targetSlotNum);
+        ArmorStandRules.CreativeSlotAction action = ArmorStandRules.evaluateCreativeSlot(
+                true,
+                true,
+                anotherCopyExists,
+                incoming.getCount()
+        );
+        if (action instanceof ArmorStandRules.CreativeSlotAction.Allow) {
+            stand.cursorHold = CreativeCursorHold.None.INSTANCE;
+            return true;
+        }
+        return false;
     }
 
     static void onPlayerUnmorphed(ServerPlayer player) {
         removeImmobilityModifiers(player);
         LAST_HIT_TICK.remove(player.getUUID());
-        if (ITEMIZED.remove(player.getUUID()) instanceof ItemizedStand removed) {
+        ItemizedStand removed = ITEMIZED.remove(player.getUUID());
+        if (removed != null) {
             player.setCamera(player);
             player.setGameMode(removed.previousGameMode);
-            if (player.level() instanceof ServerLevel sl) {
-                purgePlayerStandItems(sl.getServer(), player.getUUID());
+        }
+        if (player.level() instanceof ServerLevel sl) {
+            purgeAllPlayerStandItems(sl.getServer(), player.getUUID());
+            if (removed != null) {
+                purgeContainerIfStored(sl.getServer(), player.getUUID(), removed.location);
             }
         }
     }
@@ -352,11 +446,17 @@ public final class ArmorStandMorphHandler {
     }
 
     private static void itemizePlayer(ServerLevel level, ServerPlayer target) {
+        ItemizedStand existing = ITEMIZED.get(target.getUUID());
+        purgeAllPlayerStandItems(level.getServer(), target.getUUID());
+        if (existing != null) {
+            purgeContainerIfStored(level.getServer(), target.getUUID(), existing.location);
+        }
         dropEquippedArmor(level, target);
         emitWoodChips(level, target, 18);
         playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_BREAK, 1.0f, 1.0f);
 
-        ItemStack standStack = ArmorStandPlayerComponent.createStack(target, level.getGameTime());
+        UUID instanceId = UUID.randomUUID();
+        ItemStack standStack = ArmorStandPlayerComponent.createStack(target, level.getGameTime(), instanceId);
         ItemEntity dropped = new ItemEntity(level, target.getX(), target.getY() + 0.5, target.getZ(), standStack);
         dropped.setDefaultPickUpDelay();
         level.addFreshEntity(dropped);
@@ -367,6 +467,7 @@ public final class ArmorStandMorphHandler {
         }
         ITEMIZED.put(target.getUUID(), new ItemizedStand(
                 target.getUUID(),
+                instanceId,
                 prevMode,
                 new ArmorStandRules.ItemizedLocation.GroundItem(
                         level.dimension(),
@@ -393,7 +494,7 @@ public final class ArmorStandMorphHandler {
         playWorldSound(level, target.blockPosition(), SoundEvents.ARMOR_STAND_BREAK, 1.0f, 0.8f);
     }
 
-    private static boolean placeItemizedPlayer(
+    private static ArmorStandRules.PlacementValidation placeItemizedPlayer(
             ServerLevel targetLevel,
             BlockPos placePos,
             float yaw,
@@ -401,15 +502,29 @@ public final class ArmorStandMorphHandler {
             ArmorStandPlayerComponent comp
     ) {
         MinecraftServer server = targetLevel.getServer();
-        if (!(server.getPlayerList().getPlayer(comp.playerId()) instanceof ServerPlayer subject)) {
-            return false;
+        ItemizedStand activeStand = ITEMIZED.get(comp.playerId());
+        ServerPlayer subject = server.getPlayerList().getPlayer(comp.playerId());
+        boolean subjectOnline = subject != null;
+        boolean subjectIsArmorStand = subject != null && isArmorStandMorph(subject);
+        boolean hasActiveItemization = activeStand != null;
+        boolean instanceMatches = activeStand != null && activeStand.instanceId.equals(comp.instanceId());
+        boolean spaceClear = targetLevel.getBlockState(placePos).canBeReplaced()
+                && targetLevel.getBlockState(placePos.above()).canBeReplaced();
+        ArmorStandRules.PlacementValidation validation = ArmorStandRules.evaluatePlacement(
+                subjectOnline,
+                subjectIsArmorStand,
+                hasActiveItemization,
+                instanceMatches,
+                spaceClear
+        );
+        if (!(validation instanceof ArmorStandRules.PlacementValidation.Allowed) || subject == null || activeStand == null) {
+            return validation;
         }
-        if (!targetLevel.getBlockState(placePos).canBeReplaced()
-                || !targetLevel.getBlockState(placePos.above()).canBeReplaced()) {
-            return false;
-        }
-        GameType restoreMode = ITEMIZED.remove(comp.playerId()) instanceof ItemizedStand stand ? stand.previousGameMode : GameType.SURVIVAL;
-        stack.shrink(1);
+        ITEMIZED.remove(comp.playerId());
+        GameType restoreMode = activeStand.previousGameMode;
+        stack.setCount(0);
+        purgeAllPlayerStandItems(server, comp.playerId());
+        purgeContainerIfStored(server, comp.playerId(), activeStand.location);
 
         subject.setCamera(subject);
         subject.setGameMode(restoreMode);
@@ -430,7 +545,7 @@ public final class ArmorStandMorphHandler {
         playWorldSound(targetLevel, placePos, SoundEvents.ARMOR_STAND_PLACE, 1.0f, 1.0f);
         emitWoodChips(targetLevel, subject, 10);
         subject.sendOverlayMessage(Component.literal("Placed back down as an Armor Stand").withStyle(ChatFormatting.AQUA));
-        return true;
+        return ArmorStandRules.PlacementValidation.Allowed.INSTANCE;
     }
 
     private static void tickItemizedPlayers(MinecraftServer server) {
@@ -449,11 +564,28 @@ public final class ArmorStandMorphHandler {
             if (locateItemizedPlayer(server, stand) instanceof ItemizedSearch.Found(ArmorStandRules.ItemizedLocation found)) {
                 stand.location = found;
                 stand.missingGraceTicks = 0;
+                stand.cursorHold = CreativeCursorHold.None.INSTANCE;
+                deduplicateActiveStand(server, stand, found);
                 syncSpectatorToLocation(server, subject, stand, found);
+            } else if (stand.cursorHold instanceof CreativeCursorHold.Held held
+                    && held.remainingTicks() > 0
+                    && server.getPlayerList().getPlayer(held.carrierId()) instanceof ServerPlayer carrier
+                    && carrier.hasInfiniteMaterials()) {
+                stand.cursorHold = new CreativeCursorHold.Held(held.carrierId(), held.carrierName(), held.remainingTicks() - 1);
+                stand.missingGraceTicks = 0;
+                syncSpectatorToLocation(
+                        server,
+                        subject,
+                        stand,
+                        new ArmorStandRules.ItemizedLocation.CarriedByPlayer(held.carrierId(), held.carrierName())
+                );
             } else {
+                stand.cursorHold = CreativeCursorHold.None.INSTANCE;
                 stand.missingGraceTicks++;
                 if (stand.missingGraceTicks >= 5) {
                     it.remove();
+                    purgeAllPlayerStandItems(server, stand.playerId);
+                    purgeContainerIfStored(server, stand.playerId, stand.location);
                     handleItemDestroyedOrDespawned(subject, stand);
                 }
             }
@@ -465,8 +597,8 @@ public final class ArmorStandMorphHandler {
             if (carrier.getUUID().equals(stand.playerId)) {
                 continue;
             }
-            if (inventoryContainsPlayerStand(carrier.getInventory(), stand.playerId)
-                    || matchesStandStack(carrier.containerMenu.getCarried(), stand.playerId)) {
+            if (inventoryContainsActiveStand(carrier.getInventory(), stand)
+                    || matchesActiveStandStack(carrier.containerMenu.getCarried(), stand)) {
                 return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.CarriedByPlayer(
                         carrier.getUUID(),
                         carrier.getName().getString()
@@ -478,7 +610,7 @@ public final class ArmorStandMorphHandler {
             if (server.getLevel(ground.dimension()) instanceof ServerLevel lvl) {
                 Entity entity = lvl.getEntity(ground.itemEntityId());
                 if (entity instanceof ItemEntity itemEntity && itemEntity.isAlive() && !itemEntity.isRemoved()
-                        && matchesStandStack(itemEntity.getItem(), stand.playerId)) {
+                        && matchesActiveStandStack(itemEntity.getItem(), stand)) {
                     stand.groundAgeTicks = itemEntity.getAge();
                     return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
                             ground.dimension(),
@@ -488,7 +620,7 @@ public final class ArmorStandMorphHandler {
                             itemEntity.getZ()
                     ));
                 }
-                if (findNearbyContainerWithStand(lvl, BlockPos.containing(ground.x(), ground.y(), ground.z()), stand.playerId)
+                if (findNearbyContainerWithStand(lvl, BlockPos.containing(ground.x(), ground.y(), ground.z()), stand)
                         instanceof ContainerLookup.Found(BlockPos containerPos)) {
                     return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.StoredInContainer(ground.dimension(), containerPos));
                 }
@@ -497,14 +629,14 @@ public final class ArmorStandMorphHandler {
 
         if (stand.location instanceof ArmorStandRules.ItemizedLocation.StoredInContainer stored) {
             if (server.getLevel(stored.dimension()) instanceof ServerLevel lvl) {
-                if (containerContainsPlayerStand(lvl, stored.containerPos(), stand.playerId)) {
+                if (containerContainsActiveStand(lvl, stored.containerPos(), stand)) {
                     return new ItemizedSearch.Found(stored);
                 }
-                if (findNearbyContainerWithStand(lvl, stored.containerPos(), stand.playerId)
+                if (findNearbyContainerWithStand(lvl, stored.containerPos(), stand)
                         instanceof ContainerLookup.Found(BlockPos moved)) {
                     return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.StoredInContainer(stored.dimension(), moved));
                 }
-                if (findNearbyItemEntity(lvl, stored.containerPos(), stand.playerId)
+                if (findNearbyItemEntity(lvl, stored.containerPos(), stand)
                         instanceof DroppedStandLookup.Found(ItemEntity droppedNearby)) {
                     stand.groundAgeTicks = droppedNearby.getAge();
                     return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
@@ -520,7 +652,7 @@ public final class ArmorStandMorphHandler {
 
         if (stand.location instanceof ArmorStandRules.ItemizedLocation.CarriedByPlayer carried) {
             if (server.getPlayerList().getPlayer(carried.carrierId()) instanceof ServerPlayer prevCarrier && prevCarrier.level() instanceof ServerLevel lvl) {
-                if (findNearbyItemEntity(lvl, prevCarrier.blockPosition(), stand.playerId)
+                if (findNearbyItemEntity(lvl, prevCarrier.blockPosition(), stand)
                         instanceof DroppedStandLookup.Found(ItemEntity dropped)) {
                     stand.groundAgeTicks = dropped.getAge();
                     return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
@@ -531,10 +663,24 @@ public final class ArmorStandMorphHandler {
                             dropped.getZ()
                     ));
                 }
-                if (findNearbyContainerWithStand(lvl, prevCarrier.blockPosition(), stand.playerId)
+                if (findNearbyContainerWithStand(lvl, prevCarrier.blockPosition(), stand)
                         instanceof ContainerLookup.Found(BlockPos placedInContainer)) {
                     return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.StoredInContainer(lvl.dimension(), placedInContainer));
                 }
+            }
+        }
+
+        for (ServerLevel lvl : server.getAllLevels()) {
+            for (ItemEntity itemEntity : lvl.getEntities(EntityTypeTest.forClass(ItemEntity.class),
+                    e -> e.isAlive() && !e.isRemoved() && matchesActiveStandStack(e.getItem(), stand))) {
+                stand.groundAgeTicks = itemEntity.getAge();
+                return new ItemizedSearch.Found(new ArmorStandRules.ItemizedLocation.GroundItem(
+                        lvl.dimension(),
+                        itemEntity.getUUID(),
+                        itemEntity.getX(),
+                        itemEntity.getY(),
+                        itemEntity.getZ()
+                ));
             }
         }
 
@@ -600,7 +746,14 @@ public final class ArmorStandMorphHandler {
                     ? "Your Armor Stand item despawned after 5 minutes!"
                     : "Your Armor Stand item was destroyed!";
             subject.sendOverlayMessage(Component.literal(msg).withStyle(ChatFormatting.RED));
-            subject.hurtServer(lvl, lvl.damageSources().genericKill(), Float.MAX_VALUE);
+            DamageSource src = despawned
+                    ? lvl.registryAccess()
+                            .lookupOrThrow(Registries.DAMAGE_TYPE)
+                            .get(BioSpliceRegistries.ARMOR_STAND_DESPAWN_DAMAGE)
+                            .map(DamageSource::new)
+                            .orElseGet(() -> lvl.damageSources().genericKill())
+                    : lvl.damageSources().genericKill();
+            subject.hurtServer(lvl, src, Float.MAX_VALUE);
         }
     }
 
@@ -690,19 +843,29 @@ public final class ArmorStandMorphHandler {
         if (stack.isEmpty() || !stack.is(Items.ARMOR_STAND)) {
             return false;
         }
-        return stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp && comp.playerId().equals(playerId);
+        return stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp
+                && comp.playerId().equals(playerId);
     }
 
-    private static boolean inventoryContainsPlayerStand(Inventory inv, UUID playerId) {
+    private static boolean matchesActiveStandStack(ItemStack stack, ItemizedStand stand) {
+        if (stack.isEmpty() || !stack.is(Items.ARMOR_STAND)) {
+            return false;
+        }
+        return stack.get(BioSpliceRegistries.ARMOR_STAND_PLAYER_COMPONENT) instanceof ArmorStandPlayerComponent comp
+                && comp.playerId().equals(stand.playerId)
+                && comp.instanceId().equals(stand.instanceId);
+    }
+
+    private static boolean inventoryContainsActiveStand(Inventory inv, ItemizedStand stand) {
         for (int i = 0; i < inv.getContainerSize(); i++) {
-            if (matchesStandStack(inv.getItem(i), playerId)) {
+            if (matchesActiveStandStack(inv.getItem(i), stand)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean containerContainsPlayerStand(ServerLevel level, BlockPos pos, UUID playerId) {
+    private static boolean containerContainsActiveStand(ServerLevel level, BlockPos pos, ItemizedStand stand) {
         if (!level.isLoaded(pos)) {
             return false;
         }
@@ -711,19 +874,19 @@ public final class ArmorStandMorphHandler {
             return false;
         }
         for (int i = 0; i < container.getContainerSize(); i++) {
-            if (matchesStandStack(container.getItem(i), playerId)) {
+            if (matchesActiveStandStack(container.getItem(i), stand)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static ContainerLookup findNearbyContainerWithStand(ServerLevel level, BlockPos center, UUID playerId) {
+    private static ContainerLookup findNearbyContainerWithStand(ServerLevel level, BlockPos center, ItemizedStand stand) {
         for (int dx = -4; dx <= 4; dx++) {
             for (int dy = -2; dy <= 2; dy++) {
                 for (int dz = -4; dz <= 4; dz++) {
                     BlockPos p = center.offset(dx, dy, dz);
-                    if (containerContainsPlayerStand(level, p, playerId)) {
+                    if (containerContainsActiveStand(level, p, stand)) {
                         return new ContainerLookup.Found(p.immutable());
                     }
                 }
@@ -732,26 +895,265 @@ public final class ArmorStandMorphHandler {
         return ContainerLookup.Missing.INSTANCE;
     }
 
-    private static DroppedStandLookup findNearbyItemEntity(ServerLevel level, BlockPos center, UUID playerId) {
+    private static DroppedStandLookup findNearbyItemEntity(ServerLevel level, BlockPos center, ItemizedStand stand) {
         var box = net.minecraft.world.phys.AABB.ofSize(Vec3.atCenterOf(center), 16.0, 12.0, 16.0);
         for (ItemEntity itemEntity : level.getEntitiesOfClass(ItemEntity.class, box)) {
-            if (itemEntity.isAlive() && !itemEntity.isRemoved() && matchesStandStack(itemEntity.getItem(), playerId)) {
+            if (itemEntity.isAlive() && !itemEntity.isRemoved() && matchesActiveStandStack(itemEntity.getItem(), stand)) {
                 return new DroppedStandLookup.Found(itemEntity);
             }
         }
         return DroppedStandLookup.Missing.INSTANCE;
     }
 
-    private static void purgePlayerStandItems(MinecraftServer server, UUID playerId) {
+    private static boolean existsActiveCopyElsewhere(
+            MinecraftServer server,
+            ItemizedStand stand,
+            ServerPlayer actor,
+            int targetInventoryMenuSlot
+    ) {
+        ItemStack excludedSlotStack = (targetInventoryMenuSlot >= 1 && targetInventoryMenuSlot <= 45)
+                ? actor.inventoryMenu.getSlot(targetInventoryMenuSlot).getItem()
+                : ItemStack.EMPTY;
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            Inventory inv = player.getInventory();
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack candidate = inv.getItem(i);
+                if (player == actor && candidate == excludedSlotStack) {
+                    continue;
+                }
+                if (matchesActiveStandStack(candidate, stand)) {
+                    return true;
+                }
+            }
+            if (matchesActiveStandStack(player.containerMenu.getCarried(), stand)) {
+                return true;
+            }
+        }
+        for (ServerLevel lvl : server.getAllLevels()) {
+            for (ItemEntity itemEntity : lvl.getEntities(EntityTypeTest.forClass(ItemEntity.class),
+                    e -> e.isAlive() && !e.isRemoved() && matchesActiveStandStack(e.getItem(), stand))) {
+                return true;
+            }
+        }
+        if (stand.location instanceof ArmorStandRules.ItemizedLocation.StoredInContainer stored
+                && server.getLevel(stored.dimension()) instanceof ServerLevel lvl
+                && containerContainsActiveStand(lvl, stored.containerPos(), stand)) {
+            return true;
+        }
+        return false;
+    }
+
+    private static void deduplicateActiveStand(
+            MinecraftServer server,
+            ItemizedStand stand,
+            ArmorStandRules.ItemizedLocation canonicalLocation
+    ) {
+        boolean canonicalClaimed = false;
+        if (canonicalLocation instanceof ArmorStandRules.ItemizedLocation.CarriedByPlayer carried) {
+            if (server.getPlayerList().getPlayer(carried.carrierId()) instanceof ServerPlayer carrier) {
+                canonicalClaimed = deduplicatePlayerInventory(carrier, stand, false);
+            }
+        } else if (canonicalLocation instanceof ArmorStandRules.ItemizedLocation.StoredInContainer stored) {
+            if (server.getLevel(stored.dimension()) instanceof ServerLevel lvl) {
+                canonicalClaimed = deduplicateContainer(lvl, stored.containerPos(), stand, false);
+            }
+        } else if (canonicalLocation instanceof ArmorStandRules.ItemizedLocation.GroundItem ground) {
+            if (server.getLevel(ground.dimension()) instanceof ServerLevel lvl
+                    && lvl.getEntity(ground.itemEntityId()) instanceof ItemEntity canonicalEntity
+                    && canonicalEntity.isAlive()
+                    && !canonicalEntity.isRemoved()
+                    && matchesActiveStandStack(canonicalEntity.getItem(), stand)) {
+                if (canonicalEntity.getItem().getCount() > 1) {
+                    canonicalEntity.getItem().setCount(1);
+                }
+                canonicalClaimed = true;
+            }
+        }
+
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (canonicalLocation instanceof ArmorStandRules.ItemizedLocation.CarriedByPlayer carried
+                    && player.getUUID().equals(carried.carrierId())) {
+                continue;
+            }
+            canonicalClaimed = deduplicatePlayerInventory(player, stand, canonicalClaimed);
+        }
+
+        if (stand.location instanceof ArmorStandRules.ItemizedLocation.StoredInContainer stored
+                && !(canonicalLocation instanceof ArmorStandRules.ItemizedLocation.StoredInContainer)
+                && server.getLevel(stored.dimension()) instanceof ServerLevel lvl) {
+            canonicalClaimed = deduplicateContainer(lvl, stored.containerPos(), stand, canonicalClaimed);
+        }
+
+        for (ServerLevel lvl : server.getAllLevels()) {
+            for (ItemEntity itemEntity : lvl.getEntities(EntityTypeTest.forClass(ItemEntity.class),
+                    e -> e.isAlive() && !e.isRemoved() && matchesStandStack(e.getItem(), stand.playerId))) {
+                if (canonicalLocation instanceof ArmorStandRules.ItemizedLocation.GroundItem ground
+                        && canonicalClaimed
+                        && itemEntity.getUUID().equals(ground.itemEntityId())) {
+                    continue;
+                }
+                ArmorStandRules.CopyDisposition disposition = ArmorStandRules.evaluateCopy(
+                        true,
+                        matchesActiveStandStack(itemEntity.getItem(), stand),
+                        canonicalClaimed
+                );
+                switch (disposition) {
+                    case ArmorStandRules.CopyDisposition.KeepCanonical _ -> {
+                        if (itemEntity.getItem().getCount() > 1) {
+                            itemEntity.getItem().setCount(1);
+                        }
+                        canonicalClaimed = true;
+                    }
+                    case ArmorStandRules.CopyDisposition.PurgeDuplicate _,
+                            ArmorStandRules.CopyDisposition.PurgeStale _ -> itemEntity.discard();
+                }
+            }
+        }
+    }
+
+    private static boolean deduplicatePlayerInventory(ServerPlayer player, ItemizedStand stand, boolean alreadyClaimed) {
+        boolean claimed = alreadyClaimed;
+        boolean modified = false;
+        boolean carrierIsSubject = player.getUUID().equals(stand.playerId);
+        Inventory inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack item = inv.getItem(i);
+            if (!matchesStandStack(item, stand.playerId)) {
+                continue;
+            }
+            ArmorStandRules.CopyDisposition disposition = ArmorStandRules.evaluateCopy(
+                    !carrierIsSubject,
+                    matchesActiveStandStack(item, stand),
+                    claimed
+            );
+            switch (disposition) {
+                case ArmorStandRules.CopyDisposition.KeepCanonical _ -> {
+                    if (item.getCount() > 1) {
+                        item.setCount(1);
+                        modified = true;
+                    }
+                    claimed = true;
+                }
+                case ArmorStandRules.CopyDisposition.PurgeDuplicate _,
+                        ArmorStandRules.CopyDisposition.PurgeStale _ -> {
+                    inv.setItem(i, ItemStack.EMPTY);
+                    modified = true;
+                }
+            }
+        }
+        ItemStack carried = player.containerMenu.getCarried();
+        if (matchesStandStack(carried, stand.playerId)) {
+            ArmorStandRules.CopyDisposition disposition = ArmorStandRules.evaluateCopy(
+                    !carrierIsSubject,
+                    matchesActiveStandStack(carried, stand),
+                    claimed
+            );
+            switch (disposition) {
+                case ArmorStandRules.CopyDisposition.KeepCanonical _ -> {
+                    if (carried.getCount() > 1) {
+                        carried.setCount(1);
+                        modified = true;
+                    }
+                    claimed = true;
+                }
+                case ArmorStandRules.CopyDisposition.PurgeDuplicate _,
+                        ArmorStandRules.CopyDisposition.PurgeStale _ -> {
+                    player.containerMenu.setCarried(ItemStack.EMPTY);
+                    modified = true;
+                }
+            }
+        }
+        if (modified) {
+            player.inventoryMenu.broadcastFullState();
+        }
+        return claimed;
+    }
+
+    private static boolean deduplicateContainer(ServerLevel level, BlockPos pos, ItemizedStand stand, boolean alreadyClaimed) {
+        if (!level.isLoaded(pos)) {
+            return alreadyClaimed;
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof Container container)) {
+            return alreadyClaimed;
+        }
+        boolean claimed = alreadyClaimed;
+        boolean modified = false;
+        for (int i = 0; i < container.getContainerSize(); i++) {
+            ItemStack item = container.getItem(i);
+            if (!matchesStandStack(item, stand.playerId)) {
+                continue;
+            }
+            ArmorStandRules.CopyDisposition disposition = ArmorStandRules.evaluateCopy(
+                    true,
+                    matchesActiveStandStack(item, stand),
+                    claimed
+            );
+            switch (disposition) {
+                case ArmorStandRules.CopyDisposition.KeepCanonical _ -> {
+                    if (item.getCount() > 1) {
+                        item.setCount(1);
+                        modified = true;
+                    }
+                    claimed = true;
+                }
+                case ArmorStandRules.CopyDisposition.PurgeDuplicate _,
+                        ArmorStandRules.CopyDisposition.PurgeStale _ -> {
+                    container.setItem(i, ItemStack.EMPTY);
+                    modified = true;
+                }
+            }
+        }
+        if (modified) {
+            container.setChanged();
+        }
+        return claimed;
+    }
+
+    private static void purgeAllPlayerStandItems(MinecraftServer server, UUID playerId) {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            boolean modified = false;
             Inventory inv = p.getInventory();
             for (int i = 0; i < inv.getContainerSize(); i++) {
                 if (matchesStandStack(inv.getItem(i), playerId)) {
                     inv.setItem(i, ItemStack.EMPTY);
+                    modified = true;
                 }
             }
             if (matchesStandStack(p.containerMenu.getCarried(), playerId)) {
                 p.containerMenu.setCarried(ItemStack.EMPTY);
+                modified = true;
+            }
+            if (modified) {
+                p.inventoryMenu.broadcastFullState();
+            }
+        }
+        for (ServerLevel lvl : server.getAllLevels()) {
+            for (ItemEntity itemEntity : lvl.getEntities(EntityTypeTest.forClass(ItemEntity.class),
+                    e -> e.isAlive() && !e.isRemoved() && matchesStandStack(e.getItem(), playerId))) {
+                itemEntity.discard();
+            }
+        }
+    }
+
+    private static void purgeContainerIfStored(
+            MinecraftServer server,
+            UUID playerId,
+            ArmorStandRules.ItemizedLocation location
+    ) {
+        if (location instanceof ArmorStandRules.ItemizedLocation.StoredInContainer stored
+                && server.getLevel(stored.dimension()) instanceof ServerLevel lvl
+                && lvl.isLoaded(stored.containerPos())
+                && lvl.getBlockEntity(stored.containerPos()) instanceof Container container) {
+            boolean modified = false;
+            for (int i = 0; i < container.getContainerSize(); i++) {
+                if (matchesStandStack(container.getItem(i), playerId)) {
+                    container.setItem(i, ItemStack.EMPTY);
+                    modified = true;
+                }
+            }
+            if (modified) {
+                container.setChanged();
             }
         }
     }

@@ -99,6 +99,7 @@ public final class MorphManager {
         MorphShapeApplier.resetPehkui(player);
         PlayerDisguiseManager.clearFromTransformation(player);
         MorphInteractionManager.onPlayerUnmorphed(player);
+        MorphReproductionHandler.onPlayerUnmorphed(player);
         clearSavedState(player.level().getServer(), player.getUUID());
         MorphNetworkSync.syncIdle(player);
         MorphDisplayNameResolver.refreshTabListName(player);
@@ -139,6 +140,28 @@ public final class MorphManager {
                 && session.phase != MorphPhase.IDLE
                 && session.phase != MorphPhase.FAILED
                 && session.subjectName.isCustom();
+    }
+
+    public static boolean applySubjectName(ServerPlayer player, SubjectName name) {
+        if (!(SESSIONS.get(player.getUUID()) instanceof MorphSession session)
+                || session.phase == MorphPhase.IDLE
+                || session.phase == MorphPhase.FAILED) {
+            return false;
+        }
+        session.subjectName = name;
+        if (PlayerShape.getCurrentShape(player) instanceof LivingEntity shape) {
+            if (name instanceof SubjectName.Custom(String customName)) {
+                shape.setCustomName(Component.literal(customName));
+            } else {
+                shape.setCustomName(null);
+            }
+        }
+        if (session.phase == MorphPhase.MORPHED) {
+            saveMorphedState(player.level().getServer(), player.getUUID(), session);
+        }
+        MorphNetworkSync.sync(player, session);
+        MorphDisplayNameResolver.refreshTabListName(player);
+        return true;
     }
 
     public static void init() {
@@ -503,6 +526,15 @@ public final class MorphManager {
         if (!(SESSIONS.get(playerId) instanceof MorphSession session)
                 || session.phase != MorphPhase.MORPHED
                 || session.targetDna.isHuman()) {
+            return Optional.empty();
+        }
+        return Optional.of(session.targetDna);
+    }
+
+    public static Optional<DnaVialComponent> activeHumanMorphDna(UUID playerId) {
+        if (!(SESSIONS.get(playerId) instanceof MorphSession session)
+                || session.phase != MorphPhase.MORPHED
+                || !session.targetDna.isHuman()) {
             return Optional.empty();
         }
         return Optional.of(session.targetDna);
@@ -1279,6 +1311,9 @@ public final class MorphManager {
                 }
                 MorphShapeApplier.resetPehkui(player);
                 MorphShapeApplier.applyWoodwalkersShape(level, player, session, session.targetDna.isBaby());
+                if (!session.targetDna.isCustomAvatar() && session.sourceDna.isCustomAvatar()) {
+                    MorphNetworkSync.syncAvatarIdle(player);
+                }
                 if (session.targetDna.isHuman() && session.targetDna.hasCustomSkinUrl()) {
                     PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
                 } else {
@@ -1315,6 +1350,21 @@ public final class MorphManager {
         if (completedNow) {
             openChamberDoors(level, chamber, true);
             updatePod(level, podPos, MorphPhase.IDLE, 0, 1000, true);
+            if (session.targetDna.isCustomAvatar()) {
+                ChimeraAttachments.clear(player);
+                if (session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
+                    if (COORDINATORS.get(player.getUUID()) instanceof MorphTransactionCoordinator coordinator) {
+                        coordinator.commit(active.transactionId());
+                    }
+                }
+                session.phase = MorphPhase.MORPHED;
+                session.morphedTicks = 0;
+                session.stability = UnitInterval.ONE;
+                saveMorphedState(level.getServer(), player.getUUID(), session);
+                MorphNetworkSync.sync(player, session);
+                MorphDisplayNameResolver.refreshTabListName(player);
+                return true;
+            }
             if (session.targetDna.isHuman()) {
                 ChimeraAttachments.clear(player);
                 String targetUuid = session.targetDna.variant();
@@ -1326,11 +1376,6 @@ public final class MorphManager {
                 }
                 if (session.targetDna.hasCustomSkinUrl()) {
                     PlayerDisguiseManager.applyFromTransformation(player, session.targetDna);
-                }
-                if (session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
-                    if (COORDINATORS.get(player.getUUID()) instanceof MorphTransactionCoordinator coordinator) {
-                        coordinator.commit(active.transactionId());
-                    }
                 }
                 session.phase = MorphPhase.MORPHED;
                 session.morphedTicks = 0;
@@ -1409,7 +1454,7 @@ public final class MorphManager {
         }
         session.morphedTicks++;
 
-        if (session.morphedTicks == 35 && !session.targetDna.isHuman()) {
+        if (session.morphedTicks == 35 && !session.targetDna.isHuman() && !session.targetDna.isCustomAvatar()) {
             if (MorphVisualEffects.speciesAmbientSound(session.targetDna.mobId().getPath()) instanceof MorphVisualEffects.SpeciesVoice.Clip(SoundEvent voice)) {
                 playWorldSound(level, player.blockPosition(), voice, SoundSource.PLAYERS, 0.85f, session.isCurrentlyBaby ? 1.35f : 1.0f);
             }

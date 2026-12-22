@@ -538,6 +538,9 @@ public final class ClientMobTextureCache {
             return FilledPixelsResult.Unavailable.INSTANCE;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
+        if (DnaVialComponent.AVATAR_DNA_ID.equals(mobId)) {
+            return dev.biosplice.client.compat.figura.ClientAvatarMorphController.activeFilledSkinPixels();
+        }
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             String hKey = "human#" + humanSkinUuid;
             if (FILLED_PIXELS_CACHE.lookup(hKey) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<int[]>(int[] cached)) {
@@ -581,6 +584,10 @@ public final class ClientMobTextureCache {
             return new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
+        if (DnaVialComponent.AVATAR_DNA_ID.equals(mobId)) {
+            return dev.biosplice.client.compat.figura.ClientAvatarMorphController.activePalette()
+                    .orElseGet(() -> new int[]{TargetPaletteExtractor.FALLBACK_COLOR});
+        }
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             String hKey = "human#" + humanSkinUuid;
             if (!PALETTE_CACHE.containsKey(hKey)) {

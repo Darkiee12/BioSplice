@@ -9,6 +9,7 @@ import dev.biosplice.domain.avatar.ScaleRatio;
 import dev.biosplice.domain.rig.AvatarRigTopology;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.target.MorphTarget;
+import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import dev.biosplice.domain.tx.MorphTransactionCoordinator;
 import dev.biosplice.morph.MorphPhase;
 import org.junit.jupiter.api.Test;
@@ -227,5 +228,130 @@ class FiguraAvatarDomainTest {
                 MorphTransactionCoordinator.RollbackTrigger.AVATAR_DELETED_OR_MISSING,
                 coordinator.lastRollback().get().trigger()
         );
+    }
+
+    @Test
+    void probeStateMachineWaitsThroughAsyncLoadingTicksBeforeReportingReady() {
+        AvatarProbeStateMachine machine = new AvatarProbeStateMachine();
+        UUID txId = UUID.randomUUID();
+        AvatarContentHash hash = sampleHash((byte) 10);
+        AvatarRef ref = new AvatarRef("local/sonic", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "Sonic");
+
+        machine.begin(txId, ref, hash, 5);
+        assertTrue(machine.isAwaitingLoad());
+
+        assertEquals(AvatarProbeStateMachine.StepOutcome.ContinueWaiting.INSTANCE,
+                machine.poll(AvatarProbeStateMachine.LoadObservation.StillLoading.INSTANCE));
+        assertEquals(AvatarProbeStateMachine.StepOutcome.ContinueWaiting.INSTANCE,
+                machine.poll(AvatarProbeStateMachine.LoadObservation.StillLoading.INSTANCE));
+        assertTrue(machine.isAwaitingLoad());
+
+        AvatarRigTopology.VanillaMimicRig rig = new AvatarRigTopology.VanillaMimicRig(hash, PartRegionMask.ALL_CORE, 0);
+        AvatarProbeStateMachine.StepOutcome outcome =
+                machine.poll(new AvatarProbeStateMachine.LoadObservation.Ready(rig));
+        assertFalse(machine.isAwaitingLoad());
+        assertTrue(outcome instanceof AvatarProbeStateMachine.StepOutcome.ReportReady);
+        AvatarProbeStateMachine.StepOutcome.ReportReady ready =
+                (AvatarProbeStateMachine.StepOutcome.ReportReady) outcome;
+        assertEquals(txId, ready.transactionId());
+        assertEquals(hash, ready.digest());
+        assertEquals(rig, ready.topology());
+    }
+
+    @Test
+    void probeStateMachineReportsTimeoutAfterMaxWaitTicks() {
+        AvatarProbeStateMachine machine = new AvatarProbeStateMachine();
+        UUID txId = UUID.randomUUID();
+        AvatarContentHash hash = sampleHash((byte) 11);
+        AvatarRef ref = new AvatarRef("local/sonic", AvatarSourceKind.HOST_LOCAL_FOLDER, hash, "Sonic");
+
+        machine.begin(txId, ref, hash, 2);
+        assertEquals(AvatarProbeStateMachine.StepOutcome.ContinueWaiting.INSTANCE,
+                machine.poll(AvatarProbeStateMachine.LoadObservation.StillLoading.INSTANCE));
+
+        AvatarProbeStateMachine.StepOutcome timedOut =
+                machine.poll(AvatarProbeStateMachine.LoadObservation.StillLoading.INSTANCE);
+        assertFalse(machine.isAwaitingLoad());
+        assertTrue(timedOut instanceof AvatarProbeStateMachine.StepOutcome.ReportFailure);
+        AvatarProbeStateMachine.StepOutcome.ReportFailure failure =
+                (AvatarProbeStateMachine.StepOutcome.ReportFailure) timedOut;
+        assertEquals(AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND, failure.failure().reason());
+        assertEquals("avatar-load-timeout", failure.failure().diagnosticCode());
+    }
+
+    @Test
+    void vanillaVisibilityPlanForcesVanillaVisibleDuringProbeAndEarlyMorphThenHidesAtComplete() {
+        AvatarProbeStateMachine.VanillaVisibilityPlan idle =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        false,
+                        false,
+                        false,
+                        RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK,
+                        PartRegionMask.EMPTY,
+                        false,
+                        false
+                );
+        assertEquals(AvatarProbeStateMachine.VanillaVisibilityPlan.Passthrough.INSTANCE, idle);
+
+        AvatarProbeStateMachine.VanillaVisibilityPlan awaitingProbe =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        true,
+                        false,
+                        false,
+                        RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE,
+                        PartRegionMask.ALL_CORE,
+                        false,
+                        true
+                );
+        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, true), awaitingProbe);
+
+        AvatarProbeStateMachine.VanillaVisibilityPlan atomicEarly =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        false,
+                        true,
+                        true,
+                        RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE,
+                        PartRegionMask.EMPTY,
+                        false,
+                        true
+                );
+        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, true), atomicEarly);
+
+        PartRegionMask limbsOnly = PartRegionMask.of(BodyRegion.LEFT_ARM, BodyRegion.RIGHT_ARM, BodyRegion.LEFT_LEG, BodyRegion.RIGHT_LEG);
+        AvatarProbeStateMachine.VanillaVisibilityPlan partialLimbs =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        false,
+                        true,
+                        true,
+                        RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                        limbsOnly,
+                        false,
+                        true
+                );
+        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(limbsOnly, true), partialLimbs);
+
+        AvatarProbeStateMachine.VanillaVisibilityPlan complete =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        false,
+                        true,
+                        true,
+                        RigExecutionPolicy.RenderHandoffMode.HYBRID_MAPPED_THEN_ATOMIC_CORE,
+                        PartRegionMask.of(BodyRegion.HEAD),
+                        true,
+                        false
+                );
+        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.ALL_CORE, false), complete);
+
+        AvatarProbeStateMachine.VanillaVisibilityPlan unhealthy =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        false,
+                        true,
+                        false,
+                        RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                        PartRegionMask.ALL_CORE,
+                        true,
+                        false
+                );
+        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, false), unhealthy);
     }
 }

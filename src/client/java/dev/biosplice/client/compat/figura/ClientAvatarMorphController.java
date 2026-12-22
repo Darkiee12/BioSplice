@@ -1,13 +1,18 @@
 package dev.biosplice.client.compat.figura;
 
+import dev.biosplice.client.ClientMobTextureCache;
+import dev.biosplice.client.ClientMorphState;
 import dev.biosplice.domain.avatar.AvatarContentHash;
 import dev.biosplice.domain.avatar.AvatarRef;
 import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.domain.avatar.PartRegionMask;
 import dev.biosplice.domain.avatar.ScaleRatio;
 import dev.biosplice.domain.rig.AvatarRigTopology;
+import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
+import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.MorphProportionMath;
 import dev.biosplice.network.AvatarMorphSyncPayload;
 import dev.biosplice.network.AvatarRigProbeRequestPayload;
 import dev.biosplice.network.AvatarRigReportPayload;
@@ -39,11 +44,68 @@ public final class ClientAvatarMorphController {
         }
     }
 
+    private sealed interface PendingProbeSubject permits PendingProbeSubject.None, PendingProbeSubject.Entity {
+        enum None implements PendingProbeSubject { INSTANCE }
+        record Entity(int entityId) implements PendingProbeSubject {}
+    }
+
     private static final Map<Integer, ActiveAvatarState> ACTIVE_BY_ENTITY = new HashMap<>();
+    private static final AvatarProbeStateMachine PROBE_MACHINE = new AvatarProbeStateMachine();
+    private static PendingProbeSubject pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
+    private static int layerAndAvatarSetupDepth = 0;
 
     private ClientAvatarMorphController() {}
 
+    public static void beginLayerAndAvatarSetup() {
+        layerAndAvatarSetupDepth++;
+    }
+
+    public static void endLayerAndAvatarSetup() {
+        if (layerAndAvatarSetupDepth > 0) {
+            layerAndAvatarSetupDepth--;
+        }
+    }
+
+    public static boolean isInLayerAndAvatarSetup() {
+        return layerAndAvatarSetupDepth > 0;
+    }
+
+    public static boolean shouldSuppressVanillaModelSubmit(int entityId, UUID playerUuid) {
+        return resolveVanillaVisibilityPlan(entityId, playerUuid, false) instanceof
+                AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask hiddenCoreMask, _)
+                && hiddenCoreMask.isFullCore();
+    }
+
+    public static MorphProportionMath.TargetProportions activeTargetProportions() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                ? profile.proportions()
+                : MorphProportionMath.TargetProportions.IDENTITY;
+    }
+
+    public static ClientMobTextureCache.FilledPixelsResult activeFilledSkinPixels() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                && profile.filledSkinPixels().length >= 64 * 64
+                ? new ClientMobTextureCache.FilledPixelsResult.Ready(profile.filledSkinPixels())
+                : ClientMobTextureCache.FilledPixelsResult.Unavailable.INSTANCE;
+    }
+
+    public static Optional<int[]> activePalette() {
+        if (activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                && profile.palette().length > 0) {
+            return Optional.of(profile.palette());
+        }
+        return Optional.empty();
+    }
+
+    private static FiguraAvatarRuntimePort.ProfileLookup activeProfile() {
+        return FiguraCompatBootstrap.livePort()
+                .map(FiguraAvatarRuntimePort::activeProfile)
+                .orElse(FiguraAvatarRuntimePort.ProfileLookup.Absent.INSTANCE);
+    }
+
     public static void handleProbeRequest(AvatarRigProbeRequestPayload payload) {
+        PROBE_MACHINE.cancel();
+        pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
         if (portOpt.isEmpty()) {
             AvatarRigTopology unavailable = FiguraCompatBootstrap.activePort().inspect(payload.avatarRef());
@@ -51,9 +113,20 @@ public final class ClientAvatarMorphController {
             return;
         }
         FiguraAvatarRuntimePort port = portOpt.get();
-        Optional<AvatarContentHash> freshDigest = port.computeLocalDigest(payload.avatarRef());
-        AvatarRigTopology topology = port.inspect(payload.avatarRef());
-        ClientPlayNetworking.send(new AvatarRigReportPayload(payload.transactionId(), freshDigest, topology));
+        switch (port.beginStageForProbe(payload.avatarRef())) {
+            case FiguraAvatarRuntimePort.StageInitResult.ImmediateFailure(AvatarRigTopology.UnavailableAvatar failure) -> {
+                port.releaseActiveHandle();
+                ClientPlayNetworking.send(new AvatarRigReportPayload(payload.transactionId(), Optional.empty(), failure));
+            }
+            case FiguraAvatarRuntimePort.StageInitResult.Staged(AvatarContentHash verifiedDigest) -> {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.player != null) {
+                    pendingProbeSubject = new PendingProbeSubject.Entity(mc.player.getId());
+                }
+                PROBE_MACHINE.begin(payload.transactionId(), payload.avatarRef(), verifiedDigest);
+                stepActiveProbe(mc, port);
+            }
+        }
     }
 
     public static void handleMorphSync(AvatarMorphSyncPayload payload) {
@@ -61,6 +134,8 @@ public final class ClientAvatarMorphController {
             case AvatarMorphSyncPayload.SyncState.Idle ignored -> {
                 ACTIVE_BY_ENTITY.remove(payload.entityId());
                 if (isLocalPlayerEntity(payload.entityId())) {
+                    PROBE_MACHINE.cancel();
+                    pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
                     FiguraCompatBootstrap.activePort().releaseActiveHandle();
                 }
             }
@@ -77,6 +152,9 @@ public final class ClientAvatarMorphController {
                         active.targetScale()
                 );
                 ACTIVE_BY_ENTITY.put(payload.entityId(), state);
+                if (isLocalPlayerEntity(payload.entityId())) {
+                    pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
+                }
                 applyLocalVisibilityIfApplicable(state);
             }
         }
@@ -86,6 +164,25 @@ public final class ClientAvatarMorphController {
         if (client.player == null) {
             return;
         }
+        if (PROBE_MACHINE.isAwaitingLoad()) {
+            Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
+            if (portOpt.isEmpty()) {
+                if (PROBE_MACHINE.lifecycle() instanceof AvatarProbeStateMachine.ProbeLifecycle.AwaitingLoad awaiting) {
+                    PROBE_MACHINE.cancel();
+                    pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
+                    sendProbeReport(
+                            awaiting.transactionId(),
+                            Optional.empty(),
+                            new AvatarRigTopology.UnavailableAvatar(
+                                    AvatarRigTopology.AvatarFailureReason.MOD_NOT_INSTALLED,
+                                    "no-avatar-runtime"
+                            )
+                    );
+                }
+                return;
+            }
+            stepActiveProbe(client, portOpt.get());
+        }
         Optional<ActiveAvatarState> localOpt = stateFor(client.player.getId());
         if (localOpt.isEmpty()) {
             return;
@@ -93,20 +190,63 @@ public final class ClientAvatarMorphController {
         ActiveAvatarState local = localOpt.get();
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
         if (portOpt.isEmpty()) {
-            onRuntimeFault(client.player.getId(), local.transactionId(), AvatarRigTopology.AvatarFailureReason.MOD_NOT_INSTALLED, "no-avatar-runtime");
+            if (local.phase().isTransforming()) {
+                onRuntimeFault(client.player.getId(), local.transactionId(), AvatarRigTopology.AvatarFailureReason.MOD_NOT_INSTALLED, "no-avatar-runtime");
+            }
             return;
         }
         FiguraAvatarRuntimePort port = portOpt.get();
-        if (port.detectMidMorphReloadOrFault(client.player.getUUID())) {
+        if (local.phase() == MorphPhase.MORPHED) {
+            port.ensureStagedForActiveMorph(client.player.getUUID(), local.avatarRef());
+        } else if (local.phase().isTransforming() && port.detectMidMorphReloadOrFault(client.player.getUUID())) {
             onRuntimeFault(client.player.getId(), local.transactionId(), AvatarRigTopology.AvatarFailureReason.DISPOSED_MID_MORPH, "avatar-reloaded-or-faulted");
             return;
         }
-        port.applyStagedVisibility(
+        port.applyStagedAnimation(
                 client.player.getUUID(),
                 local.handoffMode(),
-                local.hiddenVanillaMask(),
+                local.phase(),
+                ClientMorphState.stageProgresses(),
                 local.isAtomicRevealed()
         );
+    }
+
+    private static void stepActiveProbe(Minecraft client, FiguraAvatarRuntimePort port) {
+        if (!(PROBE_MACHINE.lifecycle() instanceof AvatarProbeStateMachine.ProbeLifecycle.AwaitingLoad awaiting)) {
+            return;
+        }
+        AvatarProbeStateMachine.LoadObservation observation =
+                port.pollStagedProbe(awaiting.avatarRef(), awaiting.verifiedDigest());
+        switch (PROBE_MACHINE.poll(observation)) {
+            case AvatarProbeStateMachine.StepOutcome.NoOp _ -> {}
+            case AvatarProbeStateMachine.StepOutcome.ContinueWaiting _ -> {
+                if (client.player != null) {
+                    port.hideForInitialStaging(client.player.getUUID());
+                }
+            }
+            case AvatarProbeStateMachine.StepOutcome.ReportReady(UUID txId, AvatarContentHash digest, AvatarRigTopology topology) -> {
+                sendProbeReport(txId, Optional.of(digest), topology);
+            }
+            case AvatarProbeStateMachine.StepOutcome.ReportFailure(
+                    UUID txId,
+                    Optional<AvatarContentHash> digest,
+                    AvatarRigTopology.UnavailableAvatar failure
+            ) -> {
+                pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
+                port.releaseActiveHandle();
+                sendProbeReport(txId, digest, failure);
+            }
+        }
+    }
+
+    private static void sendProbeReport(
+            UUID transactionId,
+            Optional<AvatarContentHash> digest,
+            AvatarRigTopology topology
+    ) {
+        if (ClientPlayNetworking.canSend(AvatarRigReportPayload.TYPE)) {
+            ClientPlayNetworking.send(new AvatarRigReportPayload(transactionId, digest, topology));
+        }
     }
 
     public static void onRuntimeFault(
@@ -116,18 +256,22 @@ public final class ClientAvatarMorphController {
             String diagnosticCode
     ) {
         ACTIVE_BY_ENTITY.remove(entityId);
+        PROBE_MACHINE.cancel();
+        pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
         FiguraCompatBootstrap.activePort().releaseActiveHandle();
-        if (ClientPlayNetworking.canSend(AvatarRigReportPayload.TYPE)) {
-            ClientPlayNetworking.send(new AvatarRigReportPayload(
-                    transactionId,
-                    Optional.empty(),
-                    new AvatarRigTopology.UnavailableAvatar(reason, diagnosticCode)
-            ));
-        }
+        sendProbeReport(
+                transactionId,
+                Optional.empty(),
+                new AvatarRigTopology.UnavailableAvatar(reason, diagnosticCode)
+        );
     }
 
     public static boolean isCustomAvatarActive(int entityId) {
         return ACTIVE_BY_ENTITY.containsKey(entityId);
+    }
+
+    public static boolean isPendingProbeFor(int entityId) {
+        return pendingProbeSubject instanceof PendingProbeSubject.Entity(int pendingId) && pendingId == entityId;
     }
 
     public static Optional<ActiveAvatarState> stateFor(int entityId) {
@@ -141,27 +285,74 @@ public final class ClientAvatarMorphController {
                 .map(state -> state.avatarRef().displayLabel());
     }
 
-    public static boolean isVanillaRegionHidden(int entityId, UUID playerUuid, BodyRegion region) {
+    public static AvatarProbeStateMachine.VanillaVisibilityPlan resolveVanillaVisibilityPlan(
+            int entityId,
+            UUID playerUuid,
+            boolean stripOuterLayers
+    ) {
+        boolean awaitingProbe = isPendingProbeFor(entityId);
         Optional<ActiveAvatarState> stateOpt = stateFor(entityId);
         if (stateOpt.isEmpty()) {
-            return false;
+            return AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                    awaitingProbe,
+                    false,
+                    false,
+                    RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK,
+                    PartRegionMask.EMPTY,
+                    false,
+                    stripOuterLayers
+            );
         }
         ActiveAvatarState state = stateOpt.get();
-        if (state.handoffMode() == RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK) {
-            return false;
-        }
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
-        if (portOpt.isEmpty() || !portOpt.get().isAvatarHealthyForRender(playerUuid)) {
-            return false;
+        boolean healthy = portOpt.isPresent() && portOpt.get().isAvatarHealthyForRender(playerUuid);
+        PartRegionMask effectiveHiddenMask = resolveEffectiveHiddenMask(entityId, state, portOpt);
+        return AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                awaitingProbe,
+                true,
+                healthy,
+                state.handoffMode(),
+                effectiveHiddenMask,
+                state.isAtomicRevealed(),
+                stripOuterLayers
+        );
+    }
+
+    private static PartRegionMask resolveEffectiveHiddenMask(
+            int entityId,
+            ActiveAvatarState state,
+            Optional<FiguraAvatarRuntimePort> portOpt
+    ) {
+        if (state.phase() == MorphPhase.MORPHED || state.isAtomicRevealed()) {
+            return PartRegionMask.ALL_CORE;
         }
-        if (state.handoffMode() == RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE) {
-            return state.isAtomicRevealed();
+        if (state.phase().isActivelyMorphing()
+                && isLocalPlayerEntity(entityId)
+                && portOpt.isPresent()
+                && portOpt.get().activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)) {
+            return FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                    state.phase(),
+                    state.handoffMode(),
+                    profile.mappedCoreRegions(),
+                    ClientMorphState.stageProgresses(),
+                    state.isAtomicRevealed()
+            );
         }
-        return state.hiddenVanillaMask().contains(region);
+        return state.hiddenVanillaMask();
+    }
+
+    public static boolean isVanillaRegionHidden(int entityId, UUID playerUuid, BodyRegion region) {
+        return switch (resolveVanillaVisibilityPlan(entityId, playerUuid, false)) {
+            case AvatarProbeStateMachine.VanillaVisibilityPlan.Passthrough _ -> false;
+            case AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask hiddenCoreMask, _) ->
+                    hiddenCoreMask.contains(region);
+        };
     }
 
     public static void reset() {
         ACTIVE_BY_ENTITY.clear();
+        PROBE_MACHINE.cancel();
+        pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
         FiguraCompatBootstrap.activePort().releaseActiveHandle();
     }
 
@@ -170,12 +361,18 @@ public final class ClientAvatarMorphController {
         if (mc.player == null || mc.player.getId() != state.entityId()) {
             return;
         }
-        FiguraCompatBootstrap.livePort().ifPresent(port -> port.applyStagedVisibility(
-                mc.player.getUUID(),
-                state.handoffMode(),
-                state.hiddenVanillaMask(),
-                state.isAtomicRevealed()
-        ));
+        FiguraCompatBootstrap.livePort().ifPresent(port -> {
+            if (state.phase() == MorphPhase.MORPHED) {
+                port.ensureStagedForActiveMorph(mc.player.getUUID(), state.avatarRef());
+            }
+            port.applyStagedAnimation(
+                    mc.player.getUUID(),
+                    state.handoffMode(),
+                    state.phase(),
+                    ClientMorphState.stageProgresses(),
+                    state.isAtomicRevealed()
+            );
+        });
     }
 
     private static boolean isLocalPlayerEntity(int entityId) {

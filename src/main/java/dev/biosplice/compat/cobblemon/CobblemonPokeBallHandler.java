@@ -1,8 +1,11 @@
 package dev.biosplice.compat.cobblemon;
 
+import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.morph.MorphManager;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -28,6 +31,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -38,14 +42,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public final class CobblemonPokeBallHandler {
     private static final String EMPTY_POKEBALL_CLASS = "com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity";
     private static final Map<UUID, PokeBallCaptureState.CapturePhase> ACTIVE_CAPTURES = new HashMap<>();
     private static final Map<UUID, UUID> BALL_TO_PLAYER = new HashMap<>();
+    private static final Map<UUID, GameType> SAVED_GAMEMODES = new HashMap<>();
     private static final Map<UUID, Long> BREAKOUT_COOLDOWN_UNTIL = new HashMap<>();
     private static final Map<UUID, CompoundTag> SAVED_PLAYER_POKEMON_NBT = new HashMap<>();
+
+    public sealed interface HitAction permits HitAction.Ignore, HitAction.RedirectToProxy, HitAction.HandledFallback {
+        enum Ignore implements HitAction { INSTANCE }
+        record RedirectToProxy(Entity proxyEntity) implements HitAction {}
+        enum HandledFallback implements HitAction { INSTANCE }
+    }
 
     private sealed interface BallEntityRef permits BallEntityRef.Missing, BallEntityRef.Live {
         enum Missing implements BallEntityRef { INSTANCE }
@@ -94,6 +106,13 @@ public final class CobblemonPokeBallHandler {
     }
 
     public static void init() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayer sp && ACTIVE_CAPTURES.containsKey(sp.getUUID())) {
+                return false;
+            }
+            return true;
+        });
+
         UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (hand != InteractionHand.MAIN_HAND || world.isClientSide() || !(player instanceof ServerPlayer actor)) {
                 return InteractionResult.PASS;
@@ -134,8 +153,26 @@ public final class CobblemonPokeBallHandler {
             }
             ACTIVE_CAPTURES.clear();
             BALL_TO_PLAYER.clear();
+            SAVED_GAMEMODES.clear();
             BREAKOUT_COOLDOWN_UNTIL.clear();
         });
+    }
+
+    public static void onPlayerUnmorphed(ServerPlayer player) {
+        PokeBallCaptureState.CapturePhase phase = ACTIVE_CAPTURES.get(player.getUUID());
+        if (!(phase instanceof Object)) {
+            return;
+        }
+        MinecraftServer server = player.level().getServer();
+        if (phase instanceof PokeBallCaptureState.CapturePhase.PartyLinked linked) {
+            Optional<CompoundTag> snap = CobblemonPartyBridge.snapshotAndRemoveProxy(server, linked.ownerId(), linked.proxyPokemonUuid());
+            snap.ifPresent(tag -> SAVED_PLAYER_POKEMON_NBT.put(player.getUUID(), tag));
+        } else if (phase instanceof PokeBallCaptureState.CapturePhase.NativeCapturing capturing) {
+            discardEntityIfAlive(server, capturing.dimension(), capturing.proxyEntityId());
+            discardEntityIfAlive(server, capturing.dimension(), capturing.ballEntityId());
+        }
+        TrainerRef trainerRef = TrainerRef.of(server.getPlayerList().getPlayer(phase.throwerId()));
+        releaseCapturedPlayer(player, phase, BallEntityRef.Missing.INSTANCE, PokeBallCaptureState.ReleaseReason.UNMORPHED, trainerRef);
     }
 
     public static boolean isCobblemonPokeBall(Projectile projectile) {
@@ -150,34 +187,96 @@ public final class CobblemonPokeBallHandler {
         return ACTIVE_CAPTURES.containsKey(playerId);
     }
 
+    public static boolean isTrackedCaptureBall(UUID ballEntityUuid) {
+        return BALL_TO_PLAYER.containsKey(ballEntityUuid);
+    }
+
+    public static boolean shouldProtectCaptureBallFromDiscard(Entity entity) {
+        return !entity.level().isClientSide() && BALL_TO_PLAYER.containsKey(entity.getUUID());
+    }
+
     public static boolean isPokemonMorphed(UUID playerId) {
         return MorphManager.activeMorph(playerId) instanceof MorphManager.ActiveMorph.Morphed(Identifier mobId, _)
                 && "cobblemon".equals(mobId.getNamespace());
     }
 
-    public static boolean onPokeBallHitPlayer(Projectile ball, ServerPlayer target) {
+    public static boolean isPokemonMorphed(ServerPlayer player) {
+        if (isPokemonMorphed(player.getUUID())) {
+            return true;
+        }
+        net.minecraft.world.entity.LivingEntity shape = PlayerShape.getCurrentShape(player);
+        if (shape instanceof net.minecraft.world.entity.LivingEntity living) {
+            Identifier shapeId = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
+            return "cobblemon".equals(shapeId.getNamespace());
+        }
+        return false;
+    }
+
+    public static HitAction handlePokeBallHitPlayer(Projectile ball, ServerPlayer target) {
         if (target.level().isClientSide()) {
-            return false;
+            return HitAction.Ignore.INSTANCE;
         }
         Entity owner = ball.getOwner();
         UUID throwerId = owner instanceof Object ? owner.getUUID() : new UUID(0L, 0L);
         long nowTick = target.level().getGameTime();
         long cooldownUntil = BREAKOUT_COOLDOWN_UNTIL.getOrDefault(target.getUUID(), 0L);
         PokeBallCaptureState.CaptureEligibility eligibility = PokeBallCaptureState.evaluateHit(
-                isPokemonMorphed(target.getUUID()),
+                isPokemonMorphed(target),
                 ACTIVE_CAPTURES.containsKey(target.getUUID()),
                 owner instanceof Object && owner.getUUID().equals(target.getUUID()),
                 target.isAlive() && !target.isSpectator(),
                 nowTick < cooldownUntil
         );
         if (!(eligibility instanceof PokeBallCaptureState.CaptureEligibility.Allowed)) {
-            return false;
+            return HitAction.Ignore.INSTANCE;
         }
+
         String ballId = resolvePokeBallId(ball);
         float hpRatio = target.getMaxHealth() > 0.0f ? (target.getHealth() / target.getMaxHealth()) : 1.0f;
-        double catchChance = PokeBallCaptureState.computeCatchChance(ballId, hpRatio);
         Vec3 pos = target.position();
 
+        if (owner instanceof ServerPlayer) {
+            String variant = resolveMorphVariant(target);
+            String speciesToken = PokeBallCaptureState.extractSpeciesToken(variant);
+            boolean shiny = PokeBallCaptureState.isShinyVariant(variant);
+            CompoundTag savedTag = SAVED_PLAYER_POKEMON_NBT.get(target.getUUID());
+            CobblemonPartyBridge.SavedPokemonData savedData = savedTag != null
+                    ? new CobblemonPartyBridge.SavedPokemonData.Restored(savedTag)
+                    : CobblemonPartyBridge.SavedPokemonData.Fresh.INSTANCE;
+            if (!speciesToken.isEmpty()
+                    && CobblemonPartyBridge.spawnWildProxyForCapture(
+                            target.level(),
+                            target,
+                            variant,
+                            speciesToken,
+                            shiny,
+                            hpRatio,
+                            savedData
+                    ) instanceof CobblemonPartyBridge.WildProxySpawn.Spawned(
+                            Entity proxyEntity,
+                            UUID proxyPokemonUuid,
+                            String resolvedSpecies
+                    )) {
+                enterSpectatorCaptureState(target);
+                ACTIVE_CAPTURES.put(target.getUUID(), new PokeBallCaptureState.CapturePhase.NativeCapturing(
+                        throwerId,
+                        ball.getUUID(),
+                        proxyEntity.getUUID(),
+                        proxyPokemonUuid,
+                        ballId,
+                        resolvedSpecies,
+                        target.level().dimension(),
+                        pos,
+                        0,
+                        0
+                ));
+                String ballName = PokeBallCaptureState.formatBallName(ballId);
+                target.sendOverlayMessage(Component.literal("Pulled into a " + ballName + "...").withStyle(ChatFormatting.RED));
+                return new HitAction.RedirectToProxy(proxyEntity);
+            }
+        }
+
+        double catchChance = PokeBallCaptureState.computeCatchChance(ballId, hpRatio);
         ball.setDeltaMovement(Vec3.ZERO);
         ball.setNoGravity(true);
         ball.setPos(pos.x, pos.y + 0.25, pos.z);
@@ -214,7 +313,7 @@ public final class CobblemonPokeBallHandler {
         if (owner instanceof ServerPlayer thrower) {
             thrower.sendOverlayMessage(Component.literal("Attempting to catch " + target.getName().getString() + "...").withStyle(ChatFormatting.AQUA));
         }
-        return true;
+        return HitAction.HandledFallback.INSTANCE;
     }
 
     private static void tickAll(MinecraftServer server) {
@@ -234,9 +333,12 @@ public final class CobblemonPokeBallHandler {
                 continue;
             }
             ServerLevel level = target.level();
-            boolean stillPokemon = isPokemonMorphed(id);
+            boolean stillPokemon = isPokemonMorphed(target);
 
             switch (phase) {
+                case PokeBallCaptureState.CapturePhase.NativeCapturing capturing -> {
+                    tickNativeCapturing(server, target, capturing, stillPokemon);
+                }
                 case PokeBallCaptureState.CapturePhase.Shaking shaking -> {
                     boolean sameDim = level.dimension().equals(shaking.dimension());
                     BallEntityRef ballRef = BallEntityRef.resolve(level, sameDim, shaking.ballEntityId());
@@ -261,6 +363,126 @@ public final class CobblemonPokeBallHandler {
         }
     }
 
+    private static void tickNativeCapturing(
+            MinecraftServer server,
+            ServerPlayer target,
+            PokeBallCaptureState.CapturePhase.NativeCapturing capturing,
+            boolean stillPokemon
+    ) {
+        ServerLevel level = target.level();
+        boolean sameDim = level.dimension().equals(capturing.dimension());
+        BallEntityRef ballRef = BallEntityRef.resolve(level, sameDim, capturing.ballEntityId());
+        Entity proxyEntity = sameDim ? level.getEntity(capturing.proxyEntityId()) : null;
+        Vec3 currentBallPos = ballRef instanceof BallEntityRef.Live(Entity liveBall)
+                ? liveBall.position()
+                : capturing.ballPos();
+        Vec3 proxyExitPos = proxyEntity != null && proxyEntity.isAlive()
+                ? proxyEntity.position()
+                : currentBallPos;
+        PokeBallCaptureState.NativeFutureStatus futureStatus = ballRef instanceof BallEntityRef.Live(Entity liveBall)
+                ? CobblemonPartyBridge.readCaptureFutureStatus(liveBall)
+                : PokeBallCaptureState.NativeFutureStatus.PENDING;
+
+        CobblemonPartyBridge.ProxyLookup lookup = CobblemonPartyBridge.findProxyAcrossOnlineTrainers(
+                server, capturing.throwerId(), capturing.proxyPokemonUuid()
+        );
+        boolean proxyInStorage = lookup instanceof CobblemonPartyBridge.ProxyLookup.Found;
+        PokeBallCaptureState.StorageKind resolvedStorageKind = PokeBallCaptureState.StorageKind.PARTY;
+        UUID resolvedOwnerId = capturing.throwerId();
+        String resolvedSpecies = capturing.syncedSpecies();
+        if (lookup instanceof CobblemonPartyBridge.ProxyLookup.Found found) {
+            resolvedOwnerId = found.ownerId();
+            resolvedSpecies = found.speciesPath();
+            resolvedStorageKind = found.storageKind();
+        }
+
+        PokeBallCaptureState.NativeCaptureOutcome outcome = PokeBallCaptureState.stepNativeCapturing(
+                capturing,
+                stillPokemon,
+                sameDim,
+                ballRef.isPresent(),
+                futureStatus,
+                proxyInStorage,
+                resolvedStorageKind,
+                resolvedOwnerId,
+                resolvedSpecies,
+                currentBallPos,
+                proxyExitPos
+        );
+
+        switch (outcome) {
+            case PokeBallCaptureState.NativeCaptureOutcome.ContinueCapturing(var next) -> {
+                ACTIVE_CAPTURES.put(target.getUUID(), next);
+                if (target.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+                    target.setGameMode(GameType.SPECTATOR);
+                }
+                target.setCamera(target);
+                double watchX = next.ballPos().x;
+                double watchY = next.ballPos().y + 0.6;
+                double watchZ = next.ballPos().z;
+                if (sameDim && target.distanceToSqr(watchX, watchY, watchZ) > 9.0) {
+                    target.teleportTo(level, watchX, watchY, watchZ, Set.of(), target.getYRot(), target.getXRot(), false);
+                }
+            }
+            case PokeBallCaptureState.NativeCaptureOutcome.CaughtIntoParty(var linked) -> {
+                if (proxyEntity != null && proxyEntity.isAlive()) {
+                    proxyEntity.discard();
+                }
+                TrainerRef ownerRef = TrainerRef.of(server.getPlayerList().getPlayer(linked.ownerId()));
+                PokeBallCaptureState.CapturePhase.PartyLinked initialLinked = linked;
+                if (linked.storageKind() == PokeBallCaptureState.StorageKind.PC_BOX
+                        && ownerRef instanceof TrainerRef.Online(ServerPlayer ownerPlayer)
+                        && CobblemonPartyBridge.resolveActivePcAnchor(ownerPlayer)
+                                instanceof CobblemonPartyBridge.PcAnchorLookup.AtBlock(ResourceKey<Level> pcDim, Vec3 pcPos)) {
+                    initialLinked = new PokeBallCaptureState.CapturePhase.PartyLinked(
+                            linked.ownerId(),
+                            linked.proxyPokemonUuid(),
+                            linked.pokeBallId(),
+                            linked.syncedSpecies(),
+                            PokeBallCaptureState.StorageKind.PC_BOX,
+                            pcDim,
+                            pcPos,
+                            0,
+                            0,
+                            false
+                    );
+                }
+                ACTIVE_CAPTURES.put(target.getUUID(), initialLinked);
+                if (initialLinked.storageKind() == PokeBallCaptureState.StorageKind.PC_BOX) {
+                    anchorSpectatorToPosition(server, target, initialLinked.dimension(), initialLinked.ballPos());
+                    target.sendOverlayMessage(Component.literal(
+                            "Caught by " + ownerRef.nameOr("a trainer") + " and sent to their PC box!"
+                    ).withStyle(ChatFormatting.YELLOW));
+                } else {
+                    if (ownerRef instanceof TrainerRef.Online(ServerPlayer ownerPlayer)) {
+                        syncSpectatorCamera(target, ownerPlayer);
+                    }
+                    String ballName = PokeBallCaptureState.formatBallName(initialLinked.pokeBallId());
+                    target.sendOverlayMessage(Component.literal(
+                            "Caught in " + ownerRef.nameOr("a trainer") + "'s " + ballName + "!"
+                    ).withStyle(ChatFormatting.GOLD));
+                }
+            }
+            case PokeBallCaptureState.NativeCaptureOutcome.BrokeFree(Vec3 exitPos) -> {
+                if (proxyEntity != null && proxyEntity.isAlive()) {
+                    proxyEntity.discard();
+                }
+                TrainerRef trainerRef = TrainerRef.of(server.getPlayerList().getPlayer(capturing.throwerId()));
+                releaseCapturedPlayerAt(target, capturing, exitPos, PokeBallCaptureState.ReleaseReason.BROKE_OUT_ROLL, trainerRef);
+            }
+            case PokeBallCaptureState.NativeCaptureOutcome.Abort(var reason, Vec3 exitPos) -> {
+                if (proxyEntity != null && proxyEntity.isAlive()) {
+                    proxyEntity.discard();
+                }
+                if (ballRef instanceof BallEntityRef.Live(Entity liveBall)) {
+                    liveBall.discard();
+                }
+                TrainerRef trainerRef = TrainerRef.of(server.getPlayerList().getPlayer(capturing.throwerId()));
+                releaseCapturedPlayerAt(target, capturing, exitPos, reason, trainerRef);
+            }
+        }
+    }
+
     private static void tickPartyLinked(
             MinecraftServer server,
             ServerPlayer target,
@@ -271,6 +493,7 @@ public final class CobblemonPokeBallHandler {
                 server, linked.ownerId(), linked.proxyPokemonUuid()
         );
         boolean proxyInStorage = lookup instanceof CobblemonPartyBridge.ProxyLookup.Found;
+        PokeBallCaptureState.StorageKind currentStorageKind = linked.storageKind();
         UUID currentOwnerId = linked.ownerId();
         String currentSpecies = linked.syncedSpecies();
         CobblemonPartyBridge.LiveProxyEntity liveRef = CobblemonPartyBridge.LiveProxyEntity.InBall.INSTANCE;
@@ -278,6 +501,7 @@ public final class CobblemonPokeBallHandler {
         if (lookup instanceof CobblemonPartyBridge.ProxyLookup.Found found) {
             currentOwnerId = found.ownerId();
             currentSpecies = found.speciesPath();
+            currentStorageKind = found.storageKind();
             liveRef = found.liveEntity();
             proxyHpRatio = found.healthRatio();
         }
@@ -288,6 +512,18 @@ public final class CobblemonPokeBallHandler {
         if (liveRef instanceof CobblemonPartyBridge.LiveProxyEntity.Deployed(Entity deployed)) {
             anchorDim = deployed.level().dimension();
             anchorPos = deployed.position();
+        } else if (currentStorageKind == PokeBallCaptureState.StorageKind.PC_BOX) {
+            if (linked.storageKind() != PokeBallCaptureState.StorageKind.PC_BOX
+                    && ownerRef instanceof TrainerRef.Online(ServerPlayer ownerPlayer)) {
+                if (CobblemonPartyBridge.resolveActivePcAnchor(ownerPlayer)
+                        instanceof CobblemonPartyBridge.PcAnchorLookup.AtBlock(ResourceKey<Level> pcDim, Vec3 pcPos)) {
+                    anchorDim = pcDim;
+                    anchorPos = pcPos;
+                } else {
+                    anchorDim = ownerPlayer.level().dimension();
+                    anchorPos = ownerPlayer.position().add(0.0, 0.5, 0.0);
+                }
+            }
         } else if (ownerRef instanceof TrainerRef.Online(ServerPlayer ownerPlayer)) {
             anchorDim = ownerPlayer.level().dimension();
             anchorPos = ownerPlayer.position();
@@ -297,6 +533,7 @@ public final class CobblemonPokeBallHandler {
                 linked,
                 stillPokemon,
                 proxyInStorage,
+                currentStorageKind,
                 currentOwnerId,
                 currentSpecies,
                 anchorDim,
@@ -307,7 +544,7 @@ public final class CobblemonPokeBallHandler {
 
         switch (outcome) {
             case PokeBallCaptureState.PartyTickOutcome.Synced(
-                    var next, boolean ownerChanged, String evolvedSpecies, boolean sentOutChanged, boolean strugglePulse
+                    var next, boolean ownerChanged, String evolvedSpecies, boolean sentOutChanged, boolean storageKindChanged, boolean strugglePulse
             ) -> {
                 ACTIVE_CAPTURES.put(target.getUUID(), next);
                 if (ownerChanged) {
@@ -321,11 +558,17 @@ public final class CobblemonPokeBallHandler {
                                 anchorPos.x, anchorPos.y + 0.8, anchorPos.z, 20, 0.4, 0.5, 0.4, 0.04);
                     }
                 }
-                if (sentOutChanged) {
-                    if (next.sentOut()) {
-                        target.sendOverlayMessage(Component.literal("Sent out! Hold Sneak to break free.").withStyle(ChatFormatting.AQUA));
+                if (storageKindChanged) {
+                    if (next.storageKind() == PokeBallCaptureState.StorageKind.PC_BOX) {
+                        target.sendOverlayMessage(Component.literal("Stored inside a PC box").withStyle(ChatFormatting.YELLOW));
                     } else {
-                        target.sendOverlayMessage(Component.literal("Recalled into Poké Ball — hold Sneak to break free.").withStyle(ChatFormatting.GOLD));
+                        target.sendOverlayMessage(Component.literal("Moved into " + ownerRef.nameOr("your trainer") + "'s party").withStyle(ChatFormatting.AQUA));
+                    }
+                } else if (sentOutChanged) {
+                    if (next.sentOut()) {
+                        target.sendOverlayMessage(Component.literal("Sent out by " + ownerRef.nameOr("your trainer") + "!").withStyle(ChatFormatting.AQUA));
+                    } else {
+                        target.sendOverlayMessage(Component.literal("Recalled into Poké Ball").withStyle(ChatFormatting.GOLD));
                     }
                 }
                 if (proxyHpRatio >= 0.0f && target.isAlive()) {
@@ -334,9 +577,20 @@ public final class CobblemonPokeBallHandler {
                         target.setHealth(desiredHp);
                     }
                 }
-                if (anchorDim.equals(target.level().dimension())) {
-                    double yOffset = next.sentOut() ? 0.0 : 0.4;
-                    holdPlayerAt(target, new Vec3(anchorPos.x, anchorPos.y + yOffset, anchorPos.z));
+                if (target.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+                    target.setGameMode(GameType.SPECTATOR);
+                }
+                if (liveRef instanceof CobblemonPartyBridge.LiveProxyEntity.Deployed(Entity deployed)) {
+                    syncSpectatorCamera(target, deployed);
+                } else if (next.storageKind() == PokeBallCaptureState.StorageKind.PC_BOX) {
+                    anchorSpectatorToPosition(server, target, next.dimension(), next.ballPos());
+                    if (!storageKindChanged && next.ticksLinked() % 40 == 0) {
+                        target.sendOverlayMessage(Component.literal("Stored inside a PC box").withStyle(ChatFormatting.YELLOW));
+                    }
+                } else if (ownerRef instanceof TrainerRef.Online(ServerPlayer ownerPlayer)) {
+                    syncSpectatorCamera(target, ownerPlayer);
+                } else {
+                    anchorSpectatorToPosition(server, target, next.dimension(), next.ballPos());
                 }
                 if (strugglePulse) {
                     playWorldSound(target.level(), anchorPos, SoundEvents.NOTE_BLOCK_HAT.value(), 0.65f, 1.25f);
@@ -349,7 +603,7 @@ public final class CobblemonPokeBallHandler {
                     Optional<CompoundTag> snap = CobblemonPartyBridge.snapshotAndRemoveProxy(server, linked.ownerId(), linked.proxyPokemonUuid());
                     snap.ifPresent(tag -> SAVED_PLAYER_POKEMON_NBT.put(target.getUUID(), tag));
                 }
-                releaseCapturedPlayer(target, linked, BallEntityRef.Missing.INSTANCE, reason, ownerRef);
+                releaseCapturedPlayerAt(target, linked, exitPos, reason, ownerRef);
             }
         }
     }
@@ -379,6 +633,9 @@ public final class CobblemonPokeBallHandler {
                 if (throwerRef instanceof TrainerRef.Online(ServerPlayer thrower)) {
                     Optional<DnaVialComponent> dnaOpt = MorphManager.activeMorphDna(target.getUUID());
                     String variant = dnaOpt.map(DnaVialComponent::variant).orElse("");
+                    if (variant.isBlank() && PlayerShape.getCurrentShape(target) instanceof net.minecraft.world.entity.LivingEntity shape) {
+                        variant = MobCompatRegistry.extractVariant(shape);
+                    }
                     String speciesToken = PokeBallCaptureState.extractSpeciesToken(variant);
                     boolean shiny = PokeBallCaptureState.isShinyVariant(variant);
                     CompoundTag savedTag = SAVED_PLAYER_POKEMON_NBT.get(target.getUUID());
@@ -397,6 +654,7 @@ public final class CobblemonPokeBallHandler {
                                 proxyUuid,
                                 captured.pokeBallId(),
                                 resolvedSpecies,
+                                PokeBallCaptureState.StorageKind.PARTY,
                                 thrower.level().dimension(),
                                 thrower.position(),
                                 0,
@@ -404,14 +662,15 @@ public final class CobblemonPokeBallHandler {
                                 false
                         );
                         ACTIVE_CAPTURES.put(target.getUUID(), linked);
-                        holdPlayerAt(target, thrower.position().add(0.0, 0.4, 0.0));
+                        enterSpectatorCaptureState(target);
+                        syncSpectatorCamera(target, thrower);
                         linkedToParty = true;
                         playWorldSound(sl, captured.ballPos(), SoundEvents.PLAYER_LEVELUP, 0.8f, 1.35f);
                         BioSpliceParticles.send(sl, ParticleTypes.HAPPY_VILLAGER,
                                 captured.ballPos().x, captured.ballPos().y + 0.45, captured.ballPos().z,
                                 14, 0.3, 0.25, 0.3, 0.02);
                         String ballName = PokeBallCaptureState.formatBallName(captured.pokeBallId());
-                        target.sendOverlayMessage(Component.literal("Caught in " + thrower.getName().getString() + "'s " + ballName + "! Hold Sneak to break free.").withStyle(ChatFormatting.GOLD));
+                        target.sendOverlayMessage(Component.literal("Caught in " + thrower.getName().getString() + "'s " + ballName + "!").withStyle(ChatFormatting.GOLD));
                         thrower.sendOverlayMessage(Component.literal("Gotcha! " + target.getName().getString() + " joined your Cobblemon party!").withStyle(ChatFormatting.GREEN));
                     }
                 }
@@ -426,7 +685,7 @@ public final class CobblemonPokeBallHandler {
                             captured.ballPos().x, captured.ballPos().y + 0.45, captured.ballPos().z,
                             12, 0.3, 0.25, 0.3, 0.02);
                     String ballName = PokeBallCaptureState.formatBallName(captured.pokeBallId());
-                    target.sendOverlayMessage(Component.literal("Caught in a " + ballName + "! Hold Sneak to break free.").withStyle(ChatFormatting.GOLD));
+                    target.sendOverlayMessage(Component.literal("Caught in a " + ballName + "!").withStyle(ChatFormatting.GOLD));
                     if (throwerRef instanceof TrainerRef.Online(ServerPlayer thrower)) {
                         thrower.sendOverlayMessage(Component.literal("Gotcha! Caught " + target.getName().getString() + " — right-click the ball to release.").withStyle(ChatFormatting.GREEN));
                     }
@@ -446,6 +705,133 @@ public final class CobblemonPokeBallHandler {
                 TrainerRef throwerRef = TrainerRef.of(server.getPlayerList().getPlayer(prevPhase.throwerId()));
                 releaseCapturedPlayer(target, prevPhase, ballRef, reason, throwerRef);
             }
+        }
+    }
+
+    private static void enterSpectatorCaptureState(ServerPlayer target) {
+        GameType prevMode = target.gameMode.getGameModeForPlayer();
+        if (prevMode == GameType.SPECTATOR) {
+            prevMode = GameType.SURVIVAL;
+        }
+        SAVED_GAMEMODES.putIfAbsent(target.getUUID(), prevMode);
+        target.stopRiding();
+        target.setDeltaMovement(Vec3.ZERO);
+        target.setNoGravity(false);
+        target.setInvisible(false);
+        target.setGameMode(GameType.SPECTATOR);
+        target.setCamera(target);
+    }
+
+    private static void restoreCapturedPlayerMode(ServerPlayer target) {
+        target.setCamera(target);
+        target.setInvisible(false);
+        target.setNoGravity(false);
+        target.setDeltaMovement(Vec3.ZERO);
+        GameType saved = SAVED_GAMEMODES.remove(target.getUUID());
+        if (saved != null) {
+            target.setGameMode(saved);
+        }
+    }
+
+    private static void anchorSpectatorToPosition(
+            MinecraftServer server,
+            ServerPlayer spectator,
+            ResourceKey<Level> targetDim,
+            Vec3 targetPos
+    ) {
+        spectator.setCamera(spectator);
+        if (server.getLevel(targetDim) instanceof ServerLevel targetLevel) {
+            if (spectator.level() != targetLevel || spectator.distanceToSqr(targetPos.x, targetPos.y, targetPos.z) > 0.25) {
+                spectator.teleportTo(
+                        targetLevel,
+                        targetPos.x,
+                        targetPos.y,
+                        targetPos.z,
+                        Set.of(),
+                        spectator.getYRot(),
+                        spectator.getXRot(),
+                        false
+                );
+            }
+        }
+    }
+
+    private static void syncSpectatorCamera(ServerPlayer spectator, Entity focusEntity) {
+        if (focusEntity.level() instanceof ServerLevel focusLevel) {
+            if (spectator.level() != focusLevel) {
+                spectator.teleportTo(
+                        focusLevel,
+                        focusEntity.getX(),
+                        focusEntity.getY(),
+                        focusEntity.getZ(),
+                        Set.of(),
+                        focusEntity.getYRot(),
+                        focusEntity.getXRot(),
+                        false
+                );
+            }
+            spectator.setCamera(focusEntity);
+        }
+    }
+
+    private static String resolveMorphVariant(ServerPlayer target) {
+        Optional<DnaVialComponent> dnaOpt = MorphManager.activeMorphDna(target.getUUID());
+        String variant = dnaOpt.map(DnaVialComponent::variant).orElse("");
+        if (variant.isBlank() && PlayerShape.getCurrentShape(target) instanceof net.minecraft.world.entity.LivingEntity shape) {
+            variant = MobCompatRegistry.extractVariant(shape);
+        }
+        return variant;
+    }
+
+    private static void discardEntityIfAlive(MinecraftServer server, ResourceKey<Level> dimension, UUID entityId) {
+        if (server.getLevel(dimension) instanceof ServerLevel lvl) {
+            Entity found = lvl.getEntity(entityId);
+            if (found != null && found.isAlive()) {
+                found.discard();
+            }
+        }
+    }
+
+    private static void releaseCapturedPlayerAt(
+            ServerPlayer target,
+            PokeBallCaptureState.CapturePhase phase,
+            Vec3 exitPos,
+            PokeBallCaptureState.ReleaseReason reason,
+            TrainerRef trainerRef
+    ) {
+        ACTIVE_CAPTURES.remove(target.getUUID());
+        BALL_TO_PLAYER.remove(phase.ballEntityId());
+        if (reason == PokeBallCaptureState.ReleaseReason.BROKE_OUT_ROLL
+                || reason == PokeBallCaptureState.ReleaseReason.PLAYER_BROKE_FREE) {
+            BREAKOUT_COOLDOWN_UNTIL.put(target.getUUID(), target.level().getGameTime() + PokeBallCaptureState.BREAKOUT_COOLDOWN_TICKS);
+        }
+        restoreCapturedPlayerMode(target);
+        if (reason != PokeBallCaptureState.ReleaseReason.DIMENSION_CHANGED) {
+            target.teleportTo(target.level(), exitPos.x, exitPos.y + 0.15, exitPos.z, Set.of(), target.getYRot(), target.getXRot(), true);
+        }
+        ServerLevel sl = target.level();
+        if (reason != PokeBallCaptureState.ReleaseReason.BROKE_OUT_ROLL) {
+            playWorldSound(sl, exitPos, SoundEvents.ENDER_EYE_DEATH, 0.9f, 1.2f);
+            BioSpliceParticles.send(sl, new DustParticleOptions(0xF8FAFC, 1.35f),
+                    exitPos.x, exitPos.y + 0.5, exitPos.z, 16, 0.35, 0.4, 0.35, 0.02);
+        }
+
+        String targetMsg = switch (reason) {
+            case BROKE_OUT_ROLL -> "You broke free of the Poké Ball!";
+            case PLAYER_BROKE_FREE -> "You wiggled free of the Poké Ball!";
+            case TRAINER_RELEASED -> "Released back into the wild!";
+            case UNMORPHED -> "Released from the Poké Ball (unmorphed)";
+            case DIMENSION_CHANGED, BALL_DESTROYED -> "Released from the Poké Ball";
+        };
+        target.sendOverlayMessage(Component.literal(targetMsg).withStyle(ChatFormatting.YELLOW));
+        if (trainerRef instanceof TrainerRef.Online(ServerPlayer trainer) && trainer != target) {
+            String trainerMsg = switch (reason) {
+                case BROKE_OUT_ROLL -> target.getName().getString() + " broke free!";
+                case PLAYER_BROKE_FREE -> target.getName().getString() + " broke out of your party!";
+                case TRAINER_RELEASED -> "Released " + target.getName().getString() + "!";
+                case UNMORPHED, DIMENSION_CHANGED, BALL_DESTROYED -> target.getName().getString() + " left the Poké Ball.";
+            };
+            trainer.sendOverlayMessage(Component.literal(trainerMsg).withStyle(ChatFormatting.YELLOW));
         }
     }
 
@@ -481,9 +867,7 @@ public final class CobblemonPokeBallHandler {
                 || reason == PokeBallCaptureState.ReleaseReason.PLAYER_BROKE_FREE) {
             BREAKOUT_COOLDOWN_UNTIL.put(target.getUUID(), target.level().getGameTime() + PokeBallCaptureState.BREAKOUT_COOLDOWN_TICKS);
         }
-        target.setInvisible(false);
-        target.setNoGravity(false);
-        target.setDeltaMovement(Vec3.ZERO);
+        restoreCapturedPlayerMode(target);
         Vec3 exitPos = trainerRef instanceof TrainerRef.Online(ServerPlayer t) && t.level().dimension().equals(target.level().dimension())
                 ? t.position()
                 : phase.ballPos();
@@ -531,11 +915,13 @@ public final class CobblemonPokeBallHandler {
             return;
         }
         BALL_TO_PLAYER.remove(phase.ballEntityId());
-        player.setInvisible(false);
-        player.setNoGravity(false);
+        restoreCapturedPlayerMode(player);
         if (phase instanceof PokeBallCaptureState.CapturePhase.PartyLinked linked) {
             Optional<CompoundTag> snap = CobblemonPartyBridge.snapshotAndRemoveProxy(server, linked.ownerId(), linked.proxyPokemonUuid());
             snap.ifPresent(tag -> SAVED_PLAYER_POKEMON_NBT.put(player.getUUID(), tag));
+        } else if (phase instanceof PokeBallCaptureState.CapturePhase.NativeCapturing capturing) {
+            discardEntityIfAlive(server, capturing.dimension(), capturing.proxyEntityId());
+            discardEntityIfAlive(server, capturing.dimension(), capturing.ballEntityId());
         } else {
             Entity ball = player.level().getEntity(phase.ballEntityId());
             if (ball instanceof Object) {

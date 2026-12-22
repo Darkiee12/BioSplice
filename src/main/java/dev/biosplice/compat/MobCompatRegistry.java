@@ -3,6 +3,8 @@ package dev.biosplice.compat;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.mixin.CreeperSwellAccessor;
+import dev.biosplice.morph.CreeperMorphLogic;
 import dev.biosplice.morph.SquidSwimPhysics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -21,21 +23,21 @@ import net.minecraft.world.entity.animal.fish.AbstractFish;
 import net.minecraft.world.entity.animal.fish.WaterAnimal;
 import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.animal.squid.Squid;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.monster.cubemob.Slime;
 import net.minecraft.world.level.Level;
 
-import java.util.Collections;
+import dev.biosplice.util.WeakIdentityCache;
+
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
-import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class MobCompatRegistry {
     private static final List<MobCompatAdapter> ADAPTERS = new CopyOnWriteArrayList<>();
-    private static final Map<Squid, Float> SQUID_TENTACLE_SPEEDS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final WeakIdentityCache<Squid, Float> SQUID_TENTACLE_SPEEDS = new WeakIdentityCache<>();
 
     private MobCompatRegistry() {}
 
@@ -165,6 +167,15 @@ public final class MobCompatRegistry {
             squid.xBodyRot = next.xBodyRot();
             squid.zBodyRot = next.zBodyRot();
             SQUID_TENTACLE_SPEEDS.put(squid, next.tentacleSpeed());
+        }
+
+        if (shape instanceof Creeper creeper && newTick && shape instanceof CreeperSwellAccessor swellAccess) {
+            int cur = swellAccess.biosplice$getSwell();
+            swellAccess.biosplice$setOldSwell(cur);
+            int next = creeper.isIgnited()
+                    ? Math.min(CreeperMorphLogic.FUSE_TICKS, cur + 1)
+                    : Math.max(0, cur - 1);
+            swellAccess.biosplice$setSwell(next);
         }
     }
 

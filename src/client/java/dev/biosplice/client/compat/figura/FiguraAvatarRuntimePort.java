@@ -1,12 +1,18 @@
 package dev.biosplice.client.compat.figura;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.domain.avatar.AvatarContentHash;
 import dev.biosplice.domain.avatar.AvatarRef;
-import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.domain.avatar.PartRegionMask;
 import dev.biosplice.domain.rig.AvatarRigTopology;
+import dev.biosplice.domain.rig.FiguraFeatureBfsPlan;
+import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
+import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import dev.biosplice.domain.tx.MorphTransactionCoordinator;
+import dev.biosplice.morph.MorphPhase;
+import dev.biosplice.morph.StageProgresses;
+import dev.biosplice.type.UnitInterval;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,12 +20,13 @@ import net.minecraft.world.entity.LivingEntity;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinator.AvatarRuntimePort {
+    private static final int BFS_TEXTURE_STEPS = 24;
+
     public sealed interface PreviewStatus permits
             PreviewStatus.Unavailable,
             PreviewStatus.Loading,
@@ -31,12 +38,44 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         record Failed(String reason) implements PreviewStatus {}
     }
 
+    public sealed interface StageInitResult permits
+            StageInitResult.ImmediateFailure,
+            StageInitResult.Staged {
+        record ImmediateFailure(AvatarRigTopology.UnavailableAvatar failure) implements StageInitResult {}
+
+        record Staged(AvatarContentHash verifiedDigest) implements StageInitResult {}
+    }
+
+    sealed interface ProfileLookup permits ProfileLookup.Absent, ProfileLookup.Ready {
+        enum Absent implements ProfileLookup { INSTANCE }
+
+        record Ready(FiguraRigProfileExtractor.FiguraRigProfile profile) implements ProfileLookup {}
+    }
+
+    private sealed interface StagedHandle permits
+            StagedHandle.None,
+            StagedHandle.Staging,
+            StagedHandle.Loaded {
+        enum None implements StagedHandle { INSTANCE }
+
+        record Staging(UUID ownerUuid, AvatarRef avatarRef) implements StagedHandle {}
+
+        record Loaded(UUID ownerUuid, AvatarRef avatarRef, WeakReference<Object> avatarRefObj) implements StagedHandle {}
+    }
+
     private final FiguraReflectionBridge bridge;
     private final Map<Object, Boolean> savedPartVisibility = new IdentityHashMap<>();
-    private WeakReference<Object> trackedAvatar = new WeakReference<>(null);
+    private StagedHandle stagedHandle = StagedHandle.None.INSTANCE;
+    private ProfileLookup activeProfile = ProfileLookup.Absent.INSTANCE;
+    private int lastBfsTextureKey = Integer.MIN_VALUE;
+    private boolean featureTexturesModified = false;
 
     FiguraAvatarRuntimePort(FiguraReflectionBridge bridge) {
         this.bridge = bridge;
+    }
+
+    ProfileLookup activeProfile() {
+        return activeProfile;
     }
 
     public Path localAvatarDirectory() {
@@ -108,116 +147,188 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         return bridge.drawPreviewEntity(g, entity, centerX, centerY, scale, pitch, yaw, x0, y0, x1, y1);
     }
 
-    @Override
-    public AvatarRigTopology inspect(AvatarRef avatarRef) {
+    public StageInitResult beginStageForProbe(AvatarRef avatarRef) {
         if (bridge.isPanicEnabled()) {
-            return new AvatarRigTopology.UnavailableAvatar(
+            return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.DISPOSED_MID_MORPH,
                     "figura-panic-enabled"
-            );
+            ));
         }
         Optional<AvatarContentHash> localDigest = computeLocalDigest(avatarRef);
         if (localDigest.isEmpty()) {
-            return new AvatarRigTopology.UnavailableAvatar(
+            return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
                     "local-avatar-missing"
-            );
+            ));
         }
         AvatarContentHash digest = localDigest.get();
         if (!avatarRef.matchesDigest(digest)) {
-            return new AvatarRigTopology.UnavailableAvatar(
+            return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.DIGEST_MISMATCH,
                     "digest-mismatch"
-            );
+            ));
         }
-
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) {
-            return new AvatarRigTopology.UnavailableAvatar(
+            return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
                     "no-local-player"
-            );
+            ));
         }
         UUID ownerUuid = mc.player.getUUID();
-        FiguraReflectionBridge.AvatarLookup lookup = bridge.getLoadedAvatar(ownerUuid);
-        if (!(lookup instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object first)) || !bridge.hasNbt(first)) {
-            stageLocalAvatar(avatarRef);
-            lookup = bridge.getLoadedAvatar(ownerUuid);
+        if (isAlreadyStagedAndHealthy(ownerUuid, avatarRef)) {
+            return new StageInitResult.Staged(digest);
         }
-        if (!(lookup instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar)) || !bridge.hasNbt(avatar)) {
-            return new AvatarRigTopology.UnavailableAvatar(
+        restoreAllActiveState();
+        activeProfile = ProfileLookup.Absent.INSTANCE;
+        bridge.clearLocalAvatar(ownerUuid);
+        if (!stageLocalAvatar(avatarRef)) {
+            stagedHandle = StagedHandle.None.INSTANCE;
+            return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
-                    "avatar-not-loaded"
-            );
+                    "local-avatar-stage-failed"
+            ));
+        }
+        stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+        return new StageInitResult.Staged(digest);
+    }
+
+    public AvatarProbeStateMachine.LoadObservation pollStagedProbe(AvatarRef avatarRef, AvatarContentHash digest) {
+        if (bridge.isPanicEnabled()) {
+            return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
+                    AvatarRigTopology.AvatarFailureReason.DISPOSED_MID_MORPH,
+                    "figura-panic-enabled"
+            ));
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
+                    AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
+                    "no-local-player"
+            ));
+        }
+        if (bridge.getLocalLoadError() instanceof FiguraReflectionBridge.LoadErrorLookup.Error) {
+            return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
+                    AvatarRigTopology.AvatarFailureReason.PARSE_ERROR,
+                    "local-loader-error"
+            ));
+        }
+        UUID ownerUuid = mc.player.getUUID();
+        if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar))) {
+            return AvatarProbeStateMachine.LoadObservation.StillLoading.INSTANCE;
+        }
+        if (!bridge.isAvatarLoaded(avatar)) {
+            return AvatarProbeStateMachine.LoadObservation.StillLoading.INSTANCE;
         }
         if (bridge.hasScriptError(avatar)) {
-            return new AvatarRigTopology.UnavailableAvatar(
+            return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.SCRIPT_LOAD_ERROR,
                     "lua-script-error"
-            );
+            ));
+        }
+        if (!bridge.hasNbt(avatar)) {
+            return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
+                    AvatarRigTopology.AvatarFailureReason.PARSE_ERROR,
+                    "avatar-nbt-missing"
+            ));
         }
         if (!(bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root))) {
-            return new AvatarRigTopology.UnavailableAvatar(
+            return new AvatarProbeStateMachine.LoadObservation.Failed(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.PARSE_ERROR,
                     "missing-renderer-root"
-            );
+            ));
         }
+        FiguraRigProfileExtractor.FiguraRigProfile profile = FiguraRigProfileExtractor.extract(bridge, avatar, root);
+        AvatarRigTopology topology = classifyRig(avatar, root, profile, digest);
+        if (topology instanceof AvatarRigTopology.UnavailableAvatar unavailable) {
+            return new AvatarProbeStateMachine.LoadObservation.Failed(unavailable);
+        }
+        stagedHandle = new StagedHandle.Loaded(ownerUuid, avatarRef, new WeakReference<>(avatar));
+        activeProfile = new ProfileLookup.Ready(profile);
+        lastBfsTextureKey = Integer.MIN_VALUE;
+        featureTexturesModified = false;
+        hideRootForInitialStaging(root);
+        return new AvatarProbeStateMachine.LoadObservation.Ready(topology);
+    }
 
-        this.trackedAvatar = new WeakReference<>(avatar);
-        RigScan scan = new RigScan();
-        scanTree(root, true, scan);
-        boolean hasLua = bridge.hasLuaScripts(avatar);
-        boolean rootHasLuaCallback = bridge.hasPartRenderCallback(root);
+    public void hideForInitialStaging(UUID ownerUuid) {
+        if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar))
+                || !bridge.isAvatarLoaded(avatar)
+                || bridge.hasScriptError(avatar)) {
+            return;
+        }
+        if (bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root)) {
+            hideRootForInitialStaging(root);
+        }
+    }
 
-        if (scan.nonStandardRootCount > 0 || (hasLua && rootHasLuaCallback)) {
-            int roots = Math.max(1, scan.nonStandardRootCount);
-            return new AvatarRigTopology.CustomLuaRootRig(
-                    digest,
-                    roots,
-                    hasLua,
-                    scan.declaresHudOrWorldParts
-            );
+    public void ensureStagedForActiveMorph(UUID ownerUuid, AvatarRef avatarRef) {
+        if (isAlreadyStagedAndHealthy(ownerUuid, avatarRef)) {
+            return;
         }
-        if (scan.mappedRegions.isFullCore()) {
-            return new AvatarRigTopology.VanillaMimicRig(
-                    digest,
-                    scan.mappedRegions,
-                    scan.extraSpecialPartCount
-            );
+        if (stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
+                && stagedOwner.equals(ownerUuid)
+                && stagedRef.canonicalKey().equals(avatarRef.canonicalKey())
+                && stagedRef.contentHash().equals(avatarRef.contentHash())) {
+            return;
         }
-        if (!scan.mappedRegions.isEmpty()) {
-            PartRegionMask unmappedCore = PartRegionMask.ALL_CORE.subtract(scan.mappedRegions);
-            return new AvatarRigTopology.PartialMimicRig(
-                    digest,
-                    scan.mappedRegions,
-                    unmappedCore,
-                    hasLua
-            );
+        Optional<AvatarContentHash> fresh = computeLocalDigest(avatarRef);
+        if (fresh.isEmpty() || !avatarRef.matchesDigest(fresh.get())) {
+            return;
         }
-        return new AvatarRigTopology.UnavailableAvatar(
-                AvatarRigTopology.AvatarFailureReason.PARSE_ERROR,
-                "no-renderable-parts"
-        );
+        restoreAllActiveState();
+        activeProfile = ProfileLookup.Absent.INSTANCE;
+        bridge.clearLocalAvatar(ownerUuid);
+        if (stageLocalAvatar(avatarRef)) {
+            stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+        }
+    }
+
+    @Override
+    public AvatarRigTopology inspect(AvatarRef avatarRef) {
+        return switch (beginStageForProbe(avatarRef)) {
+            case StageInitResult.ImmediateFailure(AvatarRigTopology.UnavailableAvatar failure) -> failure;
+            case StageInitResult.Staged(AvatarContentHash digest) -> switch (pollStagedProbe(avatarRef, digest)) {
+                case AvatarProbeStateMachine.LoadObservation.Ready(AvatarRigTopology topology) -> topology;
+                case AvatarProbeStateMachine.LoadObservation.Failed(AvatarRigTopology.UnavailableAvatar failure) -> failure;
+                case AvatarProbeStateMachine.LoadObservation.StillLoading _ -> new AvatarRigTopology.UnavailableAvatar(
+                        AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
+                        "avatar-not-loaded"
+                );
+            };
+        };
     }
 
     public boolean isAvatarHealthyForRender(UUID ownerUuid) {
         if (bridge.isPanicEnabled()) {
             return false;
         }
-        if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
-                || !bridge.isAvatarLoaded(live)
-                || bridge.hasScriptError(live)) {
+        if (stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, _) && stagedOwner.equals(ownerUuid)) {
             return false;
         }
-        Object tracked = trackedAvatar.get();
-        return tracked == null || tracked == live;
+        if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
+                || !bridge.isAvatarLoaded(live)
+                || bridge.hasScriptError(live)
+                || !bridge.hasNbt(live)) {
+            return false;
+        }
+        if (stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, _, WeakReference<Object> weak)
+                && stagedOwner.equals(ownerUuid)) {
+            Object tracked = weak.get();
+            return tracked == null || tracked == live;
+        }
+        return true;
     }
 
     public boolean detectMidMorphReloadOrFault(UUID ownerUuid) {
         if (bridge.isPanicEnabled()) {
             return true;
         }
-        Object tracked = trackedAvatar.get();
+        if (!(stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, _, WeakReference<Object> weak))
+                || !stagedOwner.equals(ownerUuid)) {
+            return false;
+        }
+        Object tracked = weak.get();
         if (tracked == null) {
             return false;
         }
@@ -227,10 +338,11 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 || !bridge.hasNbt(live);
     }
 
-    public void applyStagedVisibility(
+    public void applyStagedAnimation(
             UUID ownerUuid,
             RigExecutionPolicy.RenderHandoffMode mode,
-            PartRegionMask revealedRegions,
+            MorphPhase phase,
+            StageProgresses progresses,
             boolean atomicRevealed
     ) {
         if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar))
@@ -241,82 +353,234 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (!(bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root))) {
             return;
         }
+        if (stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
+                && stagedOwner.equals(ownerUuid)
+                && bridge.hasNbt(avatar)) {
+            stagedHandle = new StagedHandle.Loaded(stagedOwner, stagedRef, new WeakReference<>(avatar));
+            if (activeProfile instanceof ProfileLookup.Absent) {
+                activeProfile = new ProfileLookup.Ready(FiguraRigProfileExtractor.extract(bridge, avatar, root));
+                lastBfsTextureKey = Integer.MIN_VALUE;
+                featureTexturesModified = false;
+            }
+        }
         switch (mode) {
-            case VANILLA_ONLY_FALLBACK -> restoreSavedVisibility();
+            case VANILLA_ONLY_FALLBACK -> restoreAllActiveState();
             case ATOMIC_WHOLE_BODY_DISSOLVE -> {
                 captureInitialVisibility(root);
-                if (atomicRevealed) {
-                    restoreSavedVisibility();
+                if (phase == MorphPhase.MORPHED || atomicRevealed) {
+                    restoreAllActiveState();
                 } else {
                     bridge.setPartVisible(root, false);
                 }
             }
-            case PER_REGION_MIMIC_SWAP -> {
-                if (atomicRevealed) {
-                    restoreSavedVisibility();
+            case PER_REGION_MIMIC_SWAP, HYBRID_MAPPED_THEN_ATOMIC_CORE -> {
+                if (phase == MorphPhase.MORPHED || atomicRevealed) {
+                    restoreAllActiveState();
                     return;
                 }
-                applyRegionVisibility(root, revealedRegions, false, true);
-            }
-            case HYBRID_MAPPED_THEN_ATOMIC_CORE -> {
-                if (atomicRevealed) {
-                    restoreSavedVisibility();
+                if (!(activeProfile instanceof ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile))) {
+                    captureInitialVisibility(root);
+                    bridge.setPartVisible(root, false);
                     return;
                 }
-                applyRegionVisibility(root, revealedRegions, true, true);
+                restoreSinglePartVisibility(root);
+                boolean hasSwappableTorso = profile.proportions().hasSwappableTorso();
+                boolean hasCoreTorso = profile.proportions().hasCoreTorso();
+                for (FiguraRigProfileExtractor.ClassifiedNode node : profile.nodes()) {
+                    FiguraStagedAnimationPlan.PartVisualState visual = FiguraStagedAnimationPlan.evaluatePart(
+                            node.role(),
+                            node.inheritsSameCoreParent(),
+                            node.chain(),
+                            phase,
+                            mode,
+                            progresses,
+                            atomicRevealed,
+                            hasSwappableTorso,
+                            hasCoreTorso
+                    );
+                    applyNodeVisualState(node, visual);
+                }
+                applyFeatureBfsTextures(
+                        profile,
+                        progresses.bodyFeatures().value(),
+                        progresses.headFeatures().value(),
+                        false
+                );
             }
         }
     }
 
-    private boolean applyRegionVisibility(
-            Object part,
-            PartRegionMask revealedRegions,
-            boolean hideUnmapped,
-            boolean isRoot
+    private void applyNodeVisualState(
+            FiguraRigProfileExtractor.ClassifiedNode node,
+            FiguraStagedAnimationPlan.PartVisualState visual
     ) {
-        return switch (bridge.getPartRole(part)) {
-            case FiguraReflectionBridge.FiguraPartRole.VanillaMimic mimic -> {
-                captureInitialVisibility(part);
-                if (revealedRegions.contains(mimic.region())) {
-                    Boolean saved = savedPartVisibility.get(part);
-                    bridge.setPartVisible(part, saved == null || saved);
-                } else {
-                    bridge.setPartVisible(part, false);
-                }
-                yield true;
+        switch (visual) {
+            case FiguraStagedAnimationPlan.PartVisualState.Unchanged _ -> {}
+            case FiguraStagedAnimationPlan.PartVisualState.Hidden _ -> {
+                bridge.setPartVisible(node.part(), false);
             }
-            case FiguraReflectionBridge.FiguraPartRole.HudOrWorld ignored -> {
-                if (hideUnmapped && !isRoot) {
-                    captureInitialVisibility(part);
-                    bridge.setPartVisible(part, false);
-                }
-                yield false;
+            case FiguraStagedAnimationPlan.PartVisualState.Emerging(UnitInterval alpha, float scaleFactor) -> {
+                bridge.setPartVisible(node.part(), node.initialVisible());
+                bridge.setPartAlpha(node.part(), new FiguraReflectionBridge.AlphaValue.Custom(alpha.value()));
+                FiguraReflectionBridge.Vec3d base = node.initialOffsetScale();
+                bridge.setPartOffsetScale(
+                        node.part(),
+                        base.x() * scaleFactor,
+                        base.y() * scaleFactor,
+                        base.z() * scaleFactor
+                );
             }
-            case FiguraReflectionBridge.FiguraPartRole.NonStandardRoot ignored -> {
-                if (hideUnmapped && !isRoot) {
-                    captureInitialVisibility(part);
-                    bridge.setPartVisible(part, false);
-                }
-                yield false;
+            case FiguraStagedAnimationPlan.PartVisualState.FullVisible _ -> {
+                bridge.setPartVisible(node.part(), node.initialVisible());
+                bridge.setPartAlpha(node.part(), node.initialAlpha());
+                FiguraReflectionBridge.Vec3d base = node.initialOffsetScale();
+                bridge.setPartOffsetScale(node.part(), base.x(), base.y(), base.z());
             }
-            case FiguraReflectionBridge.FiguraPartRole.Unmapped ignored -> {
-                boolean hasMappedDescendant = false;
-                for (Object child : bridge.getPartChildren(part)) {
-                    if (applyRegionVisibility(child, revealedRegions, hideUnmapped, false)) {
-                        hasMappedDescendant = true;
-                    }
-                }
-                if (hideUnmapped && !isRoot && !hasMappedDescendant) {
-                    captureInitialVisibility(part);
-                    bridge.setPartVisible(part, false);
-                }
-                yield hasMappedDescendant;
+        }
+    }
+
+    private void applyFeatureBfsTextures(
+            FiguraRigProfileExtractor.FiguraRigProfile profile,
+            float bodyFeatureProgress,
+            float headFeatureProgress,
+            boolean fullyRevealed
+    ) {
+        if (profile.featureTextures().isEmpty()) {
+            return;
+        }
+        int qBody = fullyRevealed
+                ? BFS_TEXTURE_STEPS
+                : Math.max(0, Math.min(BFS_TEXTURE_STEPS, Math.round(bodyFeatureProgress * BFS_TEXTURE_STEPS)));
+        int qHead = fullyRevealed
+                ? BFS_TEXTURE_STEPS
+                : Math.max(0, Math.min(BFS_TEXTURE_STEPS, Math.round(headFeatureProgress * BFS_TEXTURE_STEPS)));
+        int key = (qBody << 8) | qHead | (fullyRevealed ? (1 << 16) : 0);
+        if (key == lastBfsTextureKey) {
+            return;
+        }
+        float bodyEff = qBody / (float) BFS_TEXTURE_STEPS;
+        float headEff = qHead / (float) BFS_TEXTURE_STEPS;
+        for (FiguraRigProfileExtractor.FeatureTextureTarget target : profile.featureTextures()) {
+            if (!(bridge.getLiveTextureImage(target.figuraTexture()) instanceof FiguraReflectionBridge.NativeImageLookup.Present(NativeImage live))) {
+                continue;
             }
-        };
+            FiguraFeatureBfsPlan.MaskState.Active plan = target.plan();
+            int w = Math.min(live.getWidth(), plan.width());
+            int h = Math.min(live.getHeight(), plan.height());
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int resolved = plan.resolvePixelArgb(x, y, bodyEff, headEff, fullyRevealed);
+                    live.setPixel(x, y, resolved);
+                }
+            }
+            bridge.markTextureDirty(target.figuraTexture());
+        }
+        lastBfsTextureKey = key;
+        featureTexturesModified = !fullyRevealed;
+    }
+
+    private void restoreAllActiveState() {
+        restoreSavedVisibility();
+        if (activeProfile instanceof ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)) {
+            for (FiguraRigProfileExtractor.ClassifiedNode node : profile.nodes()) {
+                if (node.inheritsSameCoreParent()) {
+                    continue;
+                }
+                bridge.setPartVisible(node.part(), node.initialVisible());
+                bridge.setPartAlpha(node.part(), node.initialAlpha());
+                FiguraReflectionBridge.Vec3d base = node.initialOffsetScale();
+                bridge.setPartOffsetScale(node.part(), base.x(), base.y(), base.z());
+            }
+            if (featureTexturesModified) {
+                applyFeatureBfsTextures(profile, 1.0f, 1.0f, true);
+            }
+        }
+        lastBfsTextureKey = Integer.MIN_VALUE;
+        featureTexturesModified = false;
+    }
+
+    private boolean isAlreadyStagedAndHealthy(UUID ownerUuid, AvatarRef avatarRef) {
+        if (!(stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, AvatarRef stagedRef, WeakReference<Object> weak))) {
+            return false;
+        }
+        if (!stagedOwner.equals(ownerUuid)
+                || !stagedRef.canonicalKey().equals(avatarRef.canonicalKey())
+                || !stagedRef.contentHash().equals(avatarRef.contentHash())) {
+            return false;
+        }
+        Object tracked = weak.get();
+        return tracked != null
+                && bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live)
+                && live == tracked
+                && bridge.isAvatarLoaded(live)
+                && !bridge.hasScriptError(live)
+                && bridge.hasNbt(live)
+                && bridge.getRendererRoot(live) instanceof FiguraReflectionBridge.ObjectLookup.Present;
+    }
+
+    private AvatarRigTopology classifyRig(
+            Object avatar,
+            Object root,
+            FiguraRigProfileExtractor.FiguraRigProfile profile,
+            AvatarContentHash digest
+    ) {
+        boolean hasLua = bridge.hasLuaScripts(avatar);
+        boolean rootHasLuaCallback = bridge.hasPartRenderCallback(root);
+
+        if (profile.nonStandardRootCount() > 0 || (hasLua && rootHasLuaCallback)) {
+            int roots = Math.max(1, profile.nonStandardRootCount());
+            return new AvatarRigTopology.CustomLuaRootRig(
+                    digest,
+                    roots,
+                    hasLua,
+                    profile.declaresHudOrWorldParts()
+            );
+        }
+        PartRegionMask mapped = profile.mappedCoreRegions();
+        if (mapped.isFullCore()) {
+            return new AvatarRigTopology.VanillaMimicRig(
+                    digest,
+                    mapped,
+                    profile.extraSpecialPartCount()
+            );
+        }
+        if (!mapped.isEmpty()) {
+            PartRegionMask unmappedCore = PartRegionMask.ALL_CORE.subtract(mapped);
+            return new AvatarRigTopology.PartialMimicRig(
+                    digest,
+                    mapped,
+                    unmappedCore,
+                    hasLua
+            );
+        }
+        if (!profile.nodes().isEmpty()) {
+            return new AvatarRigTopology.CustomLuaRootRig(
+                    digest,
+                    1,
+                    hasLua,
+                    profile.declaresHudOrWorldParts()
+            );
+        }
+        return new AvatarRigTopology.UnavailableAvatar(
+                AvatarRigTopology.AvatarFailureReason.PARSE_ERROR,
+                "no-renderable-parts"
+        );
+    }
+
+    private void hideRootForInitialStaging(Object root) {
+        captureInitialVisibility(root);
+        bridge.setPartVisible(root, false);
     }
 
     private void captureInitialVisibility(Object part) {
         savedPartVisibility.computeIfAbsent(part, bridge::getPartVisible);
+    }
+
+    private void restoreSinglePartVisibility(Object part) {
+        Boolean saved = savedPartVisibility.get(part);
+        if (saved != null) {
+            bridge.setPartVisible(part, saved);
+        }
     }
 
     private void restoreSavedVisibility() {
@@ -328,44 +592,13 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
 
     @Override
     public void releaseActiveHandle() {
-        restoreSavedVisibility();
-        trackedAvatar = new WeakReference<>(null);
-    }
-
-    private void scanTree(Object part, boolean isRoot, RigScan scan) {
-        List<Object> children = bridge.getPartChildren(part);
-        for (Object child : children) {
-            if (bridge.isParentTypePivot(child)) {
-                continue;
-            }
-            switch (bridge.getPartRole(child)) {
-                case FiguraReflectionBridge.FiguraPartRole.HudOrWorld ignored -> {
-                    scan.declaresHudOrWorldParts = true;
-                    scan.nonStandardRootCount++;
-                }
-                case FiguraReflectionBridge.FiguraPartRole.VanillaMimic mimic -> {
-                    BodyRegion region = mimic.region();
-                    scan.mappedRegions = scan.mappedRegions.with(region);
-                    if (region == BodyRegion.CAPE || region == BodyRegion.ELYTRA) {
-                        scan.extraSpecialPartCount++;
-                    }
-                    scanTree(child, false, scan);
-                }
-                case FiguraReflectionBridge.FiguraPartRole.NonStandardRoot ignored -> {
-                    if (isRoot) {
-                        scan.nonStandardRootCount++;
-                    }
-                    scanTree(child, false, scan);
-                }
-                case FiguraReflectionBridge.FiguraPartRole.Unmapped ignored -> scanTree(child, false, scan);
-            }
+        restoreAllActiveState();
+        activeProfile = ProfileLookup.Absent.INSTANCE;
+        switch (stagedHandle) {
+            case StagedHandle.None _ -> {}
+            case StagedHandle.Staging(UUID ownerUuid, _) -> bridge.clearLocalAvatar(ownerUuid);
+            case StagedHandle.Loaded(UUID ownerUuid, _, _) -> bridge.clearLocalAvatar(ownerUuid);
         }
-    }
-
-    private static final class RigScan {
-        PartRegionMask mappedRegions = PartRegionMask.EMPTY;
-        int extraSpecialPartCount = 0;
-        int nonStandardRootCount = 0;
-        boolean declaresHudOrWorldParts = false;
+        stagedHandle = StagedHandle.None.INSTANCE;
     }
 }

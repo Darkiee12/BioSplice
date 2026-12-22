@@ -64,6 +64,10 @@ class LockedStructureFoundationTest {
         assertTrue(manifest.ownsExclusively(monitor));
         assertFalse(manifest.ownsExclusively(shell));
         assertFalse(manifest.contains(outside));
+
+        List<BlockPos> blastTargets = List.of(controller, arm, shell, outside);
+        List<BlockPos> unprotected = AssemblyLockManager.filterUnprotectedPositions(blastTargets, manifest::contains);
+        assertEquals(List.of(outside), unprotected);
     }
 
     @Test

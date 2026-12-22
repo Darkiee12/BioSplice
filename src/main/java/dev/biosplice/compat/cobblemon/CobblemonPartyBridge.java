@@ -1,26 +1,41 @@
 package dev.biosplice.compat.cobblemon;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 final class CobblemonPartyBridge {
     static final String CAPTURED_PLAYER_TAG = "biosplice_captured_player";
 
     private static final String COBBLEMON_CLASS = "com.cobblemon.mod.common.Cobblemon";
+    private static final String COBBLEMON_ENTITIES_CLASS = "com.cobblemon.mod.common.CobblemonEntities";
     private static final String POKEMON_CLASS = "com.cobblemon.mod.common.pokemon.Pokemon";
+    private static final String POKEMON_ENTITY_CLASS = "com.cobblemon.mod.common.entity.pokemon.PokemonEntity";
+    private static final String POKEMON_PROPS_CLASS = "com.cobblemon.mod.common.api.pokemon.PokemonProperties";
     private static final String POKEMON_SPECIES_CLASS = "com.cobblemon.mod.common.api.pokemon.PokemonSpecies";
     private static final String POKEBALL_CLASS = "com.cobblemon.mod.common.pokeball.PokeBall";
+    private static final String PC_LINK_MANAGER_CLASS = "com.cobblemon.mod.common.api.storage.pc.link.PCLinkManager";
+    private static final Identifier PC_BLOCK_ID = Identifier.fromNamespaceAndPath("cobblemon", "pc");
     private static final Class<?>[] NO_TYPES = new Class<?>[0];
     private static final Object[] NO_ARGS = new Object[0];
 
@@ -80,6 +95,11 @@ final class CobblemonPartyBridge {
         record Added(UUID pokemonUuid, String speciesPath) implements PartyAddResult {}
     }
 
+    sealed interface WildProxySpawn permits WildProxySpawn.Unavailable, WildProxySpawn.Spawned {
+        enum Unavailable implements WildProxySpawn { INSTANCE }
+        record Spawned(Entity proxyEntity, UUID pokemonUuid, String speciesPath) implements WildProxySpawn {}
+    }
+
     sealed interface ProxyLookup permits ProxyLookup.Missing, ProxyLookup.Found {
         enum Missing implements ProxyLookup { INSTANCE }
 
@@ -87,15 +107,115 @@ final class CobblemonPartyBridge {
                 UUID ownerId,
                 UUID pokemonUuid,
                 String speciesPath,
+                PokeBallCaptureState.StorageKind storageKind,
                 float healthRatio,
                 boolean fainted,
                 LiveProxyEntity liveEntity
         ) implements ProxyLookup {}
     }
 
+    sealed interface PcAnchorLookup permits PcAnchorLookup.Absent, PcAnchorLookup.AtBlock {
+        enum Absent implements PcAnchorLookup { INSTANCE }
+        record AtBlock(ResourceKey<Level> dimension, Vec3 pos) implements PcAnchorLookup {}
+    }
+
     private sealed interface StoreMatch permits StoreMatch.Missing, StoreMatch.Found {
         enum Missing implements StoreMatch { INSTANCE }
         record Found(ReflectedHandle pokemon) implements StoreMatch {}
+    }
+
+    static WildProxySpawn spawnWildProxyForCapture(
+            ServerLevel level,
+            ServerPlayer capturedPlayer,
+            String variant,
+            String speciesToken,
+            boolean shiny,
+            float healthRatio,
+            SavedPokemonData savedPokemon
+    ) {
+        try {
+            ClassLoader cl = level.getClass().getClassLoader();
+            ReflectedHandle pokemon = loadOrCreatePokemonWithVariant(
+                    cl,
+                    level.registryAccess(),
+                    variant,
+                    speciesToken,
+                    shiny,
+                    savedPokemon
+            );
+            if (!(pokemon instanceof ReflectedHandle.Present(Object pokemonObj))) {
+                return WildProxySpawn.Unavailable.INSTANCE;
+            }
+            pokemon.callNoArg("getPersistentData").as(CompoundTag.class)
+                    .ifPresent(tag -> tag.putString(CAPTURED_PLAYER_TAG, capturedPlayer.getUUID().toString()));
+            MutableComponent nick = Component.literal(capturedPlayer.getName().getString());
+            pokemon.call("setNickname", new Class<?>[]{MutableComponent.class}, new Object[]{nick});
+
+            int maxHp = Math.max(1, pokemon.callNoArg("getMaxHealth").as(Integer.class).orElse(20));
+            int scaledHp = Math.max(1, Math.min(maxHp, Math.round(maxHp * Math.max(0.05f, Math.min(1.0f, healthRatio)))));
+            pokemon.call("setCurrentHealth", new Class<?>[]{int.class}, new Object[]{scaledHp});
+
+            Optional<UUID> uuidOpt = pokemon.callNoArg("getUuid").as(UUID.class);
+            if (uuidOpt.isEmpty()) {
+                return WildProxySpawn.Unavailable.INSTANCE;
+            }
+
+            Class<?> entitiesCls = Class.forName(COBBLEMON_ENTITIES_CLASS, false, cl);
+            Object entityTypeObj = entitiesCls.getField("POKEMON").get(null);
+            if (!(entityTypeObj instanceof EntityType<?> pokemonEntityType)) {
+                return WildProxySpawn.Unavailable.INSTANCE;
+            }
+            Class<?> pokemonCls = Class.forName(POKEMON_CLASS, false, cl);
+            Class<?> pokemonEntityCls = Class.forName(POKEMON_ENTITY_CLASS, false, cl);
+            Constructor<?> ctor = pokemonEntityCls.getConstructor(Level.class, pokemonCls, EntityType.class);
+            Object rawEntity = ctor.newInstance(level, pokemonObj, pokemonEntityType);
+            if (!(rawEntity instanceof Entity proxyEntity)) {
+                return WildProxySpawn.Unavailable.INSTANCE;
+            }
+
+            proxyEntity.setPos(capturedPlayer.getX(), capturedPlayer.getY(), capturedPlayer.getZ());
+            proxyEntity.setYRot(capturedPlayer.getYRot());
+            proxyEntity.setXRot(capturedPlayer.getXRot());
+            proxyEntity.setYHeadRot(capturedPlayer.getYHeadRot());
+            proxyEntity.setYBodyRot(capturedPlayer.yBodyRot);
+            proxyEntity.setDeltaMovement(Vec3.ZERO);
+            if (proxyEntity instanceof Mob mob) {
+                mob.setNoAi(true);
+            }
+            if (!level.addFreshEntity(proxyEntity)) {
+                return WildProxySpawn.Unavailable.INSTANCE;
+            }
+
+            String resolvedSpecies = readSpeciesPath(pokemon);
+            return new WildProxySpawn.Spawned(
+                    proxyEntity,
+                    uuidOpt.get(),
+                    resolvedSpecies.isEmpty() ? speciesToken : resolvedSpecies
+            );
+        } catch (ReflectiveOperationException ignored) {
+            return WildProxySpawn.Unavailable.INSTANCE;
+        }
+    }
+
+    static PokeBallCaptureState.NativeFutureStatus readCaptureFutureStatus(Entity ballEntity) {
+        try {
+            if (ReflectedHandle.of(ballEntity).callNoArg("getCaptureFuture")
+                    instanceof ReflectedHandle.Present(Object raw)
+                    && raw instanceof CompletableFuture<?> future) {
+                if (!future.isDone()) {
+                    return PokeBallCaptureState.NativeFutureStatus.PENDING;
+                }
+                if (future.isCompletedExceptionally() || future.isCancelled()) {
+                    return PokeBallCaptureState.NativeFutureStatus.BROKEN_FREE;
+                }
+                Object value = future.join();
+                return Boolean.TRUE.equals(value)
+                        ? PokeBallCaptureState.NativeFutureStatus.CAUGHT
+                        : PokeBallCaptureState.NativeFutureStatus.BROKEN_FREE;
+            }
+        } catch (ReflectiveOperationException ignored) {
+        }
+        return PokeBallCaptureState.NativeFutureStatus.PENDING;
     }
 
     static PartyAddResult createAndAddToParty(
@@ -146,6 +266,44 @@ final class CobblemonPartyBridge {
         } catch (ReflectiveOperationException ignored) {
             return PartyAddResult.Unavailable.INSTANCE;
         }
+    }
+
+    private static ReflectedHandle loadOrCreatePokemonWithVariant(
+            ClassLoader cl,
+            RegistryAccess registryAccess,
+            String variant,
+            String speciesToken,
+            boolean shiny,
+            SavedPokemonData savedPokemon
+    ) throws ReflectiveOperationException {
+        if (savedPokemon instanceof SavedPokemonData.Restored(CompoundTag tag) && !tag.isEmpty()) {
+            Class<?> pokemonCls = Class.forName(POKEMON_CLASS, false, cl);
+            Object fresh = pokemonCls.getDeclaredConstructor().newInstance();
+            Method load = pokemonCls.getMethod("loadFromNBT", RegistryAccess.class, CompoundTag.class);
+            ReflectedHandle loaded = ReflectedHandle.of(load.invoke(fresh, registryAccess, tag.copy()));
+            if (loaded instanceof ReflectedHandle.Present) {
+                return loaded;
+            }
+        }
+        if (!variant.isBlank()) {
+            try {
+                Class<?> propsCls = Class.forName(POKEMON_PROPS_CLASS, false, cl);
+                Object companion = propsCls.getField("Companion").get(null);
+                Method parse = companion.getClass().getMethod("parse", String.class);
+                Object parsed = parse.invoke(companion, variant);
+                if (parsed != null) {
+                    ReflectedHandle created = ReflectedHandle.of(parsed).callNoArg("create");
+                    if (created instanceof ReflectedHandle.Present) {
+                        if (shiny) {
+                            created.call("setShiny", new Class<?>[]{boolean.class}, new Object[]{true});
+                        }
+                        return created;
+                    }
+                }
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return loadOrCreatePokemon(cl, registryAccess, speciesToken, shiny, SavedPokemonData.Fresh.INSTANCE);
     }
 
     private static ReflectedHandle loadOrCreatePokemon(
@@ -226,16 +384,67 @@ final class CobblemonPartyBridge {
         return Optional.empty();
     }
 
+    static PcAnchorLookup resolveActivePcAnchor(ServerPlayer owner) {
+        try {
+            ClassLoader cl = owner.getClass().getClassLoader();
+            Class<?> managerCls = Class.forName(PC_LINK_MANAGER_CLASS, false, cl);
+            ReflectedHandle link = ReflectedHandle.readStatic(managerCls, "INSTANCE")
+                    .call("getLink", new Class<?>[]{UUID.class}, new Object[]{owner.getUUID()});
+            if (link instanceof ReflectedHandle.Present) {
+                Optional<Level> pcWorld = link.callNoArg("getWorld").as(Level.class);
+                Optional<BlockPos> pcPos = link.callNoArg("getPos").as(BlockPos.class);
+                if (pcWorld.isPresent() && pcPos.isPresent()) {
+                    return new PcAnchorLookup.AtBlock(
+                            pcWorld.get().dimension(),
+                            Vec3.atCenterOf(pcPos.get()).add(0.0, 0.35, 0.0)
+                    );
+                }
+            }
+        } catch (ReflectiveOperationException ignored) {
+        }
+        ServerLevel level = owner.level();
+        BlockPos origin = owner.blockPosition();
+        BlockPos bestPos = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dz = -6; dz <= 6; dz++) {
+                    BlockPos candidate = origin.offset(dx, dy, dz);
+                    if (!level.isLoaded(candidate)) {
+                        continue;
+                    }
+                    Identifier blockId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(candidate).getBlock());
+                    if (PC_BLOCK_ID.equals(blockId)) {
+                        double d2 = candidate.distSqr(origin);
+                        if (d2 < bestDistSq) {
+                            bestDistSq = d2;
+                            bestPos = candidate.immutable();
+                        }
+                    }
+                }
+            }
+        }
+        if (bestPos != null) {
+            return new PcAnchorLookup.AtBlock(level.dimension(), Vec3.atCenterOf(bestPos).add(0.0, 0.35, 0.0));
+        }
+        return PcAnchorLookup.Absent.INSTANCE;
+    }
+
     private static ProxyLookup findInPlayerStores(ReflectedHandle storage, ServerPlayer owner, UUID targetUuid) throws ReflectiveOperationException {
         ReflectedHandle party = storage.call("getParty", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
-        if (scanStore(party, owner.getUUID(), targetUuid) instanceof ProxyLookup.Found inParty) {
+        if (scanStore(party, owner.getUUID(), targetUuid, PokeBallCaptureState.StorageKind.PARTY) instanceof ProxyLookup.Found inParty) {
             return inParty;
         }
         ReflectedHandle pc = storage.call("getPC", new Class<?>[]{ServerPlayer.class}, new Object[]{owner});
-        return scanStore(pc, owner.getUUID(), targetUuid);
+        return scanStore(pc, owner.getUUID(), targetUuid, PokeBallCaptureState.StorageKind.PC_BOX);
     }
 
-    private static ProxyLookup scanStore(ReflectedHandle store, UUID ownerId, UUID targetUuid) throws ReflectiveOperationException {
+    private static ProxyLookup scanStore(
+            ReflectedHandle store,
+            UUID ownerId,
+            UUID targetUuid,
+            PokeBallCaptureState.StorageKind storageKind
+    ) throws ReflectiveOperationException {
         if (!(findInStore(store, targetUuid) instanceof StoreMatch.Found(ReflectedHandle pokemon))) {
             return ProxyLookup.Missing.INSTANCE;
         }
@@ -248,7 +457,7 @@ final class CobblemonPartyBridge {
                 .<LiveProxyEntity>map(LiveProxyEntity.Deployed::new)
                 .orElse(LiveProxyEntity.InBall.INSTANCE);
         float hpRatio = Math.max(0.0f, Math.min(1.0f, curHp / (float) maxHp));
-        return new ProxyLookup.Found(ownerId, targetUuid, speciesPath, hpRatio, fainted, live);
+        return new ProxyLookup.Found(ownerId, targetUuid, speciesPath, storageKind, hpRatio, fainted, live);
     }
 
     private static Optional<CompoundTag> snapshotAndRemoveFromPlayer(

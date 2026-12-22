@@ -240,6 +240,31 @@ public final class AssemblyLockManager {
         return get(level).isProtected(level, pos);
     }
 
+    public static List<BlockPos> filterExplosionTargets(ServerLevel level, List<BlockPos> candidates) {
+        if (candidates.isEmpty()) {
+            return candidates;
+        }
+        AssemblyLockData data = get(level);
+        data.pruneMissingControllers(level);
+        return filterUnprotectedPositions(candidates, pos -> {
+            long key = pos.asLong();
+            return data.exclusiveOwners.containsKey(key) || !data.shellOwners.getOrDefault(key, Set.of()).isEmpty();
+        });
+    }
+
+    public static List<BlockPos> filterUnprotectedPositions(
+            List<BlockPos> candidates,
+            java.util.function.Predicate<BlockPos> isProtected
+    ) {
+        List<BlockPos> kept = new ArrayList<>(candidates.size());
+        for (BlockPos pos : candidates) {
+            if (!isProtected.test(pos)) {
+                kept.add(pos);
+            }
+        }
+        return kept;
+    }
+
     public static boolean isAssemblyLocked(ServerLevel level, BlockPos controllerPos) {
         return get(level).isAssemblyLocked(level, controllerPos);
     }

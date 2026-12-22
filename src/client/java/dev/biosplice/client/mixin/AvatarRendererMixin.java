@@ -156,10 +156,8 @@ public abstract class AvatarRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && ClientAvatarMorphController.isCustomAvatarActive(mc.player.getId())) {
-            if (ClientAvatarMorphController.isVanillaRegionHidden(mc.player.getId(), mc.player.getUUID(), BodyRegion.RIGHT_ARM)) {
-                ci.cancel();
-            }
+        if (mc.player != null && (ClientAvatarMorphController.isCustomAvatarActive(mc.player.getId())
+                || ClientAvatarMorphController.isPendingProbeFor(mc.player.getId()))) {
             return;
         }
         if (ClientMorphState.phase() == MorphPhase.MORPHED
@@ -200,6 +198,11 @@ public abstract class AvatarRendererMixin {
             }
         }
         if (!ClientMorphState.isTransforming()) {
+            return;
+        }
+        Minecraft mcForAvatar = Minecraft.getInstance();
+        if (mcForAvatar.player != null && (ClientAvatarMorphController.isCustomAvatarActive(mcForAvatar.player.getId())
+                || ClientAvatarMorphController.isPendingProbeFor(mcForAvatar.player.getId()))) {
             return;
         }
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(
@@ -278,6 +281,11 @@ public abstract class AvatarRendererMixin {
             CallbackInfo ci
     ) {
         if (!ClientMorphState.isTransforming()) {
+            return;
+        }
+        Minecraft mcForAvatar = Minecraft.getInstance();
+        if (mcForAvatar.player != null && (ClientAvatarMorphController.isCustomAvatarActive(mcForAvatar.player.getId())
+                || ClientAvatarMorphController.isPendingProbeFor(mcForAvatar.player.getId()))) {
             return;
         }
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(
