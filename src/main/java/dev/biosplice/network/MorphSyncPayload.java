@@ -43,30 +43,18 @@ public record MorphSyncPayload(
     public static final int MAX_RESTRAINT_ARMS = 32;
 
     public MorphSyncPayload {
-        phase = phase == null ? MorphPhase.IDLE : phase;
-        sourceMobId = sourceMobId == null ? "" : sourceMobId;
-        sourceName = sourceName == null ? "" : sourceName;
-        mobId = mobId == null ? "" : mobId;
-        targetName = targetName == null ? "" : targetName;
-        targetSkinUuid = targetSkinUuid == null ? "" : targetSkinUuid;
-        targetVariant = targetVariant == null ? "" : targetVariant;
-        purity = purity == null ? Purity.ZERO : purity;
         elapsedTicks = Math.max(0, elapsedTicks);
         totalTicks = Math.max(1, totalTicks);
-        stability = stability == null ? UnitInterval.ZERO : stability;
         chamberX = Double.isFinite(chamberX) ? chamberX : 0.0;
         chamberY = Double.isFinite(chamberY) ? chamberY : 0.0;
         chamberZ = Double.isFinite(chamberZ) ? chamberZ : 0.0;
         helmetY = Double.isFinite(helmetY) ? helmetY : 0.0;
-        stage = stage == null ? TransformStage.IDLE : stage;
-        progresses = progresses == null ? StageProgresses.ZERO : progresses;
-        subjectName = subjectName == null ? SubjectName.DEFAULT : subjectName;
-        if (restraintArms == null || restraintArms.isEmpty()) {
+        if (restraintArms.isEmpty()) {
             restraintArms = List.of();
         } else {
             List<BlockPos> copy = new ArrayList<>(Math.min(MAX_RESTRAINT_ARMS, restraintArms.size()));
             for (BlockPos p : restraintArms) {
-                if (p != null && copy.size() < MAX_RESTRAINT_ARMS) {
+                if (copy.size() < MAX_RESTRAINT_ARMS) {
                     copy.add(p.immutable());
                 }
             }

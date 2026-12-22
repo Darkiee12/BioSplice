@@ -52,11 +52,22 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
     public boolean stageLocalAvatar(AvatarRef ref) {
         Optional<LocalAvatarDiscovery.DiscoveredAvatar> entry =
                 LocalAvatarDiscovery.findByKey(ref.canonicalKey(), localAvatarDirectory());
-        return entry.map(found -> bridge.loadLocalAvatar(found.sourcePath())).orElse(false);
+        return entry.map(found -> {
+            try {
+                return bridge.loadLocalAvatar(LocalAvatarDiscovery.resolveLoadablePath(found.sourcePath()));
+            } catch (java.io.IOException ignored) {
+                return false;
+            }
+        }).orElse(false);
     }
 
     public boolean loadPreviewAvatar(UUID previewUuid, Path sourcePath) {
-        return bridge.loadPreviewAvatar(previewUuid, sourcePath);
+        try {
+            Path loadable = LocalAvatarDiscovery.resolveLoadablePath(sourcePath);
+            return bridge.loadPreviewAvatar(previewUuid, loadable);
+        } catch (java.io.IOException ignored) {
+            return false;
+        }
     }
 
     public void clearPreviewAvatar(UUID previewUuid) {

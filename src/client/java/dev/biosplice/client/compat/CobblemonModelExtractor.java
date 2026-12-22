@@ -1,6 +1,5 @@
 package dev.biosplice.client.compat;
 
-import org.jspecify.annotations.Nullable;
 import dev.biosplice.BioSpliceMod;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -12,30 +11,36 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Optional;
 
-@SuppressWarnings("NullAway")
 public final class CobblemonModelExtractor {
-    private static boolean initialized = false;
-    private static boolean available = false;
+    private sealed interface BindingState permits BindingState.Uninitialized, BindingState.Unavailable, BindingState.Ready {
+        enum Uninitialized implements BindingState { INSTANCE }
+        enum Unavailable implements BindingState { INSTANCE }
+        record Ready(Bindings bindings) implements BindingState {}
+    }
 
-    private static @Nullable Class<?> posableRendererClass;
-    private static @Nullable Class<?> pokemonEntityClass;
-    private static @Nullable Class<?> posablePokemonModelClass;
-    private static @Nullable Class<?> posableStateClass;
-    private static @Nullable Object modelRepoInstance;
-    private static @Nullable Method repoGetPoser;
-    private static @Nullable Method rendererGetModel;
-    private static @Nullable Method entityGetPokemon;
-    private static @Nullable Method entityGetDelegate;
-    private static @Nullable Method pokemonGetSpecies;
-    private static @Nullable Method speciesGetResourceId;
-    private static @Nullable Method entityModelGetPosableModel;
-    private static @Nullable Method entityModelSetPosableModel;
-    private static @Nullable Method entityModelGetContext;
-    private static @Nullable Method entityModelSetupEntityTypeContext;
-    private static @Nullable Method entityModelSetupAnim;
-    private static @Nullable Method posableModelSetContext;
-    private static @Nullable Method posableModelSetDefault;
-    private static @Nullable Method posableModelGetRootPart;
+    private record Bindings(
+            Class<?> posableRendererClass,
+            Class<?> pokemonEntityClass,
+            Class<?> posablePokemonModelClass,
+            Class<?> posableStateClass,
+            Object modelRepoInstance,
+            Method repoGetPoser,
+            Method rendererGetModel,
+            Method entityGetPokemon,
+            Method entityGetDelegate,
+            Method pokemonGetSpecies,
+            Method speciesGetResourceId,
+            Method entityModelGetPosableModel,
+            Method entityModelSetPosableModel,
+            Method entityModelGetContext,
+            Method entityModelSetupEntityTypeContext,
+            Method entityModelSetupAnim,
+            Method posableModelSetContext,
+            Method posableModelSetDefault,
+            Method posableModelGetRootPart
+    ) {}
+
+    private static BindingState state = BindingState.Uninitialized.INSTANCE;
 
     private CobblemonModelExtractor() {}
 
@@ -46,18 +51,21 @@ public final class CobblemonModelExtractor {
             ModelPart root
     ) {
         public ModelPart resetAndPose() {
+            if (!(state instanceof BindingState.Ready(Bindings b))) {
+                return root;
+            }
             try {
-                if (entityModelSetPosableModel != null && posablePokemonModelClass.isInstance(entityModel)) {
-                    entityModelSetPosableModel.invoke(entityModel, posableModel);
+                if (b.posablePokemonModelClass().isInstance(entityModel)) {
+                    b.entityModelSetPosableModel().invoke(entityModel, posableModel);
                 }
-                Object ctx = entityModelGetContext.invoke(entityModel);
+                Object ctx = b.entityModelGetContext().invoke(entityModel);
                 if (ctx != null) {
-                    posableModelSetContext.invoke(posableModel, ctx);
+                    b.posableModelSetContext().invoke(posableModel, ctx);
                 }
-                entityModelSetupEntityTypeContext.invoke(entityModel, entity);
-                posableModelSetDefault.invoke(posableModel);
-                entityModelSetupAnim.invoke(entityModel, entity, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-                Object rawRoot = posableModelGetRootPart.invoke(posableModel);
+                b.entityModelSetupEntityTypeContext().invoke(entityModel, entity);
+                b.posableModelSetDefault().invoke(posableModel);
+                b.entityModelSetupAnim().invoke(entityModel, entity, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+                Object rawRoot = b.posableModelGetRootPart().invoke(posableModel);
                 if (rawRoot instanceof ModelPart refreshed) {
                     return refreshed;
                 }
@@ -68,88 +76,98 @@ public final class CobblemonModelExtractor {
         }
     }
 
-    private static void initIfNeeded() {
-        if (initialized) {
-            return;
+    private static BindingState ensureBindings() {
+        if (!(state instanceof BindingState.Uninitialized)) {
+            return state;
         }
-        initialized = true;
         try {
-            posableRendererClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableLivingEntityRenderer");
-            pokemonEntityClass = Class.forName("com.cobblemon.mod.common.entity.pokemon.PokemonEntity");
+            Class<?> posableRendererClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableLivingEntityRenderer");
+            Class<?> pokemonEntityClass = Class.forName("com.cobblemon.mod.common.entity.pokemon.PokemonEntity");
             Class<?> posableEntityModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableEntityModel");
-            posablePokemonModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.pokemon.PosablePokemonEntityModel");
+            Class<?> posablePokemonModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.pokemon.PosablePokemonEntityModel");
             Class<?> posableModelClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableModel");
-            posableStateClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableState");
+            Class<?> posableStateClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.PosableState");
             Class<?> renderContextClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.repository.RenderContext");
             Class<?> repoClass = Class.forName("com.cobblemon.mod.common.client.render.models.blockbench.repository.VaryingModelRepository");
             Class<?> pokemonClass = Class.forName("com.cobblemon.mod.common.pokemon.Pokemon");
             Class<?> speciesClass = Class.forName("com.cobblemon.mod.common.pokemon.Species");
 
             Field instanceField = repoClass.getField("INSTANCE");
-            modelRepoInstance = instanceField.get(null);
-            repoGetPoser = repoClass.getMethod("getPoser", Identifier.class, posableStateClass);
-            rendererGetModel = posableRendererClass.getMethod("getModel");
-            entityGetPokemon = pokemonEntityClass.getMethod("getPokemon");
-            entityGetDelegate = pokemonEntityClass.getMethod("getDelegate");
-            pokemonGetSpecies = pokemonClass.getMethod("getSpecies");
-            speciesGetResourceId = speciesClass.getMethod("getResourceIdentifier");
-            entityModelGetPosableModel = posableEntityModelClass.getMethod("getPosableModel");
-            entityModelSetPosableModel = posablePokemonModelClass.getMethod("setPosableModel", posableModelClass);
-            entityModelGetContext = posableEntityModelClass.getMethod("getContext");
-            entityModelSetupEntityTypeContext = posableEntityModelClass.getMethod("setupEntityTypeContext", Entity.class);
-            entityModelSetupAnim = posableEntityModelClass.getMethod("setupAnim", Entity.class, float.class, float.class, float.class, float.class, float.class);
-            posableModelSetContext = posableModelClass.getMethod("setContext", renderContextClass);
-            posableModelSetDefault = posableModelClass.getMethod("setDefault");
-            posableModelGetRootPart = posableModelClass.getMethod("getRootPart");
-            available = true;
+            Object modelRepoInstance = instanceField.get(null);
+            if (modelRepoInstance == null) {
+                state = BindingState.Unavailable.INSTANCE;
+                return state;
+            }
+            Bindings bindings = new Bindings(
+                    posableRendererClass,
+                    pokemonEntityClass,
+                    posablePokemonModelClass,
+                    posableStateClass,
+                    modelRepoInstance,
+                    repoClass.getMethod("getPoser", Identifier.class, posableStateClass),
+                    posableRendererClass.getMethod("getModel"),
+                    pokemonEntityClass.getMethod("getPokemon"),
+                    pokemonEntityClass.getMethod("getDelegate"),
+                    pokemonClass.getMethod("getSpecies"),
+                    speciesClass.getMethod("getResourceIdentifier"),
+                    posableEntityModelClass.getMethod("getPosableModel"),
+                    posablePokemonModelClass.getMethod("setPosableModel", posableModelClass),
+                    posableEntityModelClass.getMethod("getContext"),
+                    posableEntityModelClass.getMethod("setupEntityTypeContext", Entity.class),
+                    posableEntityModelClass.getMethod("setupAnim", Entity.class, float.class, float.class, float.class, float.class, float.class),
+                    posableModelClass.getMethod("setContext", renderContextClass),
+                    posableModelClass.getMethod("setDefault"),
+                    posableModelClass.getMethod("getRootPart")
+            );
+            state = new BindingState.Ready(bindings);
         } catch (Throwable t) {
-            available = false;
+            state = BindingState.Unavailable.INSTANCE;
         }
+        return state;
     }
 
-    @SuppressWarnings("NullAway")
     public static Optional<PosedCobblemonModel> extract(EntityRenderer<?, ?> renderer, LivingEntity entity) {
-        initIfNeeded();
-        if (!available || renderer == null || entity == null) {
+        if (!(ensureBindings() instanceof BindingState.Ready(Bindings b))) {
             return Optional.empty();
         }
-        if (!posableRendererClass.isInstance(renderer) || !pokemonEntityClass.isInstance(entity)) {
+        if (!b.posableRendererClass().isInstance(renderer) || !b.pokemonEntityClass().isInstance(entity)) {
             return Optional.empty();
         }
         try {
-            Object entityModel = rendererGetModel.invoke(renderer);
+            Object entityModel = b.rendererGetModel().invoke(renderer);
             if (entityModel == null) {
                 return Optional.empty();
             }
-            Object pokemon = entityGetPokemon.invoke(entity);
-            Object delegate = entityGetDelegate.invoke(entity);
-            Object posableModel = null;
-            if (pokemon != null && delegate != null && posableStateClass.isInstance(delegate)) {
-                Object species = pokemonGetSpecies.invoke(pokemon);
+            Object pokemon = b.entityGetPokemon().invoke(entity);
+            Object delegate = b.entityGetDelegate().invoke(entity);
+            Optional<Object> posableOpt = Optional.empty();
+            if (pokemon != null && delegate != null && b.posableStateClass().isInstance(delegate)) {
+                Object species = b.pokemonGetSpecies().invoke(pokemon);
                 if (species != null) {
-                    Identifier speciesId = (Identifier) speciesGetResourceId.invoke(species);
-                    if (speciesId != null) {
-                        posableModel = repoGetPoser.invoke(modelRepoInstance, speciesId, delegate);
+                    Object speciesId = b.speciesGetResourceId().invoke(species);
+                    if (speciesId instanceof Identifier id) {
+                        posableOpt = Optional.ofNullable(b.repoGetPoser().invoke(b.modelRepoInstance(), id, delegate));
                     }
                 }
             }
-            if (posableModel == null) {
-                posableModel = entityModelGetPosableModel.invoke(entityModel);
+            if (posableOpt.isEmpty()) {
+                posableOpt = Optional.ofNullable(b.entityModelGetPosableModel().invoke(entityModel));
             }
-            if (posableModel == null) {
+            if (posableOpt.isEmpty()) {
                 return Optional.empty();
             }
-            if (posablePokemonModelClass.isInstance(entityModel)) {
-                entityModelSetPosableModel.invoke(entityModel, posableModel);
+            Object posableModel = posableOpt.get();
+            if (b.posablePokemonModelClass().isInstance(entityModel)) {
+                b.entityModelSetPosableModel().invoke(entityModel, posableModel);
             }
-            Object ctx = entityModelGetContext.invoke(entityModel);
+            Object ctx = b.entityModelGetContext().invoke(entityModel);
             if (ctx != null) {
-                posableModelSetContext.invoke(posableModel, ctx);
+                b.posableModelSetContext().invoke(posableModel, ctx);
             }
-            entityModelSetupEntityTypeContext.invoke(entityModel, entity);
-            posableModelSetDefault.invoke(posableModel);
-            entityModelSetupAnim.invoke(entityModel, entity, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-            Object rawRoot = posableModelGetRootPart.invoke(posableModel);
+            b.entityModelSetupEntityTypeContext().invoke(entityModel, entity);
+            b.posableModelSetDefault().invoke(posableModel);
+            b.entityModelSetupAnim().invoke(entityModel, entity, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+            Object rawRoot = b.posableModelGetRootPart().invoke(posableModel);
             if (rawRoot instanceof ModelPart root) {
                 return Optional.of(new PosedCobblemonModel(entityModel, posableModel, entity, root));
             }

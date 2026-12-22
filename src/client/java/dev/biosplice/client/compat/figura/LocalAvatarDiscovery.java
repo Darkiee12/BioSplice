@@ -47,7 +47,7 @@ public final class LocalAvatarDiscovery {
         try (Stream<Path> walk = Files.walk(avatarsDir, 4)) {
             List<Path> candidates = walk.sorted(Comparator.comparing(Path::toString)).toList();
             for (Path candidate : candidates) {
-                if (candidate.equals(avatarsDir)) {
+                if (candidate.equals(avatarsDir) || candidate.toString().contains(".biosplice_unzipped")) {
                     continue;
                 }
                 if (Files.isDirectory(candidate) && isValidAvatarDirectory(candidate)) {
@@ -88,6 +88,71 @@ public final class LocalAvatarDiscovery {
             return Optional.of(AvatarContentHasher.hashPath(entry.get().sourcePath()));
         } catch (IOException ignored) {
             return Optional.empty();
+        }
+    }
+
+    public static Path resolveLoadablePath(Path sourcePath) throws IOException {
+        if (!Files.isRegularFile(sourcePath)
+                || !sourcePath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            return sourcePath;
+        }
+        String baseName = sourcePath.getFileName().toString();
+        String stem = baseName.length() > 4 ? baseName.substring(0, baseName.length() - 4) : baseName;
+        Path parentDir = sourcePath.toAbsolutePath().normalize().getParent();
+        Path extractRoot = (parentDir != null ? parentDir : sourcePath.toAbsolutePath().getParent())
+                .resolve(".biosplice_unzipped")
+                .resolve(stem);
+        if (Files.isDirectory(extractRoot) && hasAvatarManifest(extractRoot)) {
+            return extractRoot;
+        }
+        try (ZipFile zip = new ZipFile(sourcePath.toFile())) {
+            String manifestPrefix = "";
+            Enumeration<? extends ZipEntry> scan = zip.entries();
+            while (scan.hasMoreElements()) {
+                ZipEntry entry = scan.nextElement();
+                if (entry.isDirectory()) {
+                    continue;
+                }
+                String norm = entry.getName().replace('\\', '/');
+                String lower = norm.toLowerCase(Locale.ROOT);
+                String name = lower.contains("/") ? lower.substring(lower.lastIndexOf('/') + 1) : lower;
+                if (name.equals("avatar.json") || name.equals("avatar.jsonc")) {
+                    manifestPrefix = norm.contains("/") ? norm.substring(0, norm.lastIndexOf('/') + 1) : "";
+                    break;
+                }
+            }
+            if (manifestPrefix.isEmpty()) {
+                return sourcePath;
+            }
+            Files.createDirectories(extractRoot);
+            Path normRoot = extractRoot.toAbsolutePath().normalize();
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String norm = entry.getName().replace('\\', '/');
+                if (!norm.startsWith(manifestPrefix)) {
+                    continue;
+                }
+                String rel = norm.substring(manifestPrefix.length());
+                if (rel.isEmpty()) {
+                    continue;
+                }
+                Path dest = normRoot.resolve(rel).normalize();
+                if (!dest.startsWith(normRoot)) {
+                    continue;
+                }
+                if (entry.isDirectory()) {
+                    Files.createDirectories(dest);
+                } else {
+                    if (dest.getParent() != null) {
+                        Files.createDirectories(dest.getParent());
+                    }
+                    try (var in = zip.getInputStream(entry)) {
+                        Files.copy(in, dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            }
+            return hasAvatarManifest(normRoot) ? normRoot : sourcePath;
         }
     }
 
