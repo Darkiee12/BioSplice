@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 
@@ -167,7 +168,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 be.restoreSubject(player, be.recipientWasNoAi, be.recipientWasNoGravity);
                 if (be.graftStarted && be.stageTicks < be.totalTicks) {
                     ChimeraData cur = ChimeraAttachments.get(player);
-                    if (cur != null && !cur.graftProgress().isComplete()) {
+                    if (cur instanceof Object && !cur.graftProgress().isComplete()) {
                         ChimeraAttachments.clear(player);
                     }
                 }
@@ -250,7 +251,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         if (this.layoutState instanceof LayoutState.Valid(var match)) {
             return match;
         }
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Direction front = getBlockState().hasProperty(BioFusionControllerBlock.FACING)
                     ? getBlockState().getValue(BioFusionControllerBlock.FACING)
                     : Direction.NORTH;
@@ -297,7 +298,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public void revalidateStructure() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         Direction front = getBlockState().hasProperty(BioFusionControllerBlock.FACING)
@@ -328,7 +329,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private BioFusionStructureValidator.BlockKind classifyBlock(BlockPos pos) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return BioFusionStructureValidator.BlockKind.OTHER;
         }
         BlockState st = this.level.getBlockState(pos);
@@ -439,8 +440,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         lockSubject(recipient, recipientAnchor);
         lockSubject(donor, donorAnchor);
         setAirlockDoors(sl, false);
-        sl.playSound(null, this.worldPosition, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0f, 0.72f);
-        sl.playSound(null, this.worldPosition, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.9f, 0.68f);
+        playWorldSound(sl, this.worldPosition, SoundEvents.IRON_DOOR_CLOSE, 1.0f, 0.72f);
+        playWorldSound(sl, this.worldPosition, SoundEvents.PISTON_EXTEND, 0.9f, 0.68f);
         syncBlock();
         return true;
     }
@@ -488,7 +489,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
 
     public java.util.Set<BlockPos> collectShellBlocks() {
         java.util.Set<BlockPos> result = new java.util.HashSet<>();
-        if (this.level == null || !(this.layoutState instanceof LayoutState.Valid(var layout))) {
+        if (!(this.level instanceof Level) || !(this.layoutState instanceof LayoutState.Valid(var layout))) {
             return result;
         }
         collectBayShell(result, layout.bayAMin(), layout.bayAMax());
@@ -622,7 +623,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         } else if (t < dissolutionEnd) {
             if (this.stage != FusionStage.DONOR_DISSOLUTION) {
                 this.stage = FusionStage.DONOR_DISSOLUTION;
-                sl.playSound(null, this.worldPosition, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 0.9f, 1.2f);
+                playWorldSound(sl, this.worldPosition, SoundEvents.BEACON_ACTIVATE, 0.9f, 1.2f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
             if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor)) {
@@ -634,13 +635,13 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 emitUpwardDissolution(sl, donCenter, dissFrac, t, pulseColor);
             }
             if (t % 20 == 0) {
-                sl.playSound(null, donorBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.75f, 1.08f);
+                playWorldSound(sl, donorBay, SoundEvents.WARDEN_HEARTBEAT, 0.75f, 1.08f);
             }
         } else if (t < transferEnd) {
             if (this.stage != FusionStage.CONDUIT_TRANSFER) {
                 this.stage = FusionStage.CONDUIT_TRANSFER;
                 if (donResolved instanceof ResolvedSubject.Present(LivingEntity donor)) resolveDonorAfterDissolution(sl, donor, donCenter);
-                sl.playSound(null, this.worldPosition, SoundEvents.BEACON_AMBIENT, SoundSource.BLOCKS, 1.0f, 1.18f);
+                playWorldSound(sl, this.worldPosition, SoundEvents.BEACON_AMBIENT, 1.0f, 1.18f);
             }
             holdAt(recipient, recCenter.x, recCenter.y + lift, recCenter.z);
             if (t % 2 == 0 && BioSpliceConfig.get().enableLiquidPulses) {
@@ -648,13 +649,13 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 emitConduitParticles(sl, donCenter, recCenter, t - dissolutionEnd, pulseColor);
             }
             if (t % 16 == 0) {
-                sl.playSound(null, recipientBay, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 0.85f, 1.35f);
+                playWorldSound(sl, recipientBay, SoundEvents.WARDEN_HEARTBEAT, 0.85f, 1.35f);
             }
         } else if (t < totalTicks) {
             if (this.stage != FusionStage.LIVE_GRAFTING) {
                 this.stage = FusionStage.LIVE_GRAFTING;
                 this.graftStarted = true;
-                sl.playSound(null, recipientBay, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 1.0f, 1.32f);
+                playWorldSound(sl, recipientBay, SoundEvents.BEACON_POWER_SELECT, 1.0f, 1.32f);
                 BioSpliceParticles.send(sl, ParticleTypes.END_ROD, recCenter.x, recCenter.y + lift + 1.0, recCenter.z, 26, 0.45, 0.8, 0.45, 0.10);
                 emitShockwave(sl, recCenter.x, recCenter.y + 0.5, recCenter.z, this.recipientColor, this.donorColor);
             }
@@ -674,8 +675,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
                 restoreSubject(donor, this.donorWasNoAi, this.donorWasNoGravity);
             }
             setAirlockDoors(sl, true);
-            sl.playSound(null, this.worldPosition, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.85f, 1.15f);
-            sl.playSound(null, this.worldPosition, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 1.0f, 0.9f);
+            playWorldSound(sl, this.worldPosition, SoundEvents.FIRE_EXTINGUISH, 0.85f, 1.15f);
+            playWorldSound(sl, this.worldPosition, SoundEvents.LEVER_CLICK, 1.0f, 0.9f);
             BioSpliceParticles.send(sl, ParticleTypes.CLOUD, recCenter.x, recCenter.y + 0.7, recCenter.z, 20, 0.6, 0.5, 0.6, 0.04);
             BioSpliceParticles.send(sl, ParticleTypes.CLOUD, donCenter.x, donCenter.y + 0.7, donCenter.z, 16, 0.6, 0.5, 0.6, 0.04);
             clearSession();
@@ -719,7 +720,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             restoreSubject(a, this.recipientWasNoAi, this.recipientWasNoGravity);
             if (this.graftStarted && this.stageTicks < totalTicks) {
                 ChimeraData cur = ChimeraAttachments.get(a);
-                if (cur != null && !cur.graftProgress().isComplete()) {
+                if (cur instanceof Object && !cur.graftProgress().isComplete()) {
                     ChimeraAttachments.clear(a);
                 }
             }
@@ -877,7 +878,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         path.add(step);
         while (!step.equals(start)) {
             BlockPos prev = parent.get(step);
-            if (prev == null) {
+            if (!(prev instanceof Object)) {
                 break;
             }
             step = prev;
@@ -947,12 +948,12 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     private void playFailSound(ServerLevel sl) {
-        sl.playSound(null, this.worldPosition, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.75f, 0.45f);
+        playWorldSound(sl, this.worldPosition, SoundEvents.NOTE_BLOCK_BASS.value(), 0.75f, 0.45f);
     }
 
     private void syncBlock() {
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -1061,7 +1062,7 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         this.recipientRef = SubjectRef.parse(sa);
         this.donorRef = SubjectRef.parse(sb);
         this.airGaps = decodePositions(input.getStringOr("air_gaps", ""));
-        if (this.level != null && this.level.isClientSide()
+        if (this.level instanceof Level && this.level.isClientSide()
                 && (prevStructureCode != this.structureCode || (prevStage != this.stage && this.stage.id() <= FusionStage.DUAL_LOCK.id()))) {
             this.layoutState = LayoutState.Unvalidated.INSTANCE;
         }
@@ -1133,10 +1134,10 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         exclusive.addAll(layout.leftArms());
         exclusive.addAll(layout.rightArms());
         exclusive.addAll(layout.conduitBridge());
-        if (layout.leftHelmetPos() != null) {
+        if (layout.leftHelmetPos() instanceof BlockPos) {
             exclusive.add(layout.leftHelmetPos().immutable());
         }
-        if (layout.rightHelmetPos() != null) {
+        if (layout.rightHelmetPos() instanceof BlockPos) {
             exclusive.add(layout.rightHelmetPos().immutable());
         }
         for (BlockPos member : this.collectShellBlocks()) {
@@ -1148,5 +1149,9 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             }
         }
         return new LockValidation.Ready(exclusive, shell);
+    }
+
+    private static void playWorldSound(ServerLevel sl, BlockPos pos, net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
+        sl.playSound(null, pos, sound, SoundSource.BLOCKS, volume, pitch);
     }
 }

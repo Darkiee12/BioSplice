@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
 import dev.biosplice.dna.DnaVialComponent;
@@ -151,7 +152,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     public void refreshAssembly() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         GlobalBioLinkValidator.ValidationResult result = GlobalBioLinkValidator.validate(this.level, this.worldPosition);
@@ -163,7 +164,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     public void serverTick() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         if (this.level.getGameTime() % 60 == 0) {
@@ -197,7 +198,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     public void handleSynthesizeRequest(ServerPlayer player, GlobalBioLinkSynthesizePayload payload) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         refreshAssembly();
@@ -251,23 +252,23 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
         sendStatus(player, true, statusMessage, "", "", false);
 
         future.whenComplete((result, throwable) -> {
-            if (server == null) {
+            if (!(server instanceof MinecraftServer)) {
                 this.lookupInFlight = false;
                 return;
             }
             server.execute(() -> {
                 this.lookupInFlight = false;
-                if (this.isRemoved() || this.level == null || !this.level.isLoaded(this.worldPosition)) {
+                if (this.isRemoved() || !(this.level instanceof Level) || !this.level.isLoaded(this.worldPosition)) {
                     return;
                 }
                 ServerPlayer live = server.getPlayerList().getPlayer(playerId);
-                if (throwable != null) {
-                    if (live != null) {
+                if (throwable instanceof Throwable) {
+                    if (live instanceof ServerPlayer) {
                         sendStatus(live, false, SkinPngSanitizer.INVALID_DNA_MESSAGE + " (" + unwrapError(throwable) + ")", "", "", false);
                     }
                     return;
                 }
-                if (live != null) {
+                if (live instanceof ServerPlayer) {
                     onSuccess.accept(live, result);
                 }
             });
@@ -317,7 +318,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     private void beginTrituration(ServerPlayer player, String subjectName, String skinSource, boolean slim, boolean overrideName) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         refreshAssembly();
@@ -374,7 +375,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
                     12, 0.25, 0.25, 0.25, 0.02);
             if (completed.requester() instanceof Requester.OnlinePlayer(UUID notifyId)) {
                 ServerPlayer player = sl.getServer().getPlayerList().getPlayer(notifyId);
-                if (player != null) {
+                if (player instanceof ServerPlayer) {
                     sendStatus(player, true, "Synthesized DNA Vial: " + completed.subjectName(),
                             completed.subjectName(), completed.skinSource(), completed.slim());
                 }
@@ -433,7 +434,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
 
     @Override
     protected void beforeDropContents(BlockPos pos, BlockState state) {
-        if (this.level != null && isSynthesizing()) {
+        if (this.level instanceof Level && isSynthesizing()) {
             Containers.dropItemStack(this.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                     new ItemStack(BioSpliceRegistries.EMPTY_VIAL));
             this.synthesisJob = SynthesisJob.Idle.INSTANCE;

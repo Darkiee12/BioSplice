@@ -95,13 +95,13 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     private void playBlockSound(SoundEvent sound, float volume, float pitch) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
         }
     }
 
     public void serverTick() {
-        if (this.level == null) return;
+        if (!(this.level instanceof Level)) return;
         if (this.hasVial) {
             ItemStack flowerSlot = this.guiSlots.get(0);
             if (!flowerSlot.isEmpty()) {
@@ -178,7 +178,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         if (!(this.vialSpecies instanceof VialSpecies.Identified(Identifier id)) || this.sampleUnits <= 0.0) {
             this.guiSlots.set(1, new ItemStack(BioSpliceRegistries.EMPTY_VIAL));
         } else {
-            long tick = (DnaVialComponent.HUMAN_DNA_ID.equals(id) && this.level != null) ? this.level.getGameTime() : 0L;
+            long tick = (DnaVialComponent.HUMAN_DNA_ID.equals(id) && this.level instanceof Level) ? this.level.getGameTime() : 0L;
             ItemStack out = new ItemStack(BioSpliceRegistries.DNA_VIAL);
             out.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, new DnaVialComponent(
                     id, this.sampleUnits, this.purity, this.variant, this.stage, tick, this.ownerName
@@ -209,7 +209,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             this.stage = DnaLifeStage.ADULT;
         } else if (stack.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            if (comp != null) {
+            if (comp instanceof DnaVialComponent) {
                 this.hasVial = true;
                 this.vialSpecies = new VialSpecies.Identified(comp.mobId());
                 this.sampleUnits = comp.sampleUnits();
@@ -275,7 +275,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         }
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            if (sample == null) return false;
+            if (!(sample instanceof DnaVialComponent)) return false;
             return switch (this.vialSpecies) {
                 case VialSpecies.None _ -> true;
                 case VialSpecies.Identified(Identifier id) -> DnaVialComponent.HUMAN_DNA_ID.equals(id)
@@ -304,7 +304,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         if (!this.hasVial || !isAssemblyValid() || isAtMaxPurity()) return false;
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            if (sample == null) return false;
+            if (!(sample instanceof DnaVialComponent)) return false;
             if (this.vialSpecies instanceof VialSpecies.Identified(Identifier id)
                     && (!DnaVialComponent.HUMAN_DNA_ID.equals(id)
                             || (!this.variant.isEmpty() && !this.variant.equals(sample.variant())))) {
@@ -374,7 +374,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     public boolean hasSupportPillar() {
         Level lvl = this.level;
-        return lvl != null && hasSupportPillar(lvl);
+        return lvl instanceof Level && hasSupportPillar(lvl);
     }
 
     private boolean hasSupportPillar(Level lvl) {
@@ -394,7 +394,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     public boolean hasOverheadPipe() {
         Level lvl = this.level;
-        if (lvl == null || !lvl.getBlockState(this.worldPosition.above()).isAir()) {
+        if (!(lvl instanceof Level) || !lvl.getBlockState(this.worldPosition.above()).isAir()) {
             return false;
         }
         var b = lvl.getBlockState(this.worldPosition.above(2)).getBlock();
@@ -403,7 +403,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     public boolean isAssemblyValid() {
         Level lvl = this.level;
-        if (lvl == null) return false;
+        if (!(lvl instanceof Level)) return false;
         if (!lvl.getBlockState(this.worldPosition.above()).isAir()) {
             return false;
         }

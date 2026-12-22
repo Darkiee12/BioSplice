@@ -87,7 +87,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     public static boolean toggleForPlayer(ServerPlayer player) {
         UUID id = player.getUUID();
         BlockPos existing = ACTIVE_PLAYERS.get(id);
-        if (existing != null) {
+        if (existing instanceof BlockPos) {
             if (player.level().getBlockEntity(existing) instanceof BloodExtractorBlockEntity be) {
                 be.releasePlayer(player);
             } else {
@@ -134,13 +134,13 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     }
 
     private void playBlockSound(SoundEvent sound, float volume, float pitch) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
         }
     }
 
     private boolean isClientWorld() {
-        return this.level != null && this.level.isClientSide();
+        return this.level instanceof Level lvl && lvl.isClientSide();
     }
 
     public boolean insertOrExtractVial(ServerPlayer player, ItemStack handStack) {
@@ -156,7 +156,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             }
             if (handStack.is(BioSpliceRegistries.DNA_VIAL)) {
                 DnaVialComponent comp = handStack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-                if (comp != null && comp.isHuman()) {
+                if (comp instanceof DnaVialComponent && comp.isHuman()) {
                     this.vialSlot = handStack.split(1);
                     syncUpdate();
                     playBlockSound(SoundEvents.IRON_TRAPDOOR_CLOSE, 0.6f, 1.5f);
@@ -197,7 +197,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         }
         if (!this.vialSlot.isEmpty() && this.vialSlot.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent comp = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            if (comp != null && comp.isHuman() && !comp.variant().isEmpty() && !comp.variant().equals(player.getUUID().toString())) {
+            if (comp instanceof DnaVialComponent && comp.isHuman() && !comp.variant().isEmpty() && !comp.variant().equals(player.getUUID().toString())) {
                 player.sendSystemMessage(Component.literal("[BioSplice] Blood Extractor holds another player's DNA vial — Right-Click to remove it first.")
                         .withStyle(ChatFormatting.YELLOW));
                 return false;
@@ -261,7 +261,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
             return;
         }
         ServerPlayer player = sl.getServer().getPlayerList().getPlayer(lockedId);
-        if (player == null) {
+        if (!(player instanceof ServerPlayer)) {
             releaseLockedOffline();
             return;
         }
@@ -328,7 +328,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     public BloodTarget findConnectedBloodTarget() {
         Level lvl = this.level;
-        if (lvl == null) return BloodTarget.None.INSTANCE;
+        if (!(lvl instanceof Level)) return BloodTarget.None.INSTANCE;
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> seen = new HashSet<>();
         queue.add(this.worldPosition);
@@ -385,7 +385,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
 
     private void syncUpdate() {
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
             PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
         }
@@ -405,7 +405,7 @@ public class BloodExtractorBlockEntity extends BlockEntity {
         }
         if (this.vialSlot.is(BioSpliceRegistries.DNA_VIAL)) {
             DnaVialComponent c = this.vialSlot.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            return c == null ? 0 : c.purity();
+            return c instanceof DnaVialComponent v ? v.purity() : 0;
         }
         return 0;
     }
@@ -414,13 +414,13 @@ public class BloodExtractorBlockEntity extends BlockEntity {
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
         if (this.level instanceof ServerLevel sl && this.extractionLock instanceof ExtractionLock.Locked(UUID lockedId, Vec3 _)) {
             ServerPlayer locked = sl.getServer().getPlayerList().getPlayer(lockedId);
-            if (locked != null) {
+            if (locked instanceof ServerPlayer) {
                 releasePlayer(locked);
             } else {
                 clearExtractionLock();
             }
         }
-        if (this.level != null && !this.vialSlot.isEmpty()) {
+        if (this.level instanceof Level && !this.vialSlot.isEmpty()) {
             net.minecraft.world.Containers.dropItemStack(this.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, this.vialSlot);
             this.vialSlot = ItemStack.EMPTY;
         }

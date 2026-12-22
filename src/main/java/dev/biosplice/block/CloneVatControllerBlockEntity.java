@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.config.BioSpliceConfig;
@@ -383,7 +384,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     public void refreshStructure() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         CloneVatStructureValidator.ValidationResult result =
@@ -443,7 +444,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
         GlobalBioLinkValidator.ValidationResult uplink = GlobalBioLinkValidator.validateUplinkOnly(serverLevel, this.worldPosition);
         if (!uplink.valid()) {
-            BlockPos errPos = uplink.dishPos() != null ? uplink.dishPos() : this.worldPosition;
+            BlockPos errPos = uplink.dishPos() instanceof BlockPos dp ? dp : this.worldPosition;
             return new LockValidation.Invalid(uplink.status().displayText(), List.of(errPos));
         }
         Set<BlockPos> exclusive = new HashSet<>();
@@ -452,8 +453,8 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         for (BlockPos intake : validation.intakeBlocks()) exclusive.add(intake.immutable());
         for (BlockPos glassPos : validation.glassWallBlocks()) exclusive.add(glassPos.immutable());
         for (BlockPos uplinkPos : validation.uplinkBlocks()) exclusive.add(uplinkPos.immutable());
-        if (uplink.routerPos() != null) exclusive.add(uplink.routerPos().immutable());
-        if (uplink.dishPos() != null) exclusive.add(uplink.dishPos().immutable());
+        if (uplink.routerPos() instanceof BlockPos rp) exclusive.add(rp.immutable());
+        if (uplink.dishPos() instanceof BlockPos dp) exclusive.add(dp.immutable());
         for (BlockPos basePos : validation.baseBlocks()) {
             if (!exclusive.contains(basePos)) {
                 Block b = serverLevel.getBlockState(basePos).getBlock();
@@ -518,7 +519,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (!uplink.valid()) {
             player.sendOverlayMessage(Component.literal("Cannot form Bio-Replicator: " + uplink.status().displayText()).withStyle(ChatFormatting.RED));
             playVatSound(serverLevel, SoundEvents.VILLAGER_NO, 0.85f, 0.8f);
-            BlockPos errPos = uplink.dishPos() != null ? uplink.dishPos() : this.worldPosition;
+            BlockPos errPos = uplink.dishPos() instanceof BlockPos dp ? dp : this.worldPosition;
             DustParticleOptions red = new DustParticleOptions(0xFF2222, 1.4f);
             BioSpliceParticles.send(serverLevel, red, errPos.getX() + 0.5, errPos.getY() + 0.5, errPos.getZ() + 0.5, 10, 0.3, 0.3, 0.3, 0.01);
             setChanged();
@@ -538,10 +539,10 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         for (BlockPos uplinkPos : validation.uplinkBlocks()) {
             exclusive.add(uplinkPos.immutable());
         }
-        if (uplink.routerPos() != null) {
+        if (uplink.routerPos() instanceof BlockPos) {
             exclusive.add(uplink.routerPos().immutable());
         }
-        if (uplink.dishPos() != null) {
+        if (uplink.dishPos() instanceof BlockPos) {
             exclusive.add(uplink.dishPos().immutable());
         }
         for (BlockPos basePos : validation.baseBlocks()) {
@@ -603,7 +604,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             }
             if (serverLevel.getBlockState(pos).is(BioSpliceRegistries.CLONE_VAT_GLASS_PROXY_BLOCK)) {
                 Identifier id = Identifier.tryParse(entry.getValue());
-                Block restored = id != null ? BuiltInRegistries.BLOCK.getValue(id) : BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK;
+                Block restored = id instanceof Identifier validId ? BuiltInRegistries.BLOCK.getValue(validId) : BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK;
                 if (restored == Blocks.AIR) {
                     restored = BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK;
                 }
@@ -660,7 +661,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private void refreshTubingNetwork() {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             PerfusionTubingBlock.refreshConnectedNetwork(this.level, this.worldPosition);
         }
     }
@@ -668,7 +669,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     private void withRequester(ServerLevel sl, RequesterRef ref, Consumer<ServerPlayer> action) {
         if (ref instanceof RequesterRef.PlayerRef(UUID notifyId)) {
             ServerPlayer online = sl.getServer().getPlayerList().getPlayer(notifyId);
-            if (online != null) {
+            if (online instanceof ServerPlayer) {
                 action.accept(online);
             }
         }
@@ -705,13 +706,13 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             return;
         }
         items.set(2, ItemStack.EMPTY);
-        if (!player.getInventory().add(dandelion) && this.level != null) {
+        if (!player.getInventory().add(dandelion) && this.level instanceof Level) {
             Containers.dropItemStack(this.level, player.getX(), player.getY() + 0.5, player.getZ(), dandelion);
         }
     }
 
     public void serverTick() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         long gameTime = this.level.getGameTime();
@@ -824,7 +825,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private void pullConnectedSupplies(CloneVatState.AcceptingInput input) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         BlockPos center = centerBasePos();
@@ -897,7 +898,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     public void handleSynthesizeRequest(ServerPlayer player, CloneVatSynthesizePayload payload) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return;
         }
         refreshStructure();
@@ -997,18 +998,18 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             return;
         }
         this.lookupInFlight = false;
-        if (this.isRemoved() || this.level == null || !this.level.isLoaded(this.worldPosition)) {
+        if (this.isRemoved() || !(this.level instanceof Level) || !this.level.isLoaded(this.worldPosition)) {
             return;
         }
         ServerPlayer live = SkinUplinkService.findOnlinePlayer(server, playerId);
         switch (outcome) {
             case SkinUplinkService.Outcome.Failure(String err) -> {
-                if (live != null) {
+                if (live instanceof ServerPlayer) {
                     sendStatus(live, false, "Could not load skin: " + err, "", "", false);
                 }
             }
             case SkinUplinkService.Outcome.Success(SkinUplinkService.ResolvedSkin r) -> {
-                if (live != null) {
+                if (live instanceof ServerPlayer) {
                     beginSynthesis(live, r.subjectName(), r.skinSource(), r.slim(), r.overrideName());
                 }
             }
@@ -1029,7 +1030,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             CloneVatState.SubjectAppearance appearance,
             boolean overrideName
     ) {
-        if (this.level == null || !this.formed || !(this.vatState instanceof CloneVatState.AcceptingInput input) || !input.hasAllResources()) {
+        if (!(this.level instanceof Level) || !this.formed || !(this.vatState instanceof CloneVatState.AcceptingInput input) || !input.hasAllResources()) {
             return;
         }
         boolean lockBaby = false;
@@ -1166,7 +1167,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private LysisTransferResult transferLysateToSampleExtractor(DnaVialComponent component, int maxVials) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return new LysisTransferResult.Blocked("Chamber level unavailable.");
         }
         int totalFilled = 0;
@@ -1201,7 +1202,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     private ExtractorPath findReadySampleExtractorPath(DnaVialComponent component) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return ExtractorPath.None.INSTANCE;
         }
         BlockPos center = centerBasePos();
@@ -1247,7 +1248,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     private static List<BlockPos> reconstructPipePath(BlockPos target, Map<BlockPos, BlockPos> parent, Set<BlockPos> seeds) {
         List<BlockPos> reversed = new ArrayList<>();
         BlockPos cur = target;
-        while (cur != null && !seeds.contains(cur)) {
+        while (cur instanceof BlockPos && !seeds.contains(cur)) {
             reversed.add(cur);
             cur = parent.get(cur);
         }
@@ -1287,7 +1288,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             }
             AssemblyLockManager.unlock(sl, pos);
         }
-        if (this.level != null && this.vatState instanceof CloneVatState.Synthesizing) {
+        if (this.level instanceof Level && this.vatState instanceof CloneVatState.Synthesizing) {
             this.vatState = CloneVatState.AcceptingInput.EMPTY;
         }
     }

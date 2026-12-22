@@ -286,7 +286,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             operator.sendOverlayMessage(Component.literal("Inventory full — vial kept in drone").withStyle(ChatFormatting.YELLOW));
             return false;
         }
-        level.playSound(null, blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.7f, 1.2f);
+        playDroneSound(level, blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.7f, 1.2f);
         operator.sendOverlayMessage(Component.literal("Retrieved vial from Lab Assist Drone").withStyle(ChatFormatting.AQUA));
         return true;
     }
@@ -325,7 +325,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
         this.missionState = new DroneMissionState.SearchingTarget(podPos.immutable(), 0);
         syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
-        level.playSound(null, blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.45f);
+        playDroneSound(level, blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.45f);
         actor.sendOverlayMessage(Component.literal("Lab Assist Drone dispatched").withStyle(ChatFormatting.AQUA));
         return true;
     }
@@ -336,7 +336,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             return false;
         }
         SplicedVialComponent vialComp = vial.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (vialComp == null) {
+        if (!(vialComp instanceof dev.biosplice.dna.SplicedVialComponent)) {
             return false;
         }
         resolveHomeStation(level);
@@ -359,7 +359,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         this.boundPodPos = new BoundPod.Bound(podPos.immutable());
         this.missionState = new DroneMissionState.SearchingTarget(podPos.immutable(), 0);
         syncVisualState(-1, DroneMissionState.GripMode.STASIS_HELMET, 0.0f, 0.0f);
-        level.playSound(null, blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.45f);
+        playDroneSound(level, blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.45f);
         notifyOwner(level, "Lab Assist Drone dispatched", ChatFormatting.AQUA);
         return true;
     }
@@ -386,7 +386,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             setStoredVial(returnedVial);
         }
         finishAbortCleanup(level, activeTarget, previous, DroneMissionState.AbortReason.OPERATOR_CANCELLED, false);
-        level.playSound(null, blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.1f);
+        playDroneSound(level, blockPosition(), SoundEvents.BEACON_DEACTIVATE, SoundSource.NEUTRAL, 0.7f, 1.1f);
         operator.sendOverlayMessage(
                 Component.literal(DroneMissionState.AbortReason.OPERATOR_CANCELLED.message())
                         .withStyle(DroneMissionState.AbortReason.OPERATOR_CANCELLED.color())
@@ -526,7 +526,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     private void tickSearching(ServerLevel level, BlockPos podPos, int searchTicks) {
         SplicedVialComponent vialComp = storedVial().get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (vialComp == null) {
+        if (!(vialComp instanceof dev.biosplice.dna.SplicedVialComponent)) {
             abortMission(level, new DroneMissionState.ActiveTarget.None(), DroneMissionState.AbortReason.INVALID_VIAL);
             return;
         }
@@ -586,7 +586,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (ticks == 1) {
             stripSubjectGearForPod(level, target);
             applyTransitShrinkIfNeeded(target);
-            level.playSound(null, target.blockPosition(), SoundEvents.PISTON_EXTEND, SoundSource.NEUTRAL, 0.8f, 1.25f);
+            playDroneSound(level, target.blockPosition(), SoundEvents.PISTON_EXTEND, SoundSource.NEUTRAL, 0.8f, 1.25f);
         }
         float dropProgress = Math.clamp(ticks / (float) CAPTURE_DURATION_TICKS, 0.0f, 1.0f);
         syncVisualState(target.getId(), resolveGripFor(target), dropProgress, 0.0f);
@@ -801,7 +801,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         float progress = Math.clamp(ticks / (float) INJECT_DURATION_TICKS, 0.0f, 1.0f);
         syncVisualState(target.getId(), resolveGripFor(target), progress, 0.0f);
         if (ticks == 1) {
-            level.playSound(null, target.blockPosition(), SoundEvents.BOTTLE_EMPTY, SoundSource.NEUTRAL, 0.65f, 1.15f);
+            playDroneSound(level, target.blockPosition(), SoundEvents.BOTTLE_EMPTY, SoundSource.NEUTRAL, 0.65f, 1.15f);
         }
         if (ticks == INJECT_DURATION_TICKS - 6) {
             ItemStack potion = consumeSlownessPotion(level);
@@ -811,7 +811,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             }
             applyExactPotionEffects(target, potion);
             storeInCargoHold(level, new ItemStack(Items.GLASS_BOTTLE));
-            level.playSound(null, target.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.NEUTRAL, 0.75f, 1.35f);
+            playDroneSound(level, target.blockPosition(), SoundEvents.BREWING_STAND_BREW, SoundSource.NEUTRAL, 0.75f, 1.35f);
             level.sendParticles(
                     ParticleTypes.BUBBLE_POP,
                     target.getX(),
@@ -832,7 +832,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
                     storeInCargoHold(level, new ItemStack(Items.GLASS_BOTTLE));
                 }
             }
-            level.playSound(null, target.blockPosition(), SoundEvents.PISTON_CONTRACT, SoundSource.NEUTRAL, 0.75f, 1.2f);
+            playDroneSound(level, target.blockPosition(), SoundEvents.PISTON_CONTRACT, SoundSource.NEUTRAL, 0.75f, 1.2f);
             missionState = new DroneMissionState.RetractingHelmet(targetId, podPos, 0);
         } else {
             missionState = new DroneMissionState.InjectingSlowness(targetId, podPos, ticks + 1);
@@ -932,7 +932,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
         if (ticks == 1) {
             openPodDoors(level, chamber, false);
-            level.playSound(null, podPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.78f);
+            playDroneSound(level, podPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.78f);
             clearCaptureEffectsAndRestoreScale(target);
         }
         if (ticks >= LOCK_DOOR_HOLD_TICKS) {
@@ -1099,9 +1099,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             }
             return new TargetResolution.Active(sp);
         }
-        if (entity == null) {
+        if (!(entity instanceof Entity)) {
             ServerPlayer elsewhere = level.getServer().getPlayerList().getPlayer(targetId);
-            if (elsewhere != null) {
+            if (elsewhere instanceof Entity) {
                 return new TargetResolution.Gone();
             }
             return new TargetResolution.Disconnected();
@@ -1132,7 +1132,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         }
         float targetScale = DronePolicy.computeTransitScale(w, h);
         AttributeInstance scaleAttr = target.getAttribute(Attributes.SCALE);
-        if (scaleAttr != null) {
+        if (scaleAttr instanceof AttributeInstance) {
             scaleAttr.removeModifier(TRANSIT_SHRINK_MODIFIER_ID);
             scaleAttr.addTransientModifier(new AttributeModifier(
                     TRANSIT_SHRINK_MODIFIER_ID,
@@ -1145,7 +1145,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     private void restoreTransitScale(LivingEntity target) {
         AttributeInstance scaleAttr = target.getAttribute(Attributes.SCALE);
-        if (scaleAttr != null) {
+        if (scaleAttr instanceof AttributeInstance) {
             scaleAttr.removeModifier(TRANSIT_SHRINK_MODIFIER_ID);
         }
         if (activeShrunkTarget instanceof ShrunkTarget.Tracking(UUID shrunkId) && shrunkId.equals(target.getUUID())) {
@@ -1238,7 +1238,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
 
     private void applyExactPotionEffects(LivingEntity target, ItemStack potionStack) {
         PotionContents contents = potionStack.get(DataComponents.POTION_CONTENTS);
-        if (contents == null) {
+        if (!(contents instanceof net.minecraft.world.item.alchemy.PotionContents)) {
             return;
         }
         for (MobEffectInstance inst : contents.getAllEffects()) {
@@ -1342,7 +1342,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
         if (entity instanceof AbstractHorse horse && horse.isTamed()) {
             return true;
         }
-        return entity instanceof OwnableEntity ownable && ownable.getOwnerReference() != null;
+        return entity instanceof OwnableEntity ownable && ownable.getOwnerReference() instanceof Object;
     }
 
     private HomeStation resolveHomeStation(ServerLevel level) {
@@ -1505,7 +1505,7 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
     private void notifyOwner(ServerLevel level, String message, ChatFormatting color) {
         if (ownerUuid instanceof DroneOwner.Claimed(UUID claimedId)) {
             ServerPlayer owner = level.getServer().getPlayerList().getPlayer(claimedId);
-            if (owner != null) {
+            if (owner instanceof ServerPlayer) {
                 owner.sendOverlayMessage(Component.literal(message).withStyle(color));
             }
         }
@@ -1704,5 +1704,9 @@ public final class LabAssistDroneEntity extends PathfinderMob implements MenuPro
             suppressSlotListener = false;
         }
         pendingSlotDispatch = false;
+    }
+
+    private static void playDroneSound(ServerLevel level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, SoundSource source, float volume, float pitch) {
+        level.playSound(null, pos, sound, source, volume, pitch);
     }
 }

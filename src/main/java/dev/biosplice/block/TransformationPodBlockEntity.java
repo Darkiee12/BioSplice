@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import net.minecraft.world.level.Level;
 import dev.biosplice.dna.DnaEligibility;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
@@ -169,7 +170,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         }
         this.slots.set(0, ItemStack.EMPTY);
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -177,7 +178,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     public static boolean isValidSplicedStack(ItemStack stack) {
         if (!stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL)) return false;
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        return comp != null && comp.source().isValid() && comp.target().isValid();
+        return comp instanceof SplicedVialComponent && comp.source().isValid() && comp.target().isValid();
     }
 
     private void syncFromSlot() {
@@ -197,7 +198,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             }
         }
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -216,7 +217,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (this.activePhase != MorphPhase.IDLE || this.loadedVial instanceof LoadedVial.Loaded) return false;
         if (!isValidSplicedStack(stack)) return false;
         SplicedVialComponent comp = stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT);
-        if (comp == null) return false;
+        if (!(comp instanceof SplicedVialComponent)) return false;
         this.slots.set(0, stack.split(1));
         syncFromSlot();
         playPodSound(SoundEvents.PISTON_CONTRACT, 0.7f, 1.5f);
@@ -492,7 +493,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
 
     public static boolean matchesSubjectDna(ServerPlayer subject, DnaVialComponent expectedSource) {
         LivingEntity currentShape = PlayerShape.getCurrentShape(subject);
-        if (currentShape == null) {
+        if (!(currentShape instanceof LivingEntity)) {
             if (!expectedSource.isHuman()) {
                 return false;
             }
@@ -520,7 +521,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
 
     public ValidationResult validateChamber() {
         ValidationResult result = validateChamberDetailed();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.cachedChamberValidation = result;
             this.cachedChamberLayoutTick = this.level.getGameTime();
         }
@@ -528,7 +529,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     public ValidationResult validateChamberCached() {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         }
         long now = this.level.getGameTime();
@@ -539,7 +540,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     public ValidationResult validateChamberDetailed() {
-        if (this.level == null) return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
+        if (!(this.level instanceof Level)) return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         Direction facing = getBlockState().hasProperty(TransformationPodBlock.FACING)
                 ? getBlockState().getValue(TransformationPodBlock.FACING)
                 : Direction.SOUTH;
@@ -575,7 +576,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     private boolean isInteriorSeed(BlockPos pos) {
-        if (this.level == null) return false;
+        if (!(this.level instanceof Level)) return false;
         BlockState st = this.level.getBlockState(pos);
         if (st.isAir()) return true;
         Block b = st.getBlock();
@@ -583,7 +584,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     private boolean canExpandInterior(BlockPos pos, Direction dir) {
-        if (this.level == null) return false;
+        if (!(this.level instanceof Level)) return false;
         BlockState st = this.level.getBlockState(pos);
         if (st.isAir()) return true;
         Block b = st.getBlock();
@@ -607,7 +608,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     private ValidationResult validateFromSeed(BlockPos seed) {
-        if (this.level == null) {
+        if (!(this.level instanceof Level)) {
             return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         }
         int minX = seed.getX(), maxX = seed.getX();
@@ -695,7 +696,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     public ConnectedPump findConnectedPump(Set<BlockPos> seeds) {
-        if (this.level == null) return ConnectedPump.Absent.INSTANCE;
+        if (!(this.level instanceof Level)) return ConnectedPump.Absent.INSTANCE;
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> visited = new HashSet<>();
         Set<BlockPos> origins = new HashSet<>(seeds);
@@ -856,7 +857,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             };
         }
         setChanged();
-        if (this.level != null && (prev != phase || prevStage != this.activeStage || !prevSubject.equals(this.activeSubjectName) || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
+        if (this.level instanceof Level && (prev != phase || prevStage != this.activeStage || !prevSubject.equals(this.activeSubjectName) || ((phase == MorphPhase.LOCKING || phase == MorphPhase.STABILIZING) && elapsedTicks % 4 == 0))) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
@@ -904,13 +905,13 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         this.activeSubjectName = "";
         this.activeTargetScaleRatio = 1.0f;
         setChanged();
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
 
     private ConnectedPurifier findConnectedPurifier(Set<BlockPos> seeds) {
-        if (this.level == null) return ConnectedPurifier.Absent.INSTANCE;
+        if (!(this.level instanceof Level)) return ConnectedPurifier.Absent.INSTANCE;
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> visited = new HashSet<>(seeds);
         visited.add(this.worldPosition);
@@ -962,7 +963,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     public int loadedPurity() {
         return switch (this.loadedVial) {
             case LoadedVial.Empty _ -> 0;
-            case LoadedVial.Loaded(SplicedVialComponent vial) -> this.level == null
+            case LoadedVial.Loaded(SplicedVialComponent vial) -> !(this.level instanceof Level)
                     ? Math.min(vial.source().purity(), vial.target().purity())
                     : vial.combinedPurity(this.level.getGameTime());
         };
@@ -1114,7 +1115,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (this.level instanceof ServerLevel sl) {
             MorphManager.onPodRemoved(sl, pos);
         }
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);
         }
         super.preRemoveSideEffects(pos, state);
@@ -1196,7 +1197,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         } else {
             this.loadedVial = LoadedVial.Empty.INSTANCE;
         }
-        boolean isClientSync = this.level != null && this.level.isClientSide();
+        boolean isClientSync = this.level instanceof Level && this.level.isClientSide();
         if (!isClientSync && this.activePhase != MorphPhase.IDLE && !MorphManager.isPodActive(this.worldPosition)) {
             this.activePhase = MorphPhase.IDLE;
             this.activeStage = TransformStage.IDLE;
@@ -1312,7 +1313,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     private void playPodSound(net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
-        if (this.level != null) {
+        if (this.level instanceof Level) {
             this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
         }
     }

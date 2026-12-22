@@ -141,7 +141,7 @@ public final class ClientMobTextureCache {
         }
         if (dna.isHuman()) {
             Minecraft mc = Minecraft.getInstance();
-            if (mc.level == null) {
+            if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
                 return PreviewEntityResult.Unavailable.INSTANCE;
             }
             syncCachedLevel(mc.level);
@@ -157,7 +157,7 @@ public final class ClientMobTextureCache {
 
     public static PreviewEntityResult getPreviewEntity(Identifier mobId, boolean isBaby, String variant, CompoundTag extraData) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel)) {
             return PreviewEntityResult.Unavailable.INSTANCE;
         }
         syncCachedLevel(mc.level);
@@ -194,7 +194,7 @@ public final class ClientMobTextureCache {
     }
 
     private static PreviewEntityResult getHumanPreviewEntity(Minecraft mc, String targetUuidStr, boolean slim) {
-        if (mc.level == null || mc.player == null) {
+        if (!(mc.level instanceof net.minecraft.client.multiplayer.ClientLevel) || !(mc.player instanceof net.minecraft.client.player.LocalPlayer)) {
             return PreviewEntityResult.Unavailable.INSTANCE;
         }
         if (targetUuidStr.startsWith("https://")
@@ -213,11 +213,10 @@ public final class ClientMobTextureCache {
         }
         GameProfile profile = mc.player.getGameProfile();
         String cacheKey = "human#" + profile.id();
-        if (!targetUuidStr.isEmpty() && mc.getConnection() != null) {
+        if (!targetUuidStr.isEmpty() && mc.getConnection() instanceof net.minecraft.client.multiplayer.ClientPacketListener conn) {
             try {
                 UUID targetUuid = UUID.fromString(targetUuidStr);
-                PlayerInfo info = mc.getConnection().getPlayerInfo(targetUuid);
-                if (info != null) {
+                if (conn.getPlayerInfo(targetUuid) instanceof PlayerInfo info) {
                     profile = info.getProfile();
                     cacheKey = "human#" + profile.id();
                 }
@@ -246,8 +245,7 @@ public final class ClientMobTextureCache {
         if (mobIdStr.isEmpty()) {
             return TextureLookup.Unavailable.INSTANCE;
         }
-        Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (!(Identifier.tryParse(mobIdStr) instanceof Identifier mobId) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return TextureLookup.Unavailable.INSTANCE;
         }
         String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
@@ -264,8 +262,7 @@ public final class ClientMobTextureCache {
             if (renderer instanceof LivingEntityRenderer livingRenderer) {
                 EntityRenderState state = dispatcher.extractEntity(living, 0.0f);
                 if (state instanceof LivingEntityRenderState livingState) {
-                    Identifier tex = livingRenderer.getTextureLocation(livingState);
-                    if (tex != null) {
+                    if (livingRenderer.getTextureLocation(livingState) instanceof Identifier tex) {
                         resolved = new TextureLookup.Resolved(tex);
                     }
                 }
@@ -297,7 +294,7 @@ public final class ClientMobTextureCache {
 
     public static TextureLookup resolveHumanSkin(String targetSkinUuid, HumanSkinFallback fallback) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
+        if (!(mc.player instanceof net.minecraft.client.player.LocalPlayer)) {
             return TextureLookup.Unavailable.INSTANCE;
         }
         if (targetSkinUuid.startsWith("https://")
@@ -308,30 +305,24 @@ public final class ClientMobTextureCache {
                 case ClientDisguiseCache.SkinTextureResult.Pending _ -> TextureLookup.Unavailable.INSTANCE;
             };
         }
-        if (!targetSkinUuid.isEmpty() && mc.getConnection() != null) {
+        if (!targetSkinUuid.isEmpty() && mc.getConnection() instanceof net.minecraft.client.multiplayer.ClientPacketListener conn) {
             try {
                 UUID uuid = UUID.fromString(targetSkinUuid);
-                PlayerInfo info = mc.getConnection().getPlayerInfo(uuid);
-                if (info != null) {
-                    net.minecraft.world.entity.player.PlayerSkin orig = ClientDisguiseCache.getOriginalSkin(info);
-                    if (orig != null) {
-                        return new TextureLookup.Resolved(orig.body().texturePath());
-                    }
+                if (conn.getPlayerInfo(uuid) instanceof PlayerInfo info
+                        && ClientDisguiseCache.getOriginalSkin(info) instanceof net.minecraft.world.entity.player.PlayerSkin orig) {
+                    return new TextureLookup.Resolved(orig.body().texturePath());
                 }
             } catch (IllegalArgumentException ignored) {
             }
         }
-        if (mc.getConnection() != null) {
+        if (mc.getConnection() instanceof net.minecraft.client.multiplayer.ClientPacketListener conn) {
             UUID fallbackUuid = switch (fallback) {
                 case HumanSkinFallback.SubjectEntity(Entity subjectEntity) -> subjectEntity.getUUID();
                 case HumanSkinFallback.LocalPlayer _ -> mc.player.getUUID();
             };
-            PlayerInfo info = mc.getConnection().getPlayerInfo(fallbackUuid);
-            if (info != null) {
-                net.minecraft.world.entity.player.PlayerSkin orig = ClientDisguiseCache.getOriginalSkin(info);
-                if (orig != null) {
-                    return new TextureLookup.Resolved(orig.body().texturePath());
-                }
+            if (conn.getPlayerInfo(fallbackUuid) instanceof PlayerInfo info
+                    && ClientDisguiseCache.getOriginalSkin(info) instanceof net.minecraft.world.entity.player.PlayerSkin orig) {
+                return new TextureLookup.Resolved(orig.body().texturePath());
             }
         }
         if (fallback instanceof HumanSkinFallback.SubjectEntity(Entity subjectEntity)
@@ -345,8 +336,7 @@ public final class ClientMobTextureCache {
         if (mobIdStr.isEmpty()) {
             return TextureLookup.Unavailable.INSTANCE;
         }
-        Identifier mobId = Identifier.tryParse(mobIdStr);
-        if (mobId == null || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
+        if (!(Identifier.tryParse(mobIdStr) instanceof Identifier mobId) || DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return resolveHumanSkin(variant);
         }
         String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
@@ -605,7 +595,7 @@ public final class ClientMobTextureCache {
         if (PALETTE_CACHE.lookup(key) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<int[]>(int[] pal) && pal.length > 0) {
             return pal;
         }
-        int accent = mobId != null
+        int accent = mobId instanceof Identifier
                 ? MobDnaProfile.byId(mobId).map(MobDnaProfile::accentColor).orElse(TargetPaletteExtractor.FALLBACK_COLOR)
                 : TargetPaletteExtractor.FALLBACK_COLOR;
         return new int[]{accent | 0xFF000000};
@@ -690,8 +680,7 @@ public final class ClientMobTextureCache {
         try {
             var loadedTex = mc.getTextureManager().getTexture(tex);
             if (loadedTex instanceof DynamicTexture dt) {
-                NativeImage pixels = dt.getPixels();
-                if (pixels != null) {
+                if (dt.getPixels() instanceof NativeImage pixels) {
                     return new FilledPixelsResult.Ready(extractFromNativeImage(pixels, cacheKey));
                 }
             }
