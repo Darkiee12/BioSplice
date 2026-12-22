@@ -122,4 +122,26 @@ class RestraintRigKinematicsTest {
         float pinMark = distalCuff.halfX() + RestraintRigKinematics.computeInjectionPinOffset(distalCuff.halfX());
         assertEquals(0.75f * 0.15f, pinMark, 1e-4f);
     }
+
+    @Test
+    void centerCorePinStaysLockedToTorsoCenterEvenWhenJitteredOffZero() {
+        float jitteredTx = 0.035f;
+        float ty = 1.12f;
+        float smallHalfX = 0.075f;
+        float smallHalfY = 0.055f;
+
+        float vx = RestraintRigKinematics.computePinTargetX(
+                jitteredTx, smallHalfX, -1.0f, true, RestraintRigKinematics.InjectionTargetMode.CENTER_CORE);
+        float vy = RestraintRigKinematics.computePinTargetY(
+                ty, smallHalfY, -1.0f, true, RestraintRigKinematics.InjectionTargetMode.CENTER_CORE);
+        assertEquals(jitteredTx, vx, 1e-6f);
+        assertEquals(ty, vy, 1e-6f);
+
+        float pinScale = RestraintRigKinematics.computeInjectorPinScale(
+                smallHalfX, smallHalfY, RestraintRigKinematics.InjectionTargetMode.CENTER_CORE);
+        float tipHalf = RestraintRigKinematics.computeSafePinTipHalf(
+                smallHalfX, smallHalfY, pinScale, RestraintRigKinematics.InjectionTargetMode.CENTER_CORE);
+        assertTrue(pinScale < 0.70f);
+        assertTrue(tipHalf < smallHalfY * 0.35f);
+    }
 }

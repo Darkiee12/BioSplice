@@ -92,6 +92,11 @@ public final class RestraintRigKinematics {
         record Of(LimbSlot slot) implements LimbSlotMatch {}
     }
 
+    public enum InjectionTargetMode {
+        CENTER_CORE,
+        LIMB_SHAFT
+    }
+
     public enum InjectorMotion {
         IDLE,
         EXTENDING,
@@ -350,6 +355,56 @@ public final class RestraintRigKinematics {
 
     public static float computeInjectionPinOffset(float boxHalfAlongLimb) {
         return Math.max(0.028f, boxHalfAlongLimb * 2.0f);
+    }
+
+    public static float computeInjectorPinScale(float boxHalfX, float boxHalfY, InjectionTargetMode mode) {
+        float safeX = Math.max(0.02f, Float.isFinite(boxHalfX) ? boxHalfX : 0.12f);
+        float safeY = Math.max(0.02f, Float.isFinite(boxHalfY) ? boxHalfY : 0.12f);
+        if (mode == InjectionTargetMode.CENTER_CORE) {
+            float minHalf = Math.min(safeX, safeY);
+            float avgHalf = (safeX + safeY) * 0.5f;
+            float effectiveHalf = Math.min(minHalf * 1.15f, avgHalf);
+            return clampRange(effectiveHalf / 0.12f, 0.24f, 1.0f);
+        }
+        return clampRange(Math.max(safeX, safeY) / 0.12f, 0.35f, 1.0f);
+    }
+
+    public static float computeSafePinTipHalf(float boxHalfX, float boxHalfY, float pinScale, InjectionTargetMode mode) {
+        float baseTip = 0.015f * pinScale;
+        if (mode != InjectionTargetMode.CENTER_CORE) {
+            return baseTip;
+        }
+        float minHalf = Math.max(0.02f, Math.min(boxHalfX, boxHalfY));
+        return Math.min(baseTip, minHalf * 0.28f);
+    }
+
+    public static float computePinTargetX(
+            float tx,
+            float boxHalfX,
+            float inwardX,
+            boolean horizontalLimb,
+            InjectionTargetMode mode
+    ) {
+        if (mode == InjectionTargetMode.CENTER_CORE) {
+            return tx;
+        }
+        if (horizontalLimb) {
+            return tx + inwardX * computeInjectionPinOffset(boxHalfX);
+        }
+        return tx + inwardX * (boxHalfX * 0.35f);
+    }
+
+    public static float computePinTargetY(
+            float ty,
+            float boxHalfY,
+            float upSign,
+            boolean horizontalLimb,
+            InjectionTargetMode mode
+    ) {
+        if (mode == InjectionTargetMode.CENTER_CORE || horizontalLimb) {
+            return ty;
+        }
+        return ty + upSign * computeInjectionPinOffset(boxHalfY);
     }
 
     public static BoxDimensions computeLimblessCoreDimensions(float targetBbWidth, float targetBbHeight) {

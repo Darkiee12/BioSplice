@@ -876,7 +876,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
     }
 
     private static List<CachedArmAnchor> getScopedArmAnchors(net.minecraft.world.level.Level level, Entity subject) {
-        if (level == null || subject == null) {
+        if (subject == null) {
             return List.of();
         }
         List<BlockPos> scopedPositions = ClientMorphState.restraintArmsForEntity(subject.getId());
@@ -1164,7 +1164,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 torsoCenterPos[0], torsoCenterPos[1], torsoCenterPos[2],
                 extend, coreRig.boxLatch(), torsoCoreDims, resolvedAxis == RestraintRigKinematics.CuffAxis.HORIZONTAL_Z,
                 coreRig, injecting, pulsePos, liquidPalette, pulseCycle + bestIdx + 3,
-                pose, vc, resolvedAxis
+                pose, vc, RestraintRigKinematics.CuffOrientation.ofAxis(resolvedAxis),
+                RestraintRigKinematics.InjectionTargetMode.CENTER_CORE
         );
     }
 
@@ -1321,6 +1322,32 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             VertexConsumer vc,
             RestraintRigKinematics.CuffOrientation orientation
     ) {
+        renderSingleConnectedArm(
+                a, goalX, goalY, goalZ, limbP, boxLatch, boxDims, isHorizontalLimb,
+                resolvedRig, injecting, pulsePos, liquidPalette, paletteIndex,
+                pose, vc, orientation, RestraintRigKinematics.InjectionTargetMode.LIMB_SHAFT
+        );
+    }
+
+    private static void renderSingleConnectedArm(
+            float[] a,
+            float goalX,
+            float goalY,
+            float goalZ,
+            float limbP,
+            float boxLatch,
+            RestraintRigKinematics.BoxDimensions boxDims,
+            boolean isHorizontalLimb,
+            RestraintRigKinematics.ArmRigState resolvedRig,
+            boolean injecting,
+            float pulsePos,
+            int[] liquidPalette,
+            int paletteIndex,
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            RestraintRigKinematics.CuffOrientation orientation,
+            RestraintRigKinematics.InjectionTargetMode targetMode
+    ) {
         float tx = a[0] + (goalX - a[0]) * limbP;
         float ty = a[1] + (goalY - a[1]) * limbP;
         float tz = a[2] + (goalZ - a[2]) * limbP;
@@ -1360,7 +1387,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         float tubeSlide = resolvedRig.tubeSlide();
         float pinDepth = resolvedRig.pinDepth();
         if (limbP > 0.85f && (tubeSlide > 0.01f || pinDepth > 0.01f)) {
-            boolean centerCoreTarget = Math.abs(goalX) <= 0.01f;
+            boolean centerCoreTarget = targetMode == RestraintRigKinematics.InjectionTargetMode.CENTER_CORE;
             float inwardX = !centerCoreTarget
                     ? -Math.signum(goalX)
                     : (Math.abs(tx - a[0]) > 0.01f ? Math.signum(tx - a[0]) : 0.0f);

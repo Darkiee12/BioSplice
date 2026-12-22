@@ -802,7 +802,9 @@ public final class RestraintBoxRenderer {
         int idleCore = 0xAA0E7490;
         int fluidCore = injecting ? ((fluidArgb & 0x00FFFFFF) | 0xCC000000) : idleCore;
         float turns = 2.75f;
-        float helixRadius = 0.092f;
+        float helixRadius = centerCoreTarget
+                ? Math.max(0.032f, Math.min(0.092f, Math.min(boxHalfX, boxHalfY) * 0.78f))
+                : 0.092f;
         float handedness = inwardX < 0.0f ? -1.0f : 1.0f;
 
         int segs = 24;
@@ -833,15 +835,16 @@ public final class RestraintBoxRenderer {
         float baseHeadY = prev[1];
         float baseHeadZ = prev[2];
 
-        float pinScale = Math.max(0.35f, Math.min(1.0f, Math.max(boxHalfX, boxHalfY) / 0.12f));
-        float vx;
-        float vy;
+        RestraintRigKinematics.InjectionTargetMode targetMode = centerCoreTarget
+                ? RestraintRigKinematics.InjectionTargetMode.CENTER_CORE
+                : RestraintRigKinematics.InjectionTargetMode.LIMB_SHAFT;
+        float pinScale = RestraintRigKinematics.computeInjectorPinScale(boxHalfX, boxHalfY, targetMode);
+        float vx = RestraintRigKinematics.computePinTargetX(tx, boxHalfX, inwardX, horizontalLimb, targetMode);
+        float vy = RestraintRigKinematics.computePinTargetY(ty, boxHalfY, upSign, horizontalLimb, targetMode);
         float vz = tz;
         float outX;
         float outZ = 0.0f;
-        if (centerCoreTarget) {
-            vx = tx;
-            vy = ty;
+        if (targetMode == RestraintRigKinematics.InjectionTargetMode.CENTER_CORE) {
             float armDx = ax - tx;
             float armDz = az - tz;
             float armHorizLen = (float) Math.sqrt(armDx * armDx + armDz * armDz);
@@ -851,13 +854,7 @@ public final class RestraintBoxRenderer {
             } else {
                 outX = -inwardX;
             }
-        } else if (horizontalLimb) {
-            vx = tx + inwardX * RestraintRigKinematics.computeInjectionPinOffset(boxHalfX);
-            vy = ty;
-            outX = -inwardX;
         } else {
-            vx = tx + inwardX * (boxHalfX * 0.35f);
-            vy = ty + upSign * RestraintRigKinematics.computeInjectionPinOffset(boxHalfY);
             outX = -inwardX;
         }
 
@@ -890,7 +887,9 @@ public final class RestraintBoxRenderer {
         float ux = aimLen > 1e-4f ? aimDx / aimLen : (centerCoreTarget ? -outX : inwardX);
         float uy = aimLen > 1e-4f ? aimDy / aimLen : -upSign;
         float uz = aimLen > 1e-4f ? aimDz / aimLen : (centerCoreTarget ? -outZ : 0.0f);
-        float jawFwd = 0.068f * pinScale;
+        float jawFwd = targetMode == RestraintRigKinematics.InjectionTargetMode.CENTER_CORE
+                ? Math.min(0.068f * pinScale, Math.max(0.016f, aimLen * 0.45f))
+                : 0.068f * pinScale;
         for (float sign : new float[]{-1.0f, 1.0f}) {
             float jx = headX + ux * jawFwd;
             float jy = headY + uy * jawFwd;
@@ -927,7 +926,7 @@ public final class RestraintBoxRenderer {
                 PodEffectsRenderer.renderPulseArrivalFlash(pose, vc, tipX, tipY, tipZ, arrival.arrivalFlash(), tipPulseCol);
             }
             int tipGlow = injecting ? ((fluidArgb & 0x00FFFFFF) | 0xFF000000) : 0xFF67E8F9;
-            float tipHalf = 0.015f * pinScale;
+            float tipHalf = RestraintRigKinematics.computeSafePinTipHalf(boxHalfX, boxHalfY, pinScale, targetMode);
             BioSpliceMorphLayer.drawBox(pose, vc, tipX - tipHalf, tipY - tipHalf, tipZ - tipHalf, tipX + tipHalf, tipY + tipHalf, tipZ + tipHalf, tipGlow);
         }
     }
