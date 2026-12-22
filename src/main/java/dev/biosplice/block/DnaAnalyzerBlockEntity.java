@@ -2,7 +2,6 @@ package dev.biosplice.block;
 
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceParticles;
-
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
@@ -12,29 +11,22 @@ import dev.biosplice.menu.DnaAnalyzerMenu;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.ContainerHelper;
-import net.minecraft.world.Containers;
-import net.minecraft.world.MenuProvider;
-import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -46,8 +38,12 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 
-
 public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implements LockedStructureController {
+    private sealed interface VialSpecies permits VialSpecies.None, VialSpecies.Identified {
+        enum None implements VialSpecies { INSTANCE }
+        record Identified(Identifier mobId) implements VialSpecies {}
+    }
+
     private static final int[] VIAL_SLOT = {1};
     private static final int[] SIDE_SLOTS = {0, 1};
     private static final List<Identifier> MOB_CODES = buildMobCodes();
@@ -60,7 +56,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     private final NonNullList<ItemStack> guiSlots = this.items;
     private boolean hasVial;
-    private @Nullable Identifier mobId;
+    private VialSpecies vialSpecies = VialSpecies.None.INSTANCE;
     private double sampleUnits;
     private int purity;
     private String variant = "";
@@ -81,7 +77,10 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
                     case BABY_LOCKED -> 2;
                     case HUMAN, ADULT -> 0;
                 };
-                case 3 -> mobId == null ? -1 : MOB_CODES.indexOf(mobId);
+                case 3 -> switch (vialSpecies) {
+                    case VialSpecies.None _ -> -1;
+                    case VialSpecies.Identified(Identifier id) -> MOB_CODES.indexOf(id);
+                };
                 case 4 -> isAssemblyValid() ? 1 : 0;
                 default -> 0;
             };
@@ -93,6 +92,12 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
 
     public DnaAnalyzerBlockEntity(BlockPos pos, BlockState state) {
         super(BioSpliceRegistries.DNA_ANALYZER_BE, pos, state, 2);
+    }
+
+    private void playBlockSound(SoundEvent sound, float volume, float pitch) {
+        if (this.level != null) {
+            this.level.playSound(null, this.worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
+        }
     }
 
     public void serverTick() {
@@ -139,23 +144,28 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             syncUpdate();
         }
         if (completed) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.8f, 1.35f);
+            playBlockSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 0.8f, 1.35f);
         }
     }
 
     private void recomputePurityAndStage() {
-        if (DnaVialComponent.HUMAN_DNA_ID.equals(this.mobId)) {
-            this.purity = PurityMath.purityPercent(this.sampleUnits, DnaVialComponent.PLAYER_TARGET_90);
-            this.stage = DnaVialComponent.computeHumanStage(this.sampleUnits, this.stage);
-        } else if (this.mobId != null) {
-            var profileOpt = MobDnaProfile.byId(this.mobId);
-            if (profileOpt.isPresent()) {
-                MobDnaProfile profile = profileOpt.get();
-                this.purity = PurityMath.purityPercent(this.sampleUnits, profile.target90());
-                this.stage = DnaVialComponent.computeStage(profile, this.sampleUnits, this.stage);
-            } else {
-                double t90 = MobCompatRegistry.resolveTarget90(this.mobId);
-                this.purity = PurityMath.purityPercent(this.sampleUnits, t90);
+        switch (this.vialSpecies) {
+            case VialSpecies.None _ -> {}
+            case VialSpecies.Identified(Identifier id) -> {
+                if (DnaVialComponent.HUMAN_DNA_ID.equals(id)) {
+                    this.purity = PurityMath.purityPercent(this.sampleUnits, DnaVialComponent.PLAYER_TARGET_90);
+                    this.stage = DnaVialComponent.computeHumanStage(this.sampleUnits, this.stage);
+                } else {
+                    var profileOpt = MobDnaProfile.byId(id);
+                    if (profileOpt.isPresent()) {
+                        MobDnaProfile profile = profileOpt.get();
+                        this.purity = PurityMath.purityPercent(this.sampleUnits, profile.target90());
+                        this.stage = DnaVialComponent.computeStage(profile, this.sampleUnits, this.stage);
+                    } else {
+                        double t90 = MobCompatRegistry.resolveTarget90(id);
+                        this.purity = PurityMath.purityPercent(this.sampleUnits, t90);
+                    }
+                }
             }
         }
     }
@@ -165,13 +175,13 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             this.guiSlots.set(1, ItemStack.EMPTY);
             return;
         }
-        if (this.mobId == null || this.sampleUnits <= 0.0) {
+        if (!(this.vialSpecies instanceof VialSpecies.Identified(Identifier id)) || this.sampleUnits <= 0.0) {
             this.guiSlots.set(1, new ItemStack(BioSpliceRegistries.EMPTY_VIAL));
         } else {
-            long tick = (DnaVialComponent.HUMAN_DNA_ID.equals(this.mobId) && this.level != null) ? this.level.getGameTime() : 0L;
+            long tick = (DnaVialComponent.HUMAN_DNA_ID.equals(id) && this.level != null) ? this.level.getGameTime() : 0L;
             ItemStack out = new ItemStack(BioSpliceRegistries.DNA_VIAL);
             out.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, new DnaVialComponent(
-                    this.mobId, this.sampleUnits, this.purity, this.variant, this.stage, tick, this.ownerName
+                    id, this.sampleUnits, this.purity, this.variant, this.stage, tick, this.ownerName
             ));
             this.guiSlots.set(1, out);
         }
@@ -180,7 +190,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     private void syncFromVialSlot(ItemStack stack) {
         if (stack.isEmpty()) {
             this.hasVial = false;
-            this.mobId = null;
+            this.vialSpecies = VialSpecies.None.INSTANCE;
             this.sampleUnits = 0.0;
             this.purity = 0;
             this.variant = "";
@@ -191,7 +201,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             this.totalProcessTicks = 0;
         } else if (stack.is(BioSpliceRegistries.EMPTY_VIAL)) {
             this.hasVial = true;
-            this.mobId = null;
+            this.vialSpecies = VialSpecies.None.INSTANCE;
             this.sampleUnits = 0.0;
             this.purity = 0;
             this.variant = "";
@@ -201,7 +211,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             DnaVialComponent comp = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (comp != null) {
                 this.hasVial = true;
-                this.mobId = comp.mobId();
+                this.vialSpecies = new VialSpecies.Identified(comp.mobId());
                 this.sampleUnits = comp.sampleUnits();
                 this.purity = comp.purity();
                 this.variant = comp.variant();
@@ -226,14 +236,12 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     public boolean applyGoldenDandelion(ItemStack stack) {
-        if (!this.hasVial || this.mobId == null || !stack.is(Items.GOLDEN_DANDELION)) return false;
+        if (!this.hasVial || this.vialSpecies instanceof VialSpecies.None || !stack.is(Items.GOLDEN_DANDELION)) return false;
         if (this.stage != DnaLifeStage.BABY) return false;
         this.stage = DnaLifeStage.BABY_LOCKED;
         stack.shrink(1);
         rebuildVialSlotItem();
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.9f, 1.4f);
-        }
+        playBlockSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.9f, 1.4f);
         setChanged();
         syncUpdate();
         return true;
@@ -243,12 +251,10 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         if (this.purity >= 100) {
             return true;
         }
-        if (this.mobId == null) {
+        if (!(this.vialSpecies instanceof VialSpecies.Identified(Identifier currentMob))) {
             return false;
         }
         double totalUnits = this.sampleUnits + this.pendingUnits;
-        Identifier currentMob = this.mobId;
-        if (currentMob == null) return false;
         double target90 = DnaVialComponent.HUMAN_DNA_ID.equals(currentMob)
                 ? DnaVialComponent.PLAYER_TARGET_90
                 : MobDnaProfile.byId(currentMob)
@@ -262,7 +268,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             return false;
         }
         if (stack.is(Items.GOLDEN_DANDELION)) {
-            return this.mobId != null && this.stage == DnaLifeStage.BABY;
+            return this.vialSpecies instanceof VialSpecies.Identified && this.stage == DnaLifeStage.BABY;
         }
         if (isAtMaxPurity()) {
             return false;
@@ -270,21 +276,28 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (sample == null) return false;
-            return this.mobId == null || (DnaVialComponent.HUMAN_DNA_ID.equals(this.mobId)
-                    && (this.variant.isEmpty() || this.variant.equals(sample.variant())));
+            return switch (this.vialSpecies) {
+                case VialSpecies.None _ -> true;
+                case VialSpecies.Identified(Identifier id) -> DnaVialComponent.HUMAN_DNA_ID.equals(id)
+                        && (this.variant.isEmpty() || this.variant.equals(sample.variant()));
+            };
         }
         Optional<MobDnaProfile.SampleMatch> matchOpt = MobDnaProfile.matchRawMaterial(stack);
         if (matchOpt.isEmpty()) return false;
         MobDnaProfile.SampleMatch match = matchOpt.get();
-        if (this.mobId == null) return true;
-        if (!this.mobId.equals(match.profile().mobId())) return false;
-        if ("copper_golem".equals(this.mobId.getPath())
-                && !this.variant.isEmpty()
-                && !match.variant().isEmpty()
-                && !this.variant.equals(match.variant())) {
-            return false;
-        }
-        return true;
+        return switch (this.vialSpecies) {
+            case VialSpecies.None _ -> true;
+            case VialSpecies.Identified(Identifier id) -> {
+                if (!id.equals(match.profile().mobId())) yield false;
+                if ("copper_golem".equals(id.getPath())
+                        && !this.variant.isEmpty()
+                        && !match.variant().isEmpty()
+                        && !this.variant.equals(match.variant())) {
+                    yield false;
+                }
+                yield true;
+            }
+        };
     }
 
     public boolean feedSample(ItemStack stack, boolean wholeStack) {
@@ -292,12 +305,14 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         if (stack.is(BioSpliceRegistries.BLOOD_SAMPLE)) {
             DnaVialComponent sample = stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
             if (sample == null) return false;
-            if (this.mobId != null && (!DnaVialComponent.HUMAN_DNA_ID.equals(this.mobId) || (!this.variant.isEmpty() && !this.variant.equals(sample.variant())))) {
+            if (this.vialSpecies instanceof VialSpecies.Identified(Identifier id)
+                    && (!DnaVialComponent.HUMAN_DNA_ID.equals(id)
+                            || (!this.variant.isEmpty() && !this.variant.equals(sample.variant())))) {
                 return false;
             }
             int consume = wholeStack ? stack.getCount() : 1;
-            boolean fresh = this.mobId == null;
-            this.mobId = DnaVialComponent.HUMAN_DNA_ID;
+            boolean fresh = this.vialSpecies instanceof VialSpecies.None;
+            this.vialSpecies = new VialSpecies.Identified(DnaVialComponent.HUMAN_DNA_ID);
             this.variant = sample.variant();
             this.ownerName = sample.ownerName();
             if (fresh) {
@@ -307,9 +322,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             this.totalProcessTicks = Math.max(this.totalProcessTicks, this.processTicks + 24);
             stack.shrink(consume);
 
-            if (this.level != null) {
-                this.level.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.65f, 1.3f);
-            }
+            playBlockSound(SoundEvents.BREWING_STAND_BREW, 0.65f, 1.3f);
             setChanged();
             syncUpdate();
             return true;
@@ -318,16 +331,17 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         if (matchOpt.isEmpty()) return false;
         MobDnaProfile.SampleMatch match = matchOpt.get();
         MobDnaProfile profile = match.profile();
-        if (this.mobId != null && !this.mobId.equals(profile.mobId())) return false;
-        if (this.mobId != null
-                && "copper_golem".equals(this.mobId.getPath())
-                && !this.variant.isEmpty()
-                && !match.variant().isEmpty()
-                && !this.variant.equals(match.variant())) {
-            return false;
+        if (this.vialSpecies instanceof VialSpecies.Identified(Identifier id)) {
+            if (!id.equals(profile.mobId())) return false;
+            if ("copper_golem".equals(id.getPath())
+                    && !this.variant.isEmpty()
+                    && !match.variant().isEmpty()
+                    && !this.variant.equals(match.variant())) {
+                return false;
+            }
         }
         int consume = wholeStack ? stack.getCount() : 1;
-        this.mobId = profile.mobId();
+        this.vialSpecies = new VialSpecies.Identified(profile.mobId());
         if (!match.variant().isEmpty()) {
             this.variant = match.variant();
         }
@@ -336,9 +350,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
         this.totalProcessTicks = Math.max(this.totalProcessTicks, this.processTicks + addedTicks);
         stack.shrink(consume);
 
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.65f, 1.25f);
-        }
+        playBlockSound(SoundEvents.BREWING_STAND_BREW, 0.65f, 1.25f);
         setChanged();
         syncUpdate();
         return true;
@@ -355,48 +367,51 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     private void triggerHatchPulse() {
-        if (this.level != null) {
-            this.level.playSound(null, this.worldPosition, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.6f, 1.5f);
-        }
+        playBlockSound(SoundEvents.IRON_TRAPDOOR_OPEN, 0.6f, 1.5f);
     }
 
     public boolean hasVial() { return hasVial; }
 
     public boolean hasSupportPillar() {
-        if (this.level == null) return false;
+        Level lvl = this.level;
+        return lvl != null && hasSupportPillar(lvl);
+    }
+
+    private boolean hasSupportPillar(Level lvl) {
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             BlockPos base = this.worldPosition.relative(dir);
-            if (isFrameBlock(base) && isFrameBlock(base.above()) && isFrameBlock(base.above(2))) {
+            if (isFrameBlock(lvl, base) && isFrameBlock(lvl, base.above()) && isFrameBlock(lvl, base.above(2))) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean isFrameBlock(BlockPos pos) {
-        if (this.level == null) return false;
-        var b = this.level.getBlockState(pos).getBlock();
+    private boolean isFrameBlock(Level lvl, BlockPos pos) {
+        var b = lvl.getBlockState(pos).getBlock();
         return b instanceof LabCasingBlock || b instanceof ContainmentGlassBlock || b instanceof ContainmentGlassCubeBlock || b instanceof BioPipeBlock;
     }
 
     public boolean hasOverheadPipe() {
-        if (this.level == null || !this.level.getBlockState(this.worldPosition.above()).isAir()) {
+        Level lvl = this.level;
+        if (lvl == null || !lvl.getBlockState(this.worldPosition.above()).isAir()) {
             return false;
         }
-        var b = this.level.getBlockState(this.worldPosition.above(2)).getBlock();
+        var b = lvl.getBlockState(this.worldPosition.above(2)).getBlock();
         return b instanceof BioPipeBlock || b instanceof BioIntakePortBlock;
     }
 
     public boolean isAssemblyValid() {
-        if (this.level == null) return false;
-        if (!this.level.getBlockState(this.worldPosition.above()).isAir()) {
+        Level lvl = this.level;
+        if (lvl == null) return false;
+        if (!lvl.getBlockState(this.worldPosition.above()).isAir()) {
             return false;
         }
-        if (!hasSupportPillar()) {
+        if (!hasSupportPillar(lvl)) {
             return false;
         }
         BlockPos overhead = this.worldPosition.above(2);
-        var topBlock = this.level.getBlockState(overhead).getBlock();
+        var topBlock = lvl.getBlockState(overhead).getBlock();
         if (topBlock instanceof BioIntakePortBlock) {
             return true;
         }
@@ -414,7 +429,7 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
             for (Direction dir : Direction.values()) {
                 BlockPos next = cur.relative(dir);
                 if (!visited.add(next)) continue;
-                var b = this.level.getBlockState(next).getBlock();
+                var b = lvl.getBlockState(next).getBlock();
                 if (b instanceof BioIntakePortBlock) {
                     return true;
                 }
@@ -429,30 +444,39 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     public boolean isProcessing() { return totalProcessTicks > 0; }
     public int progressPercent() { return totalProcessTicks <= 0 ? 0 : Math.min(100, (int) Math.round((processTicks * 100.0) / totalProcessTicks)); }
     public int currentPurity() { return purity; }
+
     public float visualFillRatio() {
-        if (!hasVial || mobId == null) {
+        if (!hasVial || !(vialSpecies instanceof VialSpecies.Identified(Identifier id))) {
             return 0.0f;
         }
         if (sampleUnits <= 0.0) {
             return Math.max(0.0f, Math.min(1.0f, purity / 100.0f));
         }
-        double target90 = DnaVialComponent.HUMAN_DNA_ID.equals(mobId)
+        double target90 = DnaVialComponent.HUMAN_DNA_ID.equals(id)
                 ? DnaVialComponent.PLAYER_TARGET_90
-                : MobCompatRegistry.resolveTarget90(mobId);
+                : MobCompatRegistry.resolveTarget90(id);
         int effPurity = PurityMath.purityPercent(sampleUnits, target90);
         return Math.max(0.08f, Math.min(1.0f, effPurity / 100.0f));
     }
+
     public DnaLifeStage currentStage() { return stage; }
+
     public int liquidColor() {
-        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) return 0xFFEF4444;
-        if (mobId == null) return 0xFF22D3EE;
-        return MobCompatRegistry.resolveAccentColor(mobId, variant, null);
+        return switch (vialSpecies) {
+            case VialSpecies.None _ -> 0xFF22D3EE;
+            case VialSpecies.Identified(Identifier id) -> DnaVialComponent.HUMAN_DNA_ID.equals(id)
+                    ? 0xFFEF4444
+                    : MobCompatRegistry.resolveAccentColor(id, variant, null);
+        };
     }
 
     public String targetMobName() {
-        if (mobId == null) return "Empty";
-        if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) return ownerName.isEmpty() ? "Player" : ownerName;
-        return MobCompatRegistry.resolveDisplayName(mobId, variant, null);
+        return switch (vialSpecies) {
+            case VialSpecies.None _ -> "Empty";
+            case VialSpecies.Identified(Identifier id) -> DnaVialComponent.HUMAN_DNA_ID.equals(id)
+                    ? (ownerName.isEmpty() ? "Player" : ownerName)
+                    : MobCompatRegistry.resolveDisplayName(id, variant, null);
+        };
     }
 
     public static String mobNameFromCode(int code) {
@@ -507,7 +531,10 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     @Override
     protected void saveMachineData(ValueOutput output) {
         output.putBoolean("has_vial", hasVial);
-        output.putString("mob_id", mobId == null ? "" : mobId.toString());
+        output.putString("mob_id", switch (vialSpecies) {
+            case VialSpecies.None _ -> "";
+            case VialSpecies.Identified(Identifier id) -> id.toString();
+        });
         output.putDouble("sample_units", sampleUnits);
         output.putInt("purity", purity);
         output.putString("variant", variant);
@@ -522,7 +549,8 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     protected void loadMachineData(ValueInput input) {
         this.hasVial = input.getBooleanOr("has_vial", false);
         String mobStr = input.getStringOr("mob_id", "");
-        this.mobId = mobStr.isEmpty() ? null : Identifier.tryParse(mobStr);
+        Identifier parsed = mobStr.isEmpty() ? null : Identifier.tryParse(mobStr);
+        this.vialSpecies = parsed != null ? new VialSpecies.Identified(parsed) : VialSpecies.None.INSTANCE;
         this.sampleUnits = input.getDoubleOr("sample_units", 0.0);
         this.purity = input.getIntOr("purity", 0);
         this.variant = input.getStringOr("variant", "");

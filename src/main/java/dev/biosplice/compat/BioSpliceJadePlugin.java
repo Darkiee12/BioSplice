@@ -219,7 +219,7 @@ public class BioSpliceJadePlugin implements IWailaPlugin {
                         data.putInt("target_blood", r.reservoir().bloodSamples());
                         data.putInt("target_max", PerfusionReservoirBlockEntity.MAX_CAPACITY);
                     }
-                    case null -> data.putString("target_kind", "");
+                    case BloodExtractorBlockEntity.BloodTarget.None _ -> data.putString("target_kind", "");
                 }
             }
         }
