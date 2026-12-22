@@ -954,14 +954,18 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             return;
         }
         ServerPlayer live = SkinUplinkService.findOnlinePlayer(server, playerId);
-        if (!outcome.isSuccess()) {
-            if (live != null) {
-                sendStatus(live, false, "Could not load skin: " + outcome.errorMessage(), "", "", false);
+        switch (outcome) {
+            case SkinUplinkService.Outcome.Failure(String err) -> {
+                if (live != null) {
+                    sendStatus(live, false, "Could not load skin: " + err, "", "", false);
+                }
             }
-            return;
+            case SkinUplinkService.Outcome.Success(SkinUplinkService.ResolvedSkin r) -> {
+                if (live != null) {
+                    beginSynthesis(live, r.subjectName(), r.skinSource(), r.slim(), r.overrideName());
+                }
+            }
         }
-        SkinUplinkService.ResolvedSkin r = outcome.resolved();
-        beginSynthesis(live, r.subjectName(), r.skinSource(), r.slim(), r.overrideName());
     }
 
     private void beginSynthesis(ServerPlayer player, String subjectName, String skinSource, boolean slim, boolean overrideName) {

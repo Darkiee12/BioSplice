@@ -5,9 +5,7 @@ import dev.biosplice.drone.LabAssistDroneEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public final class DnaEligibility {
     private static final String DRONE_PATH = "lab_assist_drone";
 

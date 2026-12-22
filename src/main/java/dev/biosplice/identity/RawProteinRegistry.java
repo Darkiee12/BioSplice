@@ -9,9 +9,7 @@ import net.minecraft.world.item.Items;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public final class RawProteinRegistry {
     public static final TagKey<Item> COMMON_RAW_MEAT = TagKey.create(
             Registries.ITEM, Identifier.fromNamespaceAndPath("c", "foods/raw_meat"));

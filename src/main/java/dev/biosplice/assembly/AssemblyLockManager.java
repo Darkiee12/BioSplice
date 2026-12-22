@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 public final class AssemblyLockManager {
     public record LockedAssembly(
@@ -63,6 +64,7 @@ public final class AssemblyLockManager {
                         .forGetter(d -> d.assemblies)
         ).apply(instance, AssemblyLockData::new));
 
+        @SuppressWarnings("NullAway")
         public static final SavedDataType<AssemblyLockData> TYPE = new SavedDataType<>(
                 BioSpliceRegistries.id("assembly_locks"),
                 AssemblyLockData::new,
@@ -129,7 +131,7 @@ public final class AssemblyLockManager {
             return shells != null && !shells.isEmpty();
         }
 
-        BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
+        @Nullable BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
             pruneMissingControllers(level);
             long key = pos.asLong();
             String id = exclusiveOwners.get(key);
@@ -270,7 +272,7 @@ public final class AssemblyLockManager {
         return get(level).isAssemblyLocked(level, controllerPos);
     }
 
-    public static BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
+    public static @Nullable BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
         return get(level).findOwnerController(level, pos);
     }
 

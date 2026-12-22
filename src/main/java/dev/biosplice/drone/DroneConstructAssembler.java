@@ -16,6 +16,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Block;
+import org.jspecify.annotations.Nullable;
 
 public final class DroneConstructAssembler {
     private DroneConstructAssembler() {
@@ -83,14 +84,14 @@ public final class DroneConstructAssembler {
         return true;
     }
 
-    private static DroneStationCoreBlockEntity findNearestAvailableStation(ServerLevel level, BlockPos bodyPos) {
+    private static @Nullable DroneStationCoreBlockEntity findNearestAvailableStation(ServerLevel level, BlockPos bodyPos) {
         BlockPos below = bodyPos.below();
         if (AssemblyLockManager.isAssemblyLocked(level, below)
                 && level.getBlockEntity(below) instanceof DroneStationCoreBlockEntity directCore
                 && !directCore.hasLiveBoundDrone(level)) {
             return directCore;
         }
-        DroneStationCoreBlockEntity best = null;
+        @Nullable DroneStationCoreBlockEntity best = null;
         double bestDistSq = Double.MAX_VALUE;
         for (int dx = -12; dx <= 12; dx++) {
             for (int dy = -6; dy <= 6; dy++) {

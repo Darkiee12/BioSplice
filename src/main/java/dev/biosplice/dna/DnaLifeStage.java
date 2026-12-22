@@ -8,9 +8,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public enum DnaLifeStage implements StringRepresentable {
     HUMAN(0, "PLAYER"),
     BABY(1, "BABY"),

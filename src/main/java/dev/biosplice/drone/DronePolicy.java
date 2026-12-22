@@ -2,9 +2,7 @@ package dev.biosplice.drone;
 
 import java.util.Locale;
 import java.util.Set;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public final class DronePolicy {
     public static final float MAX_DOORWAY_CARRY_WIDTH = 0.85f;
     public static final float MAX_DOORWAY_CARRY_HEIGHT = 1.75f;

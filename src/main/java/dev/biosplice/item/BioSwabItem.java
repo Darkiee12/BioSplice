@@ -61,8 +61,10 @@ public class BioSwabItem extends Item {
         ItemStack existingVial = findMatchingVial(player, mobId, variant, extraData);
         if (!existingVial.isEmpty()) {
             DnaVialComponent current = existingVial.get(BioSpliceRegistries.DNA_VIAL_COMPONENT);
-            DnaVialComponent updated = current.addEntitySamples(entity, units, variant, extraData);
-            existingVial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, updated);
+            if (current != null) {
+                DnaVialComponent updated = current.addEntitySamples(entity, units, variant, extraData);
+                existingVial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, updated);
+            }
             player.sendOverlayMessage(Component.literal(
                     "Bio-Swab collected " + label + " DNA"
             ).withStyle(ChatFormatting.AQUA));

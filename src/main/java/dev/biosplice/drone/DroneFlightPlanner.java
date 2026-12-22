@@ -1,9 +1,7 @@
 package dev.biosplice.drone;
 
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public final class DroneFlightPlanner {
     public static final double DRONE_HITBOX_HEIGHT = 1.05;
     public static final double DOOR_APPROACH_OUTWARD = 2.35;

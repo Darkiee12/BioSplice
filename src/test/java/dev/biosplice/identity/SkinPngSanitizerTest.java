@@ -32,7 +32,7 @@ class SkinPngSanitizerTest {
 
     @Test
     void acceptsValid64x32LegacySkin() throws IOException {
-        byte[] png = buildTestPng(64, 32, null, new byte[0]);
+        byte[] png = buildTestPng(64, 32, "", new byte[0]);
         SkinPngSanitizer.SanitizedSkin result = SkinPngSanitizer.sanitize(png);
         assertEquals(64, result.width());
         assertEquals(32, result.height());
@@ -40,23 +40,24 @@ class SkinPngSanitizerTest {
 
     @Test
     void rejectsTrailingPolyglotPayloadAfterIend() throws IOException {
-        byte[] polyglot = buildTestPng(64, 64, null, "PK\u0003\u0004malicious_jar_payload".getBytes(StandardCharsets.UTF_8));
+        byte[] polyglot = buildTestPng(64, 64, "", "PK\u0003\u0004malicious_jar_payload".getBytes(StandardCharsets.UTF_8));
         SkinPngSanitizer.InvalidSkinException ex = assertThrows(
                 SkinPngSanitizer.InvalidSkinException.class,
                 () -> SkinPngSanitizer.sanitize(polyglot)
         );
-        assertTrue(ex.getMessage().startsWith(SkinPngSanitizer.INVALID_DNA_MESSAGE));
+        String msg = ex.getMessage();
+        assertTrue(msg != null && msg.startsWith(SkinPngSanitizer.INVALID_DNA_MESSAGE));
     }
 
     @Test
     void rejectsWrongDimensions() throws IOException {
-        byte[] badDims = buildTestPng(128, 128, null, new byte[0]);
+        byte[] badDims = buildTestPng(128, 128, "", new byte[0]);
         assertThrows(SkinPngSanitizer.InvalidSkinException.class, () -> SkinPngSanitizer.sanitize(badDims));
     }
 
     @Test
     void rejectsCorruptCrc() throws IOException {
-        byte[] png = buildTestPng(64, 64, null, new byte[0]);
+        byte[] png = buildTestPng(64, 64, "", new byte[0]);
         png[png.length - 1] ^= 0xFF;
         assertThrows(SkinPngSanitizer.InvalidSkinException.class, () -> SkinPngSanitizer.sanitize(png));
     }
@@ -68,12 +69,13 @@ class SkinPngSanitizerTest {
                 SkinPngSanitizer.InvalidSkinException.class,
                 () -> SkinPngSanitizer.sanitize(fake)
         );
-        assertTrue(ex.getMessage().startsWith(SkinPngSanitizer.INVALID_DNA_MESSAGE));
+        String msg = ex.getMessage();
+        assertTrue(msg != null && msg.startsWith(SkinPngSanitizer.INVALID_DNA_MESSAGE));
     }
 
     @Test
     void rejectsPlteAfterIdat() throws IOException {
-        byte[] base = buildTestPng(64, 64, null, new byte[0]);
+        byte[] base = buildTestPng(64, 64, "", new byte[0]);
         ByteArrayOutputStream tampered = new ByteArrayOutputStream();
         tampered.write(base, 0, base.length - 12);
         writeChunk(tampered, "PLTE", new byte[]{0, 0, 0, (byte) 255, (byte) 255, (byte) 255});
@@ -95,7 +97,7 @@ class SkinPngSanitizerTest {
         ihdr.write(0);
         writeChunk(out, "IHDR", ihdr.toByteArray());
 
-        if (textChunk != null) {
+        if (!textChunk.isEmpty()) {
             writeChunk(out, "tEXt", textChunk.getBytes(StandardCharsets.ISO_8859_1));
         }
 
@@ -124,7 +126,7 @@ class SkinPngSanitizerTest {
         deflater.end();
         writeChunk(out, "IDAT", compressed.toByteArray());
         writeChunk(out, "IEND", new byte[0]);
-        if (trailingBytes != null && trailingBytes.length > 0) {
+        if (trailingBytes.length > 0) {
             out.write(trailingBytes);
         }
         return out.toByteArray();

@@ -11,6 +11,7 @@ import java.util.zip.CRC32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
+import org.jspecify.annotations.Nullable;
 
 public final class SkinPngSanitizer {
     public static final int MAX_INPUT_BYTES = 256 * 1024;
@@ -281,7 +282,7 @@ public final class SkinPngSanitizer {
         }
     }
 
-    private static byte[] buildCleanPng(byte[] ihdr, byte[] plte, byte[] trns, byte[] idat) {
+    private static byte[] buildCleanPng(byte[] ihdr, byte @Nullable [] plte, byte @Nullable [] trns, byte[] idat) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(ihdr.length + idat.length + 128);
         try {
             out.write(PNG_SIGNATURE);

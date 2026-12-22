@@ -7,15 +7,15 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 public final class SkinUplinkService {
     public record ResolvedSkin(String subjectName, String skinSource, boolean slim, boolean overrideName) {
     }
 
-    public record Outcome(ResolvedSkin resolved, String errorMessage) {
-        public boolean isSuccess() {
-            return resolved != null && errorMessage == null;
-        }
+    public sealed interface Outcome permits Outcome.Success, Outcome.Failure {
+        record Success(ResolvedSkin resolved) implements Outcome {}
+        record Failure(String errorMessage) implements Outcome {}
     }
 
     private SkinUplinkService() {
@@ -44,11 +44,11 @@ public final class SkinUplinkService {
                 .thenCompose(resolved -> downloadAndValidatePngAsync(resolved.skinUrl()).thenApply(sanitized -> resolved))
                 .whenComplete((resolved, throwable) -> dispatch(server, () -> {
                     if (throwable != null) {
-                        onMainThread.accept(new Outcome(null, unwrapError(throwable)));
+                        onMainThread.accept(new Outcome.Failure(unwrapError(throwable)));
                         return;
                     }
                     String finalName = customSubject.isEmpty() ? resolved.canonicalName() : customSubject;
-                    onMainThread.accept(new Outcome(new ResolvedSkin(finalName, resolved.skinUrl(), resolved.slim(), true), null));
+                    onMainThread.accept(new Outcome.Success(new ResolvedSkin(finalName, resolved.skinUrl(), resolved.slim(), true)));
                 }));
     }
 
@@ -61,11 +61,11 @@ public final class SkinUplinkService {
     ) {
         downloadAndValidatePngAsync(normalizedUrl).whenComplete((sanitized, throwable) -> dispatch(server, () -> {
             if (throwable != null) {
-                onMainThread.accept(new Outcome(null, unwrapError(throwable)));
+                onMainThread.accept(new Outcome.Failure(unwrapError(throwable)));
                 return;
             }
             String finalName = customSubject.isEmpty() ? "Subject" : customSubject;
-            onMainThread.accept(new Outcome(new ResolvedSkin(finalName, normalizedUrl, slim, false), null));
+            onMainThread.accept(new Outcome.Success(new ResolvedSkin(finalName, normalizedUrl, slim, false)));
         }));
     }
 
@@ -80,21 +80,16 @@ public final class SkinUplinkService {
         CompletableFuture.supplyAsync(() -> SkinPngSanitizer.sanitize(copy))
                 .whenComplete((sanitized, throwable) -> dispatch(server, () -> {
                     if (throwable != null) {
-                        onMainThread.accept(new Outcome(null, unwrapError(throwable)));
+                        onMainThread.accept(new Outcome.Failure(unwrapError(throwable)));
                         return;
                     }
-                    if (server != null) {
-                        LocalSkinRegistry.storeAndBroadcastSanitized(server, sanitized);
-                    }
+                    LocalSkinRegistry.storeAndBroadcastSanitized(server, sanitized);
                     String finalName = customSubject.isEmpty() ? "Subject" : customSubject;
-                    onMainThread.accept(new Outcome(new ResolvedSkin(finalName, sanitized.localKey(), slim, false), null));
+                    onMainThread.accept(new Outcome.Success(new ResolvedSkin(finalName, sanitized.localKey(), slim, false)));
                 }));
     }
 
-    public static ServerPlayer findOnlinePlayer(MinecraftServer server, UUID playerId) {
-        if (server == null || playerId == null) {
-            return null;
-        }
+    public static @Nullable ServerPlayer findOnlinePlayer(MinecraftServer server, UUID playerId) {
         return server.getPlayerList().getPlayer(playerId);
     }
 

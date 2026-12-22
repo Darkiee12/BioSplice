@@ -14,7 +14,7 @@ import net.minecraft.world.level.Level;
 import java.util.function.Consumer;
 
 public class LabManualItem extends Item {
-    public static Runnable clientOpener;
+    public static Runnable clientOpener = () -> {};
 
     public LabManualItem(Properties properties) {
         super(properties);
@@ -22,7 +22,7 @@ public class LabManualItem extends Item {
 
     @Override
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
-        if (level.isClientSide() && clientOpener != null) {
+        if (level.isClientSide()) {
             clientOpener.run();
         }
         return InteractionResult.SUCCESS;

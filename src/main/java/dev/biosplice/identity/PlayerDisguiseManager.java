@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 
 public final class PlayerDisguiseManager {
     private static final Map<UUID, PlayerDisguiseState> ACTIVE = new ConcurrentHashMap<>();
@@ -152,7 +153,8 @@ public final class PlayerDisguiseManager {
         try {
             normalizedUrl = MojangProfileResolver.validateSkinUrl(rawUrl);
         } catch (IllegalArgumentException ex) {
-            sendFeedback(player, false, ex.getMessage());
+            String msg = ex.getMessage();
+            sendFeedback(player, false, msg != null ? msg : "Invalid skin URL");
             return;
         }
         if (!hasValidVialContainer(player)) {
@@ -214,7 +216,7 @@ public final class PlayerDisguiseManager {
         }
     }
 
-    public static PlayerDisguiseState getDisguise(UUID playerUuid) {
+    public static @Nullable PlayerDisguiseState getDisguise(UUID playerUuid) {
         return ACTIVE.get(playerUuid);
     }
 

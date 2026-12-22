@@ -58,12 +58,10 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.NullMarked;
 
 import java.util.List;
 import java.util.UUID;
 
-@NullMarked
 public final class LabAssistDroneEntity extends PathfinderMob implements MenuProvider {
     public static final int POTION_SLOTS = DroneInventoryLayout.SlotSection.POTION.slotCount();
     public static final double IRON_GOLEM_HEALTH = 100.0;

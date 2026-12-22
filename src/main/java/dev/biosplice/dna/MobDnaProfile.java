@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 public record MobDnaProfile(
         Identifier mobId,
@@ -387,7 +388,7 @@ public record MobDnaProfile(
         return waxed ? "waxed_" + base : base;
     }
 
-    private static String matchCopperVariant(WeatheringCopperCollection<Item> collection, Item item) {
+    private static @Nullable String matchCopperVariant(WeatheringCopperCollection<Item> collection, Item item) {
         if (item == collection.weathering().unaffected()) return "unaffected";
         if (item == collection.weathering().exposed()) return "exposed";
         if (item == collection.weathering().weathered()) return "weathered";

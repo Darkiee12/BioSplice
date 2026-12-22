@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 public final class LocalSkinRegistry {
     private static final int MAX_ENTRIES = 64;
@@ -55,10 +56,7 @@ public final class LocalSkinRegistry {
         }
     }
 
-    public static byte[] get(String localKey) {
-        if (localKey == null) {
-            return null;
-        }
+    public static byte @Nullable [] get(String localKey) {
         byte[] bytes = CACHE.get(localKey);
         return bytes == null ? null : bytes.clone();
     }

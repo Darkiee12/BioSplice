@@ -3,11 +3,9 @@ package dev.biosplice.drone;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.NullMarked;
 
 import java.util.UUID;
 
-@NullMarked
 public sealed interface DroneMissionState permits
         DroneMissionState.Idle,
         DroneMissionState.SearchingTarget,
