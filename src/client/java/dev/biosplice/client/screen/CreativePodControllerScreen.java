@@ -8,8 +8,13 @@ import dev.biosplice.block.PodStatus;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.block.TransformationPodBlockEntity.CreativeDnaChoice;
 import dev.biosplice.client.ClientMobTextureCache;
+import dev.biosplice.client.compat.figura.FiguraAvatarRuntimePort;
+import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
+import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
+import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
 import dev.biosplice.dna.DnaEligibility;
+import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.menu.CreativePodControllerMenu;
 import dev.biosplice.morph.CreativePodCatalog;
@@ -25,7 +30,9 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -36,6 +43,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.player.Inventory;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -64,6 +72,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private static final int SCROLLBAR_HIT_W = 8;
     private static final int SCROLLBAR_DRAW_W = 4;
 
+    private static final UUID ORIGIN_AVATAR_PREVIEW_UUID = UUID.nameUUIDFromBytes("biosplice:creative_pod_origin".getBytes(StandardCharsets.UTF_8));
+    private static final UUID TARGET_AVATAR_PREVIEW_UUID = UUID.nameUUIDFromBytes("biosplice:creative_pod_target".getBytes(StandardCharsets.UTF_8));
+
+    private sealed interface AvatarPreviewSlot permits AvatarPreviewSlot.Unloaded, AvatarPreviewSlot.Ready {
+        enum Unloaded implements AvatarPreviewSlot { INSTANCE }
+        record Ready(RemotePlayer player) implements AvatarPreviewSlot {}
+    }
+
     private record PodCacheKey(String dimension, BlockPos pos) {}
 
     private static final Map<PodCacheKey, String> LAST_SUBJECT_NAMES = new LinkedHashMap<>(16, 0.75f, true) {
@@ -77,6 +93,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         final String title;
         final String emptyLabel;
         final int accentColor;
+        final UUID previewUuid;
         int colX;
         int colY;
         int innerX;
@@ -95,11 +112,14 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         boolean draggingScrollbar;
         int scrollOffset;
         CreativeDnaChoice selected = CreativeDnaChoice.Unset.INSTANCE;
+        String loadedAvatarKey = "";
+        AvatarPreviewSlot avatarPreview = AvatarPreviewSlot.Unloaded.INSTANCE;
 
-        PickerColumn(String title, String emptyLabel, int accentColor) {
+        PickerColumn(String title, String emptyLabel, int accentColor, UUID previewUuid) {
             this.title = title;
             this.emptyLabel = emptyLabel;
             this.accentColor = accentColor;
+            this.previewUuid = previewUuid;
         }
 
         void layout(int x, int y) {
@@ -185,10 +205,15 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
     }
 
-    private final PickerColumn originCol = new PickerColumn("ORIGIN", "No origin selected", 0xFF7DD3FC);
-    private final PickerColumn targetCol = new PickerColumn("TARGET", "No target selected", 0xFF4ADE80);
+    private final PickerColumn originCol = new PickerColumn("ORIGIN", "No origin selected", 0xFF7DD3FC, ORIGIN_AVATAR_PREVIEW_UUID);
+    private final PickerColumn targetCol = new PickerColumn("TARGET", "No target selected", 0xFF4ADE80, TARGET_AVATAR_PREVIEW_UUID);
     private List<CreativePodCatalog.Entry> catalog = List.of();
+    private List<LocalAvatarDiscovery.DiscoveredAvatar> discoveredAvatars = List.of();
     private MountedEditBox subjectNameBox = MountedEditBox.Unmounted.INSTANCE;
+    private int formToggleX;
+    private int formToggleY;
+    private int formToggleW;
+    private int formToggleH;
     private int nameBarX;
     private int nameBarY;
     private int nameBarW;
@@ -219,17 +244,25 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         this.leftPos = (this.width - this.panelW) / 2;
         this.topPos = (this.height - this.panelH) / 2;
         this.colW = Math.max(136, (this.panelW - 96) / 2);
-        this.visibleRows = Math.max(5, (this.panelH - 116) / ROW_H);
-        this.catalog = buildCatalog();
+        this.visibleRows = Math.max(4, (this.panelH - 134) / ROW_H);
+        this.discoveredAvatars = FiguraCompatBootstrap.livePort()
+                .map(port -> LocalAvatarDiscovery.refresh(port.localAvatarDirectory()))
+                .orElse(List.of());
+        this.catalog = buildCatalog(this.discoveredAvatars);
 
         int colTop = topPos + 22;
         originCol.layout(leftPos + 10, colTop);
         targetCol.layout(leftPos + panelW - 10 - colW, colTop);
 
+        this.formToggleX = targetCol.innerX;
+        this.formToggleY = targetCol.bodyY + targetCol.bodyH + 4;
+        this.formToggleW = targetCol.innerW;
+        this.formToggleH = 14;
+
         this.nameBarX = leftPos + 14;
         this.nameBarW = panelW - 28;
         this.nameBarH = 18;
-        this.nameBarY = originCol.bodyY + originCol.bodyH + 6;
+        this.nameBarY = originCol.bodyY + originCol.bodyH + 22;
 
         this.btnW = 132;
         this.btnH = 18;
@@ -307,7 +340,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     }
 
     @SuppressWarnings("unchecked")
-    private static List<CreativePodCatalog.Entry> buildCatalog() {
+    private static List<CreativePodCatalog.Entry> buildCatalog(List<LocalAvatarDiscovery.DiscoveredAvatar> discoveredAvatars) {
         List<CreativePodCatalog.Entry> entries = new ArrayList<>();
         Minecraft mc = Minecraft.getInstance();
 
@@ -318,8 +351,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             seenPlayers.add(self.id());
             players.add(CreativePodCatalog.Entry.player(self.id(), self.name()));
         }
-        var connection = mc.getConnection();
-        if (connection != null) {
+        if (mc.getConnection() instanceof ClientPacketListener connection) {
             List<CreativePodCatalog.Entry> others = new ArrayList<>();
             for (PlayerInfo info : connection.getOnlinePlayers()) {
                 GameProfile profile = info.getProfile();
@@ -331,6 +363,10 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             players.addAll(others);
         }
         entries.addAll(players);
+
+        for (LocalAvatarDiscovery.DiscoveredAvatar discovered : discoveredAvatars) {
+            entries.add(CreativePodCatalog.Entry.avatar(discovered.ref()));
+        }
 
         List<CobblemonCompatAdapter.SpeciesEntry> cobblemonSpecies = CobblemonCompatAdapter.listImplementedSpecies();
         boolean hasCobblemonSpecies = !cobblemonSpecies.isEmpty();
@@ -415,7 +451,47 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     @Override
     public void onClose() {
         subjectNameBox.ifMounted(box -> LAST_SUBJECT_NAMES.put(cacheKey(), box.getValue()));
+        FiguraCompatBootstrap.livePort().ifPresent(port -> {
+            port.clearPreviewAvatar(ORIGIN_AVATAR_PREVIEW_UUID);
+            port.clearPreviewAvatar(TARGET_AVATAR_PREVIEW_UUID);
+        });
+        originCol.loadedAvatarKey = "";
+        targetCol.loadedAvatarKey = "";
+        originCol.avatarPreview = AvatarPreviewSlot.Unloaded.INSTANCE;
+        targetCol.avatarPreview = AvatarPreviewSlot.Unloaded.INSTANCE;
         super.onClose();
+    }
+
+    private static boolean supportsBabyToggle(DnaVialComponent dna) {
+        if (dna.isHuman() || dna.isCustomAvatar()) {
+            return false;
+        }
+        if (DnaVialComponent.supportsBabyForm(dna.mobId())) {
+            return true;
+        }
+        return ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)
+                && MobCompatRegistry.resolveSupportsBaby(dna.mobId(), preview);
+    }
+
+    private static DnaLifeStage nextTargetLifeStage(DnaLifeStage current) {
+        return switch (current) {
+            case BABY -> DnaLifeStage.BABY_LOCKED;
+            case BABY_LOCKED -> DnaLifeStage.ADULT;
+            case ADULT, HUMAN -> DnaLifeStage.BABY;
+        };
+    }
+
+    private static String lifeStageToggleLabel(DnaLifeStage stage) {
+        return switch (stage) {
+            case BABY -> "Form: Baby";
+            case BABY_LOCKED -> "Form: Baby Permanent";
+            case ADULT, HUMAN -> "Form: Adult";
+        };
+    }
+
+    private boolean inFormToggle(double mx, double my) {
+        return mx >= formToggleX && mx <= formToggleX + formToggleW
+                && my >= formToggleY && my <= formToggleY + formToggleH;
     }
 
     @Override
@@ -427,6 +503,25 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             if ((originCol.isSelected() && targetCol.isSelected()) || menu.phaseOrdinal() != 0) {
                 triggerStartSequence();
             }
+            return true;
+        }
+
+        if (targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna)
+                && supportsBabyToggle(targetDna)
+                && inFormToggle(mx, my)) {
+            DnaLifeStage nextStage = nextTargetLifeStage(targetDna.stage());
+            targetCol.selected = new CreativeDnaChoice.Selected(new DnaVialComponent(
+                    targetDna.mobId(),
+                    targetDna.sampleUnits(),
+                    targetDna.purity(),
+                    targetDna.variant(),
+                    nextStage,
+                    targetDna.extractedAtTick(),
+                    targetDna.ownerName(),
+                    targetDna.extraData(),
+                    targetDna.avatarTarget()
+            ));
+            sendSelectionToServer();
             return true;
         }
 
@@ -621,6 +716,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
 
         renderColumn(g, originCol, mouseX, mouseY);
         renderColumn(g, targetCol, mouseX, mouseY);
+        renderTargetFormToggle(g, mouseX, mouseY);
 
         int ax = x + (panelW - 52) / 2;
         int ay = originCol.bodyY + (originCol.bodyH - 18) / 2;
@@ -738,6 +834,7 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
             }
             int nameColor = switch (entry.kind()) {
                 case PLAYER -> 0xFFFDE68A;
+                case AVATAR -> 0xFF67E8F9;
                 case COBBLEMON -> 0xFFD8B4FE;
                 case ENTITY -> 0xFFE2E8F0;
             };
@@ -761,11 +858,56 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         }
     }
 
+    private void renderTargetFormToggle(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        if (!(targetCol.selected instanceof CreativeDnaChoice.Selected(DnaVialComponent targetDna))
+                || !supportsBabyToggle(targetDna)) {
+            return;
+        }
+        DnaLifeStage stage = targetDna.stage();
+        boolean hov = inFormToggle(mouseX, mouseY);
+        int bg = switch (stage) {
+            case BABY -> hov ? 0xFF0E7490 : 0xFF13364D;
+            case BABY_LOCKED -> hov ? 0xFF6B21A8 : 0xFF3B1D5E;
+            case ADULT, HUMAN -> hov ? 0xFF1E293B : 0xFF0F172A;
+        };
+        int border = switch (stage) {
+            case BABY -> 0xFF38BDF8;
+            case BABY_LOCKED -> 0xFFC084FC;
+            case ADULT, HUMAN -> hov ? 0xFF64748B : 0xFF334155;
+        };
+        int textColor = switch (stage) {
+            case BABY -> 0xFFE0F2FE;
+            case BABY_LOCKED -> 0xFFF3E8FF;
+            case ADULT, HUMAN -> 0xFFCBD5E1;
+        };
+        g.fill(formToggleX, formToggleY, formToggleX + formToggleW, formToggleY + formToggleH, bg);
+        g.outline(formToggleX, formToggleY, formToggleW, formToggleH, border);
+        g.centeredText(font, fitText(lifeStageToggleLabel(stage), formToggleW - 8), formToggleX + formToggleW / 2, formToggleY + 3, textColor);
+    }
+
+    private AvatarPreviewSlot ensureAvatarPreviewPlayer(PickerColumn col) {
+        if (col.avatarPreview instanceof AvatarPreviewSlot.Ready) {
+            return col.avatarPreview;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.level instanceof ClientLevel level)) {
+            return AvatarPreviewSlot.Unloaded.INSTANCE;
+        }
+        RemotePlayer player = new RemotePlayer(level, new GameProfile(col.previewUuid, "AvatarPreview"));
+        FiguraCompatBootstrap.livePort().ifPresent(port -> port.bindPreviewEntity(player));
+        col.avatarPreview = new AvatarPreviewSlot.Ready(player);
+        return col.avatarPreview;
+    }
+
     private void renderSelectedPreview(GuiGraphicsExtractor g, PickerColumn col, DnaVialComponent dna, int mouseX, int mouseY) {
         int bx = col.innerX;
         int by = col.bodyY;
         int bw = col.innerW;
         int bh = col.bodyH;
+        if (dna.isCustomAvatar() && dna.avatarTarget().isPresent()) {
+            renderAvatarSelectedPreview(g, col, dna, bx, by, bw, bh, mouseX, mouseY);
+            return;
+        }
         if (ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity preview)) {
             float maxDim = Math.max(0.6f, Math.max(preview.getBbHeight(), preview.getBbWidth() * 1.15f));
             int scale = Math.clamp(Math.round(52.0f / maxDim), 10, 44);
@@ -787,6 +929,75 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
         boolean hov = col.inBody(mouseX, mouseY);
         String sub = hov ? "Click to change" : fitText(dna.isHuman() ? "Player" : dna.mobId().toString(), bw - 8);
         g.centeredText(font, sub, bx + bw / 2, by + bh - 9, hov ? 0xFF94A3B8 : 0xFF475569);
+    }
+
+    private void renderAvatarSelectedPreview(
+            GuiGraphicsExtractor g,
+            PickerColumn col,
+            DnaVialComponent dna,
+            int bx,
+            int by,
+            int bw,
+            int bh,
+            int mouseX,
+            int mouseY
+    ) {
+        int cx = bx + bw / 2;
+        String canonicalKey = dna.avatarTarget().map(t -> t.ref().canonicalKey()).orElse("");
+        Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
+        if (portOpt.isPresent() && !canonicalKey.isBlank()) {
+            FiguraAvatarRuntimePort port = portOpt.get();
+            if (!canonicalKey.equals(col.loadedAvatarKey)) {
+                Optional<LocalAvatarDiscovery.DiscoveredAvatar> found = discoveredAvatars.stream()
+                        .filter(a -> a.ref().canonicalKey().equals(canonicalKey))
+                        .findFirst();
+                if (found.isPresent() && port.loadPreviewAvatar(col.previewUuid, found.get().sourcePath())) {
+                    col.loadedAvatarKey = canonicalKey;
+                }
+            }
+            switch (port.previewAvatarStatus(col.previewUuid)) {
+                case FiguraAvatarRuntimePort.PreviewStatus.Ready _ -> {
+                    if (ensureAvatarPreviewPlayer(col) instanceof AvatarPreviewSlot.Ready(RemotePlayer previewEntity)) {
+                        int x0 = bx + 2;
+                        int y0 = by + 2;
+                        int x1 = bx + bw - 2;
+                        int y1 = by + bh - 22;
+                        float previewScale = Math.clamp((bh - 30) * 0.42f, 20.0f, 38.0f);
+                        g.enableScissor(x0, y0, x1, y1);
+                        port.drawPreviewEntity(
+                                g,
+                                previewEntity,
+                                cx,
+                                y1 - 8.0f,
+                                previewScale,
+                                -12.0f,
+                                200.0f,
+                                x0,
+                                y0,
+                                x1,
+                                y1
+                        );
+                        g.disableScissor();
+                    }
+                }
+                case FiguraAvatarRuntimePort.PreviewStatus.Loading _ -> {
+                    g.centeredText(font, "Loading 3D...", cx, by + bh / 2 - 10, 0xFF38BDF8);
+                }
+                case FiguraAvatarRuntimePort.PreviewStatus.Failed(String reason) -> {
+                    g.centeredText(font, fitText(reason, bw - 8), cx, by + bh / 2 - 10, 0xFFF87171);
+                }
+                case FiguraAvatarRuntimePort.PreviewStatus.Unavailable _ -> {
+                    g.centeredText(font, "Figura Avatar", cx, by + bh / 2 - 10, 0xFF67E8F9);
+                }
+            }
+        } else {
+            g.centeredText(font, "Figura Avatar", cx, by + bh / 2 - 10, 0xFF67E8F9);
+        }
+        String label = fitText(dna.displayLabel(), bw - 8);
+        g.centeredText(font, label, cx, by + bh - 18, 0xFF67E8F9);
+        boolean hov = col.inBody(mouseX, mouseY);
+        String sub = hov ? "Click to change" : "Figura Avatar";
+        g.centeredText(font, sub, cx, by + bh - 9, hov ? 0xFF94A3B8 : 0xFF475569);
     }
 
     private String fitText(String text, int maxW) {

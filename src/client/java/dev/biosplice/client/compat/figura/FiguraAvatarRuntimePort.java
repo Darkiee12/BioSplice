@@ -201,6 +201,22 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         return bridge.drawPreviewEntity(g, entity, centerX, centerY, scale, pitch, yaw, x0, y0, x1, y1);
     }
 
+    public boolean renderFirstPersonHand(
+            UUID ownerUuid,
+            com.mojang.blaze3d.vertex.PoseStack poseStack,
+            net.minecraft.client.renderer.SubmitNodeCollector collector,
+            net.minecraft.world.entity.player.Player player,
+            net.minecraft.client.model.player.PlayerModel playerModel,
+            net.minecraft.client.model.geom.ModelPart arm,
+            int packedLight,
+            float partialTick
+    ) {
+        if (bridge.isPanicEnabled()) {
+            return false;
+        }
+        return bridge.renderFirstPersonHand(ownerUuid, poseStack, collector, player, playerModel, arm, packedLight, partialTick);
+    }
+
     public StageInitResult beginStageForProbe(AvatarRef avatarRef) {
         if (bridge.isPanicEnabled()) {
             return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(

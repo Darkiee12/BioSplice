@@ -1,12 +1,17 @@
 package dev.biosplice.client.compat.figura;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.biosplice.BioSpliceMod;
 import dev.biosplice.domain.avatar.BodyRegion;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import org.joml.Vector3f;
 
 import java.lang.reflect.Constructor;
@@ -112,6 +117,7 @@ final class FiguraReflectionBridge {
     private final RefField avatarScriptErrorField;
     private final RefField avatarRendererField;
     private final RefField avatarLuaRuntimeField;
+    private final RefMethod avatarFirstPersonRenderMethod;
     private final RefField rendererRootField;
     private final RefField rendererTextureSetsField;
     private final RefField rendererTexturesField;
@@ -185,6 +191,17 @@ final class FiguraReflectionBridge {
         this.avatarScriptErrorField = findField(avatarCls, "scriptError");
         this.avatarRendererField = findField(avatarCls, "renderer");
         this.avatarLuaRuntimeField = findField(avatarCls, "luaRuntime");
+        this.avatarFirstPersonRenderMethod = findMethod(
+                avatarCls,
+                "firstPersonRender",
+                PoseStack.class,
+                SubmitNodeCollector.class,
+                Player.class,
+                PlayerModel.class,
+                ModelPart.class,
+                int.class,
+                float.class
+        );
         this.rendererRootField = findField(rendererCls, "root");
         this.rendererTextureSetsField = findDeclaredField(rendererCls, "textureSets");
         this.rendererTexturesField = findField(rendererCls, "textures");
@@ -635,6 +652,36 @@ final class FiguraReflectionBridge {
         }
         try {
             return field.getBoolean(avatar);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    boolean renderFirstPersonHand(
+            UUID ownerUuid,
+            PoseStack poseStack,
+            SubmitNodeCollector collector,
+            Player player,
+            PlayerModel playerModel,
+            ModelPart arm,
+            int packedLight,
+            float partialTick
+    ) {
+        if (!(avatarFirstPersonRenderMethod instanceof RefMethod.Bound(Method fpMethod))) {
+            return false;
+        }
+        if (!(getLoadedAvatar(ownerUuid) instanceof AvatarLookup.Loaded(Object avatar))
+                || !isAvatarLoaded(avatar)
+                || hasScriptError(avatar)) {
+            return false;
+        }
+        try {
+            PoseStack copy = new PoseStack();
+            copy.pushPose();
+            copy.last().set(poseStack.last());
+            fpMethod.invoke(avatar, copy, collector, player, playerModel, arm, packedLight, partialTick);
+            copy.popPose();
+            return true;
         } catch (Throwable ignored) {
             return false;
         }

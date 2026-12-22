@@ -17,7 +17,7 @@ import java.util.Locale;
 public final class AvatarTargetCodec {
     public static final Codec<AvatarSourceKind> SOURCE_KIND_CODEC = Codec.STRING.comapFlatMap(
             raw -> {
-                if (raw == null || raw.isBlank()) {
+                if (raw.isBlank()) {
                     return DataResult.error(() -> "Blank AvatarSourceKind");
                 }
                 try {
@@ -31,7 +31,7 @@ public final class AvatarTargetCodec {
 
     public static final Codec<MorphTarget.AvatarPresentationPolicy> PRESENTATION_POLICY_CODEC = Codec.STRING.comapFlatMap(
             raw -> {
-                if (raw == null || raw.isBlank()) {
+                if (raw.isBlank()) {
                     return DataResult.error(() -> "Blank AvatarPresentationPolicy");
                 }
                 try {

@@ -536,13 +536,13 @@ final class FiguraRigProfileExtractor {
         float ly = hasLeg ? clampScale(repLeg.sizeY() / MorphProportionMath.PLAYER_LIMB_H) : 1.0f;
         float lz = hasLeg ? clampScale(repLeg.sizeZ() / MorphProportionMath.PLAYER_LIMB_D) : 1.0f;
 
-        float hcx = 0.0f;
-        float hcy = -0.25f;
-        float hcz = 0.0f;
+        float hcx = hasHead ? state.head.centerX() : 0.0f;
+        float hcy = hasHead ? state.head.centerY() : -0.25f;
+        float hcz = hasHead ? state.head.centerZ() : 0.0f;
 
-        float tcx = 0.0f;
-        float tcy = 0.375f;
-        float tcz = 0.0f;
+        float tcx = hasTorso ? state.torso.centerX() : 0.0f;
+        float tcy = hasTorso ? state.torso.centerY() : 0.375f;
+        float tcz = hasTorso ? state.torso.centerZ() : 0.0f;
 
         int legCount = (state.leftLeg.isValid() ? 1 : 0) + (state.rightLeg.isValid() ? 1 : 0);
 

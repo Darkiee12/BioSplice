@@ -603,7 +603,8 @@ public abstract class PlayerModelMixin {
         self.rightPants.xRot = self.rightLeg.xRot;
         self.leftPants.xRot = self.leftLeg.xRot;
 
-        if (!isCustomAvatar && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+        boolean deferAvatarPass1 = isCustomAvatar && ClientAvatarMorphController.isInLayerAndAvatarSetup();
+        if (!deferAvatarPass1 && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
             dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
                     dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
                             ClientMorphState.torsoProgress(),
@@ -642,7 +643,7 @@ public abstract class PlayerModelMixin {
             }
         }
 
-        if (!isCustomAvatar && targetProps.hasSwappableHead()) {
+        if (!deferAvatarPass1 && targetProps.hasSwappableHead()) {
             boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
             float align = MorphProportionMath.headSocketAlignProgress(
                     ClientMorphState.torsoProgress(),

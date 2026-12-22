@@ -80,6 +80,7 @@ public final class MorphManager {
     private static final Map<UUID, MorphSession> SESSIONS = new HashMap<>();
     private static final Map<UUID, MorphTransactionCoordinator> COORDINATORS = new HashMap<>();
     private static final Map<BlockPos, MobMorphSession> MOB_SESSIONS = new HashMap<>();
+    private static final Map<UUID, DnaVialComponent> LAST_COBBLEMON_DNA = new HashMap<>();
     private static boolean internalShapeUpdate = false;
 
     private MorphManager() {}
@@ -94,8 +95,16 @@ public final class MorphManager {
         }
     }
 
+    private static void recordCobblemonDna(UUID playerId, DnaVialComponent dna) {
+        if (CreativePodCatalog.COBBLEMON_POKEMON_ID.equals(dna.mobId()) && !dna.variant().isBlank()) {
+            LAST_COBBLEMON_DNA.put(playerId, dna);
+        }
+    }
+
     private static void resetPlayerMorphState(ServerPlayer player) {
-        SESSIONS.remove(player.getUUID());
+        if (SESSIONS.remove(player.getUUID()) instanceof MorphSession prev && prev.phase == MorphPhase.MORPHED) {
+            recordCobblemonDna(player.getUUID(), prev.targetDna);
+        }
         player.setNoGravity(false);
         MorphShapeApplier.resetPehkui(player);
         PlayerDisguiseManager.clearFromTransformation(player);
@@ -177,10 +186,36 @@ public final class MorphManager {
                     || (SESSIONS.get(player.getUUID()) instanceof MorphSession existing && existing.phase == MorphPhase.MORPHED && existing.targetDna.isHuman());
             if (hasHumanSkinMorph) {
                 resetPlayerMorphState(player);
-                return newShape != null ? InteractionResult.FAIL : InteractionResult.PASS;
+                return newShape instanceof LivingEntity ? InteractionResult.FAIL : InteractionResult.PASS;
             }
-            if (newShape == null) {
+            if (!(newShape instanceof LivingEntity incoming)) {
                 resetPlayerMorphState(player);
+                return InteractionResult.PASS;
+            }
+            if (CreativePodCatalog.COBBLEMON_POKEMON_ID.equals(BuiltInRegistries.ENTITY_TYPE.getKey(incoming.getType()))) {
+                String incomingVariant = MobCompatRegistry.extractVariant(incoming);
+                if (incomingVariant.isBlank()) {
+                    if (LAST_COBBLEMON_DNA.get(player.getUUID()) instanceof DnaVialComponent savedDna
+                            && !savedDna.variant().isBlank()) {
+                        MobCompatRegistry.applyToEntity(player.level(), incoming, savedDna.variant(), savedDna.extraData());
+                        MorphSession restored = MorphSession.restored(new MorphPersistenceData.SavedMorph(
+                                savedDna,
+                                savedDna.purity(),
+                                savedDna.isBaby(),
+                                0,
+                                "unaffected",
+                                false,
+                                -1L,
+                                SubjectName.DEFAULT
+                        ));
+                        SESSIONS.put(player.getUUID(), restored);
+                        saveMorphedState(player.level().getServer(), player.getUUID(), restored);
+                        MorphNetworkSync.sync(player, restored);
+                        MorphDisplayNameResolver.refreshTabListName(player);
+                        return InteractionResult.PASS;
+                    }
+                    return InteractionResult.FAIL;
+                }
             }
             return InteractionResult.PASS;
         });
@@ -205,6 +240,7 @@ public final class MorphManager {
             SESSIONS.clear();
             COORDINATORS.clear();
             MOB_SESSIONS.clear();
+            LAST_COBBLEMON_DNA.clear();
             BioFusionControllerBlockEntity.clearActiveRegistry();
             BioConveyorControllerBlockEntity.clearActiveRegistry();
         });
@@ -215,6 +251,7 @@ public final class MorphManager {
                 MorphSession restored = MorphSession.restored(saved);
                 restored.pendingShapeRestore = true;
                 SESSIONS.put(player.getUUID(), restored);
+                recordCobblemonDna(player.getUUID(), saved.targetDna());
             }
             for (var entry : SESSIONS.entrySet()) {
                 MorphPhase entryPhase = entry.getValue().phase;
@@ -1389,6 +1426,7 @@ public final class MorphManager {
             session.phase = MorphPhase.MORPHED;
             session.morphedTicks = 0;
             session.stability = UnitInterval.ONE;
+            recordCobblemonDna(player.getUUID(), session.targetDna);
             saveMorphedState(level.getServer(), player.getUUID(), session);
             MorphNetworkSync.sync(player, session);
             MorphDisplayNameResolver.refreshTabListName(player);

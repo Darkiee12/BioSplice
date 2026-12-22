@@ -156,9 +156,24 @@ public abstract class AvatarRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player instanceof LocalPlayer lp && (ClientAvatarMorphController.isCustomAvatarActive(lp.getId())
-                || ClientAvatarMorphController.isPendingProbeFor(lp.getId()))) {
-            return;
+        if (mc.player instanceof LocalPlayer lp) {
+            if (ClientAvatarMorphController.isPendingProbeFor(lp.getId())) {
+                return;
+            }
+            if (ClientAvatarMorphController.isCustomAvatarActive(lp.getId())) {
+                if (((AvatarRenderer<?>) (Object) this).getModel() instanceof net.minecraft.client.model.player.PlayerModel playerModel) {
+                    dev.biosplice.domain.avatar.BodyRegion armRegion = arm == playerModel.leftArm
+                            ? dev.biosplice.domain.avatar.BodyRegion.LEFT_ARM
+                            : dev.biosplice.domain.avatar.BodyRegion.RIGHT_ARM;
+                    if (ClientAvatarMorphController.isVanillaRegionHidden(lp.getId(), lp.getUUID(), armRegion)) {
+                        float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+                        if (ClientAvatarMorphController.renderFirstPersonHand(lp, playerModel, arm, poseStack, collector, packedLight, partialTick)) {
+                            ci.cancel();
+                        }
+                    }
+                }
+                return;
+            }
         }
         if (ClientMorphState.phase() == MorphPhase.MORPHED
                 && mc.player instanceof LocalPlayer lp

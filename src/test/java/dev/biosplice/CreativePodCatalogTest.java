@@ -70,4 +70,35 @@ class CreativePodCatalogTest {
 
         assertEquals(entries, CreativePodCatalog.filter(entries, "   "));
     }
+
+    @Test
+    void avatarEntryProducesValidCustomAvatarDnaComponent() {
+        dev.biosplice.domain.avatar.AvatarRef ref = new dev.biosplice.domain.avatar.AvatarRef(
+                "sonic",
+                dev.biosplice.domain.avatar.AvatarSourceKind.HOST_LOCAL_FOLDER,
+                dev.biosplice.domain.avatar.AvatarContentHash.parseHex("a".repeat(64)),
+                "Sonic The Hedgehog"
+        );
+        CreativePodCatalog.Entry entry = CreativePodCatalog.Entry.avatar(ref);
+        DnaVialComponent dna = entry.toDnaComponent(250L);
+
+        assertEquals(CreativePodCatalog.Kind.AVATAR, entry.kind());
+        assertTrue(dna.isCustomAvatar());
+        assertTrue(dna.avatarTarget().isPresent());
+        assertEquals(DnaVialComponent.AVATAR_DNA_ID, dna.mobId());
+        assertEquals("sonic", dna.variant());
+        assertEquals("Sonic The Hedgehog", dna.displayLabel());
+    }
+
+    @Test
+    void entityEntryRespectsAdultBabyAndPermanentBabyStages() {
+        CreativePodCatalog.Entry wolf = CreativePodCatalog.Entry.entity(
+                Identifier.fromNamespaceAndPath("minecraft", "wolf"),
+                "Wolf"
+        );
+
+        assertEquals(DnaLifeStage.ADULT, wolf.toDnaComponent(0L, DnaLifeStage.ADULT).stage());
+        assertEquals(DnaLifeStage.BABY, wolf.toDnaComponent(0L, DnaLifeStage.BABY).stage());
+        assertEquals(DnaLifeStage.BABY_LOCKED, wolf.toDnaComponent(0L, DnaLifeStage.BABY_LOCKED).stage());
+    }
 }

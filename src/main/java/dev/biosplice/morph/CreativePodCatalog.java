@@ -1,7 +1,11 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.dna.AvatarTarget;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.domain.avatar.AvatarRef;
+import dev.biosplice.domain.avatar.ScaleRatio;
+import dev.biosplice.domain.target.MorphTarget;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 
@@ -9,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class CreativePodCatalog {
@@ -18,6 +23,7 @@ public final class CreativePodCatalog {
 
     public enum Kind {
         PLAYER,
+        AVATAR,
         ENTITY,
         COBBLEMON
     }
@@ -29,13 +35,27 @@ public final class CreativePodCatalog {
             String displayName,
             String subtitle,
             String ownerName,
-            CompoundTag extraData
+            CompoundTag extraData,
+            Optional<AvatarTarget> avatarTarget
     ) {
         public Entry {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(mobId, "mobId");
+            Objects.requireNonNull(avatarTarget, "avatarTarget");
             displayName = displayName.isBlank() ? prettifyPath(mobId.getPath()) : displayName;
             extraData = extraData.copy();
+        }
+
+        public Entry(
+                Kind kind,
+                Identifier mobId,
+                String variant,
+                String displayName,
+                String subtitle,
+                String ownerName,
+                CompoundTag extraData
+        ) {
+            this(kind, mobId, variant, displayName, subtitle, ownerName, extraData, Optional.empty());
         }
 
         public static Entry player(UUID uuid, String playerName) {
@@ -48,7 +68,28 @@ public final class CreativePodCatalog {
                     safeName,
                     "Player",
                     safeName,
-                    new CompoundTag()
+                    new CompoundTag(),
+                    Optional.empty()
+            );
+        }
+
+        public static Entry avatar(AvatarRef ref) {
+            Objects.requireNonNull(ref, "ref");
+            AvatarTarget target = new AvatarTarget(
+                    ref,
+                    ScaleRatio.IDENTITY,
+                    MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH
+            );
+            String label = ref.displayLabel().isBlank() ? ref.canonicalKey() : ref.displayLabel();
+            return new Entry(
+                    Kind.AVATAR,
+                    DnaVialComponent.AVATAR_DNA_ID,
+                    ref.canonicalKey(),
+                    label,
+                    "Figura Avatar",
+                    "",
+                    new CompoundTag(),
+                    Optional.of(target)
             );
         }
 
@@ -60,7 +101,8 @@ public final class CreativePodCatalog {
                     displayName,
                     mobId.toString(),
                     "",
-                    new CompoundTag()
+                    new CompoundTag(),
+                    Optional.empty()
             );
         }
 
@@ -78,11 +120,16 @@ public final class CreativePodCatalog {
                     label,
                     "cobblemon:" + key,
                     "",
-                    extra
+                    extra,
+                    Optional.empty()
             );
         }
 
         public DnaVialComponent toDnaComponent(long gameTime) {
+            return toDnaComponent(gameTime, DnaLifeStage.ADULT);
+        }
+
+        public DnaVialComponent toDnaComponent(long gameTime, DnaLifeStage targetLifeStage) {
             return switch (kind) {
                 case PLAYER -> new DnaVialComponent(
                         DnaVialComponent.HUMAN_DNA_ID,
@@ -94,16 +141,32 @@ public final class CreativePodCatalog {
                         ownerName,
                         new CompoundTag()
                 );
-                case ENTITY, COBBLEMON -> new DnaVialComponent(
-                        mobId,
-                        20.0,
+                case AVATAR -> new DnaVialComponent(
+                        DnaVialComponent.AVATAR_DNA_ID,
+                        DnaVialComponent.PLAYER_TARGET_90 * 2.0,
                         100,
                         variant,
-                        DnaLifeStage.ADULT,
-                        0L,
+                        DnaLifeStage.HUMAN,
+                        Math.max(0L, gameTime),
                         "",
-                        extraData
+                        new CompoundTag(),
+                        avatarTarget
                 );
+                case ENTITY, COBBLEMON -> {
+                    DnaLifeStage resolvedStage = (targetLifeStage == DnaLifeStage.BABY || targetLifeStage == DnaLifeStage.BABY_LOCKED)
+                            ? targetLifeStage
+                            : DnaLifeStage.ADULT;
+                    yield new DnaVialComponent(
+                            mobId,
+                            20.0,
+                            100,
+                            variant,
+                            resolvedStage,
+                            0L,
+                            "",
+                            extraData
+                    );
+                }
             };
         }
 

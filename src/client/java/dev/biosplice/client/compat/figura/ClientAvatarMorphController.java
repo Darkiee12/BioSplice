@@ -271,6 +271,31 @@ public final class ClientAvatarMorphController {
         return ACTIVE_BY_ENTITY.containsKey(entityId);
     }
 
+    public static boolean renderFirstPersonHand(
+            net.minecraft.world.entity.player.Player player,
+            net.minecraft.client.model.player.PlayerModel playerModel,
+            net.minecraft.client.model.geom.ModelPart arm,
+            com.mojang.blaze3d.vertex.PoseStack poseStack,
+            net.minecraft.client.renderer.SubmitNodeCollector collector,
+            int packedLight,
+            float partialTick
+    ) {
+        Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
+        if (portOpt.isEmpty()) {
+            return false;
+        }
+        return portOpt.get().renderFirstPersonHand(
+                player.getUUID(),
+                poseStack,
+                collector,
+                player,
+                playerModel,
+                arm,
+                packedLight,
+                partialTick
+        );
+    }
+
     public static boolean isPendingProbeFor(int entityId) {
         return pendingProbeSubject instanceof PendingProbeSubject.Entity(int pendingId) && pendingId == entityId;
     }

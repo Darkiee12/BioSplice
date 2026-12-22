@@ -16,7 +16,7 @@ public sealed interface CloneVatState permits
 
         record HumanSkin(String skinSource, boolean slim) implements SubjectAppearance {
             public HumanSkin {
-                skinSource = skinSource != null ? skinSource : "";
+                Objects.requireNonNull(skinSource, "skinSource");
             }
         }
 
@@ -48,8 +48,8 @@ public sealed interface CloneVatState permits
         }
 
         public SubjectProfile {
-            subjectName = subjectName != null ? subjectName : "";
-            appearance = appearance != null ? appearance : SubjectAppearance.EMPTY;
+            Objects.requireNonNull(subjectName, "subjectName");
+            Objects.requireNonNull(appearance, "appearance");
         }
 
         public String skinSource() {

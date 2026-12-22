@@ -26,7 +26,9 @@ public final class MorphPersistenceData extends SavedData {
             SubjectName subjectName
     ) {
         public SavedMorph {
-            subjectName = subjectName == null ? SubjectName.DEFAULT : subjectName;
+            if (!(subjectName instanceof SubjectName)) {
+                subjectName = SubjectName.DEFAULT;
+            }
         }
 
         public SavedMorph(
@@ -91,7 +93,7 @@ public final class MorphPersistenceData extends SavedData {
     }
 
     public void clearMorph(UUID playerId) {
-        if (players.remove(playerId.toString()) != null) {
+        if (players.remove(playerId.toString()) instanceof SavedMorph) {
             setDirty();
         }
     }

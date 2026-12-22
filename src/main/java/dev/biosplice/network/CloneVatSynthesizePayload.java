@@ -68,17 +68,14 @@ public record CloneVatSynthesizePayload(
     public CloneVatSynthesizePayload {
         Objects.requireNonNull(pos, "pos");
         Objects.requireNonNull(mode, "mode");
-        input = input == null ? "" : input;
-        subjectName = subjectName == null ? "" : subjectName;
-        avatarTarget = avatarTarget == null ? Optional.empty() : avatarTarget;
-        if (pngBytes == null) {
-            pngBytes = new byte[0];
-        } else {
-            if (pngBytes.length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
-                throw new IllegalArgumentException("PNG payload exceeds maximum size: " + pngBytes.length);
-            }
-            pngBytes = pngBytes.clone();
+        Objects.requireNonNull(input, "input");
+        Objects.requireNonNull(subjectName, "subjectName");
+        Objects.requireNonNull(avatarTarget, "avatarTarget");
+        Objects.requireNonNull(pngBytes, "pngBytes");
+        if (pngBytes.length > SkinPngSanitizer.MAX_OUTPUT_BYTES) {
+            throw new IllegalArgumentException("PNG payload exceeds maximum size: " + pngBytes.length);
         }
+        pngBytes = pngBytes.clone();
     }
 
     @Override

@@ -47,22 +47,21 @@ public final class TargetPaletteExtractor {
             int cr = candidate.avgR();
             int cg = candidate.avgG();
             int cb = candidate.avgB();
-            Bucket host = null;
+            boolean mergedIntoHost = false;
             for (Bucket existing : merged) {
                 int dr = existing.avgR() - cr;
                 int dg = existing.avgG() - cg;
                 int db = existing.avgB() - cb;
                 if (dr * dr + dg * dg + db * db <= MERGE_DISTANCE_SQ) {
-                    host = existing;
+                    existing.count += candidate.count;
+                    existing.sumR += candidate.sumR;
+                    existing.sumG += candidate.sumG;
+                    existing.sumB += candidate.sumB;
+                    mergedIntoHost = true;
                     break;
                 }
             }
-            if (host != null) {
-                host.count += candidate.count;
-                host.sumR += candidate.sumR;
-                host.sumG += candidate.sumG;
-                host.sumB += candidate.sumB;
-            } else {
+            if (!mergedIntoHost) {
                 merged.add(candidate.copy());
             }
         }
@@ -117,7 +116,7 @@ public final class TargetPaletteExtractor {
     }
 
     public static int[] maskPixelsByUv(int[] argbPixels, boolean[] usedUvMask) {
-        if (usedUvMask == null || usedUvMask.length != argbPixels.length) {
+        if (usedUvMask.length != argbPixels.length) {
             return argbPixels;
         }
         boolean anyMarked = false;

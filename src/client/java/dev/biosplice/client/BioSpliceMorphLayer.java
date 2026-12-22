@@ -6,7 +6,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.biosplice.block.RestraintArmBlock;
+import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.morph.BodySwapPlan;
 import dev.biosplice.morph.CubeMobKind;
 import dev.biosplice.morph.CubeMorphGeometry;
@@ -64,9 +66,13 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             if (!ClientMorphState.isInsideChamber()) {
                 return;
             }
+            Player subjectPlayer;
             Entity rawSubject = mc.level.getEntity(state.id);
-            Player subjectPlayer = rawSubject instanceof Player p ? p : (state.id == mc.player.getId() ? mc.player : null);
-            if (!(subjectPlayer instanceof Player)) {
+            if (rawSubject instanceof Player p) {
+                subjectPlayer = p;
+            } else if (state.id == mc.player.getId()) {
+                subjectPlayer = mc.player;
+            } else {
                 return;
             }
             MobMorphRigLayer.markPlayerRigRendered(subjectPlayer.getId());
@@ -82,8 +88,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             BodySwapPlan swapPlan = ClientMorphState.bodySwapPlan();
             TopologyMorphPolicy morphPolicy = ClientMorphState.targetMorphPolicy();
             boolean curTargetBaby = ClientMorphState.targetBaby();
+            boolean isCustomAvatar = ClientAvatarMorphController.isCustomAvatarActive(state.id);
             MorphProportionMath.TargetProportions targetProps = ClientMorphState.isTransforming()
-                    ? ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), curTargetBaby, ClientMorphState.targetVariant())
+                    ? (isCustomAvatar
+                            ? ClientAvatarMorphController.activeTargetProportions()
+                            : ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), curTargetBaby, ClientMorphState.targetVariant()))
                     : MorphProportionMath.TargetProportions.IDENTITY;
             float limbsPNow = ClientMorphState.limbsProgress();
             boolean wipingArms = swapPlan.arms().isAbsorbing();
@@ -134,21 +143,64 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 DirectionalMorphSkinCache.OverlayLookup overlayLookup = pixelsResult instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)
                         ? DirectionalMorphSkinCache.getOverlayTexture(subjectPlayer.getUUID(), targetKey, targetPixels, liquidPalette[0], kickedLimbsP, kickedTorsoP, kickedHeadP, torsoOrigin, headOrigin)
                         : DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
+                boolean hideLeftArmAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_ARM);
+                boolean hideRightArmAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_ARM);
+                boolean hideLeftLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_LEG);
+                boolean hideRightLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_LEG);
+                boolean hideTorsoAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.TORSO);
+                boolean hideHeadAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.HEAD);
+                float avatarBodyDy = 0.0f;
+                float avatarHeadDy = 0.0f;
+                if (isCustomAvatar && targetProps.valid()) {
+                    if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+                        float torsoAlign = dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
+                                torsoP, true, true, swapPlan.allowsPreHeadTorsoBlend()
+                        ).playerAlignProgress();
+                        if (torsoAlign > 0.005f) {
+                            avatarBodyDy = (targetProps.torsoCenterY() - 0.375f * pm.body.yScale) * torsoAlign;
+                            avatarHeadDy = avatarBodyDy;
+                        }
+                    }
+                    if (targetProps.hasSwappableHead()) {
+                        float headAlign = MorphProportionMath.headSocketAlignProgress(torsoP, headP, targetProps.hasSwappableTorso());
+                        if (headAlign > 0.005f) {
+                            float targetHeadY = targetProps.headCenterY() + 0.25f * pm.head.yScale;
+                            avatarHeadDy += (targetHeadY - avatarHeadDy) * headAlign;
+                        }
+                    }
+                }
                 if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                     if (limbsP > 0.005f) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
-                            submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f);
-                            submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightArm, 1.06f, -0.0625f, 0.3125f);
+                            if (!hideLeftArmAvatar) {
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f);
+                            }
+                            if (!hideRightArmAvatar) {
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightArm, 1.06f, -0.0625f, 0.3125f);
+                            }
                         }
                         if (!wipingLegs && !swapPlan.hidePlayerLegs()) {
-                            submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftLeg, 1.06f, 0.0f, 0.375f);
-                            submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightLeg, 1.06f, 0.0f, 0.375f);
+                            if (!hideLeftLegAvatar) {
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftLeg, 1.06f, 0.0f, 0.375f);
+                            }
+                            if (!hideRightLegAvatar) {
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightLeg, 1.06f, 0.0f, 0.375f);
+                            }
                         }
                     }
-                    if (torsoSkinP > 0.005f && !wipingTorso && !swapPlan.hidePlayerTorso()) {
+                    if (torsoSkinP > 0.005f && !wipingTorso && !swapPlan.hidePlayerTorso() && !hideTorsoAvatar) {
+                        poseStack.pushPose();
+                        if (Math.abs(avatarBodyDy) > 0.001f) {
+                            poseStack.translate(0.0f, avatarBodyDy, 0.0f);
+                        }
                         submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.body, 1.06f, 0.0f, 0.375f);
+                        poseStack.popPose();
                     }
-                    if (headSkinP > 0.005f && !wipingHead && !swapPlan.hidePlayerHead()) {
+                    if (headSkinP > 0.005f && !wipingHead && !swapPlan.hidePlayerHead() && !hideHeadAvatar) {
+                        poseStack.pushPose();
+                        if (Math.abs(avatarHeadDy) > 0.001f) {
+                            poseStack.translate(0.0f, avatarHeadDy, 0.0f);
+                        }
                         submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.head, 1.06f, 0.0f, -0.25f);
                         if (headOutwardLayerP > 0.01f) {
                             submitOutwardHeadGrowthLayers(
@@ -156,23 +208,42 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                                     targetProps, headOutwardLayerP
                             );
                         }
+                        poseStack.popPose();
                     }
                 } else {
                     Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
                     if (liveMobTex instanceof Identifier) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
-                            submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsP, 1.06f, 0.0625f, 0.3125f);
-                            submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, limbsP, 1.06f, -0.0625f, 0.3125f);
+                            if (!hideLeftArmAvatar) {
+                                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsP, 1.06f, 0.0625f, 0.3125f);
+                            }
+                            if (!hideRightArmAvatar) {
+                                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, limbsP, 1.06f, -0.0625f, 0.3125f);
+                            }
                         }
                         if (!wipingLegs && !swapPlan.hidePlayerLegs()) {
-                            submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftLeg, limbsP, 1.06f, 0.0f, 0.375f);
-                            submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightLeg, limbsP, 1.06f, 0.0f, 0.375f);
+                            if (!hideLeftLegAvatar) {
+                                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftLeg, limbsP, 1.06f, 0.0f, 0.375f);
+                            }
+                            if (!hideRightLegAvatar) {
+                                submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightLeg, limbsP, 1.06f, 0.0f, 0.375f);
+                            }
                         }
-                        if (!wipingTorso && !swapPlan.hidePlayerTorso()) {
+                        if (!wipingTorso && !swapPlan.hidePlayerTorso() && !hideTorsoAvatar) {
+                            poseStack.pushPose();
+                            if (Math.abs(avatarBodyDy) > 0.001f) {
+                                poseStack.translate(0.0f, avatarBodyDy, 0.0f);
+                            }
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.body, torsoSkinP, 1.06f, 0.0f, 0.375f);
+                            poseStack.popPose();
                         }
-                        if (!wipingHead && !swapPlan.hidePlayerHead()) {
+                        if (!wipingHead && !swapPlan.hidePlayerHead() && !hideHeadAvatar) {
+                            poseStack.pushPose();
+                            if (Math.abs(avatarHeadDy) > 0.001f) {
+                                poseStack.translate(0.0f, avatarHeadDy, 0.0f);
+                            }
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.head, headSkinP, 1.06f, 0.0f, -0.25f);
+                            poseStack.popPose();
                         }
                     }
                 }
@@ -261,6 +332,15 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.56f, swapPlan.arms().absorbVisibleFraction()) : 0.56f;
             float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.68f, swapPlan.legs().absorbVisibleFraction()) : 0.68f;
             float[] headPos = transformModelPartPoint(pm.head, 0.0f, -0.25f, 0.0f, modelToUpright);
+            if (isCustomAvatar && targetProps.valid() && targetProps.hasSwappableHead()) {
+                float headAlign = MorphProportionMath.headSocketAlignProgress(torsoPNow, headPNow, targetProps.hasSwappableTorso());
+                if (headAlign > 0.005f) {
+                    float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, curTargetBaby, babyP, visualFitScale);
+                    headPos[0] += (targetHead[0] - headPos[0]) * headAlign;
+                    headPos[1] += (targetHead[1] - headPos[1]) * headAlign;
+                    headPos[2] += (targetHead[2] - headPos[2]) * headAlign;
+                }
+            }
             float[] leftWristPos = transformModelPartPoint(pm.leftArm, 0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);

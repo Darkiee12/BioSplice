@@ -175,10 +175,6 @@ public final class BioSpliceConfig {
     }
 
     public static void set(BioSpliceConfig config) {
-        if (config == null) {
-            instance = new BioSpliceConfig();
-            return;
-        }
         instance = config.copy();
     }
 
@@ -274,7 +270,7 @@ public final class BioSpliceConfig {
     }
 
     public void applyPreset(Preset target) {
-        Preset resolved = target == null ? Preset.BALANCED : target;
+        Preset resolved = target;
         this.preset = resolved;
         if (resolved == Preset.CUSTOM) {
             clampAll();
@@ -327,7 +323,7 @@ public final class BioSpliceConfig {
     }
 
     public void clampAll() {
-        if (preset == null) {
+        if (!(preset instanceof Preset)) {
             preset = Preset.BALANCED;
         }
         overallSpeedMultiplier = clampDouble(overallSpeedMultiplier, MIN_OVERALL_SPEED, MAX_OVERALL_SPEED, 1.0);

@@ -1269,6 +1269,15 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         out.putString(p + "ex_props", extra.getStringOr("pokemon_props", ""));
         out.putString(p + "ex_species", extra.getStringOr("species_id", ""));
         out.putString(p + "ex_display", extra.getStringOr("display_name", ""));
+        if (c.avatarTarget().isPresent()) {
+            dev.biosplice.dna.AvatarTarget av = c.avatarTarget().get();
+            out.putString(p + "av_key", av.ref().canonicalKey());
+            out.putString(p + "av_src", av.ref().sourceKind().name());
+            out.putString(p + "av_hash", av.ref().contentHash().toHex());
+            out.putString(p + "av_lbl", av.ref().displayLabel());
+            out.putFloat(p + "av_scale", av.requestedScale().value());
+            out.putString(p + "av_pol", av.presentationPolicy().name());
+        }
     }
 
     private static CreativeDnaChoice loadDna(ValueInput in, String p) {
@@ -1282,6 +1291,30 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (!exProps.isEmpty()) extra.putString("pokemon_props", exProps);
         if (!exSpecies.isEmpty()) extra.putString("species_id", exSpecies);
         if (!exDisplay.isEmpty()) extra.putString("display_name", exDisplay);
+        java.util.Optional<dev.biosplice.dna.AvatarTarget> avatarTarget = java.util.Optional.empty();
+        if (DnaVialComponent.AVATAR_DNA_ID.equals(mob)) {
+            String avKey = in.getStringOr(p + "av_key", "");
+            String avSrc = in.getStringOr(p + "av_src", "");
+            String avHash = in.getStringOr(p + "av_hash", "");
+            String avLbl = in.getStringOr(p + "av_lbl", "");
+            float avScale = in.getFloatOr(p + "av_scale", 1.0f);
+            String avPol = in.getStringOr(p + "av_pol", "");
+            if (avKey.isBlank() || avSrc.isBlank() || avHash.isBlank()) {
+                return CreativeDnaChoice.Unset.INSTANCE;
+            }
+            try {
+                dev.biosplice.domain.avatar.AvatarSourceKind srcKind = dev.biosplice.domain.avatar.AvatarSourceKind.valueOf(avSrc);
+                dev.biosplice.domain.avatar.AvatarContentHash hash = dev.biosplice.domain.avatar.AvatarContentHash.parseHex(avHash);
+                dev.biosplice.domain.avatar.ScaleRatio scale = dev.biosplice.domain.avatar.ScaleRatio.clamp(avScale);
+                dev.biosplice.domain.target.MorphTarget.AvatarPresentationPolicy pol = avPol.isBlank()
+                        ? dev.biosplice.domain.target.MorphTarget.AvatarPresentationPolicy.STRICT_HASH_MATCH
+                        : dev.biosplice.domain.target.MorphTarget.AvatarPresentationPolicy.valueOf(avPol);
+                dev.biosplice.domain.avatar.AvatarRef ref = new dev.biosplice.domain.avatar.AvatarRef(avKey, srcKind, hash, avLbl.isBlank() ? avKey : avLbl);
+                avatarTarget = java.util.Optional.of(new dev.biosplice.dna.AvatarTarget(ref, scale, pol));
+            } catch (IllegalArgumentException ignored) {
+                return CreativeDnaChoice.Unset.INSTANCE;
+            }
+        }
         DnaVialComponent comp = new DnaVialComponent(
                 mob,
                 in.getDoubleOr(p + "units", 0.0),
@@ -1290,7 +1323,8 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                 DnaLifeStage.parseOrAdult(in.getStringOr(p + "stage", DnaLifeStage.ADULT.getSerializedName())),
                 in.getLongOr(p + "tick", 0L),
                 in.getStringOr(p + "owner", ""),
-                extra
+                extra,
+                avatarTarget
         );
         return comp.isValid() ? new CreativeDnaChoice.Selected(comp) : CreativeDnaChoice.Unset.INSTANCE;
     }
