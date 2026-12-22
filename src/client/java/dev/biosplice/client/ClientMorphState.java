@@ -359,6 +359,8 @@ public final class ClientMorphState {
     public static dev.biosplice.morph.VisionRemapSequence.VisionPhase currentVisionRemap(Minecraft mc) {
         boolean firstPerson = mc != null && mc.options != null && mc.options.getCameraType().isFirstPerson();
         BioSpliceConfig cfg = BioSpliceConfig.get();
+        float headSpeed = (float) Math.max(0.05, Math.min(12.0, cfg.overallSpeedMultiplier * cfg.headStageSpeed));
+        int headDurationTicks = Math.max(1, Math.round(dev.biosplice.morph.TransformProgressEngine.HEAD_BASE_TICKS / headSpeed));
         return dev.biosplice.morph.VisionRemapSequence.evaluate(
                 LOCAL_STATE.phase,
                 LOCAL_STATE.stage,
@@ -367,7 +369,8 @@ public final class ClientMorphState {
                 LOCAL_STATE.mobId,
                 firstPerson,
                 cfg.enableVisionTransitions,
-                cfg.preset == BioSpliceConfig.Preset.COMFORT
+                cfg.preset == BioSpliceConfig.Preset.COMFORT,
+                headDurationTicks
         );
     }
 
@@ -1328,6 +1331,39 @@ public final class ClientMorphState {
         MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(mobId(), targetBaby(), targetVariant());
         MorphTopology topology = targetTopology();
         return BodySwapPlan.evaluate(props, topology.toRigAnatomy(WINGED_MOBS.contains(mobPath())), stageProgresses(), topology.isFusedHead());
+    }
+
+    public static BodySwapPlan mobBodySwapPlan(MobMorphVisual vis) {
+        String id = vis.targetMobId() == null ? "" : vis.targetMobId();
+        String path = mobPathFor(id);
+        if (id.isEmpty() || "human".equals(path) || dev.biosplice.dna.DnaVialComponent.HUMAN_DNA_ID.toString().equals(id)) {
+            return BodySwapPlan.INTACT;
+        }
+        MorphProportionMath.TargetProportions props = ClientMobModelMorpher.getProportions(id, vis.targetBaby(), vis.targetVariant());
+        if (!props.valid()) {
+            return BodySwapPlan.INTACT;
+        }
+        MorphTopology topology = MorphTopology.classify(
+                path,
+                props,
+                isQuadrupedMobId(id, vis.targetBaby(), vis.targetVariant()),
+                MorphProportionMath.isLimblessSpecies(path),
+                MorphProportionMath.isFusedBodySpecies(path)
+        );
+        float limbsP = vis.limbsProgress();
+        float torsoP = vis.torsoProgress();
+        float headP = vis.headProgress();
+        float overallP = vis.totalTicks() > 0 ? Math.max(0.0f, Math.min(1.0f, vis.elapsedTicks() / (float) vis.totalTicks())) : 0.0f;
+        StageProgresses progresses = StageProgresses.ofClamped(
+                Math.min(1.0f, limbsP),
+                limbsP,
+                torsoP,
+                torsoP,
+                headP,
+                headP,
+                overallP
+        );
+        return BodySwapPlan.evaluate(props, topology.toRigAnatomy(WINGED_MOBS.contains(path)), progresses, topology.isFusedHead());
     }
 
     public static boolean isLimblessTarget() {

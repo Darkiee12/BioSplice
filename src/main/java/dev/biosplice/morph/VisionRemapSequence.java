@@ -132,6 +132,16 @@ public final class VisionRemapSequence {
         }
     }
 
+    public static int blinkCountForHeadDuration(int headDurationTicks) {
+        if (headDurationTicks >= 60) {
+            return BLINK_COUNT;
+        }
+        if (headDurationTicks >= 30) {
+            return 2;
+        }
+        return 1;
+    }
+
     public static VisionPhase evaluate(
             MorphPhase phase,
             TransformStage stage,
@@ -141,6 +151,30 @@ public final class VisionRemapSequence {
             boolean isFirstPerson,
             boolean visionTransitionsEnabled,
             boolean comfortMode
+    ) {
+        return evaluate(
+                phase,
+                stage,
+                headProgress,
+                mobPath,
+                mobId,
+                isFirstPerson,
+                visionTransitionsEnabled,
+                comfortMode,
+                Math.round(TransformProgressEngine.HEAD_BASE_TICKS)
+        );
+    }
+
+    public static VisionPhase evaluate(
+            MorphPhase phase,
+            TransformStage stage,
+            float headProgress,
+            String mobPath,
+            String mobId,
+            boolean isFirstPerson,
+            boolean visionTransitionsEnabled,
+            boolean comfortMode,
+            int headDurationTicks
     ) {
         if (!isFirstPerson || phase == null) {
             return VisionPhase.INACTIVE;
@@ -169,9 +203,10 @@ public final class VisionRemapSequence {
         if (p < CLOSE_START) {
             return VisionPhase.INACTIVE;
         }
+        int blinkCount = blinkCountForHeadDuration(headDurationTicks);
         if (p < BLACKOUT_START) {
             float t = (p - CLOSE_START) / (BLACKOUT_START - CLOSE_START);
-            return evaluateClosing(t);
+            return evaluateClosing(t, blinkCount);
         }
         if (p < REOPEN_START) {
             float u = (p - BLACKOUT_START) / (REOPEN_START - BLACKOUT_START);
@@ -183,25 +218,33 @@ public final class VisionRemapSequence {
         }
         if (p < REOPEN_END) {
             float t = (p - REOPEN_START) / (REOPEN_END - REOPEN_START);
-            return evaluateReopening(t, tint);
+            return evaluateReopening(t, tint, blinkCount);
         }
         return new VisionPhase.TargetVisionActive(tint);
     }
 
-    private static VisionPhase.ClosingEyes evaluateClosing(float t) {
+    private static VisionPhase.ClosingEyes evaluateClosing(float t, int blinkCount) {
         float clamped = clamp01(t);
-        float cycle = clamped * BLINK_COUNT;
-        int blinkIdx = Math.min(BLINK_COUNT - 1, (int) Math.floor(cycle));
-        float u = cycle - blinkIdx;
         float smooth = smoothstep(clamped);
+        if (blinkCount <= 1) {
+            float closure = smooth;
+            float darkness = clamp01(0.14f + 0.86f * smooth * 0.78f + closure * 0.32f);
+            float blur = clamp01(0.16f + 0.84f * smooth * 0.74f + closure * 0.30f);
+            return new VisionPhase.ClosingEyes(closure, darkness, blur, 0);
+        }
+        float cycle = clamped * blinkCount;
+        int blinkIdx = Math.min(blinkCount - 1, (int) Math.floor(cycle));
+        float u = cycle - blinkIdx;
         float baseDroop = smooth * 0.72f;
-        float blinkPeak = switch (blinkIdx) {
-            case 0 -> 0.62f;
-            case 1 -> 0.86f;
-            default -> 1.0f;
-        };
+        float blinkPeak = blinkCount == 2
+                ? (blinkIdx == 0 ? 0.74f : 1.0f)
+                : switch (blinkIdx) {
+                    case 0 -> 0.62f;
+                    case 1 -> 0.86f;
+                    default -> 1.0f;
+                };
         float closure;
-        if (blinkIdx == BLINK_COUNT - 1 && u >= 0.45f) {
+        if (blinkIdx == blinkCount - 1 && u >= 0.45f) {
             float seal = smoothstep((u - 0.45f) / 0.55f);
             closure = Math.max(baseDroop + (1.0f - baseDroop) * (0.65f + 0.35f * seal), 0.78f + 0.22f * seal);
         } else {
@@ -213,24 +256,32 @@ public final class VisionRemapSequence {
         return new VisionPhase.ClosingEyes(closure, darkness, blur, blinkIdx);
     }
 
-    private static VisionPhase.ReopeningTargetVision evaluateReopening(float t, TargetTint tint) {
+    private static VisionPhase.ReopeningTargetVision evaluateReopening(float t, TargetTint tint, int blinkCount) {
         float clamped = clamp01(t);
         float mirror = 1.0f - clamped;
-        float cycle = clamped * BLINK_COUNT;
-        int blinkIdx = Math.min(BLINK_COUNT - 1, (int) Math.floor(cycle));
-        float u = cycle - blinkIdx;
         float smoothRemaining = smoothstep(mirror);
+        if (blinkCount <= 1) {
+            float closure = smoothRemaining;
+            float darkness = clamp01(0.86f * smoothRemaining * 0.78f + closure * 0.30f);
+            float blur = clamp01(0.84f * smoothRemaining * 0.76f + closure * 0.28f);
+            return new VisionPhase.ReopeningTargetVision(closure, darkness, blur, 0, tint);
+        }
+        float cycle = clamped * blinkCount;
+        int blinkIdx = Math.min(blinkCount - 1, (int) Math.floor(cycle));
+        float u = cycle - blinkIdx;
         float baseDroop = smoothRemaining * 0.72f;
-        float blinkDepth = switch (blinkIdx) {
-            case 0 -> 0.90f;
-            case 1 -> 0.68f;
-            default -> 0.42f;
-        };
+        float blinkDepth = blinkCount == 2
+                ? (blinkIdx == 0 ? 0.86f : 0.48f)
+                : switch (blinkIdx) {
+                    case 0 -> 0.90f;
+                    case 1 -> 0.68f;
+                    default -> 0.42f;
+                };
         float closure;
         if (blinkIdx == 0 && u < 0.35f) {
             float crack = smoothstep(u / 0.35f);
             closure = 1.0f - 0.32f * crack;
-        } else if (blinkIdx == BLINK_COUNT - 1 && u > 0.65f) {
+        } else if (blinkIdx == blinkCount - 1 && u > 0.65f) {
             float clear = smoothstep((u - 0.65f) / 0.35f);
             closure = baseDroop * (1.0f - clear);
         } else {

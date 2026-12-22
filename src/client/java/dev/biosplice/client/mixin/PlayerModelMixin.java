@@ -584,6 +584,25 @@ public abstract class PlayerModelMixin {
                 float combinedAvatarScale = (hasBabyScale ? (1.0f - 0.50f * babyP) : 1.0f) * visualFit;
                 Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, combinedAvatarScale);
                 float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP, visualFit);
+                if (hasSpineTilt && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+                    float headFill = Math.max(0.0f, Math.min(1.0f, ClientMorphState.headProgress() / Math.max(0.05f, MorphProportionMath.SWAP_START)));
+                    float deficit = (1.0f - headFill) * Math.max(0.0f, targetProps.headY() - self.head.yScale) * 0.25f * combinedAvatarScale;
+                    if (deficit > 0.001f) {
+                        float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, ClientMorphState.targetBaby(), babyP, visualFit);
+                        float vx = targetTorso[0] - targetHead[0];
+                        float vy = targetTorso[1] - targetHead[1];
+                        float vz = targetTorso[2] - targetHead[2];
+                        float vLen = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+                        if (vLen > 0.05f) {
+                            float pull = Math.min(deficit, vLen * 0.35f);
+                            targetHead = new float[]{
+                                    targetHead[0] + (vx / vLen) * pull,
+                                    targetHead[1] + (vy / vLen) * pull,
+                                    targetHead[2] + (vz / vLen) * pull
+                            };
+                        }
+                    }
+                }
                 Vector4f desiredModel = BIOSPLICE$SCRATCH_DESIRED.set(targetHead[0], targetHead[1], targetHead[2], 1.0f);
                 modelToUpright.invert(BIOSPLICE$SCRATCH_INV).transform(desiredModel);
                 Vector3f localOffset = BIOSPLICE$SCRATCH_LOCAL.set(0.0f, -0.25f * self.head.yScale, 0.0f);

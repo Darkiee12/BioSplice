@@ -140,6 +140,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             targetMobId = vis.targetMobId();
             targetBaby = vis.targetBaby();
             targetVariant = vis.targetVariant();
+            swapPlan = ClientMorphState.mobBodySwapPlan(vis);
             targetIsQuad = ClientMorphState.isQuadrupedMobId(vis.targetMobId(), vis.targetBaby(), vis.targetVariant());
             String mobTargetPath = vis.targetMobId() != null && vis.targetMobId().contains(":")
                     ? vis.targetMobId().substring(vis.targetMobId().indexOf(':') + 1)
@@ -160,10 +161,36 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             rigState = vis.rigState();
         }
 
+        MorphProportionMath.TargetProportions mobSwapTargetProps = !targetMobId.isEmpty()
+                ? ClientMobModelMorpher.getProportions(targetMobId, targetBaby, targetVariant)
+                : MorphProportionMath.TargetProportions.IDENTITY;
+        boolean progressiveMobSwapActive = !matchedLocalOrRemotePlayer
+                && mobSwapTargetProps.valid()
+                && (phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK);
+
+        if (progressiveMobSwapActive) {
+            ClientMobModelMorpher.submitSwappedMobParts(
+                    collector,
+                    poseStack,
+                    packedLight,
+                    targetMobId,
+                    targetBaby,
+                    targetVariant,
+                    targetBaby ? 1.0f : 0.0f,
+                    swapPlan,
+                    torsoP,
+                    1.0f
+            );
+        }
+
         if (phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK) {
-            if (liveMobTex != null && dissolveP > 0.02f) {
-                boolean opaque = dissolveP >= 0.94f;
-                int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(dissolveP * 245.0f)));
+            float overlayScale = progressiveMobSwapActive
+                    ? Math.max(0.0f, 1.0f - Math.max(swapPlan.targetLimbsSwapFactor(), Math.max(swapPlan.torso().targetSwapFactor(), swapPlan.head().targetSwapFactor())))
+                    : 1.0f;
+            float effectiveDissolve = dissolveP * overlayScale;
+            if (liveMobTex != null && effectiveDissolve > 0.02f) {
+                boolean opaque = effectiveDissolve >= 0.94f;
+                int alpha = opaque ? 255 : Math.max(32, Math.min(245, Math.round(effectiveDissolve * 245.0f)));
                 int tint = (alpha << 24) | 0xFFFFFF;
                 poseStack.pushPose();
                 float midY = 1.50f - Math.max(0.45f, state.boundingBoxHeight) * 0.5f;

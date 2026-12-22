@@ -196,6 +196,46 @@ class ExtraLimbAndVisionRemapTest {
     }
 
     @Test
+    void adaptiveBlinkCountScalesWithHeadStageDuration() {
+        assertEquals(3, VisionRemapSequence.blinkCountForHeadDuration(120));
+        assertEquals(3, VisionRemapSequence.blinkCountForHeadDuration(60));
+        assertEquals(2, VisionRemapSequence.blinkCountForHeadDuration(59));
+        assertEquals(2, VisionRemapSequence.blinkCountForHeadDuration(30));
+        assertEquals(1, VisionRemapSequence.blinkCountForHeadDuration(29));
+        assertEquals(1, VisionRemapSequence.blinkCountForHeadDuration(10));
+
+        var twoBlinkCloseEnd = assertInstanceOf(
+                VisionRemapSequence.VisionPhase.ClosingEyes.class,
+                VisionRemapSequence.evaluate(MorphPhase.PARTIAL_MORPH, TransformStage.HEAD, 0.36f, "spider", "minecraft:spider", true, true, false, 45)
+        );
+        assertEquals(1, twoBlinkCloseEnd.blinkIndex());
+
+        var oneBlinkCloseEarly = assertInstanceOf(
+                VisionRemapSequence.VisionPhase.ClosingEyes.class,
+                VisionRemapSequence.evaluate(MorphPhase.PARTIAL_MORPH, TransformStage.HEAD, 0.12f, "spider", "minecraft:spider", true, true, false, 20)
+        );
+        var oneBlinkCloseLate = assertInstanceOf(
+                VisionRemapSequence.VisionPhase.ClosingEyes.class,
+                VisionRemapSequence.evaluate(MorphPhase.PARTIAL_MORPH, TransformStage.HEAD, 0.36f, "spider", "minecraft:spider", true, true, false, 20)
+        );
+        assertEquals(0, oneBlinkCloseEarly.blinkIndex());
+        assertEquals(0, oneBlinkCloseLate.blinkIndex());
+        assertTrue(oneBlinkCloseLate.eyelidClosure() > oneBlinkCloseEarly.eyelidClosure());
+
+        var oneBlinkReopenEarly = assertInstanceOf(
+                VisionRemapSequence.VisionPhase.ReopeningTargetVision.class,
+                VisionRemapSequence.evaluate(MorphPhase.PARTIAL_MORPH, TransformStage.HEAD, 0.64f, "spider", "minecraft:spider", true, true, false, 20)
+        );
+        var oneBlinkReopenLate = assertInstanceOf(
+                VisionRemapSequence.VisionPhase.ReopeningTargetVision.class,
+                VisionRemapSequence.evaluate(MorphPhase.PARTIAL_MORPH, TransformStage.HEAD, 0.92f, "spider", "minecraft:spider", true, true, false, 20)
+        );
+        assertEquals(0, oneBlinkReopenEarly.blinkIndex());
+        assertEquals(0, oneBlinkReopenLate.blinkIndex());
+        assertTrue(oneBlinkReopenEarly.eyelidClosure() > oneBlinkReopenLate.eyelidClosure());
+    }
+
+    @Test
     void torsoEnvelopePlanMatchesWideFlatMobWithoutPrematureShellPopIn() {
         var turtleShell = new MorphProportionMath.PartBounds(-0.59375f, 0.80f, -0.625f, 0.59375f, 1.175f, 0.625f);
         var envelope = TorsoEnvelopePlan.EnvelopeScaleTarget.matchMobTorso(turtleShell, 4.2f, true);
