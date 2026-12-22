@@ -11,9 +11,7 @@ import net.minecraft.network.codec.StreamCodec;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public record ChimeraData(
         String donorMobId,
         String donorDisplayName,

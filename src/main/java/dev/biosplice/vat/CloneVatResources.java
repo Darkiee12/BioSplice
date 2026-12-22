@@ -4,9 +4,7 @@ import dev.biosplice.identity.RawProteinRegistry;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public final class CloneVatResources {
     public static final int REQUIRED_BONES = 206;
     public static final int REQUIRED_MEAT_UNITS = 100;

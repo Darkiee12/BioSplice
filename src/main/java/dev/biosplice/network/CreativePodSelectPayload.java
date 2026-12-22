@@ -15,8 +15,6 @@ public record CreativePodSelectPayload(
         Optional<DnaVialComponent> target
 ) implements CustomPacketPayload {
     public CreativePodSelectPayload {
-        source = source == null ? Optional.empty() : source;
-        target = target == null ? Optional.empty() : target;
     }
 
     public static final Type<CreativePodSelectPayload> TYPE = new Type<>(BioSpliceRegistries.id("creative_pod_select"));

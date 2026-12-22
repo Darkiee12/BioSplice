@@ -1,8 +1,6 @@
 package dev.biosplice.vat;
 
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public sealed interface CloneVatState permits
         CloneVatState.AcceptingInput,
         CloneVatState.Synthesizing,

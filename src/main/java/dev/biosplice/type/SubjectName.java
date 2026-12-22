@@ -5,9 +5,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringUtil;
 import net.minecraft.world.inventory.AnvilMenu;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public sealed interface SubjectName permits SubjectName.Default, SubjectName.Custom {
     int MAX_LENGTH = AnvilMenu.MAX_NAME_LENGTH;
     Default DEFAULT = new Default();

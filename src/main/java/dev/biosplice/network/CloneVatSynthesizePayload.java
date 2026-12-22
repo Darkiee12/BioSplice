@@ -46,8 +46,6 @@ public record CloneVatSynthesizePayload(
     public CloneVatSynthesizePayload {
         Objects.requireNonNull(pos, "pos");
         Objects.requireNonNull(mode, "mode");
-        input = input == null ? "" : input;
-        subjectName = subjectName == null ? "" : subjectName;
         if (pngBytes == null) {
             pngBytes = new byte[0];
         } else {

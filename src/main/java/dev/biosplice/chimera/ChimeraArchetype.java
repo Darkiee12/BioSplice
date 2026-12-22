@@ -10,9 +10,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.Locale;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public enum ChimeraArchetype {
     QUADRUPED(0, "quadruped"),
     BIPED(1, "biped"),

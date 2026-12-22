@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
+import org.jspecify.annotations.Nullable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -92,7 +93,7 @@ public final class CloneVatStructureValidator {
             BlockPos controllerPos,
             Direction facing,
             Function<BlockPos, BlockKind> lookup,
-            Function<BlockPos, Integer> tintLookup
+            Function<BlockPos, @Nullable Integer> tintLookup
     ) {
         BlockPos center = computeCenterBase(controllerPos, facing);
         List<BlockPos> base = new ArrayList<>(25);
@@ -141,7 +142,7 @@ public final class CloneVatStructureValidator {
                     } else {
                         if (k == BlockKind.GLASS || k == BlockKind.GLASS_PROXY) {
                             glass.add(p);
-                            if (!foundTint && tintLookup != null) {
+                            if (!foundTint) {
                                 Integer sampled = tintLookup.apply(p);
                                 if (sampled != null) {
                                     tint = sampled & 0xFFFFFF;
@@ -249,8 +250,8 @@ public final class CloneVatStructureValidator {
         return BlockKind.OTHER;
     }
 
-    public static Integer resolveGlassTint(Level level, BlockPos pos) {
-        if (level == null || !level.isLoaded(pos)) {
+    public static @Nullable Integer resolveGlassTint(Level level, BlockPos pos) {
+        if (!level.isLoaded(pos)) {
             return null;
         }
         Block b = level.getBlockState(pos).getBlock();

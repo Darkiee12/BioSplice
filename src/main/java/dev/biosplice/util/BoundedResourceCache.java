@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 public final class BoundedResourceCache<K, V> {
     private static final Consumer<Object> NO_OP_DISPOSER = value -> {};
@@ -49,7 +50,7 @@ public final class BoundedResourceCache<K, V> {
         return map.containsKey(key);
     }
 
-    public synchronized V get(K key) {
+    public synchronized @Nullable V get(K key) {
         return map.get(key);
     }
 
@@ -83,7 +84,7 @@ public final class BoundedResourceCache<K, V> {
         return previous;
     }
 
-    public V computeIfAbsent(K key, Function<? super K, ? extends V> mappingFunction) {
+    public @Nullable V computeIfAbsent(K key, Function<? super K, ? extends V> mappingFunction) {
         Objects.requireNonNull(mappingFunction, "mappingFunction");
         synchronized (this) {
             V existing = map.get(key);
@@ -125,7 +126,7 @@ public final class BoundedResourceCache<K, V> {
         return computed;
     }
 
-    public V remove(K key) {
+    public @Nullable V remove(K key) {
         V removed;
         synchronized (this) {
             removed = map.remove(key);

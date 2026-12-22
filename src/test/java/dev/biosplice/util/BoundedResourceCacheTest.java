@@ -80,10 +80,6 @@ class BoundedResourceCacheTest {
     void rejectsInvalidConstructionParameters() {
         assertThrows(IllegalArgumentException.class, () ->
                 new BoundedResourceCache<>(0, CacheScope.CLIENT_SESSION, BoundedResourceCache.noOpDisposer()));
-        assertThrows(NullPointerException.class, () ->
-                new BoundedResourceCache<>(4, null, BoundedResourceCache.noOpDisposer()));
-        assertThrows(NullPointerException.class, () ->
-                new BoundedResourceCache<>(4, CacheScope.CLIENT_SESSION, null));
     }
 
     @Test

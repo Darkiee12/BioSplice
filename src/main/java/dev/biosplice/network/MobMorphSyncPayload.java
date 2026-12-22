@@ -30,13 +30,12 @@ public record MobMorphSyncPayload(
 
     public MobMorphSyncPayload {
         podPos = Objects.requireNonNull(podPos, "podPos").immutable();
-        phase = phase == null ? MorphPhase.IDLE : phase;
         targetMobId = truncate(targetMobId, MAX_ID_LENGTH);
         targetVariant = truncate(targetVariant, MAX_VARIANT_LENGTH);
         elapsedTicks = Math.max(0, elapsedTicks);
         totalTicks = Math.max(1, totalTicks);
         helmetY = Double.isFinite(helmetY) ? helmetY : 0.0;
-        if (restraintArms == null || restraintArms.isEmpty()) {
+        if (restraintArms.isEmpty()) {
             restraintArms = List.of();
         } else {
             List<BlockPos> copy = new ArrayList<>(Math.min(MAX_RESTRAINT_ARMS, restraintArms.size()));
@@ -64,7 +63,7 @@ public record MobMorphSyncPayload(
     }
 
     private static String truncate(String raw, int maxLen) {
-        if (raw == null || raw.isEmpty()) {
+        if (raw.isEmpty()) {
             return "";
         }
         return raw.length() <= maxLen ? raw : raw.substring(0, maxLen);

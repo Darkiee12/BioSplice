@@ -547,7 +547,7 @@ class StrictTypeRefactorTest {
 
         byte[] sourcePng = new byte[]{1, 2, 3};
         GlobalBioLinkSynthesizePayload synth = new GlobalBioLinkSynthesizePayload(
-                BlockPos.ZERO, SynthesizeMode.LOCAL, null, null, true, sourcePng
+                BlockPos.ZERO, SynthesizeMode.LOCAL, "", "", true, sourcePng
         );
         sourcePng[0] = 99;
         assertEquals(1, synth.pngBytes()[0]);
@@ -626,7 +626,7 @@ class StrictTypeRefactorTest {
         ));
 
         UUID id = UUID.randomUUID();
-        PlayerDisguiseSyncPayload disguise = new PlayerDisguiseSyncPayload(id, true, null, null, false, false);
+        PlayerDisguiseSyncPayload disguise = new PlayerDisguiseSyncPayload(id, true, "", "", false, false);
         assertEquals("", disguise.displayName());
         assertEquals("", disguise.skinUrl());
         assertThrows(NullPointerException.class, () -> new PlayerDisguiseSyncPayload(null, false, "", "", false, false));
@@ -668,7 +668,7 @@ class StrictTypeRefactorTest {
         String longId = "a".repeat(MobMorphSyncPayload.MAX_ID_LENGTH + 40);
         String longVariant = "v".repeat(MobMorphSyncPayload.MAX_VARIANT_LENGTH + 40);
         MobMorphSyncPayload payload = new MobMorphSyncPayload(
-                42, mutable, null, longId, longVariant, true, -10, 0, Double.NaN
+                42, mutable, MorphPhase.IDLE, longId, longVariant, true, -10, 0, Double.NaN
         );
         mutable.set(999, 999, 999);
         assertEquals(new BlockPos(10, 70, -5), payload.podPos());

@@ -2,9 +2,7 @@ package dev.biosplice.config;
 
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.level.ServerLevel;
-import org.jspecify.annotations.NullMarked;
 
-@NullMarked
 public final class BioSpliceParticles {
     private BioSpliceParticles() {}
 

@@ -21,9 +21,9 @@ public record GlobalBioLinkStatusPayload(
             (buf, val) -> {
                 buf.writeBlockPos(val.pos);
                 buf.writeBoolean(val.success);
-                buf.writeUtf(val.message == null ? "" : val.message, 256);
-                buf.writeUtf(val.resolvedName == null ? "" : val.resolvedName, 64);
-                buf.writeUtf(val.resolvedSkinSource == null ? "" : val.resolvedSkinSource, 1024);
+                buf.writeUtf(val.message, 256);
+                buf.writeUtf(val.resolvedName, 64);
+                buf.writeUtf(val.resolvedSkinSource, 1024);
                 buf.writeBoolean(val.resolvedSlim);
             },
             buf -> new GlobalBioLinkStatusPayload(

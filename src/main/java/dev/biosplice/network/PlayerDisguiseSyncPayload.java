@@ -41,8 +41,6 @@ public record PlayerDisguiseSyncPayload(
 
     public PlayerDisguiseSyncPayload {
         Objects.requireNonNull(playerUuid, "playerUuid");
-        displayName = displayName == null ? "" : displayName;
-        skinUrl = skinUrl == null ? "" : skinUrl;
     }
 
     @Override

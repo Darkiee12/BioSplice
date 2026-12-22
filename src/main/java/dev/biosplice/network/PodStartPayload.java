@@ -9,7 +9,6 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public record PodStartPayload(BlockPos pos, SubjectName subjectName) implements CustomPacketPayload {
     public PodStartPayload {
-        subjectName = subjectName == null ? SubjectName.DEFAULT : subjectName;
     }
 
     public PodStartPayload(BlockPos pos) {
