@@ -541,23 +541,16 @@ public final class ClientMorphState {
         if (state instanceof ChimeraRenderStateAccess access) {
             int ownerId = access.biosplice$getShapeOwnerId();
             if (ownerId >= 0) {
-                net.minecraft.world.entity.player.Player owner = null;
-                PlayerMorphState ownerState = null;
-                if (mc.player != null && mc.player.getId() == ownerId) {
-                    owner = mc.player;
-                    ownerState = LOCAL_STATE;
-                } else {
-                    Entity raw = mc.level.getEntity(ownerId);
-                    if (raw instanceof net.minecraft.world.entity.player.Player p) {
-                        owner = p;
-                        ownerState = REMOTE_PLAYER_STATES.get(ownerId);
+                if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && lp.getId() == ownerId) {
+                    if (isInsideChamberFor(LOCAL_STATE)
+                            && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape) {
+                        return new PlayerShapeMatch(lp, shape);
                     }
-                }
-                if (owner != null && ownerState != null && isInsideChamberFor(ownerState)) {
-                    LivingEntity shape = dev.tocraft.walkers.api.PlayerShape.getCurrentShape(owner);
-                    if (shape != null) {
-                        return new PlayerShapeMatch(owner, shape);
-                    }
+                } else if (mc.level.getEntity(ownerId) instanceof net.minecraft.world.entity.player.Player p
+                        && REMOTE_PLAYER_STATES.get(ownerId) instanceof PlayerMorphState ownerState
+                        && isInsideChamberFor(ownerState)
+                        && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) instanceof LivingEntity shape) {
+                    return new PlayerShapeMatch(p, shape);
                 }
             }
         }
@@ -797,7 +790,7 @@ public final class ClientMorphState {
         }
         Vec3 camPos = ClientCctvController.currentLensPos();
         double bestDistSq = 24.0 * 24.0;
-        CommentaryObservation best = null;
+        Optional<CommentaryObservation> best = Optional.empty();
 
         for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
             PlayerMorphState st = entry.getValue();
@@ -809,7 +802,7 @@ public final class ClientMorphState {
                 bestDistSq = distSq;
                 String fallbackName = mc.level.getEntity(entry.getKey()) instanceof Entity ent ? ent.getName().getString() : "Subject";
                 String subject = resolveSubjectLabel(st, fallbackName);
-                best = buildPlayerObservation("remote:" + entry.getKey() + ":" + st.mobId + ":" + st.targetVariant, st, subject);
+                best = Optional.of(buildPlayerObservation("remote:" + entry.getKey() + ":" + st.mobId + ":" + st.targetVariant, st, subject));
             }
         }
 
@@ -820,10 +813,10 @@ public final class ClientMorphState {
             double distSq = camPos.distanceToSqr(mob.podPos().getX() + 0.5, mob.podPos().getY() + 0.5, mob.podPos().getZ() + 0.5);
             if (distSq < bestDistSq) {
                 bestDistSq = distSq;
-                best = buildMobObservation(mc, mob);
+                best = Optional.of(buildMobObservation(mc, mob));
             }
         }
-        return Optional.ofNullable(best);
+        return best;
     }
 
     private static String resolveSubjectLabel(PlayerMorphState st, String fallback) {
@@ -836,9 +829,6 @@ public final class ClientMorphState {
     private static CommentaryObservation buildPlayerObservation(String sessionKey, PlayerMorphState st, String subject) {
         String dstPath = mobPathFor(st.mobId);
         MorphProportionMath.TargetProportions dstProps = ClientMobModelMorpher.getProportions(st.mobId, st.targetBaby, st.targetVariant);
-        MorphProportionMath.TargetProportions srcProps = (!st.sourceMobId.isEmpty() && !"human".equals(mobPathFor(st.sourceMobId)))
-                ? ClientMobModelMorpher.getProportions(st.sourceMobId, false, st.activeShapeVariant)
-                : null;
         MorphTopology topology = MorphTopology.classify(
                 dstPath,
                 dstProps,
@@ -869,7 +859,7 @@ public final class ClientMorphState {
         int estTicks = estimateStageTicks(st.stage, topology.isLimbless(), BioSpliceConfig.get());
         StageCommentary.SubjectProportions sourceProps = (st.sourceMobId.isEmpty() || "human".equals(mobPathFor(st.sourceMobId)))
                 ? StageCommentary.SubjectProportions.HUMAN
-                : (srcProps != null ? StageCommentary.SubjectProportions.fromMeasured(srcProps) : StageCommentary.SubjectProportions.HUMAN);
+                : StageCommentary.SubjectProportions.fromMeasured(ClientMobModelMorpher.getProportions(st.sourceMobId, false, st.activeShapeVariant));
         StageCommentary.SubjectProportions targetProps = (st.mobId.isEmpty() || "human".equals(dstPath))
                 ? StageCommentary.SubjectProportions.HUMAN
                 : StageCommentary.SubjectProportions.fromMeasured(dstProps);
@@ -1371,15 +1361,19 @@ public final class ClientMorphState {
     }
 
     public static @Nullable Identifier dissolveTexture() {
-        return dissolveTexture(null);
+        return dissolveTexture(ClientMobTextureCache.HumanSkinFallback.LocalPlayer.INSTANCE);
     }
 
     public static @Nullable Identifier dissolveTexture(@Nullable Entity subjectEntity) {
+        ClientMobTextureCache.HumanSkinFallback fallback = subjectEntity instanceof Entity ent
+                ? new ClientMobTextureCache.HumanSkinFallback.SubjectEntity(ent)
+                : ClientMobTextureCache.HumanSkinFallback.LocalPlayer.INSTANCE;
+        return dissolveTexture(fallback);
+    }
+
+    private static @Nullable Identifier dissolveTexture(ClientMobTextureCache.HumanSkinFallback fallback) {
         PlayerMorphState st = current();
         if ("human".equals(mobPathFor(st.mobId)) || dev.biosplice.dna.DnaVialComponent.HUMAN_DNA_ID.toString().equals(st.mobId)) {
-            ClientMobTextureCache.HumanSkinFallback fallback = subjectEntity != null
-                    ? new ClientMobTextureCache.HumanSkinFallback.SubjectEntity(subjectEntity)
-                    : ClientMobTextureCache.HumanSkinFallback.LocalPlayer.INSTANCE;
             return switch (ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid, fallback)) {
                 case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
                 case ClientMobTextureCache.TextureLookup.Unavailable _ -> null;

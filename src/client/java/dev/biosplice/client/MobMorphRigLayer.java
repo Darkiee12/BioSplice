@@ -214,11 +214,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
         if (phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH || phase == MorphPhase.NEURAL_LOCK) {
             boolean usedDirectionalSpread = false;
             if (!matchedLocalOrRemotePlayer && getParentModel() instanceof net.minecraft.client.model.HumanoidModel<?> hm) {
-                int[] targetPixels = switch (ClientMobTextureCache.resolveFilledMobPixels(targetMobId, targetBaby, targetVariant, "")) {
-                    case ClientMobTextureCache.FilledPixelsResult.Ready(int[] px) -> px;
-                    case ClientMobTextureCache.FilledPixelsResult.Unavailable _ -> null;
-                };
-                if (targetPixels != null) {
+                if (ClientMobTextureCache.resolveFilledMobPixels(targetMobId, targetBaby, targetVariant, "") instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
                     int[] liquidPalette = ClientMobTextureCache.resolveTargetPalette(targetMobId, targetBaby, targetVariant, "");
                     int frontierArgb = liquidPalette.length > 0 ? liquidPalette[0] : 0xFF22D3EE;
                     String targetKey = targetMobId + "|" + targetBaby + "|" + targetVariant + "|mob";
@@ -235,7 +231,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                     float kickedLimbsP = limbsP > 0.005f ? Math.min(1.0f, limbsP + skinPulse.skinWaveKick()) : limbsP;
                     float kickedTorsoP = torsoP > 0.005f ? Math.min(1.0f, torsoP + skinPulse.skinWaveKick()) : torsoP;
                     float kickedHeadP = headP > 0.005f ? Math.min(1.0f, headP + skinPulse.skinWaveKick()) : headP;
-                    Identifier directionalTex = DirectionalMorphSkinCache.getOverlayTexture(
+                    if (DirectionalMorphSkinCache.getOverlayTexture(
                             subjectEntity.getUUID(),
                             targetKey,
                             targetPixels,
@@ -245,8 +241,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                             kickedHeadP,
                             torsoOrigin,
                             dev.biosplice.morph.DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
-                    );
-                    if (directionalTex != null) {
+                    ) instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                         usedDirectionalSpread = true;
                         if (limbsP > 0.005f) {
                             if (!swapPlan.hidePlayerArms()) {

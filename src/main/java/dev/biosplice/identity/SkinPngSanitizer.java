@@ -11,9 +11,11 @@ import java.util.zip.CRC32;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
-import org.jspecify.annotations.Nullable;
-
 public final class SkinPngSanitizer {
+    private sealed interface ChunkSlot permits ChunkSlot.Empty, ChunkSlot.Present {
+        enum Empty implements ChunkSlot { INSTANCE }
+        record Present(byte[] bytes) implements ChunkSlot {}
+    }
     public static final int MAX_INPUT_BYTES = 256 * 1024;
     public static final int MAX_OUTPUT_BYTES = 32 * 1024;
     public static final int MAX_DECOMPRESSED_BYTES = 20_000;
@@ -29,7 +31,7 @@ public final class SkinPngSanitizer {
 
     public static final class InvalidSkinException extends IllegalArgumentException {
         public InvalidSkinException(String detail) {
-            super(INVALID_DNA_MESSAGE + (detail == null || detail.isBlank() ? "" : " (" + detail + ")"));
+            super(INVALID_DNA_MESSAGE + (detail.isBlank() ? "" : " (" + detail + ")"));
         }
     }
 
@@ -48,9 +50,9 @@ public final class SkinPngSanitizer {
         boolean seenIend = false;
         boolean seenIdat = false;
         boolean idatEnded = false;
-        byte[] ihdrData = null;
-        byte[] plteData = null;
-        byte[] trnsData = null;
+        ChunkSlot ihdrData = ChunkSlot.Empty.INSTANCE;
+        ChunkSlot plteData = ChunkSlot.Empty.INSTANCE;
+        ChunkSlot trnsData = ChunkSlot.Empty.INSTANCE;
         ByteArrayOutputStream idatStream = new ByteArrayOutputStream();
 
         int width = 0;
@@ -86,14 +88,15 @@ public final class SkinPngSanitizer {
                     throw new InvalidSkinException("Missing or malformed IHDR");
                 }
                 seenIhdr = true;
-                ihdrData = Arrays.copyOfRange(raw, dataStart, dataStart + len);
-                width = readSignedInt(ihdrData, 0);
-                height = readSignedInt(ihdrData, 4);
-                bitDepth = ihdrData[8] & 0xFF;
-                colorType = ihdrData[9] & 0xFF;
-                int compression = ihdrData[10] & 0xFF;
-                int filter = ihdrData[11] & 0xFF;
-                int interlace = ihdrData[12] & 0xFF;
+                byte[] ihdrBytes = Arrays.copyOfRange(raw, dataStart, dataStart + len);
+                ihdrData = new ChunkSlot.Present(ihdrBytes);
+                width = readSignedInt(ihdrBytes, 0);
+                height = readSignedInt(ihdrBytes, 4);
+                bitDepth = ihdrBytes[8] & 0xFF;
+                colorType = ihdrBytes[9] & 0xFF;
+                int compression = ihdrBytes[10] & 0xFF;
+                int filter = ihdrBytes[11] & 0xFF;
+                int interlace = ihdrBytes[12] & 0xFF;
 
                 if (width != 64 || (height != 64 && height != 32)) {
                     throw new InvalidSkinException("Dimensions must be 64x64 or 64x32");
@@ -108,18 +111,18 @@ public final class SkinPngSanitizer {
                 switch (type) {
                     case "IHDR" -> throw new InvalidSkinException("Duplicate IHDR chunk");
                     case "PLTE" -> {
-                        if (seenIdat || plteData != null || len == 0 || len % 3 != 0 || len > 768) {
+                        if (seenIdat || plteData instanceof ChunkSlot.Present || len == 0 || len % 3 != 0 || len > 768) {
                             throw new InvalidSkinException("Invalid PLTE chunk");
                         }
                         if (colorType == 3) {
-                            plteData = Arrays.copyOfRange(raw, dataStart, dataStart + len);
+                            plteData = new ChunkSlot.Present(Arrays.copyOfRange(raw, dataStart, dataStart + len));
                         }
                     }
                     case "tRNS" -> {
-                        if (seenIdat || trnsData != null || !isValidTrnsLength(colorType, len) || (colorType == 3 && plteData == null)) {
+                        if (seenIdat || trnsData instanceof ChunkSlot.Present || !isValidTrnsLength(colorType, len) || (colorType == 3 && plteData instanceof ChunkSlot.Empty)) {
                             throw new InvalidSkinException("Invalid tRNS chunk");
                         }
-                        trnsData = Arrays.copyOfRange(raw, dataStart, dataStart + len);
+                        trnsData = new ChunkSlot.Present(Arrays.copyOfRange(raw, dataStart, dataStart + len));
                     }
                     case "IDAT" -> {
                         if (idatEnded) {
@@ -158,10 +161,10 @@ public final class SkinPngSanitizer {
             }
         }
 
-        if (!seenIhdr || !seenIend || ihdrData == null) {
+        if (!seenIhdr || !seenIend || !(ihdrData instanceof ChunkSlot.Present(byte[] ihdrBytes))) {
             throw new InvalidSkinException("Incomplete PNG structure");
         }
-        if (colorType == 3 && plteData == null) {
+        if (colorType == 3 && plteData instanceof ChunkSlot.Empty) {
             throw new InvalidSkinException("Indexed PNG missing PLTE palette");
         }
         byte[] compressedIdat = idatStream.toByteArray();
@@ -181,7 +184,7 @@ public final class SkinPngSanitizer {
         }
 
         byte[] recompressedIdat = deflate(rawScanlines);
-        byte[] cleanPng = buildCleanPng(ihdrData, plteData, trnsData, recompressedIdat);
+        byte[] cleanPng = buildCleanPng(ihdrBytes, plteData, trnsData, recompressedIdat);
         if (cleanPng.length > MAX_OUTPUT_BYTES) {
             throw new InvalidSkinException("Sanitized skin exceeds 32 KB limit");
         }
@@ -282,16 +285,16 @@ public final class SkinPngSanitizer {
         }
     }
 
-    private static byte[] buildCleanPng(byte[] ihdr, byte @Nullable [] plte, byte @Nullable [] trns, byte[] idat) {
+    private static byte[] buildCleanPng(byte[] ihdr, ChunkSlot plte, ChunkSlot trns, byte[] idat) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(ihdr.length + idat.length + 128);
         try {
             out.write(PNG_SIGNATURE);
             writeChunk(out, "IHDR", ihdr);
-            if (plte != null) {
-                writeChunk(out, "PLTE", plte);
+            if (plte instanceof ChunkSlot.Present(byte[] plteBytes)) {
+                writeChunk(out, "PLTE", plteBytes);
             }
-            if (trns != null) {
-                writeChunk(out, "tRNS", trns);
+            if (trns instanceof ChunkSlot.Present(byte[] trnsBytes)) {
+                writeChunk(out, "tRNS", trnsBytes);
             }
             writeChunk(out, "IDAT", idat);
             writeChunk(out, "IEND", new byte[0]);

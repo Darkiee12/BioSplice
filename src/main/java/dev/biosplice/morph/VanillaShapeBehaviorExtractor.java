@@ -77,9 +77,6 @@ public final class VanillaShapeBehaviorExtractor {
             String mobPath
     ) {
         List<PhobiaRule.ThreatPoint> threats = new ArrayList<>();
-        if (subject == null) {
-            return threats;
-        }
         List<AvoidClassSpec> avoidSpecs = new ArrayList<>();
         double maxRadius = 0.0;
 
@@ -87,9 +84,10 @@ public final class VanillaShapeBehaviorExtractor {
             for (WrappedGoal wrapped : mob.getGoalSelector().getAvailableGoals()) {
                 if (wrapped.getGoal() instanceof AvoidEntityGoal<?> avoid) {
                     AvoidEntityGoalAccessor accessor = (AvoidEntityGoalAccessor) avoid;
-                    Class<?> avoidClass = accessor.biosplice$getAvoidClass();
                     float dist = accessor.biosplice$getMaxDist();
-                    if (avoidClass != null && !Player.class.isAssignableFrom(avoidClass) && dist > 0.0f) {
+                    if (accessor.biosplice$getAvoidClass() instanceof Class<?> avoidClass
+                            && !Player.class.isAssignableFrom(avoidClass)
+                            && dist > 0.0f) {
                         avoidSpecs.add(new AvoidClassSpec(avoidClass, dist));
                         maxRadius = Math.max(maxRadius, dist);
                     }
@@ -97,12 +95,12 @@ public final class VanillaShapeBehaviorExtractor {
             }
         }
 
-        @Nullable ImmutableMap<EntityType<?>, Float> villagerHostiles = null;
+        ImmutableMap<EntityType<?>, Float> villagerHostiles = ImmutableMap.of();
         if (shape instanceof Villager) {
             villagerHostiles = VillagerHostilesSensorAccessor.biosplice$getAcceptableDistances();
             for (Float d : villagerHostiles.values()) {
-                if (d != null) {
-                    maxRadius = Math.max(maxRadius, d);
+                if (d instanceof Float dist) {
+                    maxRadius = Math.max(maxRadius, dist);
                 }
             }
         }
@@ -129,8 +127,7 @@ public final class VanillaShapeBehaviorExtractor {
             }
         }
         for (Player other : level.getEntitiesOfClass(Player.class, scan, p -> p != subject && p.isAlive() && !p.isSpectator())) {
-            LivingEntity otherShape = PlayerShape.getCurrentShape(other);
-            if (otherShape == null) {
+            if (!(PlayerShape.getCurrentShape(other) instanceof LivingEntity otherShape)) {
                 continue;
             }
             double dist = matchThreatDistance(otherShape, avoidSpecs, villagerHostiles, isPiglin, fallback);
@@ -144,7 +141,7 @@ public final class VanillaShapeBehaviorExtractor {
     private static double matchThreatDistance(
             LivingEntity candidate,
             List<AvoidClassSpec> avoidSpecs,
-            @Nullable ImmutableMap<EntityType<?>, Float> villagerHostiles,
+            ImmutableMap<EntityType<?>, Float> villagerHostiles,
             boolean isPiglin,
             PhobiaRule fallback
     ) {
@@ -154,11 +151,8 @@ public final class VanillaShapeBehaviorExtractor {
                 matched = Math.max(matched, spec.maxDist());
             }
         }
-        if (villagerHostiles != null) {
-            Float d = villagerHostiles.get(candidate.getType());
-            if (d != null && d > 0.0f) {
-                matched = Math.max(matched, d);
-            }
+        if (!villagerHostiles.isEmpty() && villagerHostiles.get(candidate.getType()) instanceof Float d && d > 0.0f) {
+            matched = Math.max(matched, d);
         }
         if (isPiglin && (candidate instanceof ZombifiedPiglin || candidate instanceof Zoglin)) {
             matched = Math.max(matched, PIGLIN_AVOID_DISTANCE);
@@ -174,17 +168,15 @@ public final class VanillaShapeBehaviorExtractor {
 
     public static List<Vec3> collectTemptLures(Level level, Player subject, @Nullable LivingEntity shape) {
         List<Vec3> lures = new ArrayList<>();
-        if (subject == null || shape == null) {
+        if (!(shape instanceof LivingEntity activeShape)) {
             return lures;
         }
         List<Predicate<ItemStack>> itemPredicates = new ArrayList<>();
-        if (shape instanceof Mob mob) {
+        if (activeShape instanceof Mob mob) {
             for (WrappedGoal wrapped : mob.getGoalSelector().getAvailableGoals()) {
-                if (wrapped.getGoal() instanceof TemptGoal tempt) {
-                    Predicate<ItemStack> pred = ((TemptGoalAccessor) tempt).biosplice$getItems();
-                    if (pred != null) {
-                        itemPredicates.add(pred);
-                    }
+                if (wrapped.getGoal() instanceof TemptGoal tempt
+                        && ((TemptGoalAccessor) tempt).biosplice$getItems() instanceof Predicate<ItemStack> pred) {
+                    itemPredicates.add(pred);
                 }
             }
         }

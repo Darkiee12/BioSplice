@@ -232,12 +232,14 @@ public abstract class AvatarRendererMixin {
                         ClientMorphState.targetSkinUuid()
                 ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
                     String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
-                    overlayTex = DirectionalMorphSkinCache.getOverlayTexture(
+                    if (DirectionalMorphSkinCache.getOverlayTexture(
                             mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
                             handPlan.spreadProgress(), 0.0f, 0.0f,
                             DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE,
                             DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
-                    );
+                    ) instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier readyTex)) {
+                        overlayTex = readyTex;
+                    }
                 }
             }
             arm.resetPose();
@@ -298,7 +300,7 @@ public abstract class AvatarRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        Identifier overlayTex = null;
+        DirectionalMorphSkinCache.OverlayLookup overlayLookup = DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
         if (mc.player != null && handPlan.spreadProgress() > 0.01f) {
             if (ClientMobTextureCache.resolveFilledMobPixels(
                     ClientMorphState.mobId(),
@@ -307,7 +309,7 @@ public abstract class AvatarRendererMixin {
                     ClientMorphState.targetSkinUuid()
             ) instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)) {
                 String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
-                overlayTex = DirectionalMorphSkinCache.getOverlayTexture(
+                overlayLookup = DirectionalMorphSkinCache.getOverlayTexture(
                         mc.player.getUUID(), targetKey, targetPixels, 0xFF22D3EE,
                         handPlan.spreadProgress(), 0.0f, 0.0f,
                         DirectionalSkinMath.TorsoSpreadOrigin.LIMB_SOCKETS,
@@ -315,7 +317,7 @@ public abstract class AvatarRendererMixin {
                 );
             }
         }
-        if (overlayTex != null) {
+        if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier overlayTex)) {
             float cx = arm.x / 16.0f;
             float cy = arm.y / 16.0f;
             float cz = arm.z / 16.0f;

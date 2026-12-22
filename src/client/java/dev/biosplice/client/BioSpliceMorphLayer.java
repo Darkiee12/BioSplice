@@ -94,15 +94,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 float limbsP = limbsPNow;
                 float torsoP = ClientMorphState.torsoProgress();
                 float headP = ClientMorphState.headProgress();
-                int[] targetPixels = switch (ClientMobTextureCache.resolveFilledMobPixels(
+                ClientMobTextureCache.FilledPixelsResult pixelsResult = ClientMobTextureCache.resolveFilledMobPixels(
                         ClientMorphState.mobId(),
                         ClientMorphState.targetBaby(),
                         ClientMorphState.targetVariant(),
                         ClientMorphState.targetSkinUuid()
-                )) {
-                    case ClientMobTextureCache.FilledPixelsResult.Ready(int[] px) -> px;
-                    case ClientMobTextureCache.FilledPixelsResult.Unavailable _ -> null;
-                };
+                );
                 String targetKey = ClientMorphState.mobId() + "|" + ClientMorphState.targetBaby() + "|" + ClientMorphState.targetVariant() + "|" + ClientMorphState.targetSkinUuid();
                 DirectionalSkinMath.TorsoSpreadOrigin torsoOrigin = swapPlan.anatomy().isLimbless()
                         ? DirectionalSkinMath.TorsoSpreadOrigin.CENTER_SPINE
@@ -131,10 +128,10 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 float kickedLimbsP = limbsP > 0.005f ? Math.min(1.0f, limbsP + skinPulse.skinWaveKick()) : limbsP;
                 float kickedTorsoP = torsoSkinP > 0.005f ? Math.min(1.0f, torsoSkinP + skinPulse.skinWaveKick()) : torsoSkinP;
                 float kickedHeadP = headSkinP > 0.005f ? Math.min(1.0f, headSkinP + skinPulse.skinWaveKick()) : headSkinP;
-                Identifier directionalTex = targetPixels != null
+                DirectionalMorphSkinCache.OverlayLookup overlayLookup = pixelsResult instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)
                         ? DirectionalMorphSkinCache.getOverlayTexture(subjectPlayer.getUUID(), targetKey, targetPixels, liquidPalette[0], kickedLimbsP, kickedTorsoP, kickedHeadP, torsoOrigin, headOrigin)
-                        : null;
-                if (directionalTex != null) {
+                        : DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
+                if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                     if (limbsP > 0.005f) {
                         if (!wipingArms) {
                             submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f);
@@ -178,23 +175,24 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 }
                 if (wipingArms || wipingLegs || wipingTorso || wipingHead) {
                     Identifier playerSkinTex = state.skin.body().texturePath();
+                    Identifier wipeOverlay = overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier r) ? r : null;
                     if (swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing armAbsorb && armAbsorb.visibleFraction().value() > 0.01f) {
                         float armVis = armAbsorb.visibleFraction().value();
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armVis, liquidPalette[0]);
                     }
                     if (swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbing legAbsorb && legAbsorb.visibleFraction().value() > 0.01f) {
                         float legVis = legAbsorb.visibleFraction().value();
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legVis, liquidPalette[0]);
                     }
                     if (swapPlan.torso() instanceof BodySwapPlan.RegionState.DissolvingToOrbit(dev.biosplice.type.UnitInterval torsoVisible, _, _)
                             && torsoVisible.value() > 0.01f) {
-                        ClientMobModelMorpher.submitWipedPlayerTorso(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.body, pm.jacket, state.showJacket, torsoVisible.value(), liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerTorso(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.body, pm.jacket, state.showJacket, torsoVisible.value(), liquidPalette[0]);
                     }
                     if (swapPlan.head() instanceof BodySwapPlan.RegionState.MergingIntoCore(dev.biosplice.type.UnitInterval headVisible)
                             && headVisible.value() > 0.01f) {
-                        ClientMobModelMorpher.submitWipedPlayerHead(collector, poseStack, playerSkinTex, directionalTex, packedLight, pm.head, pm.hat, state.showHat, headVisible.value(), liquidPalette[0], morphPolicy.headDissolveClipDirection());
+                        ClientMobModelMorpher.submitWipedPlayerHead(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.head, pm.hat, state.showHat, headVisible.value(), liquidPalette[0], morphPolicy.headDissolveClipDirection());
                     }
                 }
             }

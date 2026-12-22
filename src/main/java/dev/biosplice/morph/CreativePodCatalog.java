@@ -34,16 +34,13 @@ public final class CreativePodCatalog {
         public Entry {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(mobId, "mobId");
-            variant = variant == null ? "" : variant;
-            displayName = (displayName == null || displayName.isBlank()) ? prettifyPath(mobId.getPath()) : displayName;
-            subtitle = subtitle == null ? "" : subtitle;
-            ownerName = ownerName == null ? "" : ownerName;
-            extraData = extraData == null ? new CompoundTag() : extraData.copy();
+            displayName = displayName.isBlank() ? prettifyPath(mobId.getPath()) : displayName;
+            extraData = extraData.copy();
         }
 
         public static Entry player(UUID uuid, String playerName) {
-            String safeName = (playerName == null || playerName.isBlank()) ? "Player" : playerName;
-            String idStr = uuid == null ? "" : uuid.toString();
+            String safeName = playerName.isBlank() ? "Player" : playerName;
+            String idStr = uuid.toString();
             return new Entry(
                     Kind.PLAYER,
                     DnaVialComponent.HUMAN_DNA_ID,
@@ -68,8 +65,8 @@ public final class CreativePodCatalog {
         }
 
         public static Entry cobblemon(Identifier speciesId, String speciesKey, String displayName) {
-            String key = (speciesKey == null || speciesKey.isBlank()) ? speciesId.getPath() : speciesKey;
-            String label = (displayName == null || displayName.isBlank()) ? prettifyPath(key) : displayName;
+            String key = speciesKey.isBlank() ? speciesId.getPath() : speciesKey;
+            String label = displayName.isBlank() ? prettifyPath(key) : displayName;
             CompoundTag extra = new CompoundTag();
             extra.putString("pokemon_props", key);
             extra.putString("species_id", speciesId.toString());
@@ -120,7 +117,7 @@ public final class CreativePodCatalog {
         if (entries.isEmpty()) {
             return List.of();
         }
-        String trimmed = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        String trimmed = query.trim().toLowerCase(Locale.ROOT);
         if (trimmed.isEmpty()) {
             return entries;
         }

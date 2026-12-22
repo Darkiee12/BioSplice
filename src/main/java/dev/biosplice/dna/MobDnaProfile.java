@@ -366,12 +366,17 @@ public record MobDnaProfile(
             List.of("Regenerative Feign", "Amphibious Swim", "Aquatic Hunter")
     ));
 
+    private sealed interface CopperVariantMatch permits CopperVariantMatch.None, CopperVariantMatch.Matched {
+        enum None implements CopperVariantMatch { INSTANCE }
+        record Matched(String variant) implements CopperVariantMatch {}
+    }
+
     public static boolean isCopperWaxed(String variant) {
-        return variant != null && variant.startsWith("waxed_");
+        return variant.startsWith("waxed_");
     }
 
     public static WeatheringCopper.WeatherState parseCopperWeatherState(String variant) {
-        if (variant == null || variant.isEmpty()) {
+        if (variant.isEmpty()) {
             return WeatheringCopper.WeatherState.UNAFFECTED;
         }
         String normalized = variant.startsWith("waxed_") ? variant.substring("waxed_".length()) : variant;
@@ -384,20 +389,20 @@ public record MobDnaProfile(
     }
 
     public static String formatCopperVariant(WeatheringCopper.WeatherState state, boolean waxed) {
-        String base = state == null ? "unaffected" : state.getSerializedName();
+        String base = state.getSerializedName();
         return waxed ? "waxed_" + base : base;
     }
 
-    private static @Nullable String matchCopperVariant(WeatheringCopperCollection<Item> collection, Item item) {
-        if (item == collection.weathering().unaffected()) return "unaffected";
-        if (item == collection.weathering().exposed()) return "exposed";
-        if (item == collection.weathering().weathered()) return "weathered";
-        if (item == collection.weathering().oxidized()) return "oxidized";
-        if (item == collection.waxed().unaffected()) return "waxed_unaffected";
-        if (item == collection.waxed().exposed()) return "waxed_exposed";
-        if (item == collection.waxed().weathered()) return "waxed_weathered";
-        if (item == collection.waxed().oxidized()) return "waxed_oxidized";
-        return null;
+    private static CopperVariantMatch matchCopperVariant(WeatheringCopperCollection<Item> collection, Item item) {
+        if (item == collection.weathering().unaffected()) return new CopperVariantMatch.Matched("unaffected");
+        if (item == collection.weathering().exposed()) return new CopperVariantMatch.Matched("exposed");
+        if (item == collection.weathering().weathered()) return new CopperVariantMatch.Matched("weathered");
+        if (item == collection.weathering().oxidized()) return new CopperVariantMatch.Matched("oxidized");
+        if (item == collection.waxed().unaffected()) return new CopperVariantMatch.Matched("waxed_unaffected");
+        if (item == collection.waxed().exposed()) return new CopperVariantMatch.Matched("waxed_exposed");
+        if (item == collection.waxed().weathered()) return new CopperVariantMatch.Matched("waxed_weathered");
+        if (item == collection.waxed().oxidized()) return new CopperVariantMatch.Matched("waxed_oxidized");
+        return CopperVariantMatch.None.INSTANCE;
     }
 
     private static MobDnaProfile register(MobDnaProfile profile) {
@@ -418,11 +423,10 @@ public record MobDnaProfile(
     }
 
     public static List<String> traitsFor(String mobIdStr) {
-        if (mobIdStr == null || mobIdStr.isEmpty() || mobIdStr.equals(DnaVialComponent.HUMAN_DNA_ID.toString())) {
+        if (mobIdStr.isEmpty() || mobIdStr.equals(DnaVialComponent.HUMAN_DNA_ID.toString())) {
             return HUMAN_TRAITS;
         }
-        Identifier id = Identifier.tryParse(mobIdStr);
-        if (id == null) {
+        if (!(Identifier.tryParse(mobIdStr) instanceof Identifier id)) {
             return List.of("Instinctual Gait", "Heightened Senses", "Adaptive Physiology");
         }
         Optional<MobDnaProfile> profile = byId(id);
@@ -458,11 +462,10 @@ public record MobDnaProfile(
     }
 
     public static String displayNameFor(String mobIdStr) {
-        if (mobIdStr == null || mobIdStr.isEmpty() || mobIdStr.equals(DnaVialComponent.HUMAN_DNA_ID.toString())) {
+        if (mobIdStr.isEmpty() || mobIdStr.equals(DnaVialComponent.HUMAN_DNA_ID.toString())) {
             return "Human";
         }
-        Identifier id = Identifier.tryParse(mobIdStr);
-        if (id == null) {
+        if (!(Identifier.tryParse(mobIdStr) instanceof Identifier id)) {
             return "Unknown";
         }
         return byId(id).map(MobDnaProfile::displayName).orElse(id.getPath());
@@ -572,12 +575,10 @@ public record MobDnaProfile(
         if (item == BioSpliceRegistries.LLAMA_FUR) {
             return Optional.of(new SampleMatch(LLAMA, 1.0));
         }
-        String statueVariant = matchCopperVariant(Items.COPPER_GOLEM_STATUE, item);
-        if (statueVariant != null) {
+        if (matchCopperVariant(Items.COPPER_GOLEM_STATUE, item) instanceof CopperVariantMatch.Matched(String statueVariant)) {
             return Optional.of(new SampleMatch(COPPER_GOLEM, 4.0, statueVariant));
         }
-        String blockVariant = matchCopperVariant(Items.COPPER_BLOCK, item);
-        if (blockVariant != null) {
+        if (matchCopperVariant(Items.COPPER_BLOCK, item) instanceof CopperVariantMatch.Matched(String blockVariant)) {
             return Optional.of(new SampleMatch(COPPER_GOLEM, 1.0, blockVariant));
         }
         if (item == Items.SNOW_BLOCK) {
@@ -599,8 +600,7 @@ public record MobDnaProfile(
             return Optional.of(new SampleMatch(ENDERMITE, 1.0));
         }
         if (item == Items.POTION || item == Items.SPLASH_POTION || item == Items.LINGERING_POTION) {
-            PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
-            if (contents != null && contents.is(Potions.INFESTED)) {
+            if (stack.get(DataComponents.POTION_CONTENTS) instanceof PotionContents contents && contents.is(Potions.INFESTED)) {
                 return Optional.of(new SampleMatch(SILVERFISH, 4.0));
             }
         }

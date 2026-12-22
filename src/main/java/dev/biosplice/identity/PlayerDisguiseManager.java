@@ -33,7 +33,7 @@ public final class PlayerDisguiseManager {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> ACTIVE.clear());
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID uuid = handler.player.getUUID();
-            if (ACTIVE.remove(uuid) != null) {
+            if (ACTIVE.remove(uuid) instanceof PlayerDisguiseState) {
                 PlayerDisguiseSyncPayload clear = new PlayerDisguiseSyncPayload(uuid, false, "", "", false, false);
                 for (ServerPlayer online : server.getPlayerList().getPlayers()) {
                     if (!online.getUUID().equals(uuid)) {
@@ -115,20 +115,19 @@ public final class PlayerDisguiseManager {
         MinecraftServer server = player.level().getServer();
         UUID playerUuid = player.getUUID();
 
+        if (!(server instanceof MinecraftServer liveServer)) {
+            return;
+        }
         MojangProfileResolver.resolveByUsernameAsync(cleanName).whenComplete((resolved, throwable) -> {
-            if (server == null) {
-                return;
-            }
-            server.execute(() -> {
-                ServerPlayer livePlayer = server.getPlayerList().getPlayer(playerUuid);
-                if (livePlayer == null) {
+            liveServer.execute(() -> {
+                if (!(liveServer.getPlayerList().getPlayer(playerUuid) instanceof ServerPlayer livePlayer)) {
                     return;
                 }
-                if (throwable != null) {
-                    Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
-                            ? throwable.getCause()
-                            : throwable;
-                    String err = cause.getMessage() != null ? cause.getMessage() : "Could not resolve Mojang player.";
+                if (throwable instanceof Throwable failed) {
+                    Throwable cause = failed instanceof CompletionException && failed.getCause() instanceof Throwable inner
+                            ? inner
+                            : failed;
+                    String err = cause.getMessage() instanceof String m ? m : "Could not resolve Mojang player.";
                     sendFeedback(livePlayer, false, err);
                     return;
                 }
@@ -153,8 +152,7 @@ public final class PlayerDisguiseManager {
         try {
             normalizedUrl = MojangProfileResolver.validateSkinUrl(rawUrl);
         } catch (IllegalArgumentException ex) {
-            String msg = ex.getMessage();
-            sendFeedback(player, false, msg != null ? msg : "Invalid skin URL");
+            sendFeedback(player, false, ex.getMessage() instanceof String msg ? msg : "Invalid skin URL");
             return;
         }
         if (!hasValidVialContainer(player)) {
@@ -189,8 +187,7 @@ public final class PlayerDisguiseManager {
     }
 
     public static void applyFromTransformation(ServerPlayer player, DnaVialComponent targetDna) {
-        MinecraftServer server = player.level().getServer();
-        if (server == null || !targetDna.hasCustomSkinUrl()) {
+        if (!(player.level().getServer() instanceof MinecraftServer server) || !targetDna.hasCustomSkinUrl()) {
             return;
         }
         PlayerDisguiseState state = new PlayerDisguiseState(
@@ -206,11 +203,10 @@ public final class PlayerDisguiseManager {
     }
 
     public static void clearFromTransformation(ServerPlayer player) {
-        MinecraftServer server = player.level().getServer();
-        if (server == null) {
+        if (!(player.level().getServer() instanceof MinecraftServer server)) {
             return;
         }
-        if (ACTIVE.remove(player.getUUID()) != null) {
+        if (ACTIVE.remove(player.getUUID()) instanceof PlayerDisguiseState) {
             broadcast(server, new PlayerDisguiseSyncPayload(player.getUUID(), false, "", "", false, false));
             MorphDisplayNameResolver.refreshTabListName(player);
         }

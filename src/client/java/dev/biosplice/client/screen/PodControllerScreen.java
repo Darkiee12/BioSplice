@@ -3,8 +3,20 @@ package dev.biosplice.client.screen;
 import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.block.PodStatus;
+import com.mojang.authlib.GameProfile;
 import dev.biosplice.client.ClientMobTextureCache;
+import dev.biosplice.client.compat.figura.ClientPreviewEntityRegistry;
+import dev.biosplice.client.compat.figura.FiguraAvatarRuntimePort;
+import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
+import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
+import dev.biosplice.client.compat.figura.PreviewSubjectModel;
+import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.dna.AvatarTarget;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.RemotePlayer;
+import java.util.Optional;
+import java.util.UUID;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.network.PodStartPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -49,13 +61,34 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         LAST_SUBJECT_NAMES.clear();
     }
 
+    private sealed interface MountedEditBox permits MountedEditBox.Unmounted, MountedEditBox.Mounted {
+        enum Unmounted implements MountedEditBox { INSTANCE }
+        record Mounted(EditBox widget) implements MountedEditBox {}
+
+        default String valueOr(String fallback) {
+            return this instanceof Mounted(EditBox box) ? box.getValue() : fallback;
+        }
+    }
+
     private PodCacheKey cacheKey() {
         Minecraft mc = Minecraft.getInstance();
-        String dim = mc != null && mc.level != null ? mc.level.dimension().identifier().toString() : "default";
+        String dim = mc.level != null ? mc.level.dimension().identifier().toString() : "default";
         return new PodCacheKey(dim, menu.podPos().immutable());
     }
 
-    private EditBox subjectNameBox;
+    private sealed interface PreviewPlayerSlot permits PreviewPlayerSlot.Empty, PreviewPlayerSlot.Active {
+        enum Empty implements PreviewPlayerSlot { INSTANCE }
+        record Active(RemotePlayer player, String loadedKey) implements PreviewPlayerSlot {}
+    }
+
+    private static final UUID SOURCE_PREVIEW_UUID = UUID.fromString("b10591ce-0000-4000-8000-00000000b101");
+    private static final UUID TARGET_PREVIEW_UUID = UUID.fromString("b10591ce-0000-4000-8000-00000000b102");
+    private static final int SOURCE_PREVIEW_ENTITY_ID = -25001;
+    private static final int TARGET_PREVIEW_ENTITY_ID = -25002;
+
+    private PreviewPlayerSlot sourceAvatarSlot = PreviewPlayerSlot.Empty.INSTANCE;
+    private PreviewPlayerSlot targetAvatarSlot = PreviewPlayerSlot.Empty.INSTANCE;
+    private MountedEditBox subjectNameBox = MountedEditBox.Unmounted.INSTANCE;
     private int btnX;
     private int btnY;
     private int btnW;
@@ -84,10 +117,8 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         this.nameBarX = leftPos;
         this.nameBarY = Math.max(4, topPos - 23);
 
-        String saved = subjectNameBox != null
-                ? subjectNameBox.getValue()
-                : LAST_SUBJECT_NAMES.getOrDefault(cacheKey(), "");
-        subjectNameBox = new EditBox(
+        String saved = subjectNameBox.valueOr(LAST_SUBJECT_NAMES.getOrDefault(cacheKey(), ""));
+        EditBox box = new EditBox(
                 this.font,
                 nameBarX + 44,
                 nameBarY + 3,
@@ -95,34 +126,164 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
                 14,
                 Component.literal("Subject Name")
         );
-        subjectNameBox.setMaxLength(SubjectName.MAX_LENGTH);
-        subjectNameBox.setHint(Component.literal("Mob name (optional)"));
-        subjectNameBox.setValue(SubjectName.sanitize(saved).wireValue());
-        subjectNameBox.setResponder(v -> {
+        box.setMaxLength(SubjectName.MAX_LENGTH);
+        box.setHint(Component.literal("Mob name (optional)"));
+        box.setValue(SubjectName.sanitize(saved).wireValue());
+        box.setResponder(v -> {
             if (!SubjectName.isAllowedInput(v)) {
-                int cursor = Math.max(0, Math.min(subjectNameBox.getCursorPosition(), v.length()));
+                int cursor = Math.max(0, Math.min(box.getCursorPosition(), v.length()));
                 String clean = SubjectName.filterPreservingSpaces(v);
                 int nextCursor = Math.min(SubjectName.filterPreservingSpaces(v.substring(0, cursor)).length(), clean.length());
-                subjectNameBox.setValue(clean);
-                subjectNameBox.setCursorPosition(nextCursor);
+                box.setValue(clean);
+                box.setCursorPosition(nextCursor);
                 LAST_SUBJECT_NAMES.put(cacheKey(), clean);
                 return;
             }
             LAST_SUBJECT_NAMES.put(cacheKey(), v);
         });
-        addRenderableWidget(subjectNameBox);
+        addRenderableWidget(box);
+        subjectNameBox = new MountedEditBox.Mounted(box);
+    }
+
+    @Override
+    public void removed() {
+        clearAvatarPreviewSlots();
+        super.removed();
     }
 
     @Override
     public void onClose() {
-        if (subjectNameBox != null) {
-            LAST_SUBJECT_NAMES.put(cacheKey(), subjectNameBox.getValue());
+        clearAvatarPreviewSlots();
+        if (subjectNameBox instanceof MountedEditBox.Mounted(EditBox box)) {
+            LAST_SUBJECT_NAMES.put(cacheKey(), box.getValue());
         }
         super.onClose();
     }
 
+    private void clearAvatarPreviewSlots() {
+        clearSlot(sourceAvatarSlot, SOURCE_PREVIEW_UUID, SOURCE_PREVIEW_ENTITY_ID);
+        sourceAvatarSlot = PreviewPlayerSlot.Empty.INSTANCE;
+        clearSlot(targetAvatarSlot, TARGET_PREVIEW_UUID, TARGET_PREVIEW_ENTITY_ID);
+        targetAvatarSlot = PreviewPlayerSlot.Empty.INSTANCE;
+    }
+
+    private static void clearSlot(PreviewPlayerSlot slot, UUID previewUuid, int entityId) {
+        if (slot instanceof PreviewPlayerSlot.Active) {
+            FiguraCompatBootstrap.livePort().ifPresent(port -> port.clearPreviewAvatar(previewUuid));
+            ClientPreviewEntityRegistry.unregister(entityId);
+        }
+    }
+
+    private PreviewSubjectModel resolvePreviewModel(DnaVialComponent dna, boolean isSource) {
+        if (dna.isCustomAvatar() && dna.avatarTarget().isPresent()) {
+            AvatarTarget target = dna.avatarTarget().get();
+            Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
+            Minecraft mc = Minecraft.getInstance();
+            if (portOpt.isEmpty() || !(mc.level instanceof ClientLevel level)) {
+                return PreviewSubjectModel.Unavailable.INSTANCE;
+            }
+            FiguraAvatarRuntimePort port = portOpt.get();
+            UUID previewUuid = isSource ? SOURCE_PREVIEW_UUID : TARGET_PREVIEW_UUID;
+            int entityId = isSource ? SOURCE_PREVIEW_ENTITY_ID : TARGET_PREVIEW_ENTITY_ID;
+            PreviewPlayerSlot currentSlot = isSource ? sourceAvatarSlot : targetAvatarSlot;
+            String key = target.ref().canonicalKey();
+
+            RemotePlayer previewPlayer;
+            String loadedKey = "";
+            if (currentSlot instanceof PreviewPlayerSlot.Active(RemotePlayer existing, String existingKey)
+                    && existing.level() == level) {
+                previewPlayer = existing;
+                loadedKey = existingKey;
+            } else {
+                previewPlayer = new RemotePlayer(level, new GameProfile(previewUuid, "Preview"));
+                previewPlayer.setId(entityId);
+            }
+            ClientPreviewEntityRegistry.register(previewPlayer);
+
+            if (!key.equals(loadedKey)) {
+                Optional<LocalAvatarDiscovery.DiscoveredAvatar> found =
+                        LocalAvatarDiscovery.findByKey(key, port.localAvatarDirectory());
+                if (found.isPresent() && port.loadPreviewAvatar(previewUuid, found.get().sourcePath())) {
+                    loadedKey = key;
+                }
+            }
+            PreviewPlayerSlot updatedSlot = new PreviewPlayerSlot.Active(previewPlayer, loadedKey);
+            if (isSource) {
+                sourceAvatarSlot = updatedSlot;
+            } else {
+                targetAvatarSlot = updatedSlot;
+            }
+            float scale = dna.isBaby() ? 14.0f : 19.0f;
+            return new PreviewSubjectModel.FiguraModel(port, previewPlayer, port.previewAvatarStatus(previewUuid), scale);
+        }
+
+        int nativeScale = (dna.isHuman() && dna.isBaby()) ? 11 : 17;
+        if (ClientMobTextureCache.getPreviewEntity(dna) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity entity)) {
+            return new PreviewSubjectModel.NativeModel(entity, nativeScale);
+        }
+        return PreviewSubjectModel.Unavailable.INSTANCE;
+    }
+
+    private void renderPodPreview(
+            GuiGraphicsExtractor g,
+            DnaVialComponent dna,
+            boolean isSource,
+            int podX,
+            int podY,
+            int podW,
+            int podH,
+            int mouseX,
+            int mouseY,
+            int accentColor
+    ) {
+        int x0 = podX + 2;
+        int y0 = podY + 5;
+        int x1 = podX + podW - 2;
+        int y1 = podY + podH - 5;
+        int cx = podX + podW / 2;
+        int cy = podY + podH / 2;
+
+        switch (resolvePreviewModel(dna, isSource)) {
+            case PreviewSubjectModel.NativeModel(LivingEntity entity, int scale) ->
+                    InventoryScreen.extractEntityInInventoryFollowsMouse(
+                            g, x0, y0, x1, y1, scale, 0.0625f, (float) mouseX, (float) mouseY, entity
+                    );
+            case PreviewSubjectModel.FiguraModel(
+                    FiguraAvatarRuntimePort port,
+                    RemotePlayer previewEntity,
+                    FiguraAvatarRuntimePort.PreviewStatus status,
+                    float scale
+            ) -> {
+                switch (status) {
+                    case FiguraAvatarRuntimePort.PreviewStatus.Ready _ -> {
+                        float yaw = Math.max(-45.0f, Math.min(45.0f, (cx - mouseX) * 0.45f));
+                        float pitch = Math.max(-25.0f, Math.min(25.0f, (cy - mouseY) * 0.25f));
+                        g.enableScissor(x0, y0, x1, y1);
+                        boolean drawn = port.drawPreviewEntity(
+                                g, previewEntity, cx, podY + podH - 8.0f, scale, pitch, yaw, x0, y0, x1, y1
+                        );
+                        g.disableScissor();
+                        if (!drawn) {
+                            g.centeredText(font, "Avatar", cx, cy - 4, accentColor);
+                        }
+                    }
+                    case FiguraAvatarRuntimePort.PreviewStatus.Loading _ ->
+                            g.centeredText(font, "...", cx, cy - 4, accentColor);
+                    case FiguraAvatarRuntimePort.PreviewStatus.Failed _,
+                         FiguraAvatarRuntimePort.PreviewStatus.Unavailable _ ->
+                            g.centeredText(font, "Avatar", cx, cy - 4, accentColor);
+                }
+            }
+            case PreviewSubjectModel.Unavailable _ -> {
+                if (dna.isCustomAvatar()) {
+                    g.centeredText(font, "Avatar", cx, cy - 4, accentColor);
+                }
+            }
+        }
+    }
+
     private void triggerStartSequence() {
-        String raw = subjectNameBox != null ? subjectNameBox.getValue() : "";
+        String raw = subjectNameBox.valueOr("");
         LAST_SUBJECT_NAMES.put(cacheKey(), raw);
         SubjectName validated = SubjectName.sanitize(raw);
         ClientPlayNetworking.send(new PodStartPayload(menu.podPos(), validated));
@@ -137,13 +298,13 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
             triggerStartSequence();
             return true;
         }
-        if (subjectNameBox != null) {
-            boolean clickedBox = mx >= subjectNameBox.getX()
-                    && mx <= subjectNameBox.getX() + subjectNameBox.getWidth()
-                    && my >= subjectNameBox.getY()
-                    && my <= subjectNameBox.getY() + subjectNameBox.getHeight();
-            if (!clickedBox && subjectNameBox.isFocused()) {
-                subjectNameBox.setFocused(false);
+        if (subjectNameBox instanceof MountedEditBox.Mounted(EditBox box)) {
+            boolean clickedBox = mx >= box.getX()
+                    && mx <= box.getX() + box.getWidth()
+                    && my >= box.getY()
+                    && my <= box.getY() + box.getHeight();
+            if (!clickedBox && box.isFocused()) {
+                box.setFocused(false);
             }
         }
         return super.mouseClicked(event, doubleClick);
@@ -156,15 +317,15 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
             onClose();
             return true;
         }
-        if (subjectNameBox != null && subjectNameBox.isFocused()) {
+        if (subjectNameBox instanceof MountedEditBox.Mounted(EditBox box) && box.isFocused()) {
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 triggerStartSequence();
                 return true;
             }
-            if (subjectNameBox.keyPressed(event)) {
+            if (box.keyPressed(event)) {
                 return true;
             }
-            if (this.minecraft != null && this.minecraft.options.keyInventory.matches(event)) {
+            if (Minecraft.getInstance().options.keyInventory.matches(event)) {
                 return true;
             }
         }
@@ -176,7 +337,7 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         int x = leftPos;
         int y = topPos;
 
-        String currentRaw = subjectNameBox != null ? subjectNameBox.getValue() : "";
+        String currentRaw = subjectNameBox.valueOr("");
         SubjectName.ParseResult parseResult = SubjectName.parse(currentRaw);
         int barBorder = parseResult.isValid() ? 0xFF22D3EE : 0xFFF87171;
         g.fill(nameBarX, nameBarY, nameBarX + nameBarW, nameBarY + nameBarH, 0xF00B1220);
@@ -191,9 +352,6 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         g.text(font, "Pod Controller", x + 10, y + 5, 0xFF67E8F9);
 
         ItemStack spliced = menu.splicedVialStack();
-        SplicedVialComponent comp = spliced.is(BioSpliceRegistries.SPLICED_DNA_VIAL)
-                ? spliced.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT)
-                : null;
 
         int leftPodX = x + 8;
         int rightPodX = x + 114;
@@ -204,27 +362,12 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         String leftLabel = "";
         String rightLabel = "";
 
-        if (comp != null) {
+        if (spliced.is(BioSpliceRegistries.SPLICED_DNA_VIAL)
+                && spliced.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT) instanceof SplicedVialComponent comp) {
             leftLabel = comp.source().displayLabel();
             rightLabel = comp.target().displayLabel();
-            int srcScale = (comp.source().isHuman() && comp.source().isBaby()) ? 11 : 17;
-            int dstScale = (comp.target().isHuman() && comp.target().isBaby()) ? 11 : 17;
-            if (ClientMobTextureCache.getPreviewEntity(comp.source()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity srcEnt)) {
-                InventoryScreen.extractEntityInInventoryFollowsMouse(
-                        g, leftPodX + 2, podY + 5, leftPodX + podW - 2, podY + podH - 5,
-                        srcScale, 0.0625f, (float) mouseX, (float) mouseY, srcEnt
-                );
-            } else if (comp.source().isCustomAvatar()) {
-                g.centeredText(font, "Avatar", leftPodX + podW / 2, podY + podH / 2 - 4, 0xFF7DD3FC);
-            }
-            if (ClientMobTextureCache.getPreviewEntity(comp.target()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(LivingEntity dstEnt)) {
-                InventoryScreen.extractEntityInInventoryFollowsMouse(
-                        g, rightPodX + 2, podY + 5, rightPodX + podW - 2, podY + podH - 5,
-                        dstScale, 0.0625f, (float) mouseX, (float) mouseY, dstEnt
-                );
-            } else if (comp.target().isCustomAvatar()) {
-                g.centeredText(font, "Avatar", rightPodX + podW / 2, podY + podH / 2 - 4, 0xFF4ADE80);
-            }
+            renderPodPreview(g, comp.source(), true, leftPodX, podY, podW, podH, mouseX, mouseY, 0xFF7DD3FC);
+            renderPodPreview(g, comp.target(), false, rightPodX, podY, podW, podH, mouseX, mouseY, 0xFF4ADE80);
         }
 
         if (!leftLabel.isEmpty()) {

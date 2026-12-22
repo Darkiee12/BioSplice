@@ -200,7 +200,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
                 && pixels.length >= 64 * 64) {
             int[] skinPalette = resolveActiveSkinPalette(state.activeSkinSource);
             int frontierColor = skinPalette.length > 0 ? skinPalette[0] : 0xFF22D3EE;
-            Identifier overlay = DirectionalMorphSkinCache.getOverlayTexture(
+            if (DirectionalMorphSkinCache.getOverlayTexture(
                     state.vatUuid,
                     state.activeSkinSource,
                     pixels,
@@ -208,8 +208,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
                     frame.limbsSkinProgress(),
                     frame.torsoSkinProgress(),
                     frame.headSkinProgress()
-            );
-            if (overlay != null) {
+            ) instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier overlay)) {
                 return overlay;
             }
         }
