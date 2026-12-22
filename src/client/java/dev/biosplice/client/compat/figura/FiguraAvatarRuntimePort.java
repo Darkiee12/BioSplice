@@ -131,6 +131,59 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         return PreviewStatus.Ready.INSTANCE;
     }
 
+    public void bindPreviewEntity(LivingEntity entity) {
+        bridge.ensurePreviewEntityBound(entity);
+    }
+
+    public int[] extractPreviewPalette(UUID previewUuid) {
+        if (bridge.isPanicEnabled()) {
+            return new int[0];
+        }
+        if (!(bridge.getLoadedAvatar(previewUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object avatar))
+                || !bridge.isAvatarLoaded(avatar)
+                || bridge.hasScriptError(avatar)) {
+            return new int[0];
+        }
+        java.util.List<FiguraReflectionBridge.ObjectLookup> textures = bridge.getRendererPrimaryTextures(avatar);
+        if (textures.isEmpty()) {
+            return new int[0];
+        }
+        java.util.List<Integer> sampled = new java.util.ArrayList<>(4096);
+        for (FiguraReflectionBridge.ObjectLookup lookup : textures) {
+            if (!(lookup instanceof FiguraReflectionBridge.ObjectLookup.Present(Object figTex))) {
+                continue;
+            }
+            if (!(bridge.copyTextureImage(figTex) instanceof FiguraReflectionBridge.NativeImageLookup.Present(NativeImage img))) {
+                continue;
+            }
+            try (NativeImage owned = img) {
+                int w = owned.getWidth();
+                int h = owned.getHeight();
+                if (w <= 0 || h <= 0) {
+                    continue;
+                }
+                int total = w * h;
+                int step = total > 8192 ? Math.max(1, (int) Math.sqrt(total / 4096.0)) : 1;
+                for (int y = 0; y < h; y += step) {
+                    for (int x = 0; x < w; x += step) {
+                        int argb = owned.getPixel(x, y);
+                        if (((argb >>> 24) & 0xFF) >= 128) {
+                            sampled.add(argb);
+                        }
+                    }
+                }
+            }
+        }
+        if (sampled.isEmpty()) {
+            return new int[0];
+        }
+        int[] pixels = new int[sampled.size()];
+        for (int i = 0; i < sampled.size(); i++) {
+            pixels[i] = sampled.get(i);
+        }
+        return dev.biosplice.morph.TargetPaletteExtractor.extractPalette(pixels);
+    }
+
     public boolean drawPreviewEntity(
             GuiGraphicsExtractor g,
             LivingEntity entity,

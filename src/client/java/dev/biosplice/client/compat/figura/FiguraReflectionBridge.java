@@ -462,7 +462,7 @@ final class FiguraReflectionBridge {
         }
     }
 
-    private void ensurePreviewEntityBound(LivingEntity entity) {
+    void ensurePreviewEntityBound(LivingEntity entity) {
         if (!(getLoadedAvatar(entity.getUUID()) instanceof AvatarLookup.Loaded(Object avatar))) {
             return;
         }

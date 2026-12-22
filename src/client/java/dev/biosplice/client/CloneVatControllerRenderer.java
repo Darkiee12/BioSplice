@@ -1,12 +1,16 @@
 package dev.biosplice.client;
 
 import org.jspecify.annotations.Nullable;
+import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
-import org.joml.Matrix4f;
 import dev.biosplice.block.CloneVatControllerBlockEntity;
+import dev.biosplice.client.compat.figura.ClientPreviewEntityRegistry;
+import dev.biosplice.client.compat.figura.FiguraAvatarRuntimePort;
+import dev.biosplice.client.compat.figura.FiguraCompatBootstrap;
+import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
 import dev.biosplice.client.identity.ClientDisguiseCache;
+import dev.biosplice.dna.AvatarTarget;
 import dev.biosplice.morph.RestraintRigKinematics;
 import dev.biosplice.morph.TargetPaletteExtractor;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -14,11 +18,17 @@ import dev.biosplice.util.BoundedResourceCache;
 import dev.biosplice.util.CacheScope;
 import dev.biosplice.vat.CloneVatResources;
 import dev.biosplice.vat.CloneVatStage;
+import dev.biosplice.vat.CloneVatState;
 import dev.biosplice.vat.CloneVatTimeline;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -27,7 +37,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
-import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class CloneVatControllerRenderer implements BlockEntityRenderer<CloneVatControllerBlockEntity, CloneVatControllerRenderer.VatState> {
@@ -39,10 +49,41 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
     private static final float CYLINDER_HEIGHT = 3.0f;
     private static final int[] BLOOD_PALETTE = new int[]{0xFFEF4444, 0xFFDC2626, 0xFFF87171};
     private static final int[] DNA_PALETTE = new int[]{0xFF22D3EE, 0xFFA855F7, 0xFF38BDF8};
+
     private record CachedSkinPalette(int[] sourcePixels, int[] palette) {}
+
+    private sealed interface SkinTextureLookup permits SkinTextureLookup.None, SkinTextureLookup.Ready {
+        enum None implements SkinTextureLookup { INSTANCE }
+        record Ready(Identifier texture) implements SkinTextureLookup {}
+    }
+
+    private sealed interface VatAvatarRender permits VatAvatarRender.None, VatAvatarRender.Ready {
+        enum None implements VatAvatarRender { INSTANCE }
+        record Ready(EntityRenderState renderState, float requestedScale) implements VatAvatarRender {}
+    }
+
+    private static final class VatAvatarSession {
+        final UUID vatUuid;
+        RemotePlayer previewPlayer;
+        String loadedAvatarKey;
+        int[] extractedPalette;
+
+        VatAvatarSession(UUID vatUuid, RemotePlayer previewPlayer) {
+            this.vatUuid = vatUuid;
+            this.previewPlayer = previewPlayer;
+            this.loadedAvatarKey = "";
+            this.extractedPalette = new int[0];
+        }
+    }
 
     private static final BoundedResourceCache<String, CachedSkinPalette> SKIN_PALETTE_CACHE =
             new BoundedResourceCache<>(64, CacheScope.CLIENT_SESSION, ignored -> {});
+
+    private static final BoundedResourceCache<UUID, VatAvatarSession> VAT_AVATAR_SESSIONS =
+            new BoundedResourceCache<>(32, CacheScope.CLIENT_SESSION, session -> {
+                ClientPreviewEntityRegistry.unregister(session.previewPlayer.getId());
+                FiguraCompatBootstrap.livePort().ifPresent(port -> port.clearPreviewAvatar(session.vatUuid));
+            });
 
     private static int[] resolveActiveSkinPalette(String skinSource) {
         if (skinSource.isEmpty()) {
@@ -62,6 +103,35 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         }
         SKIN_PALETTE_CACHE.put(skinSource, new CachedSkinPalette(pixels, extracted));
         return extracted;
+    }
+
+    private static int previewEntityIdForVat(UUID vatUuid) {
+        return -26000 - Math.floorMod(vatUuid.hashCode(), 3900);
+    }
+
+    private static VatAvatarSession ensureVatAvatarSession(UUID vatUuid, ClientLevel level) {
+        if (VAT_AVATAR_SESSIONS.lookup(vatUuid) instanceof BoundedResourceCache.Lookup.Hit<VatAvatarSession>(VatAvatarSession existing)) {
+            if (existing.previewPlayer.level() != level) {
+                ClientPreviewEntityRegistry.unregister(existing.previewPlayer.getId());
+                RemotePlayer recreated = new RemotePlayer(level, new GameProfile(vatUuid, "VatSubject"));
+                recreated.setId(previewEntityIdForVat(vatUuid));
+                existing.previewPlayer = recreated;
+                existing.loadedAvatarKey = "";
+                existing.extractedPalette = new int[0];
+            }
+            ClientPreviewEntityRegistry.register(existing.previewPlayer);
+            return existing;
+        }
+        RemotePlayer dummy = new RemotePlayer(level, new GameProfile(vatUuid, "VatSubject"));
+        dummy.setId(previewEntityIdForVat(vatUuid));
+        VatAvatarSession session = new VatAvatarSession(vatUuid, dummy);
+        VAT_AVATAR_SESSIONS.put(vatUuid, session);
+        ClientPreviewEntityRegistry.register(dummy);
+        return session;
+    }
+
+    private static void releaseVatAvatarSession(UUID vatUuid) {
+        VAT_AVATAR_SESSIONS.remove(vatUuid);
     }
 
     public CloneVatControllerRenderer(BlockEntityRendererProvider.Context context) {
@@ -105,12 +175,84 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         state.targetYawDegrees = be.targetYawDegrees();
         state.activeSkinSource = be.activeSkinSource();
         state.activeSlim = be.activeSlim();
+        state.activeAppearance = be.activeAppearance();
         BlockPos origin = be.getBlockPos();
         BlockPos center = be.centerBasePos();
         state.centerRelX = center.getX() - origin.getX() + 0.5f;
         state.centerRelY = center.getY() - origin.getY() + 1.0f;
         state.centerRelZ = center.getZ() - origin.getZ() + 0.5f;
         state.vatUuid = new UUID(origin.asLong(), 0x42494F53504C4943L);
+        state.avatarRender = VatAvatarRender.None.INSTANCE;
+        state.activePalette = DNA_PALETTE;
+
+        if (!state.formed || state.stage == CloneVatStage.IDLE) {
+            releaseVatAvatarSession(state.vatUuid);
+            return;
+        }
+
+        switch (state.activeAppearance) {
+            case CloneVatState.SubjectAppearance.HumanSkin(String skinSource, _) -> {
+                releaseVatAvatarSession(state.vatUuid);
+                state.activePalette = resolveActiveSkinPalette(skinSource);
+            }
+            case CloneVatState.SubjectAppearance.CustomAvatar(AvatarTarget target) -> {
+                extractAvatarPreviewState(state, center, target, partialTicks);
+            }
+        }
+    }
+
+    private static void extractAvatarPreviewState(
+            VatState state,
+            BlockPos center,
+            AvatarTarget target,
+            float partialTicks
+    ) {
+        Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
+        Minecraft mc = Minecraft.getInstance();
+        if (portOpt.isEmpty() || !(mc.level instanceof ClientLevel clientLevel)) {
+            return;
+        }
+        FiguraAvatarRuntimePort port = portOpt.get();
+        VatAvatarSession session = ensureVatAvatarSession(state.vatUuid, clientLevel);
+        String avatarKey = target.ref().canonicalKey() + ":" + target.ref().contentHash().toHex();
+        if (!avatarKey.equals(session.loadedAvatarKey)) {
+            session.extractedPalette = new int[0];
+            Optional<LocalAvatarDiscovery.DiscoveredAvatar> found =
+                    LocalAvatarDiscovery.findByKey(target.ref().canonicalKey(), port.localAvatarDirectory());
+            if (found.isPresent() && port.loadPreviewAvatar(state.vatUuid, found.get().sourcePath())) {
+                session.loadedAvatarKey = avatarKey;
+            }
+        }
+        if (!(port.previewAvatarStatus(state.vatUuid) instanceof FiguraAvatarRuntimePort.PreviewStatus.Ready)) {
+            return;
+        }
+        if (session.extractedPalette.length == 0) {
+            int[] palette = port.extractPreviewPalette(state.vatUuid);
+            if (palette.length > 0) {
+                session.extractedPalette = palette;
+            }
+        }
+        if (session.extractedPalette.length > 0) {
+            state.activePalette = session.extractedPalette;
+        }
+        RemotePlayer preview = session.previewPlayer;
+        port.bindPreviewEntity(preview);
+        preview.setPos(center.getX() + 0.5, center.getY() + 1.52, center.getZ() + 0.5);
+        preview.setYRot(0.0f);
+        preview.yRotO = 0.0f;
+        preview.yBodyRot = 0.0f;
+        preview.yBodyRotO = 0.0f;
+        preview.setYHeadRot(0.0f);
+        preview.yHeadRotO = 0.0f;
+        preview.setXRot(0.0f);
+        preview.xRotO = 0.0f;
+        preview.tickCount = (int) (clientLevel.getGameTime() & 0x7FFFFFFFL);
+        EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
+        EntityRenderState extracted = dispatcher.extractEntity(preview, partialTicks);
+        extracted.lightCoords = 0x00F000F0;
+        extracted.shadowRadius = 0.0f;
+        extracted.nameTag = null;
+        state.avatarRender = new VatAvatarRender.Ready(extracted, target.requestedScale().value());
     }
 
     @Override
@@ -162,9 +304,30 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
             }
 
             if (frame.limbsSkinProgress() > 0.01f || state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING) {
-                Identifier skinTex = resolveSkinTexture(state, frame);
-                if (skinTex != null) {
-                    submitTexturedHumanoid(poseStack, collector, skinTex, state.activeSlim, state.babyMode, clipLocalY);
+                if (state.avatarRender instanceof VatAvatarRender.Ready(EntityRenderState avatarState, float requestedScale)) {
+                    float scaleFactor = state.stage == CloneVatStage.LYSING
+                            ? Math.max(0.04f, 1.0f - state.lysisProgress)
+                            : (state.stage == CloneVatStage.COMPLETE
+                            ? 1.0f
+                            : (0.72f + 0.28f * frame.limbsSkinProgress()));
+                    float finalScale = Math.max(0.04f, requestedScale * scaleFactor);
+                    poseStack.pushPose();
+                    poseStack.scale(finalScale, finalScale, finalScale);
+                    Minecraft.getInstance().getEntityRenderDispatcher().submit(
+                            avatarState,
+                            cameraState,
+                            0.0,
+                            0.0,
+                            0.0,
+                            poseStack,
+                            collector
+                    );
+                    poseStack.popPose();
+                } else if (!(state.activeAppearance instanceof CloneVatState.SubjectAppearance.CustomAvatar)
+                        || FiguraCompatBootstrap.livePort().isEmpty()) {
+                    if (resolveSkinTexture(state, frame) instanceof SkinTextureLookup.Ready(Identifier skinTex)) {
+                        submitTexturedHumanoid(poseStack, collector, skinTex, state.activeSlim, state.babyMode, clipLocalY);
+                    }
                 }
             }
             poseStack.popPose();
@@ -184,22 +347,24 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         poseStack.popPose();
     }
 
-    private static @Nullable Identifier resolveSkinTexture(VatState state, CloneVatTimeline.Frame frame) {
+    private static SkinTextureLookup resolveSkinTexture(VatState state, CloneVatTimeline.Frame frame) {
         Identifier fallback = state.activeSlim ? DEFAULT_SLIM_SKIN : DEFAULT_WIDE_SKIN;
-        if (state.activeSkinSource == null || state.activeSkinSource.isEmpty()) {
-            return (state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING) ? fallback : null;
+        if (state.activeSkinSource.isEmpty()) {
+            return (state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING)
+                    ? new SkinTextureLookup.Ready(fallback)
+                    : SkinTextureLookup.None.INSTANCE;
         }
         Identifier baseTex = switch (ClientDisguiseCache.getOrDownloadSkinTexture(state.activeSkinSource)) {
             case ClientDisguiseCache.SkinTextureResult.Ready(Identifier tex) -> tex;
             case ClientDisguiseCache.SkinTextureResult.Pending _ -> fallback;
         };
         if (state.stage == CloneVatStage.COMPLETE || state.stage == CloneVatStage.LYSING) {
-            return baseTex;
+            return new SkinTextureLookup.Ready(baseTex);
         }
         if (ClientDisguiseCache.getSkinPixels(state.activeSkinSource) instanceof ClientDisguiseCache.SkinPixelsResult.Ready(int[] pixels)
                 && pixels.length >= 64 * 64) {
-            int[] skinPalette = resolveActiveSkinPalette(state.activeSkinSource);
-            int frontierColor = skinPalette.length > 0 ? skinPalette[0] : 0xFF22D3EE;
+            int[] skinPalette = state.activePalette.length > 0 ? state.activePalette : DNA_PALETTE;
+            int frontierColor = skinPalette[0];
             if (DirectionalMorphSkinCache.getOverlayTexture(
                     state.vatUuid,
                     state.activeSkinSource,
@@ -209,10 +374,10 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
                     frame.torsoSkinProgress(),
                     frame.headSkinProgress()
             ) instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier overlay)) {
-                return overlay;
+                return new SkinTextureLookup.Ready(overlay);
             }
         }
-        return baseTex;
+        return new SkinTextureLookup.Ready(baseTex);
     }
 
     private static void submitTexturedHumanoid(
@@ -343,7 +508,7 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         }
 
         boolean injecting = bloodPulse || skinPulse;
-        int[] skinPalette = skinPulse ? resolveActiveSkinPalette(state.activeSkinSource) : DNA_PALETTE;
+        int[] skinPalette = skinPulse && state.activePalette.length > 0 ? state.activePalette : DNA_PALETTE;
         int[] palette = bloodPulse ? BLOOD_PALETTE : skinPalette;
         int skinFluidArgb = 0xEE000000 | (skinPalette[0] & 0x00FFFFFF);
         int fluidArgb = bloodPulse ? 0xEEEF4444 : (skinPulse ? skinFluidArgb : 0xCC38BDF8);
@@ -783,6 +948,9 @@ public final class CloneVatControllerRenderer implements BlockEntityRenderer<Clo
         public int targetYawDegrees;
         public String activeSkinSource = "";
         public boolean activeSlim;
+        public CloneVatState.SubjectAppearance activeAppearance = CloneVatState.SubjectAppearance.EMPTY;
+        public VatAvatarRender avatarRender = VatAvatarRender.None.INSTANCE;
+        public int[] activePalette = DNA_PALETTE;
         public float centerRelX;
         public float centerRelY;
         public float centerRelZ;

@@ -257,6 +257,10 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         return vatState.activeSubject().skinSource();
     }
 
+    public CloneVatState.SubjectAppearance activeAppearance() {
+        return vatState.activeSubject().appearance();
+    }
+
     public boolean activeSlim() {
         return vatState.activeSubject().slim();
     }
