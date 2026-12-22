@@ -11,12 +11,13 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LightningBolt;
@@ -30,6 +31,7 @@ import java.util.UUID;
 public final class MorphConversionHandler {
     private static final Map<UUID, Integer> POWDER_SNOW_TICKS = new HashMap<>();
     private static final Map<UUID, Integer> ZOMBIFY_TICKS = new HashMap<>();
+    private static final Map<UUID, Integer> UNDERWATER_TICKS = new HashMap<>();
 
     private MorphConversionHandler() {}
 
@@ -38,11 +40,13 @@ public final class MorphConversionHandler {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             POWDER_SNOW_TICKS.clear();
             ZOMBIFY_TICKS.clear();
+            UNDERWATER_TICKS.clear();
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.player.getUUID();
             POWDER_SNOW_TICKS.remove(id);
             ZOMBIFY_TICKS.remove(id);
+            UNDERWATER_TICKS.remove(id);
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (!(entity instanceof ServerPlayer victim) || !(victim.level() instanceof ServerLevel level)) {
@@ -103,66 +107,108 @@ public final class MorphConversionHandler {
         long gameTime = server.overworld().getGameTime();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID id = player.getUUID();
-            if (!player.isAlive() || player.isSpectator() || player.isCreative() || MorphManager.isSubjectActive(id)) {
-                POWDER_SNOW_TICKS.remove(id);
-                ZOMBIFY_TICKS.remove(id);
+            if (!player.isAlive() || player.isSpectator() || MorphManager.isSubjectActive(id)) {
+                clearCounters(id);
                 continue;
             }
             if (!(MorphManager.activeMorph(id) instanceof MorphManager.ActiveMorph.Morphed morphed)
                     || !(player.level() instanceof ServerLevel level)) {
-                POWDER_SNOW_TICKS.remove(id);
-                ZOMBIFY_TICKS.remove(id);
+                clearCounters(id);
                 continue;
             }
             String mobPath = morphed.mobPath();
 
-            if ("skeleton".equals(mobPath) && player.isInPowderSnow && player.isFullyFrozen()) {
-                int ticks = POWDER_SNOW_TICKS.getOrDefault(id, 0) + 1;
-                POWDER_SNOW_TICKS.put(id, ticks);
-                if (gameTime % 20 == 0) {
-                    BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, player.getX(), player.getY() + 0.9, player.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
-                }
-                MorphConversion.ConversionOutcome freezeOutcome = MorphConversion.resolvePowderSnowFreeze(mobPath, ticks);
-                if (freezeOutcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
-                    POWDER_SNOW_TICKS.remove(id);
-                    player.setTicksFrozen(0);
-                    MorphManager.convertMorphedSpecies(
-                            level,
-                            player,
-                            convert.targetMobId(),
-                            "The bitter cold froze you into a Stray!"
-                    );
-                    level.playSound(null, player.blockPosition(), SoundEvents.SKELETON_CONVERTED_TO_STRAY, SoundSource.PLAYERS, 1.0f, 1.0f);
-                }
-            } else {
-                POWDER_SNOW_TICKS.remove(id);
-            }
+            tickPowderSnow(level, player, id, mobPath, gameTime);
+            tickDimensionZombification(level, player, id, mobPath, gameTime);
+            tickUnderwaterConversion(level, player, id, mobPath, gameTime);
+        }
+    }
 
-            boolean piglinSafe = !Boolean.TRUE.equals(
-                    level.environmentAttributes().getValue(EnvironmentAttributes.PIGLINS_ZOMBIFY, player.position())
-            );
-            boolean zombifiable = "piglin".equals(mobPath) || "piglin_brute".equals(mobPath) || "hoglin".equals(mobPath);
-            if (zombifiable && !piglinSafe) {
-                int ticks = ZOMBIFY_TICKS.getOrDefault(id, 0) + 1;
-                ZOMBIFY_TICKS.put(id, ticks);
-                if (gameTime % 20 == 0) {
-                    BioSpliceParticles.send(level, ParticleTypes.SMOKE, player.getX(), player.getY() + 0.9, player.getZ(), 5, 0.25, 0.35, 0.25, 0.02);
-                    if (ticks == 20) {
-                        player.sendOverlayMessage(Component.literal("You are shaking — leave this dimension or zombify!").withStyle(ChatFormatting.YELLOW));
-                    }
-                }
-                MorphConversion.ConversionOutcome zombifyOutcome = MorphConversion.resolveDimensionZombification(mobPath, false, ticks);
-                if (zombifyOutcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
-                    ZOMBIFY_TICKS.remove(id);
-                    String msg = "zoglin".equals(convert.targetMobId().getPath())
-                            ? "You zombified into a Zoglin!"
-                            : "You zombified into a Zombified Piglin!";
-                    MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), msg);
-                    level.playSound(null, player.blockPosition(), SoundEvents.PIGLIN_CONVERTED_TO_ZOMBIFIED, SoundSource.PLAYERS, 1.0f, 1.0f);
-                }
-            } else {
-                ZOMBIFY_TICKS.remove(id);
+    private static void clearCounters(UUID id) {
+        POWDER_SNOW_TICKS.remove(id);
+        ZOMBIFY_TICKS.remove(id);
+        UNDERWATER_TICKS.remove(id);
+    }
+
+    private static void tickPowderSnow(ServerLevel level, ServerPlayer player, UUID id, String mobPath, long gameTime) {
+        if ("skeleton".equals(mobPath) && player.isInPowderSnow && player.isFullyFrozen()) {
+            int ticks = POWDER_SNOW_TICKS.getOrDefault(id, 0) + 1;
+            POWDER_SNOW_TICKS.put(id, ticks);
+            if (gameTime % 20 == 0) {
+                BioSpliceParticles.send(level, ParticleTypes.SNOWFLAKE, player.getX(), player.getY() + 0.9, player.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
             }
+            MorphConversion.ConversionOutcome freezeOutcome = MorphConversion.resolvePowderSnowFreeze(mobPath, ticks);
+            if (freezeOutcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
+                POWDER_SNOW_TICKS.remove(id);
+                player.setTicksFrozen(0);
+                MorphManager.convertMorphedSpecies(
+                        level,
+                        player,
+                        convert.targetMobId(),
+                        "The bitter cold froze you into a Stray!"
+                );
+                level.playSound(null, player.blockPosition(), SoundEvents.SKELETON_CONVERTED_TO_STRAY, SoundSource.PLAYERS, 1.0f, 1.0f);
+            }
+        } else {
+            POWDER_SNOW_TICKS.remove(id);
+        }
+    }
+
+    private static void tickDimensionZombification(ServerLevel level, ServerPlayer player, UUID id, String mobPath, long gameTime) {
+        boolean piglinSafe = !Boolean.TRUE.equals(
+                level.environmentAttributes().getValue(EnvironmentAttributes.PIGLINS_ZOMBIFY, player.position())
+        );
+        boolean zombifiable = "piglin".equals(mobPath) || "piglin_brute".equals(mobPath) || "hoglin".equals(mobPath);
+        if (zombifiable && !piglinSafe) {
+            int ticks = ZOMBIFY_TICKS.getOrDefault(id, 0) + 1;
+            ZOMBIFY_TICKS.put(id, ticks);
+            if (gameTime % 20 == 0) {
+                BioSpliceParticles.send(level, ParticleTypes.SMOKE, player.getX(), player.getY() + 0.9, player.getZ(), 5, 0.25, 0.35, 0.25, 0.02);
+                int remainingSec = Math.max(1, (MorphConversion.PIGLIN_ZOMBIFY_TICKS - ticks + 19) / 20);
+                if (ticks == 20 || ticks % 60 == 0) {
+                    player.sendOverlayMessage(Component.literal("Zombifying in " + remainingSec + "s — return to the Nether!").withStyle(ChatFormatting.YELLOW));
+                }
+            }
+            MorphConversion.ConversionOutcome zombifyOutcome = MorphConversion.resolveDimensionZombification(mobPath, false, ticks);
+            if (zombifyOutcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
+                ZOMBIFY_TICKS.remove(id);
+                String msg = "zoglin".equals(convert.targetMobId().getPath())
+                        ? "You zombified into a Zoglin!"
+                        : "You zombified into a Zombified Piglin!";
+                MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), msg);
+                level.playSound(null, player.blockPosition(), SoundEvents.PIGLIN_CONVERTED_TO_ZOMBIFIED, SoundSource.PLAYERS, 1.0f, 1.0f);
+            }
+        } else {
+            ZOMBIFY_TICKS.remove(id);
+        }
+    }
+
+    private static void tickUnderwaterConversion(ServerLevel level, ServerPlayer player, UUID id, String mobPath, long gameTime) {
+        boolean underwaterEligible = "zombie".equals(mobPath) || "husk".equals(mobPath);
+        if (underwaterEligible && player.isEyeInFluid(FluidTags.WATER)) {
+            int ticks = UNDERWATER_TICKS.getOrDefault(id, 0) + 1;
+            UNDERWATER_TICKS.put(id, ticks);
+            if (gameTime % 20 == 0) {
+                BioSpliceParticles.send(level, ParticleTypes.BUBBLE, player.getX(), player.getY() + 0.9, player.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
+                if (ticks == 20) {
+                    player.sendOverlayMessage(Component.literal("You are waterlogging — surface or convert!").withStyle(ChatFormatting.AQUA));
+                }
+            }
+            MorphConversion.ConversionOutcome outcome = MorphConversion.resolveUnderwaterConversion(mobPath, ticks);
+            if (outcome instanceof MorphConversion.ConversionOutcome.MorphToSpecies convert) {
+                UNDERWATER_TICKS.remove(id);
+                boolean toDrowned = "drowned".equals(convert.targetMobId().getPath());
+                String msg = toDrowned
+                        ? "The deep water transformed you into a Drowned!"
+                        : "Water soaked your desiccated husk into a Zombie!";
+                SoundEvent sound = toDrowned
+                        ? SoundEvents.ZOMBIE_CONVERTED_TO_DROWNED
+                        : SoundEvents.HUSK_CONVERTED_TO_ZOMBIE;
+                MorphManager.convertMorphedSpecies(level, player, convert.targetMobId(), msg);
+                level.playSound(null, player.blockPosition(), sound, SoundSource.PLAYERS, 1.0f, 1.0f);
+            }
+        } else {
+            UNDERWATER_TICKS.remove(id);
         }
     }
 

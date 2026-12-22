@@ -1,6 +1,8 @@
 package dev.biosplice.morph;
 
 import dev.biosplice.config.BioSpliceParticles;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -10,6 +12,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -21,6 +24,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.animal.bee.Bee;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
@@ -34,12 +38,15 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class BeeNestShelterHandler {
+    private static final Identifier SHELTER_USE_PHASE = Identifier.fromNamespaceAndPath("biosplice", "bee_nest_shelter");
+    private static final int EXIT_GRACE_TICKS = 4;
     private static final Map<UUID, BeeNestShelterState.ShelterSession.Inside> SHELTERED = new HashMap<>();
 
     private BeeNestShelterHandler() {}
 
     public static void init() {
-        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+        UseBlockCallback.EVENT.addPhaseOrdering(SHELTER_USE_PHASE, Event.DEFAULT_PHASE);
+        UseBlockCallback.EVENT.register(SHELTER_USE_PHASE, (player, world, hand, hitResult) -> {
             if (hand != InteractionHand.MAIN_HAND || world.isClientSide() || !(player instanceof ServerPlayer sp)) {
                 return InteractionResult.PASS;
             }
@@ -52,7 +59,7 @@ public final class BeeNestShelterHandler {
             if (held.is(Items.SHEARS) || held.is(Items.GLASS_BOTTLE)) {
                 return InteractionResult.PASS;
             }
-            boolean isBee = MorphManager.activeMorph(sp.getUUID()).isSpecies("bee");
+            boolean isBee = isBeeMorph(sp);
             if (!isBee) {
                 return InteractionResult.PASS;
             }
@@ -110,6 +117,11 @@ public final class BeeNestShelterHandler {
             }
             SHELTERED.clear();
         });
+    }
+
+    private static boolean isBeeMorph(ServerPlayer player) {
+        return MorphManager.activeMorph(player.getUUID()).isSpecies("bee")
+                || PlayerShape.getCurrentShape(player) instanceof Bee;
     }
 
     public static boolean isSheltered(UUID playerId) {
@@ -171,7 +183,7 @@ public final class BeeNestShelterHandler {
             BlockState blockState = sameDim ? level.getBlockState(current.hivePos()) : null;
             boolean hiveIntact = blockState != null && blockState.getBlock() instanceof BeehiveBlock;
             boolean hiveBurning = sameDim && level.getBlockEntity(current.hivePos()) instanceof BeehiveBlockEntity be && be.isFireNearby();
-            boolean stillBee = MorphManager.activeMorph(id).isSpecies("bee");
+            boolean stillBee = isBeeMorph(player);
             Direction facing = blockState != null && hiveIntact && blockState.hasProperty(BeehiveBlock.FACING)
                     ? blockState.getValue(BeehiveBlock.FACING)
                     : Direction.SOUTH;
@@ -184,7 +196,7 @@ public final class BeeNestShelterHandler {
                     stillBee,
                     hiveIntact,
                     hiveBurning,
-                    player.isShiftKeyDown(),
+                    current.ticksInside() >= EXIT_GRACE_TICKS && player.isShiftKeyDown(),
                     sameDim,
                     exitPos
             );

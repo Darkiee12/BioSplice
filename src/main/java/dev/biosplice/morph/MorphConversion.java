@@ -4,9 +4,11 @@ import net.minecraft.resources.Identifier;
 
 import java.util.Objects;
 import java.util.Set;
+
 public final class MorphConversion {
     public static final int POWDER_SNOW_CONVERT_TICKS = 300;
     public static final int PIGLIN_ZOMBIFY_TICKS = 300;
+    public static final int UNDERWATER_CONVERT_TICKS = 300;
     private static final Set<String> ZOMBIE_INFECTORS = Set.of(
             "zombie", "husk", "drowned", "zombie_villager", "zombified_piglin"
     );
@@ -17,6 +19,7 @@ public final class MorphConversion {
         LIGHTNING,
         POWDER_SNOW,
         NON_PIGLIN_SAFE_DIMENSION,
+        SUBMERGED_IN_WATER,
         ZOMBIE_INFECTION
     }
 
@@ -80,6 +83,21 @@ public final class MorphConversion {
             );
             case "hoglin" -> new ConversionOutcome.MorphToSpecies(
                     Identifier.withDefaultNamespace("zoglin"), ConversionCause.NON_PIGLIN_SAFE_DIMENSION
+            );
+            default -> new ConversionOutcome.None();
+        };
+    }
+
+    public static ConversionOutcome resolveUnderwaterConversion(String mobPath, int submergedTicks) {
+        if (submergedTicks < UNDERWATER_CONVERT_TICKS) {
+            return new ConversionOutcome.None();
+        }
+        return switch (mobPath) {
+            case "zombie" -> new ConversionOutcome.MorphToSpecies(
+                    Identifier.withDefaultNamespace("drowned"), ConversionCause.SUBMERGED_IN_WATER
+            );
+            case "husk" -> new ConversionOutcome.MorphToSpecies(
+                    Identifier.withDefaultNamespace("zombie"), ConversionCause.SUBMERGED_IN_WATER
             );
             default -> new ConversionOutcome.None();
         };
