@@ -18,16 +18,31 @@ public final class GlobalBioLinkValidator {
     private static final int DISH_MAX_UP = 32;
     private static final int DISH_MAX_DOWN = 4;
 
+    private sealed interface NodeSlot permits NodeSlot.Missing, NodeSlot.Located {
+        enum Missing implements NodeSlot { INSTANCE }
+        record Located(BlockPos pos) implements NodeSlot {}
+
+        default boolean isPresent() {
+            return this instanceof Located;
+        }
+
+        default @Nullable BlockPos orNull() {
+            return switch (this) {
+                case Missing _ -> null;
+                case Located(BlockPos pos) -> pos;
+            };
+        }
+    }
+
     private GlobalBioLinkValidator() {}
 
     public record ValidationResult(
             BioLinkStatus status,
-            @Nullable BlockPos routerPos, @Nullable BlockPos dishPos, @Nullable BlockPos analyzerPos, @Nullable BlockPos grinderPos
+            @Nullable BlockPos routerPos,
+            @Nullable BlockPos dishPos,
+            @Nullable BlockPos analyzerPos,
+            @Nullable BlockPos grinderPos
     ) {
-        public ValidationResult {
-            status = status == null ? BioLinkStatus.MISSING_ROUTER : status;
-        }
-
         public boolean valid() {
             return status.isValid();
         }
@@ -62,14 +77,10 @@ public final class GlobalBioLinkValidator {
     }
 
     public static ValidationResult validate(Level level, BlockPos reconfigPos) {
-        if (reconfigPos == null) {
-            return evaluate(false, false, false, false, false);
-        }
-
-        BlockPos routerPos = null;
-        BlockPos analyzerPos = null;
-        BlockPos grinderPos = null;
-        BlockPos dishPos = null;
+        NodeSlot routerSlot = NodeSlot.Missing.INSTANCE;
+        NodeSlot analyzerSlot = NodeSlot.Missing.INSTANCE;
+        NodeSlot grinderSlot = NodeSlot.Missing.INSTANCE;
+        NodeSlot dishSlot = NodeSlot.Missing.INSTANCE;
 
         Queue<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> visited = new HashSet<>();
@@ -87,18 +98,23 @@ public final class GlobalBioLinkValidator {
                 }
                 BlockState st = level.getBlockState(next);
                 Block block = st.getBlock();
-                if (block instanceof BioLinkRouterBlock && routerPos == null) {
-                    routerPos = next.immutable();
+                if (block instanceof BioLinkRouterBlock && routerSlot instanceof NodeSlot.Missing) {
+                    routerSlot = new NodeSlot.Located(next.immutable());
                     queue.add(next);
-                } else if (block instanceof DnaAnalyzerBlock && analyzerPos == null) {
-                    analyzerPos = next.immutable();
+                } else if (block instanceof DnaAnalyzerBlock && analyzerSlot instanceof NodeSlot.Missing) {
+                    analyzerSlot = new NodeSlot.Located(next.immutable());
                     queue.add(next);
-                } else if (block instanceof BioIntakePortBlock && grinderPos == null) {
-                    grinderPos = next.immutable();
+                } else if (block instanceof BioIntakePortBlock && grinderSlot instanceof NodeSlot.Missing) {
+                    grinderSlot = new NodeSlot.Located(next.immutable());
                     queue.add(next);
                 } else if (block instanceof UplinkDishBlock) {
-                    if (dishPos == null || (!UplinkDishBlock.hasSkyAccess(level, dishPos) && UplinkDishBlock.hasSkyAccess(level, next))) {
-                        dishPos = next.immutable();
+                    boolean upgradeDish = switch (dishSlot) {
+                        case NodeSlot.Missing _ -> true;
+                        case NodeSlot.Located(BlockPos existing) ->
+                                !UplinkDishBlock.hasSkyAccess(level, existing) && UplinkDishBlock.hasSkyAccess(level, next);
+                    };
+                    if (upgradeDish) {
+                        dishSlot = new NodeSlot.Located(next.immutable());
                     }
                     queue.add(next);
                 } else if (block instanceof BioPipeBlock
@@ -116,7 +132,7 @@ public final class GlobalBioLinkValidator {
             }
         }
 
-        if (routerPos == null || analyzerPos == null || grinderPos == null) {
+        if (!routerSlot.isPresent() || !analyzerSlot.isPresent() || !grinderSlot.isPresent()) {
             BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
             for (int dx = -LOCAL_RADIUS; dx <= LOCAL_RADIUS; dx++) {
                 for (int dy = -3; dy <= 7; dy++) {
@@ -126,42 +142,58 @@ public final class GlobalBioLinkValidator {
                             continue;
                         }
                         Block b = level.getBlockState(cursor).getBlock();
-                        if (b instanceof BioLinkRouterBlock && routerPos == null) {
-                            routerPos = cursor.immutable();
-                        } else if (b instanceof DnaAnalyzerBlock && analyzerPos == null) {
-                            analyzerPos = cursor.immutable();
-                        } else if (b instanceof BioIntakePortBlock && grinderPos == null) {
-                            grinderPos = cursor.immutable();
+                        if (b instanceof BioLinkRouterBlock && routerSlot instanceof NodeSlot.Missing) {
+                            routerSlot = new NodeSlot.Located(cursor.immutable());
+                        } else if (b instanceof DnaAnalyzerBlock && analyzerSlot instanceof NodeSlot.Missing) {
+                            analyzerSlot = new NodeSlot.Located(cursor.immutable());
+                        } else if (b instanceof BioIntakePortBlock && grinderSlot instanceof NodeSlot.Missing) {
+                            grinderSlot = new NodeSlot.Located(cursor.immutable());
                         }
                     }
                 }
             }
         }
 
-        if (routerPos != null && (dishPos == null || !UplinkDishBlock.hasSkyAccess(level, dishPos))) {
-            BlockPos rooftopDish = findSkyDishNear(level, routerPos);
-            if (rooftopDish != null) {
-                dishPos = rooftopDish;
+        if (routerSlot instanceof NodeSlot.Located(BlockPos routerPos)) {
+            boolean needsSkyDish = switch (dishSlot) {
+                case NodeSlot.Missing _ -> true;
+                case NodeSlot.Located(BlockPos existing) -> !UplinkDishBlock.hasSkyAccess(level, existing);
+            };
+            if (needsSkyDish && findSkyDishNear(level, routerPos) instanceof NodeSlot.Located rooftopDish) {
+                dishSlot = rooftopDish;
             }
         }
 
-        boolean dishSky = dishPos != null && UplinkDishBlock.hasSkyAccess(level, dishPos);
-        if (dishPos != null) {
+        boolean dishSky = false;
+        if (dishSlot instanceof NodeSlot.Located(BlockPos dishPos)) {
+            dishSky = UplinkDishBlock.hasSkyAccess(level, dishPos);
             BlockState dishState = level.getBlockState(dishPos);
             if (dishState.getBlock() instanceof UplinkDishBlock && dishState.getValue(UplinkDishBlock.SIGNAL) != dishSky) {
                 level.setBlock(dishPos, dishState.setValue(UplinkDishBlock.SIGNAL, dishSky), 3);
             }
         }
 
-        ValidationResult base = evaluate(routerPos != null, dishPos != null, dishSky, analyzerPos != null, grinderPos != null);
-        return new ValidationResult(base.status(), routerPos, dishPos, analyzerPos, grinderPos);
+        ValidationResult base = evaluate(
+                routerSlot.isPresent(),
+                dishSlot.isPresent(),
+                dishSky,
+                analyzerSlot.isPresent(),
+                grinderSlot.isPresent()
+        );
+        return new ValidationResult(
+                base.status(),
+                routerSlot.orNull(),
+                dishSlot.orNull(),
+                analyzerSlot.orNull(),
+                grinderSlot.orNull()
+        );
     }
 
     public static ValidationResult validateUplinkOnly(Level level, BlockPos originPos) {
         ValidationResult full = validate(level, originPos);
         boolean hasRouter = full.routerPos() != null;
-        boolean hasDish = full.dishPos() != null;
         BlockPos dishPos = full.dishPos();
+        boolean hasDish = dishPos != null;
         boolean dishSky = dishPos != null && UplinkDishBlock.hasSkyAccess(level, dishPos);
         BioLinkStatus status;
         if (!hasRouter) {
@@ -176,8 +208,8 @@ public final class GlobalBioLinkValidator {
         return new ValidationResult(status, full.routerPos(), full.dishPos(), full.analyzerPos(), full.grinderPos());
     }
 
-    private static @Nullable BlockPos findSkyDishNear(Level level, BlockPos routerPos) {
-        BlockPos fallback = null;
+    private static NodeSlot findSkyDishNear(Level level, BlockPos routerPos) {
+        NodeSlot fallback = NodeSlot.Missing.INSTANCE;
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int dy = -DISH_MAX_DOWN; dy <= DISH_MAX_UP; dy++) {
             int y = routerPos.getY() + dy;
@@ -192,10 +224,10 @@ public final class GlobalBioLinkValidator {
                     }
                     if (level.getBlockState(cursor).getBlock() instanceof UplinkDishBlock) {
                         if (UplinkDishBlock.hasSkyAccess(level, cursor)) {
-                            return cursor.immutable();
+                            return new NodeSlot.Located(cursor.immutable());
                         }
-                        if (fallback == null) {
-                            fallback = cursor.immutable();
+                        if (fallback instanceof NodeSlot.Missing) {
+                            fallback = new NodeSlot.Located(cursor.immutable());
                         }
                     }
                 }

@@ -79,9 +79,44 @@ public class LabMonitorBlockEntity extends BlockEntity {
     private String targetVariant = "";
     private boolean targetIsBaby;
     private boolean podRunning;
-    private @Nullable BlockPos cachedLinkedPodPos;
+    private sealed interface CachedBlockLink permits CachedBlockLink.Unlinked, CachedBlockLink.At {
+        enum Unlinked implements CachedBlockLink { INSTANCE }
+        record At(BlockPos pos) implements CachedBlockLink {}
+    }
+
+    private sealed interface AdjacentBlock permits AdjacentBlock.None, AdjacentBlock.At {
+        enum None implements AdjacentBlock { INSTANCE }
+        record At(BlockPos pos) implements AdjacentBlock {}
+    }
+
+    private sealed interface PodLookup permits PodLookup.None, PodLookup.Found {
+        enum None implements PodLookup { INSTANCE }
+        record Found(TransformationPodBlockEntity pod) implements PodLookup {}
+    }
+
+    private sealed interface MachineLookup permits MachineLookup.None, MachineLookup.Pod, MachineLookup.Reconfigurator, MachineLookup.Analyzer {
+        enum None implements MachineLookup { INSTANCE }
+        record Pod(TransformationPodBlockEntity pod) implements MachineLookup {}
+        record Reconfigurator(DnaReconfiguratorBlockEntity reconfigurator) implements MachineLookup {}
+        record Analyzer(DnaAnalyzerBlockEntity analyzer) implements MachineLookup {}
+
+        static MachineLookup classify(@Nullable BlockEntity be) {
+            if (be instanceof TransformationPodBlockEntity pod) {
+                return new Pod(pod);
+            }
+            if (be instanceof DnaReconfiguratorBlockEntity reconfig) {
+                return new Reconfigurator(reconfig);
+            }
+            if (be instanceof DnaAnalyzerBlockEntity analyzer) {
+                return new Analyzer(analyzer);
+            }
+            return None.INSTANCE;
+        }
+    }
+
+    private CachedBlockLink cachedLinkedPod = CachedBlockLink.Unlinked.INSTANCE;
     private long lastPodScanTick = Long.MIN_VALUE;
-    private @Nullable BlockPos cachedLinkedMachinePos;
+    private CachedBlockLink cachedLinkedMachine = CachedBlockLink.Unlinked.INSTANCE;
     private long lastMachineScanTick = Long.MIN_VALUE;
 
     public LabMonitorBlockEntity(BlockPos pos, BlockState state) {
@@ -126,12 +161,13 @@ public class LabMonitorBlockEntity extends BlockEntity {
         boolean nextTargetBaby = false;
         boolean nextRunning = false;
 
-        BlockPos adjacentArmPos = findAdjacentBlock(RestraintArmBlock.class);
-        BlockPos adjacentHelmetPos = adjacentArmPos == null ? findAdjacentBlock(StasisHelmetRigBlock.class) : null;
-        if (adjacentArmPos != null) {
+        AdjacentBlock adjacentArm = findAdjacentBlock(RestraintArmBlock.class);
+        AdjacentBlock adjacentHelmet = adjacentArm instanceof AdjacentBlock.None
+                ? findAdjacentBlock(StasisHelmetRigBlock.class)
+                : AdjacentBlock.None.INSTANCE;
+        if (adjacentArm instanceof AdjacentBlock.At(BlockPos adjacentArmPos)) {
             nextMode = "ARM";
-            TransformationPodBlockEntity pod = findLinkedPodFrom(adjacentArmPos);
-            if (pod != null) {
+            if (findLinkedPodFrom(adjacentArmPos) instanceof PodLookup.Found(TransformationPodBlockEntity pod)) {
                 LabMonitorTelemetry.ArmRole role = pod.validateChamberCached() instanceof TransformationPodBlockEntity.ValidationResult.Valid(var layout)
                         ? LabMonitorTelemetry.classifyArmRole(
                                 adjacentArmPos,
@@ -168,10 +204,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 nextDetail = "Arm not linked to pod";
                 nextSubDetail = "Standby";
             }
-        } else if (adjacentHelmetPos != null) {
+        } else if (adjacentHelmet instanceof AdjacentBlock.At(BlockPos adjacentHelmetPos)) {
             nextMode = "HELMET";
-            TransformationPodBlockEntity pod = findLinkedPodFrom(adjacentHelmetPos);
-            if (pod != null) {
+            if (findLinkedPodFrom(adjacentHelmetPos) instanceof PodLookup.Found(TransformationPodBlockEntity pod)) {
                 LabMonitorTelemetry.MonitorReadout readout = LabMonitorTelemetry.evaluateHelmetTelemetry(
                         pod.activePhase(),
                         pod.activeStage(),
@@ -196,8 +231,8 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 nextSubDetail = "Standby";
             }
         } else {
-            BlockEntity linked = findLinkedMachine();
-            if (linked instanceof TransformationPodBlockEntity pod) {
+            MachineLookup linked = findLinkedMachine();
+            if (linked instanceof MachineLookup.Pod(TransformationPodBlockEntity pod)) {
                 nextMode = "POD";
                 nextLeft = pod.sourceLabel();
                 nextRight = pod.targetLabel();
@@ -221,7 +256,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
                     nextTargetVariant = dst.variant();
                     nextTargetBaby = dst.isBaby();
                 }
-            } else if (linked instanceof DnaReconfiguratorBlockEntity reconfig) {
+            } else if (linked instanceof MachineLookup.Reconfigurator(DnaReconfiguratorBlockEntity reconfig)) {
                 nextMode = "BIOLINK";
                 nextLeft = "GLOBAL DNA";
                 nextRight = reconfig.assemblyStatus().isValid() ? "ONLINE" : "OFFLINE";
@@ -229,7 +264,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 nextPrimary = reconfig.reconstructionPercent();
                 nextSecondary = reconfig.triturationPercent();
                 nextFluid = 0;
-            } else if (linked instanceof DnaAnalyzerBlockEntity analyzer) {
+            } else if (linked instanceof MachineLookup.Analyzer(DnaAnalyzerBlockEntity analyzer)) {
                 nextMode = "ANALYZER";
                 nextLeft = analyzer.targetMobName().toUpperCase();
                 nextRight = analyzer.currentStage().getSerializedName().replace('_', ' ');
@@ -364,52 +399,54 @@ public class LabMonitorBlockEntity extends BlockEntity {
     }
 
     public @Nullable DnaReconfiguratorBlockEntity findLinkedReconfigurator() {
-        BlockEntity linked = findLinkedMachine();
-        return linked instanceof DnaReconfiguratorBlockEntity reconfig ? reconfig : null;
+        return switch (findLinkedMachine()) {
+            case MachineLookup.Reconfigurator(DnaReconfiguratorBlockEntity reconfig) -> reconfig;
+            case MachineLookup.None _, MachineLookup.Pod _, MachineLookup.Analyzer _ -> null;
+        };
     }
 
-    private @Nullable BlockPos findAdjacentBlock(Class<?> blockClass) {
+    private AdjacentBlock findAdjacentBlock(Class<?> blockClass) {
         if (this.level == null) {
-            return null;
+            return AdjacentBlock.None.INSTANCE;
         }
         for (Direction dir : Direction.values()) {
             BlockPos next = this.worldPosition.relative(dir);
             if (blockClass.isInstance(this.level.getBlockState(next).getBlock())) {
-                return next;
+                return new AdjacentBlock.At(next);
             }
         }
-        return null;
+        return AdjacentBlock.None.INSTANCE;
     }
 
-    private @Nullable TransformationPodBlockEntity findLinkedPodFrom(BlockPos origin) {
+    private PodLookup findLinkedPodFrom(BlockPos origin) {
         if (this.level == null) {
-            return null;
+            return PodLookup.None.INSTANCE;
         }
         if (this.level instanceof ServerLevel sl) {
             Optional<TransformationPodBlockEntity> ownedSelf =
                     LockedStructureController.findOwningController(sl, this.worldPosition, TransformationPodBlockEntity.class);
             if (ownedSelf.isPresent()) {
                 TransformationPodBlockEntity pod = ownedSelf.get();
-                this.cachedLinkedPodPos = pod.getBlockPos().immutable();
-                return pod.ownsBlock(origin) ? pod : null;
+                this.cachedLinkedPod = new CachedBlockLink.At(pod.getBlockPos().immutable());
+                return pod.ownsBlock(origin) ? new PodLookup.Found(pod) : PodLookup.None.INSTANCE;
             }
             Optional<TransformationPodBlockEntity> ownedOrigin =
                     LockedStructureController.findOwningController(sl, origin, TransformationPodBlockEntity.class);
             if (ownedOrigin.isPresent()) {
                 TransformationPodBlockEntity pod = ownedOrigin.get();
-                this.cachedLinkedPodPos = pod.getBlockPos().immutable();
-                return pod;
+                this.cachedLinkedPod = new CachedBlockLink.At(pod.getBlockPos().immutable());
+                return new PodLookup.Found(pod);
             }
         }
         long now = this.level.getGameTime();
-        if (this.cachedLinkedPodPos != null && this.level.isLoaded(this.cachedLinkedPodPos)) {
-            if (this.level.getBlockEntity(this.cachedLinkedPodPos) instanceof TransformationPodBlockEntity cachedPod) {
-                return cachedPod;
+        if (this.cachedLinkedPod instanceof CachedBlockLink.At(BlockPos cachedPos) && this.level.isLoaded(cachedPos)) {
+            if (this.level.getBlockEntity(cachedPos) instanceof TransformationPodBlockEntity cachedPod) {
+                return new PodLookup.Found(cachedPod);
             }
-            this.cachedLinkedPodPos = null;
+            this.cachedLinkedPod = CachedBlockLink.Unlinked.INSTANCE;
         }
         if (this.lastPodScanTick != Long.MIN_VALUE && now >= this.lastPodScanTick && (now - this.lastPodScanTick) < 60L) {
-            return null;
+            return PodLookup.None.INSTANCE;
         }
         this.lastPodScanTick = now;
         Queue<BlockPos> queue = new ArrayDeque<>();
@@ -431,8 +468,8 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 }
                 BlockEntity be = this.level.getBlockEntity(next);
                 if (be instanceof TransformationPodBlockEntity pod) {
-                    this.cachedLinkedPodPos = next.immutable();
-                    return pod;
+                    this.cachedLinkedPod = new CachedBlockLink.At(next.immutable());
+                    return new PodLookup.Found(pod);
                 }
                 BlockState st = this.level.getBlockState(next);
                 if (st.getBlock() instanceof BioPipeBlock
@@ -449,37 +486,35 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 }
             }
         }
-        return null;
+        return PodLookup.None.INSTANCE;
     }
 
-    private @Nullable BlockEntity findLinkedMachine() {
+    private MachineLookup findLinkedMachine() {
         if (this.level == null) {
-            return null;
+            return MachineLookup.None.INSTANCE;
         }
         if (this.level instanceof ServerLevel sl) {
             Optional<LockedStructureController> owned =
                     LockedStructureController.findOwningController(sl, this.worldPosition);
             if (owned.isPresent()) {
                 BlockEntity ownerBe = (BlockEntity) owned.get();
-                if (ownerBe instanceof DnaReconfiguratorBlockEntity
-                        || ownerBe instanceof TransformationPodBlockEntity
-                        || ownerBe instanceof DnaAnalyzerBlockEntity) {
-                    this.cachedLinkedMachinePos = ownerBe.getBlockPos().immutable();
-                    return ownerBe;
+                MachineLookup match = MachineLookup.classify(ownerBe);
+                if (!(match instanceof MachineLookup.None)) {
+                    this.cachedLinkedMachine = new CachedBlockLink.At(ownerBe.getBlockPos().immutable());
                 }
-                return null;
+                return match;
             }
         }
         long now = this.level.getGameTime();
-        if (this.cachedLinkedMachinePos != null && this.level.isLoaded(this.cachedLinkedMachinePos)) {
-            BlockEntity cached = this.level.getBlockEntity(this.cachedLinkedMachinePos);
-            if (cached instanceof DnaReconfiguratorBlockEntity || cached instanceof TransformationPodBlockEntity || cached instanceof DnaAnalyzerBlockEntity) {
-                return cached;
+        if (this.cachedLinkedMachine instanceof CachedBlockLink.At(BlockPos cachedPos) && this.level.isLoaded(cachedPos)) {
+            MachineLookup match = MachineLookup.classify(this.level.getBlockEntity(cachedPos));
+            if (!(match instanceof MachineLookup.None)) {
+                return match;
             }
-            this.cachedLinkedMachinePos = null;
+            this.cachedLinkedMachine = CachedBlockLink.Unlinked.INSTANCE;
         }
         if (this.lastMachineScanTick != Long.MIN_VALUE && now >= this.lastMachineScanTick && (now - this.lastMachineScanTick) < 60L) {
-            return null;
+            return MachineLookup.None.INSTANCE;
         }
         this.lastMachineScanTick = now;
         Queue<BlockPos> queue = new ArrayDeque<>();
@@ -498,10 +533,10 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 if (this.level instanceof ServerLevel sl && AssemblyLockManager.isProtected(sl, next)) {
                     continue;
                 }
-                BlockEntity be = this.level.getBlockEntity(next);
-                if (be instanceof DnaReconfiguratorBlockEntity || be instanceof TransformationPodBlockEntity || be instanceof DnaAnalyzerBlockEntity) {
-                    this.cachedLinkedMachinePos = next.immutable();
-                    return be;
+                MachineLookup match = MachineLookup.classify(this.level.getBlockEntity(next));
+                if (!(match instanceof MachineLookup.None)) {
+                    this.cachedLinkedMachine = new CachedBlockLink.At(next.immutable());
+                    return match;
                 }
                 BlockState st = this.level.getBlockState(next);
                 if (st.getBlock() instanceof BioPipeBlock
@@ -518,7 +553,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 }
             }
         }
-        return null;
+        return MachineLookup.None.INSTANCE;
     }
 
     public String mode() { return mode; }
