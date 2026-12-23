@@ -133,6 +133,27 @@ public final class FiguraStagedAnimationPlan {
         };
     }
 
+    public record CoreRegionOwners(
+            RegionRenderOwner leftLeg,
+            RegionRenderOwner rightLeg,
+            RegionRenderOwner leftArm,
+            RegionRenderOwner rightArm,
+            RegionRenderOwner torso,
+            RegionRenderOwner head
+    ) {
+        public RegionRenderOwner forRegion(BodyRegion region) {
+            return switch (region) {
+                case LEFT_LEG -> leftLeg;
+                case RIGHT_LEG -> rightLeg;
+                case LEFT_ARM -> leftArm;
+                case RIGHT_ARM -> rightArm;
+                case TORSO -> torso;
+                case HEAD -> head;
+                default -> RegionRenderOwner.VanillaUnpainted.INSTANCE;
+            };
+        }
+    }
+
     public record AvatarAlignmentOffset(float bodyDyBlocks, float headDyBlocks) {
         public static final AvatarAlignmentOffset ZERO = new AvatarAlignmentOffset(0.0f, 0.0f);
     }

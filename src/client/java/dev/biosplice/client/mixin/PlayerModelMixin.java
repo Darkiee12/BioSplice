@@ -394,25 +394,25 @@ public abstract class PlayerModelMixin {
                 self.rightLeg.xScale = avatarRightLegFit.xScale();
                 self.rightLeg.yScale = avatarRightLegFit.yScale();
                 self.rightLeg.zScale = avatarRightLegFit.zScale();
-                applyRegionOwnerVisibility(
-                        self.leftLeg,
-                        self.leftPants,
-                        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.LEFT_LEG),
-                                leftLegPhase,
-                                avatarCarveVolumes.leftLeg()
-                        )
-                );
-                applyRegionOwnerVisibility(
-                        self.rightLeg,
-                        self.rightPants,
-                        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.RIGHT_LEG),
-                                rightLegPhase,
-                                avatarCarveVolumes.rightLeg()
-                        )
-                );
             }
+            applyRegionOwnerVisibility(
+                    self.leftLeg,
+                    self.leftPants,
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.LEFT_LEG),
+                            leftLegPhase,
+                            avatarCarveVolumes.leftLeg()
+                    )
+            );
+            applyRegionOwnerVisibility(
+                    self.rightLeg,
+                    self.rightPants,
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.RIGHT_LEG),
+                            rightLegPhase,
+                            avatarCarveVolumes.rightLeg()
+                    )
+            );
             if (torsoSubPhase.envelopeScaleProgress() > 0.005f) {
                 self.body.xScale = avatarTorsoFit.xScale();
                 self.body.yScale = avatarTorsoFit.yScale();

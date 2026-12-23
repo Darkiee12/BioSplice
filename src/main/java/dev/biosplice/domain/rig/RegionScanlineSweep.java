@@ -81,6 +81,11 @@ public final class RegionScanlineSweep {
                 int proxyArgb,
                 UnitInterval progress
         ) implements SweepState {
+            public Scanning {
+                remainingBoxes = List.copyOf(remainingBoxes);
+                scanBands = List.copyOf(scanBands);
+            }
+
             public boolean hasRemainingBox() {
                 return !remainingBoxes.isEmpty();
             }

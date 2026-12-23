@@ -168,41 +168,52 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             targetProps,
                             swapPlan.allowsPreHeadTorsoBlend()
                     );
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionRenderOwner[] computedOwners =
-                            new dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionRenderOwner[AvatarProxyShellRenderer.CORE_REGIONS.length];
                     dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase leftLegPhase =
-                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.Awaiting.INSTANCE;
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.LEFT_LEG, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
+                            );
                     dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase rightLegPhase =
-                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.Awaiting.INSTANCE;
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.RIGHT_LEG, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
+                            );
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase leftArmPhase =
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.LEFT_ARM, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
+                            );
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase rightArmPhase =
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.RIGHT_ARM, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
+                            );
                     dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase torsoSubPhase =
-                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.Awaiting.INSTANCE;
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.TORSO, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
+                            );
                     dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase headSubPhase =
-                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.Awaiting.INSTANCE;
-                    for (int i = 0; i < AvatarProxyShellRenderer.CORE_REGIONS.length; i++) {
-                        BodyRegion region = AvatarProxyShellRenderer.CORE_REGIONS[i];
-                        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase phase =
-                                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
-                                        region,
-                                        stageProgresses,
-                                        avatarGeom,
-                                        targetProps.hasSwappableTorso(),
-                                        targetProps.hasCoreTorso(),
-                                        avatarGates
-                                );
-                        computedOwners[i] = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                avatarMapped.contains(region),
-                                phase,
-                                avatarCarveVolumes.forRegion(region)
-                        );
-                        switch (region) {
-                            case LEFT_LEG -> leftLegPhase = phase;
-                            case RIGHT_LEG -> rightLegPhase = phase;
-                            case TORSO -> torsoSubPhase = phase;
-                            case HEAD -> headSubPhase = phase;
-                            default -> {}
-                        }
-                    }
-                    avatarFrameOwners = new AvatarFrameOwners.Active(computedOwners);
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.HEAD, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
+                            );
+                    avatarFrameOwners = new AvatarFrameOwners.Active(
+                            new dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners(
+                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                            avatarMapped.contains(BodyRegion.LEFT_LEG), leftLegPhase, avatarCarveVolumes.leftLeg()
+                                    ),
+                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                            avatarMapped.contains(BodyRegion.RIGHT_LEG), rightLegPhase, avatarCarveVolumes.rightLeg()
+                                    ),
+                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                            avatarMapped.contains(BodyRegion.LEFT_ARM), leftArmPhase, avatarCarveVolumes.leftArm()
+                                    ),
+                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                            avatarMapped.contains(BodyRegion.RIGHT_ARM), rightArmPhase, avatarCarveVolumes.rightArm()
+                                    ),
+                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                            avatarMapped.contains(BodyRegion.TORSO), torsoSubPhase, avatarCarveVolumes.torso()
+                                    ),
+                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                            avatarMapped.contains(BodyRegion.HEAD), headSubPhase, avatarCarveVolumes.head()
+                                    )
+                            )
+                    );
                     limbsPaintP = leftLegPhase.envelopePaintProgress();
                     torsoSkinP = (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso())
                             ? torsoSubPhase.envelopePaintProgress()
@@ -280,12 +291,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 boolean hideTorsoAvatar;
                 boolean hideHeadAvatar;
                 if (avatarFrameOwners instanceof AvatarFrameOwners.Active(var owners)) {
-                    hideLeftLegAvatar = !owners[0].showsDirectionalOverlay();
-                    hideRightLegAvatar = !owners[1].showsDirectionalOverlay();
-                    hideLeftArmAvatar = !owners[2].showsDirectionalOverlay();
-                    hideRightArmAvatar = !owners[3].showsDirectionalOverlay();
-                    hideTorsoAvatar = !owners[4].showsDirectionalOverlay();
-                    hideHeadAvatar = !owners[5].showsDirectionalOverlay();
+                    hideLeftLegAvatar = !owners.leftLeg().showsDirectionalOverlay();
+                    hideRightLegAvatar = !owners.rightLeg().showsDirectionalOverlay();
+                    hideLeftArmAvatar = !owners.leftArm().showsDirectionalOverlay();
+                    hideRightArmAvatar = !owners.rightArm().showsDirectionalOverlay();
+                    hideTorsoAvatar = !owners.torso().showsDirectionalOverlay();
+                    hideHeadAvatar = !owners.head().showsDirectionalOverlay();
                 } else {
                     hideLeftLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_LEG);
                     hideRightLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_LEG);
@@ -1793,6 +1804,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             INSTANCE
         }
 
-        record Active(dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionRenderOwner[] owners) implements AvatarFrameOwners {}
+        record Active(dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners owners) implements AvatarFrameOwners {}
     }
 }

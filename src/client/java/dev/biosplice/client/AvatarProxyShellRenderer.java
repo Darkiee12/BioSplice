@@ -64,7 +64,7 @@ final class AvatarProxyShellRenderer {
             PoseStack poseStack,
             PlayerModel pm,
             RegionVoxelCarveGrid.AvatarCarveVolumes volumes,
-            FiguraStagedAnimationPlan.RegionRenderOwner[] owners,
+            FiguraStagedAnimationPlan.CoreRegionOwners owners,
             FiguraStagedAnimationPlan.PartEnvelopeFit leftLegFit,
             FiguraStagedAnimationPlan.PartEnvelopeFit rightLegFit,
             FiguraStagedAnimationPlan.PartEnvelopeFit torsoFit,
@@ -75,9 +75,8 @@ final class AvatarProxyShellRenderer {
         float bandPad = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0.008f : 0.006f;
         RegionScanlineSweep.SpineOrientation spine = RegionScanlineSweep.SpineOrientation.inferFromVolumes(volumes);
 
-        for (int i = 0; i < CORE_REGIONS.length; i++) {
-            BodyRegion region = CORE_REGIONS[i];
-            FiguraStagedAnimationPlan.RegionRenderOwner owner = owners[i];
+        for (BodyRegion region : CORE_REGIONS) {
+            FiguraStagedAnimationPlan.RegionRenderOwner owner = owners.forRegion(region);
             if (!owner.hasProxyShell()) {
                 continue;
             }

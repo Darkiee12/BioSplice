@@ -913,5 +913,109 @@ class FiguraStagedAnimationTest {
                         0.008f
                 )
         );
+
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabGeometry singleGeom =
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabGeometry.SingleBox(validSlab);
+        assertThrows(IllegalArgumentException.class, () ->
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid(
+                        0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0, 2, 2, 0xFFFFFFFF, List.of(), singleGeom));
+        assertThrows(IllegalArgumentException.class, () ->
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid(
+                        0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 2, -1, 2, 0xFFFFFFFF, List.of(), singleGeom));
+        assertThrows(IllegalArgumentException.class, () ->
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid(
+                        0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 2, 2, 0, 0xFFFFFFFF, List.of(), singleGeom));
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds sampleBox =
+                new dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+        java.util.ArrayList<dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox> mutableBoxes = new java.util.ArrayList<>();
+        mutableBoxes.add(new dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox(sampleBox, 0xFF112233));
+        java.util.ArrayList<dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds> mutableBands = new java.util.ArrayList<>();
+        mutableBands.add(sampleBox);
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scanning =
+                new dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning(
+                        dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.ALL_FOUR_INWARD,
+                        sampleBox,
+                        mutableBoxes,
+                        mutableBands,
+                        0.5f,
+                        0xFF112233,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.5f)
+                );
+        mutableBoxes.clear();
+        mutableBands.clear();
+        assertEquals(1, scanning.remainingBoxes().size());
+        assertEquals(1, scanning.scanBands().size());
+        assertThrows(UnsupportedOperationException.class, () -> scanning.remainingBoxes().clear());
+    }
+
+    @Test
+    void collectResizeBoxesInterpolatesSteppedSlabsAndSingleBox() {
+        MorphProportionMath.PartBounds skirtBounds = new MorphProportionMath.PartBounds(
+                -0.48f, 0.10f, -0.46f,
+                0.48f, 0.78f, 0.46f
+        );
+        List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint> samples = List.of(
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(-0.12f, 0.14f, -0.06f, 0xFF201824),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.12f, 0.14f, 0.06f, 0xFF201824),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(-0.48f, 0.74f, -0.46f, 0xFFC84B6E),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.48f, 0.74f, 0.46f, 0xFFC84B6E)
+        );
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid.class,
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.build(skirtBounds, samples, 0xFFC84B6E, 4)
+        );
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabGeometry.SteppedSlabs stepped = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabGeometry.SteppedSlabs.class,
+                grid.slabGeometry()
+        );
+        dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds vanillaStart =
+                new dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds(-0.25f, 0.0f, -0.125f, 0.25f, 0.75f, 0.125f);
+
+        java.util.ArrayList<dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox> torsoEnd = new java.util.ArrayList<>();
+        dev.biosplice.domain.rig.RegionScanlineSweep.collectResizeBoxes(
+                BodyRegion.TORSO, vanillaStart, dev.biosplice.type.UnitInterval.ofClamped(1.0f), grid, torsoEnd
+        );
+        assertEquals(stepped.slabs().size(), torsoEnd.size());
+        for (int i = 0; i < stepped.slabs().size(); i++) {
+            var slab = stepped.slabs().get(i);
+            var box = torsoEnd.get(i).bounds();
+            assertEquals(slab.minX(), box.minX(), 1e-4f);
+            assertEquals(slab.maxX(), box.maxX(), 1e-4f);
+            assertEquals(slab.minY(), box.minY(), 1e-4f);
+            assertEquals(slab.maxY(), box.maxY(), 1e-4f);
+            assertEquals(slab.minZ(), box.minZ(), 1e-4f);
+            assertEquals(slab.maxZ(), box.maxZ(), 1e-4f);
+        }
+
+        java.util.ArrayList<dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox> torsoMid = new java.util.ArrayList<>();
+        dev.biosplice.domain.rig.RegionScanlineSweep.collectResizeBoxes(
+                BodyRegion.TORSO, vanillaStart, dev.biosplice.type.UnitInterval.ofClamped(0.5f), grid, torsoMid
+        );
+        assertEquals(stepped.slabs().size(), torsoMid.size());
+        assertTrue(torsoMid.getLast().bounds().maxX() > vanillaStart.maxX());
+        assertTrue(torsoMid.getLast().bounds().maxX() < stepped.slabs().getLast().maxX());
+
+        java.util.ArrayList<dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox> legMid = new java.util.ArrayList<>();
+        dev.biosplice.domain.rig.RegionScanlineSweep.collectResizeBoxes(
+                BodyRegion.LEFT_LEG, vanillaStart, dev.biosplice.type.UnitInterval.ofClamped(0.5f), grid, legMid
+        );
+        assertEquals(1, legMid.size());
+        assertEquals((vanillaStart.maxX() + grid.maxX()) * 0.5f, legMid.getFirst().bounds().maxX(), 1e-4f);
+
+        FiguraStagedAnimationPlan.CoreRegionOwners owners = new FiguraStagedAnimationPlan.CoreRegionOwners(
+                FiguraStagedAnimationPlan.RegionRenderOwner.VanillaWithOverlay.INSTANCE,
+                FiguraStagedAnimationPlan.RegionRenderOwner.AvatarMeshOnly.INSTANCE,
+                FiguraStagedAnimationPlan.RegionRenderOwner.VanillaUnpainted.INSTANCE,
+                FiguraStagedAnimationPlan.RegionRenderOwner.VanillaWithOverlay.INSTANCE,
+                new FiguraStagedAnimationPlan.RegionRenderOwner.ResizeProxy(dev.biosplice.type.UnitInterval.ofClamped(0.5f), grid),
+                new FiguraStagedAnimationPlan.RegionRenderOwner.CarveProxyAndMesh(dev.biosplice.type.UnitInterval.ofClamped(0.5f), grid)
+        );
+        assertEquals(owners.leftLeg(), owners.forRegion(BodyRegion.LEFT_LEG));
+        assertEquals(owners.rightLeg(), owners.forRegion(BodyRegion.RIGHT_LEG));
+        assertEquals(owners.leftArm(), owners.forRegion(BodyRegion.LEFT_ARM));
+        assertEquals(owners.rightArm(), owners.forRegion(BodyRegion.RIGHT_ARM));
+        assertEquals(owners.torso(), owners.forRegion(BodyRegion.TORSO));
+        assertEquals(owners.head(), owners.forRegion(BodyRegion.HEAD));
     }
 }
