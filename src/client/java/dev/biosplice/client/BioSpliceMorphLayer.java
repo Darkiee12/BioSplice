@@ -91,7 +91,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 BodyRegion.TORSO,
                 BodyRegion.HEAD
         };
-        List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.CellRenderState.Visible> visibleCells = new java.util.ArrayList<>();
+        List<dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning> activeSweeps = new java.util.ArrayList<>();
         for (BodyRegion region : regions) {
             if (!mapped.contains(region)) {
                 continue;
@@ -108,24 +108,50 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             if (!(subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh(dev.biosplice.type.UnitInterval carveP))) {
                 continue;
             }
-            if (!(volumes.forRegion(region) instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid)) {
-                continue;
-            }
-            float p = carveP.value();
-            for (dev.biosplice.domain.rig.RegionVoxelCarveGrid.CarveCell cell : grid.cells()) {
-                if (cell.evaluate(p) instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.CellRenderState.Visible vis) {
-                    visibleCells.add(vis);
-                }
+            if (dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(volumes.forRegion(region), carveP)
+                    instanceof dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scan) {
+                activeSweeps.add(scan);
             }
         }
-        if (visibleCells.isEmpty()) {
+        if (activeSweeps.isEmpty()) {
             return;
         }
+        BioSpliceConfig.FiguraRevealMode revealMode = BioSpliceConfig.get().figuraRevealMode;
+        int proxyArgb = resolveScanProxyArgb(targetProps);
+        int bandArgb = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0xFFFDE047 : 0xFF67E8F9;
+        float bandPad = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0.010f : 0.008f;
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(resolveVoxelWhiteTexture()), (pose, vc) -> {
-            for (dev.biosplice.domain.rig.RegionVoxelCarveGrid.CellRenderState.Visible vis : visibleCells) {
-                drawBox(pose, vc, vis.minX(), vis.minY(), vis.minZ(), vis.maxX(), vis.maxY(), vis.maxZ(), vis.argb());
+            for (dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scan : activeSweeps) {
+                if (scan.hasRemainingBox()) {
+                    drawBox(
+                            pose,
+                            vc,
+                            scan.minX(),
+                            scan.sweepY(),
+                            scan.minZ(),
+                            scan.maxX(),
+                            scan.maxY(),
+                            scan.maxZ(),
+                            proxyArgb
+                    );
+                }
+                drawBox(
+                        pose,
+                        vc,
+                        scan.minX() - bandPad,
+                        scan.scanBandMinY(),
+                        scan.minZ() - bandPad,
+                        scan.maxX() + bandPad,
+                        scan.scanBandMaxY(),
+                        scan.maxZ() + bandPad,
+                        bandArgb
+                );
             }
         });
+    }
+
+    private static int resolveScanProxyArgb(MorphProportionMath.TargetProportions targetProps) {
+        return 0xF0EAB308;
     }
 
     public BioSpliceMorphLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {

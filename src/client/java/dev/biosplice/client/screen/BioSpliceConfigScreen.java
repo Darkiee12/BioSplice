@@ -61,6 +61,7 @@ public class BioSpliceConfigScreen extends Screen {
     private MountedWidget<CycleButton<Boolean>> visionTransitionsToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> podAcousticsToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> acclimationEffectToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<BioSpliceConfig.FiguraRevealMode>> figuraRevealModeToggle = MountedWidget.unmounted();
     private final List<NumericControlBinding> numericBindings = new ArrayList<>();
 
     private boolean syncingWidgets = false;
@@ -84,7 +85,7 @@ public class BioSpliceConfigScreen extends Screen {
         int topY = compact ? 20 : 28;
         int footerH = compact ? 18 : 20;
         int availH = Math.max(140, this.height - topY - footerH - 10);
-        int rowH = Math.max(15, Math.min(20, availH / 10));
+        int rowH = Math.max(15, Math.min(20, availH / 11));
         int widgetH = Math.min(19, Math.max(14, rowH - 2));
         int sectionGap = compact ? 2 : 4;
         int boxW = 40;
@@ -258,6 +259,21 @@ public class BioSpliceConfigScreen extends Screen {
                 .create(rightX, y, colW, widgetH, Component.literal("Acclimation"), (btn, val) -> working.enableAcclimationEffect = val);
         acclimationEffectToggle = new MountedWidget.Mounted<>(acclimationEffectToggleWidget);
         addRenderableWidget(acclimationEffectToggleWidget);
+
+        y += rowH;
+        CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =
+                CycleButton.<BioSpliceConfig.FiguraRevealMode>builder(
+                                mode -> Component.literal(mode.displayName()),
+                                () -> working.figuraRevealMode
+                        )
+                        .withValues(BioSpliceConfig.FiguraRevealMode.values())
+                        .withTooltip(mode -> Tooltip.create(Component.literal(switch (mode) {
+                            case CPU_QUAD_CLIP -> "CPU quad-clipping sweep against the scan plane. Broadest compatibility with shaderpacks.";
+                            case GPU_SHADER_CLIP -> "GPU shader clip sweep (falls back to CPU clip if unsupported by the active pipeline).";
+                        })))
+                        .create(leftX, y, fullW, widgetH, Component.literal("Avatar Sweep"), (btn, val) -> working.figuraRevealMode = val);
+        figuraRevealModeToggle = new MountedWidget.Mounted<>(figuraRevealModeWidget);
+        addRenderableWidget(figuraRevealModeWidget);
 
         int minFooterY = y + widgetH + 4;
         int footerY = Math.max(minFooterY, Math.min(this.height - footerH - 6, y + rowH + 10));
@@ -469,6 +485,7 @@ public class BioSpliceConfigScreen extends Screen {
             visionTransitionsToggle.ifMounted(btn -> btn.setValue(working.enableVisionTransitions));
             podAcousticsToggle.ifMounted(btn -> btn.setValue(working.enablePodAcoustics));
             acclimationEffectToggle.ifMounted(btn -> btn.setValue(working.enableAcclimationEffect));
+            figuraRevealModeToggle.ifMounted(btn -> btn.setValue(working.figuraRevealMode));
         } finally {
             syncingWidgets = false;
         }

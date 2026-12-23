@@ -149,6 +149,25 @@ public final class BioSpliceConfig {
         }
     }
 
+    public enum FiguraRevealMode {
+        CPU_QUAD_CLIP("CPU Quad Clip"),
+        GPU_SHADER_CLIP("GPU Shader Clip");
+
+        private final String displayName;
+
+        FiguraRevealMode(String displayName) {
+            this.displayName = displayName;
+        }
+
+        public String displayName() {
+            return displayName;
+        }
+
+        public FiguraRevealMode next() {
+            return this == CPU_QUAD_CLIP ? GPU_SHADER_CLIP : CPU_QUAD_CLIP;
+        }
+    }
+
     public Preset preset = Preset.BALANCED;
     public double overallSpeedMultiplier = 1.0;
     public double scaleStageSpeed = 1.0;
@@ -169,6 +188,7 @@ public final class BioSpliceConfig {
     public boolean enableAcclimationEffect = true;
     public boolean autoThirdPersonInPod = false;
     public int cloneVatDurationSeconds = 60;
+    public FiguraRevealMode figuraRevealMode = FiguraRevealMode.CPU_QUAD_CLIP;
 
     public static BioSpliceConfig get() {
         return instance;
@@ -265,6 +285,7 @@ public final class BioSpliceConfig {
         copy.enableAcclimationEffect = this.enableAcclimationEffect;
         copy.autoThirdPersonInPod = this.autoThirdPersonInPod;
         copy.cloneVatDurationSeconds = this.cloneVatDurationSeconds;
+        copy.figuraRevealMode = this.figuraRevealMode;
         copy.clampAll();
         return copy;
     }
@@ -325,6 +346,9 @@ public final class BioSpliceConfig {
     public void clampAll() {
         if (!(preset instanceof Preset)) {
             preset = Preset.BALANCED;
+        }
+        if (!(figuraRevealMode instanceof FiguraRevealMode)) {
+            figuraRevealMode = FiguraRevealMode.CPU_QUAD_CLIP;
         }
         overallSpeedMultiplier = clampDouble(overallSpeedMultiplier, MIN_OVERALL_SPEED, MAX_OVERALL_SPEED, 1.0);
         scaleStageSpeed = clampDouble(scaleStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);

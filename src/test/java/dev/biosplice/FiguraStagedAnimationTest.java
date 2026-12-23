@@ -517,4 +517,53 @@ class FiguraStagedAnimationTest {
         assertEquals(0.26f, leftHand.pose().x(), 0.02f);
         assertEquals(1.055f, rightHand.pose().y(), 0.03f);
     }
+
+    @Test
+    void scanlineSweepClipsQuadsTopDownAndTracksRemainingBox() {
+        MorphProportionMath.PartBounds headAabb = new MorphProportionMath.PartBounds(-0.25f, 0.00f, -0.25f, 0.25f, 0.80f, 0.25f);
+        List<RegionVoxelCarveGrid.SamplePoint> samples = List.of(
+                new RegionVoxelCarveGrid.SamplePoint(-0.15f, 0.10f, 0.0f, 0xFFFFFFFF),
+                new RegionVoxelCarveGrid.SamplePoint(0.15f, 0.60f, 0.0f, 0xFFFFFFFF)
+        );
+        RegionVoxelCarveGrid.RegionCarveVolume vol =
+                RegionVoxelCarveGrid.build(headAabb, samples, 0xFFEAB308, RegionVoxelCarveGrid.DEFAULT_GRID_RES);
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning mid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(vol, dev.biosplice.type.UnitInterval.ofClamped(0.5f))
+        );
+        assertTrue(mid.hasRemainingBox());
+        assertEquals(mid.minY() + (mid.maxY() - mid.minY()) * 0.5f, mid.sweepY(), 1e-4f);
+        assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Inactive.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(vol, dev.biosplice.type.UnitInterval.ONE)
+        );
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v0 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v1 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(1.0f, 0.0f, 0.0f, 1.0f, 0.0f);
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v2 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(1.0f, 1.0f, 0.0f, 1.0f, 1.0f);
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v3 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+
+        assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.ClipResult.Culled.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.clipQuadAbovePlane(v0, v1, v2, v3, -0.1f)
+        );
+        dev.biosplice.domain.rig.RegionScanlineSweep.ClipResult.SingleQuad clipped = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.ClipResult.SingleQuad.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.clipQuadAbovePlane(v0, v1, v2, v3, 0.4f)
+        );
+        assertEquals(0.4f, clipped.v0().y(), 1e-4f);
+        assertEquals(0.4f, clipped.v0().v(), 1e-4f);
+        assertEquals(0.4f, clipped.v3().y(), 1e-4f);
+        assertEquals(0.4f, clipped.v3().v(), 1e-4f);
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample d0 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.5f, 0.0f, 0.0f, 0.5f, 0.0f);
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample d1 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(1.0f, 0.5f, 0.0f, 1.0f, 0.5f);
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample d2 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.5f, 1.0f, 0.0f, 0.5f, 1.0f);
+        dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample d3 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.0f, 0.5f, 0.0f, 0.0f, 0.5f);
+        assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.ClipResult.SplitPentagon.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.clipQuadAbovePlane(d0, d1, d2, d3, 0.75f)
+        );
+    }
 }
