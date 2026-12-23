@@ -170,12 +170,17 @@ public final class BioSpliceConfig {
 
     public Preset preset = Preset.BALANCED;
     public double overallSpeedMultiplier = 1.0;
+    public double lockingStageSpeed = 1.0;
     public double scaleStageSpeed = 1.0;
     public double limbsStageSpeed = 1.0;
     public double torsoStageSpeed = 1.0;
     public double bodyFeaturesStageSpeed = 1.0;
     public double headStageSpeed = 1.0;
     public double headFeaturesStageSpeed = 1.0;
+    public double finalizeStageSpeed = 1.0;
+    public double paintSubPhaseSpeed = 1.0;
+    public double resizeSubPhaseSpeed = 1.0;
+    public double carveSubPhaseSpeed = 1.0;
     public int safetyTimeoutMinutes = 3;
     public int bodyShakeIntensity = 100;
     public int cameraShakeIntensity = 35;
@@ -267,12 +272,17 @@ public final class BioSpliceConfig {
         BioSpliceConfig copy = new BioSpliceConfig();
         copy.preset = this.preset;
         copy.overallSpeedMultiplier = this.overallSpeedMultiplier;
+        copy.lockingStageSpeed = this.lockingStageSpeed;
         copy.scaleStageSpeed = this.scaleStageSpeed;
         copy.limbsStageSpeed = this.limbsStageSpeed;
         copy.torsoStageSpeed = this.torsoStageSpeed;
         copy.bodyFeaturesStageSpeed = this.bodyFeaturesStageSpeed;
         copy.headStageSpeed = this.headStageSpeed;
         copy.headFeaturesStageSpeed = this.headFeaturesStageSpeed;
+        copy.finalizeStageSpeed = this.finalizeStageSpeed;
+        copy.paintSubPhaseSpeed = this.paintSubPhaseSpeed;
+        copy.resizeSubPhaseSpeed = this.resizeSubPhaseSpeed;
+        copy.carveSubPhaseSpeed = this.carveSubPhaseSpeed;
         copy.safetyTimeoutMinutes = this.safetyTimeoutMinutes;
         copy.bodyShakeIntensity = this.bodyShakeIntensity;
         copy.cameraShakeIntensity = this.cameraShakeIntensity;
@@ -298,12 +308,17 @@ public final class BioSpliceConfig {
             return;
         }
         this.overallSpeedMultiplier = resolved.overallSpeed();
+        this.lockingStageSpeed = 1.0;
         this.scaleStageSpeed = resolved.scaleSpeed();
         this.limbsStageSpeed = resolved.limbsSpeed();
         this.torsoStageSpeed = resolved.torsoSpeed();
         this.bodyFeaturesStageSpeed = resolved.bodyFeaturesSpeed();
         this.headStageSpeed = resolved.headSpeed();
         this.headFeaturesStageSpeed = resolved.headFeaturesSpeed();
+        this.finalizeStageSpeed = 1.0;
+        this.paintSubPhaseSpeed = 1.0;
+        this.resizeSubPhaseSpeed = 1.0;
+        this.carveSubPhaseSpeed = 1.0;
         this.safetyTimeoutMinutes = resolved.timeoutMinutes();
         this.bodyShakeIntensity = resolved.bodyShake();
         this.cameraShakeIntensity = resolved.cameraShake();
@@ -327,12 +342,17 @@ public final class BioSpliceConfig {
                 continue;
             }
             if (approx(overallSpeedMultiplier, candidate.overallSpeed())
+                    && approx(lockingStageSpeed, 1.0)
                     && approx(scaleStageSpeed, candidate.scaleSpeed())
                     && approx(limbsStageSpeed, candidate.limbsSpeed())
                     && approx(torsoStageSpeed, candidate.torsoSpeed())
                     && approx(bodyFeaturesStageSpeed, candidate.bodyFeaturesSpeed())
                     && approx(headStageSpeed, candidate.headSpeed())
                     && approx(headFeaturesStageSpeed, candidate.headFeaturesSpeed())
+                    && approx(finalizeStageSpeed, 1.0)
+                    && approx(paintSubPhaseSpeed, 1.0)
+                    && approx(resizeSubPhaseSpeed, 1.0)
+                    && approx(carveSubPhaseSpeed, 1.0)
                     && safetyTimeoutMinutes == candidate.timeoutMinutes()
                     && bodyShakeIntensity == candidate.bodyShake()
                     && cameraShakeIntensity == candidate.cameraShake()
@@ -351,12 +371,17 @@ public final class BioSpliceConfig {
             figuraRevealMode = FiguraRevealMode.CPU_QUAD_CLIP;
         }
         overallSpeedMultiplier = clampDouble(overallSpeedMultiplier, MIN_OVERALL_SPEED, MAX_OVERALL_SPEED, 1.0);
+        lockingStageSpeed = clampDouble(lockingStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         scaleStageSpeed = clampDouble(scaleStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         limbsStageSpeed = clampDouble(limbsStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         torsoStageSpeed = clampDouble(torsoStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         bodyFeaturesStageSpeed = clampDouble(bodyFeaturesStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         headStageSpeed = clampDouble(headStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         headFeaturesStageSpeed = clampDouble(headFeaturesStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
+        finalizeStageSpeed = clampDouble(finalizeStageSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
+        paintSubPhaseSpeed = clampDouble(paintSubPhaseSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
+        resizeSubPhaseSpeed = clampDouble(resizeSubPhaseSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
+        carveSubPhaseSpeed = clampDouble(carveSubPhaseSpeed, MIN_STAGE_SPEED, MAX_STAGE_SPEED, 1.0);
         safetyTimeoutMinutes = clampInt(safetyTimeoutMinutes, MIN_TIMEOUT_MINUTES, MAX_TIMEOUT_MINUTES);
         bodyShakeIntensity = clampInt(bodyShakeIntensity, MIN_BODY_SHAKE, MAX_BODY_SHAKE);
         cameraShakeIntensity = clampInt(cameraShakeIntensity, MIN_CAMERA_SHAKE, MAX_CAMERA_SHAKE);

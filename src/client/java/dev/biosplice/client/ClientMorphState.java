@@ -969,16 +969,29 @@ public final class ClientMorphState {
 
     private static int estimateStageTicks(TransformStage stage, boolean limbless, BioSpliceConfig cfg) {
         double overall = Math.max(0.10, cfg.overallSpeedMultiplier);
+        double paint = Math.max(0.25, cfg.paintSubPhaseSpeed);
+        double resize = Math.max(0.25, cfg.resizeSubPhaseSpeed);
+        double carve = Math.max(0.25, cfg.carveSubPhaseSpeed);
         return switch (stage) {
             case IDLE -> 0;
-            case LOCKING -> Math.round(TransformProgressEngine.LOCK_BASE_TICKS);
+            case LOCKING -> (int) Math.round(TransformProgressEngine.LOCK_BASE_TICKS / (overall * Math.max(0.25, cfg.lockingStageSpeed)));
             case SCALE -> (int) Math.round(TransformProgressEngine.SCALE_BASE_TICKS / (overall * Math.max(0.25, cfg.scaleStageSpeed)));
-            case LIMBS -> (int) Math.round((limbless ? TransformProgressEngine.LIMBS_LIMBLESS_BASE_TICKS : TransformProgressEngine.LIMBS_BASE_TICKS) / (overall * Math.max(0.25, cfg.limbsStageSpeed)));
-            case TORSO -> (int) Math.round(TransformProgressEngine.TORSO_BASE_TICKS / (overall * Math.max(0.25, cfg.torsoStageSpeed)));
+            case LIMBS -> {
+                double base = limbless ? TransformProgressEngine.LIMBS_LIMBLESS_BASE_TICKS : TransformProgressEngine.LIMBS_BASE_TICKS;
+                double stageSpeed = overall * Math.max(0.25, cfg.limbsStageSpeed);
+                yield (int) Math.round(base * (0.36 / paint + 0.32 / resize + 0.32 / carve) / stageSpeed);
+            }
+            case TORSO -> {
+                double stageSpeed = overall * Math.max(0.25, cfg.torsoStageSpeed);
+                yield (int) Math.round(TransformProgressEngine.TORSO_BASE_TICKS * (0.36 / paint + 0.36 / resize + 0.28 / carve) / stageSpeed);
+            }
             case BODY_FEATURES -> (int) Math.round(TransformProgressEngine.BODY_FEATURES_BASE_TICKS / (overall * Math.max(0.25, cfg.bodyFeaturesStageSpeed)));
-            case HEAD -> (int) Math.round(TransformProgressEngine.HEAD_BASE_TICKS / (overall * Math.max(0.25, cfg.headStageSpeed)));
+            case HEAD -> {
+                double stageSpeed = overall * Math.max(0.25, cfg.headStageSpeed);
+                yield (int) Math.round(TransformProgressEngine.HEAD_BASE_TICKS * (0.44 / paint + 0.30 / resize + 0.26 / carve) / stageSpeed);
+            }
             case HEAD_FEATURES -> (int) Math.round(TransformProgressEngine.HEAD_FEATURES_BASE_TICKS / (overall * Math.max(0.25, cfg.headFeaturesStageSpeed)));
-            case FINALIZE -> Math.round(TransformProgressEngine.FINALIZE_BASE_TICKS);
+            case FINALIZE -> (int) Math.round(TransformProgressEngine.FINALIZE_BASE_TICKS / (overall * Math.max(0.25, cfg.finalizeStageSpeed)));
         };
     }
 

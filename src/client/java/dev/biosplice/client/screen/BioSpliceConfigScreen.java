@@ -54,6 +54,23 @@ public class BioSpliceConfigScreen extends Screen {
         record Valid(int value) implements ParsedInt {}
     }
 
+    private enum SettingsTab {
+        STAGES("Stages & Timing"),
+        SUBPHASES("Sub-Phases & Pod"),
+        VISUALS("Visuals & Audio");
+
+        private final String label;
+
+        SettingsTab(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
+
+    private SettingsTab activeTab = SettingsTab.STAGES;
     private MountedWidget<Button> presetButton = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> hudLabelToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> liquidPulseToggle = MountedWidget.unmounted();
@@ -61,6 +78,7 @@ public class BioSpliceConfigScreen extends Screen {
     private MountedWidget<CycleButton<Boolean>> visionTransitionsToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> podAcousticsToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> acclimationEffectToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<Boolean>> autoThirdPersonToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<BioSpliceConfig.FiguraRevealMode>> figuraRevealModeToggle = MountedWidget.unmounted();
     private final List<NumericControlBinding> numericBindings = new ArrayList<>();
 
@@ -72,9 +90,27 @@ public class BioSpliceConfigScreen extends Screen {
         this.working = BioSpliceConfig.get().copy();
     }
 
+    private void selectTab(SettingsTab tab) {
+        if (tab == activeTab) {
+            return;
+        }
+        commitAllNumericInputs();
+        activeTab = tab;
+        rebuildWidgets();
+    }
+
     @Override
     protected void init() {
         numericBindings.clear();
+        presetButton = MountedWidget.unmounted();
+        hudLabelToggle = MountedWidget.unmounted();
+        liquidPulseToggle = MountedWidget.unmounted();
+        podCommentaryToggle = MountedWidget.unmounted();
+        visionTransitionsToggle = MountedWidget.unmounted();
+        podAcousticsToggle = MountedWidget.unmounted();
+        acclimationEffectToggle = MountedWidget.unmounted();
+        autoThirdPersonToggle = MountedWidget.unmounted();
+        figuraRevealModeToggle = MountedWidget.unmounted();
 
         int colW = Math.min(186, Math.max(136, (this.width - 28) / 2));
         int gap = 10;
@@ -84,10 +120,10 @@ public class BioSpliceConfigScreen extends Screen {
         boolean compact = this.height < 250;
         int topY = compact ? 20 : 28;
         int footerH = compact ? 18 : 20;
-        int availH = Math.max(140, this.height - topY - footerH - 10);
-        int rowH = Math.max(15, Math.min(20, availH / 11));
-        int widgetH = Math.min(19, Math.max(14, rowH - 2));
-        int sectionGap = compact ? 2 : 4;
+        int availH = Math.max(140, this.height - topY - footerH - 14);
+        int rowH = Math.max(18, Math.min(24, availH / 8));
+        int widgetH = Math.min(20, Math.max(16, rowH - 3));
+        int sectionGap = compact ? 3 : 6;
         int boxW = 40;
         int boxGap = 3;
         int sliderW = colW - boxW - boxGap;
@@ -116,167 +152,241 @@ public class BioSpliceConfigScreen extends Screen {
                 .build();
         addRenderableWidget(nextPresetBtn);
 
-        y += rowH + sectionGap;
-        addDoubleControl(
-                leftX, y, sliderW, boxW, boxGap, widgetH,
-                "Overall Speed", "x",
-                BioSpliceConfig.MIN_OVERALL_SPEED, BioSpliceConfig.MAX_OVERALL_SPEED, 0.05,
-                () -> working.overallSpeedMultiplier,
-                val -> working.overallSpeedMultiplier = val,
-                "Master multiplier applied to every transformation stage (0.10x - 4.00x)."
-        );
-
-        addIntControl(
-                rightX, y, sliderW, boxW, boxGap, widgetH,
-                "Safety Timeout", " min",
-                BioSpliceConfig.MIN_TIMEOUT_MINUTES, BioSpliceConfig.MAX_TIMEOUT_MINUTES,
-                () -> working.safetyTimeoutMinutes,
-                val -> working.safetyTimeoutMinutes = val,
-                "Maximum duration before the server forces completion to prevent stuck states."
-        );
-
-        y += rowH;
-        addDoubleControl(
-                leftX, y, sliderW, boxW, boxGap, widgetH,
-                "Size Scaling", "x",
-                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
-                () -> working.scaleStageSpeed,
-                val -> working.scaleStageSpeed = val,
-                "Speed of the initial shrink or growth stage to match the target size."
-        );
-
-        addDoubleControl(
-                rightX, y, sliderW, boxW, boxGap, widgetH,
-                "Limbs Spread", "x",
-                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
-                () -> working.limbsStageSpeed,
-                val -> working.limbsStageSpeed = val,
-                "Speed of simultaneous palm-to-arm and foot-to-leg skin replacement."
-        );
-
-        y += rowH;
-        addDoubleControl(
-                leftX, y, sliderW, boxW, boxGap, widgetH,
-                "Body Spread", "x",
-                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
-                () -> working.torsoStageSpeed,
-                val -> working.torsoStageSpeed = val,
-                "Speed of torso skin spread converging inward from arms and legs."
-        );
-
-        addDoubleControl(
-                rightX, y, sliderW, boxW, boxGap, widgetH,
-                "Head Spread", "x",
-                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
-                () -> working.headStageSpeed,
-                val -> working.headStageSpeed = val,
-                "Speed of neck-upward head skin spread across mouth, nose, eyes, and hair."
-        );
-
-        y += rowH;
-        addDoubleControl(
-                leftX, y, sliderW, boxW, boxGap, widgetH,
-                "Body Features", "x",
-                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
-                () -> working.bodyFeaturesStageSpeed,
-                val -> working.bodyFeaturesStageSpeed = val,
-                "Speed of wings, fins, and tail growing out of the transformed body."
-        );
-
-        addDoubleControl(
-                rightX, y, sliderW, boxW, boxGap, widgetH,
-                "Head Features", "x",
-                BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
-                () -> working.headFeaturesStageSpeed,
-                val -> working.headFeaturesStageSpeed = val,
-                "Speed of ears, horns, snouts, beaks, and gills growing out of the remapped head."
-        );
+        y += rowH + 2;
+        SettingsTab[] tabs = SettingsTab.values();
+        int tabGap = 4;
+        int tabW = (fullW - tabGap * (tabs.length - 1)) / tabs.length;
+        for (int i = 0; i < tabs.length; i++) {
+            SettingsTab tab = tabs[i];
+            int tabX = leftX + i * (tabW + tabGap);
+            int w = i == tabs.length - 1 ? (leftX + fullW - tabX) : tabW;
+            Button tabBtn = Button.builder(Component.literal(tab.label()), btn -> selectTab(tab))
+                    .bounds(tabX, y, w, widgetH)
+                    .build();
+            tabBtn.active = tab != activeTab;
+            addRenderableWidget(tabBtn);
+        }
 
         y += rowH + sectionGap;
-        addIntControl(
-                leftX, y, sliderW, boxW, boxGap, widgetH,
-                "Body Shake", "%",
-                BioSpliceConfig.MIN_BODY_SHAKE, BioSpliceConfig.MAX_BODY_SHAKE,
-                () -> working.bodyShakeIntensity,
-                val -> working.bodyShakeIntensity = val,
-                "Intensity of the restrained subject body tremor inside the chamber."
-        );
+        switch (activeTab) {
+            case STAGES -> {
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Overall Speed", "x",
+                        BioSpliceConfig.MIN_OVERALL_SPEED, BioSpliceConfig.MAX_OVERALL_SPEED, 0.05,
+                        () -> working.overallSpeedMultiplier,
+                        val -> working.overallSpeedMultiplier = val,
+                        "Master multiplier applied to every stage and sub-phase (0.10x - 4.00x)."
+                );
+                addIntControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Safety Timeout", " min",
+                        BioSpliceConfig.MIN_TIMEOUT_MINUTES, BioSpliceConfig.MAX_TIMEOUT_MINUTES,
+                        () -> working.safetyTimeoutMinutes,
+                        val -> working.safetyTimeoutMinutes = val,
+                        "Maximum duration before the server forces completion to prevent stuck states."
+                );
 
-        addIntControl(
-                rightX, y, sliderW, boxW, boxGap, widgetH,
-                "Camera Shake", "%",
-                BioSpliceConfig.MIN_CAMERA_SHAKE, BioSpliceConfig.MAX_CAMERA_SHAKE,
-                () -> working.cameraShakeIntensity,
-                val -> working.cameraShakeIntensity = val,
-                "Intensity of first-person camera tremor. Set to 0% for motion comfort."
-        );
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Locking", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.lockingStageSpeed,
+                        val -> working.lockingStageSpeed = val,
+                        "Speed of chamber lock-in, restraint deployment, and pressurization."
+                );
+                addDoubleControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Size Scaling", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.scaleStageSpeed,
+                        val -> working.scaleStageSpeed = val,
+                        "Speed of the initial shrink or growth stage to match the target size."
+                );
 
-        y += rowH;
-        addIntControl(
-                leftX, y, fullW - boxW - boxGap, boxW, boxGap, widgetH,
-                "Particle Effects", "%",
-                BioSpliceConfig.MIN_PARTICLE_DENSITY, BioSpliceConfig.MAX_PARTICLE_DENSITY,
-                () -> working.particleDensity,
-                val -> working.particleDensity = val,
-                "Density of BioSplice particle effects (0% off, 100% default, 200% extra)."
-        );
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Limbs Stage", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.limbsStageSpeed,
+                        val -> working.limbsStageSpeed = val,
+                        "Overall speed of the arms and legs transformation stage."
+                );
+                addDoubleControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Torso Stage", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.torsoStageSpeed,
+                        val -> working.torsoStageSpeed = val,
+                        "Overall speed of the torso transformation stage."
+                );
 
-        y += rowH;
-        CycleButton<Boolean> hudLabelToggleWidget = CycleButton.onOffBuilder(working.showStageLabelInHud)
-                .withTooltip(v -> Tooltip.create(Component.literal("Show the active transformation stage label on the visor HUD.")))
-                .create(leftX, y, colW, widgetH, Component.literal("HUD Stage Label"), (btn, val) -> working.showStageLabelInHud = val);
-        hudLabelToggle = new MountedWidget.Mounted<>(hudLabelToggleWidget);
-        addRenderableWidget(hudLabelToggleWidget);
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Body Features", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.bodyFeaturesStageSpeed,
+                        val -> working.bodyFeaturesStageSpeed = val,
+                        "Speed of wings, fins, and tail growing out of the transformed body."
+                );
+                addDoubleControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Head Stage", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.headStageSpeed,
+                        val -> working.headStageSpeed = val,
+                        "Overall speed of the head remapping stage."
+                );
 
-        CycleButton<Boolean> liquidPulseToggleWidget = CycleButton.onOffBuilder(working.enableLiquidPulses)
-                .withTooltip(v -> Tooltip.create(Component.literal("Animate target-colored liquid pulses through restraint arms and helmet pipe.")))
-                .create(rightX, y, colW, widgetH, Component.literal("Liquid Pulses"), (btn, val) -> working.enableLiquidPulses = val);
-        liquidPulseToggle = new MountedWidget.Mounted<>(liquidPulseToggleWidget);
-        addRenderableWidget(liquidPulseToggleWidget);
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Head Features", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.headFeaturesStageSpeed,
+                        val -> working.headFeaturesStageSpeed = val,
+                        "Speed of ears, horns, snouts, beaks, and gills growing out of the remapped head."
+                );
+                addDoubleControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Finalize", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.finalizeStageSpeed,
+                        val -> working.finalizeStageSpeed = val,
+                        "Speed of neural-link stabilization and chamber purge."
+                );
+            }
+            case SUBPHASES -> {
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Paint Origin", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.paintSubPhaseSpeed,
+                        val -> working.paintSubPhaseSpeed = val,
+                        "Speed of the pixel-painting sub-phase on limbs, torso, and head."
+                );
+                addDoubleControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Resize & Align", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.resizeSubPhaseSpeed,
+                        val -> working.resizeSubPhaseSpeed = val,
+                        "Speed of the bounding-box grow/shrink and spine alignment sub-phase."
+                );
 
-        y += rowH;
-        CycleButton<Boolean> podCommentaryToggleWidget = CycleButton.onOffBuilder(working.enablePodCommentary)
-                .withTooltip(v -> Tooltip.create(Component.literal("Emit [Pod] transformation commentary in chat for the subject and CCTV viewers.")))
-                .create(leftX, y, colW, widgetH, Component.literal("Pod Chat Log"), (btn, val) -> working.enablePodCommentary = val);
-        podCommentaryToggle = new MountedWidget.Mounted<>(podCommentaryToggleWidget);
-        addRenderableWidget(podCommentaryToggleWidget);
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Carve & Swap", "x",
+                        BioSpliceConfig.MIN_STAGE_SPEED, BioSpliceConfig.MAX_STAGE_SPEED, 0.05,
+                        () -> working.carveSubPhaseSpeed,
+                        val -> working.carveSubPhaseSpeed = val,
+                        "Speed of the Figura carving sweep and mob mesh swap sub-phase."
+                );
+                addIntControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Clone Vat", " s",
+                        BioSpliceConfig.MIN_CLONE_VAT_DURATION_SECONDS, BioSpliceConfig.MAX_CLONE_VAT_DURATION_SECONDS,
+                        () -> working.cloneVatDurationSeconds,
+                        val -> working.cloneVatDurationSeconds = val,
+                        "Duration in seconds for Clone Vat growth cycles (10 - 300s)."
+                );
 
-        CycleButton<Boolean> visionTransitionsToggleWidget = CycleButton.onOffBuilder(working.enableVisionTransitions)
-                .withTooltip(v -> Tooltip.create(Component.literal("Show peripheral visor vignette transitions during head remapping.")))
-                .create(rightX, y, colW, widgetH, Component.literal("Vision Transitions"), (btn, val) -> working.enableVisionTransitions = val);
-        visionTransitionsToggle = new MountedWidget.Mounted<>(visionTransitionsToggleWidget);
-        addRenderableWidget(visionTransitionsToggleWidget);
+                y += rowH + sectionGap;
+                CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =
+                        CycleButton.<BioSpliceConfig.FiguraRevealMode>builder(
+                                        mode -> Component.literal(mode.displayName()),
+                                        () -> working.figuraRevealMode
+                                )
+                                .withValues(BioSpliceConfig.FiguraRevealMode.values())
+                                .withTooltip(mode -> Tooltip.create(Component.literal(switch (mode) {
+                                    case CPU_QUAD_CLIP -> "CPU quad-clipping sweep against the scan plane. Broadest compatibility with shaderpacks.";
+                                    case GPU_SHADER_CLIP -> "GPU shader clip sweep (falls back to CPU clip if unsupported by the active pipeline).";
+                                })))
+                                .create(leftX, y, fullW, widgetH, Component.literal("Avatar Sweep"), (btn, val) -> working.figuraRevealMode = val);
+                figuraRevealModeToggle = new MountedWidget.Mounted<>(figuraRevealModeWidget);
+                addRenderableWidget(figuraRevealModeWidget);
+            }
+            case VISUALS -> {
+                addIntControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Body Shake", "%",
+                        BioSpliceConfig.MIN_BODY_SHAKE, BioSpliceConfig.MAX_BODY_SHAKE,
+                        () -> working.bodyShakeIntensity,
+                        val -> working.bodyShakeIntensity = val,
+                        "Intensity of the restrained subject body tremor inside the chamber."
+                );
+                addIntControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Camera Shake", "%",
+                        BioSpliceConfig.MIN_CAMERA_SHAKE, BioSpliceConfig.MAX_CAMERA_SHAKE,
+                        () -> working.cameraShakeIntensity,
+                        val -> working.cameraShakeIntensity = val,
+                        "Intensity of first-person camera tremor. Set to 0% for motion comfort."
+                );
 
-        y += rowH;
-        CycleButton<Boolean> podAcousticsToggleWidget = CycleButton.onOffBuilder(working.enablePodAcoustics)
-                .withTooltip(v -> Tooltip.create(Component.literal("Play subject-only ramping heartbeat acoustics inside the transformation pod.")))
-                .create(leftX, y, colW, widgetH, Component.literal("Pod Acoustics"), (btn, val) -> working.enablePodAcoustics = val);
-        podAcousticsToggle = new MountedWidget.Mounted<>(podAcousticsToggleWidget);
-        addRenderableWidget(podAcousticsToggleWidget);
+                y += rowH;
+                addIntControl(
+                        leftX, y, fullW - boxW - boxGap, boxW, boxGap, widgetH,
+                        "Particle Effects", "%",
+                        BioSpliceConfig.MIN_PARTICLE_DENSITY, BioSpliceConfig.MAX_PARTICLE_DENSITY,
+                        () -> working.particleDensity,
+                        val -> working.particleDensity = val,
+                        "Density of BioSplice particle effects (0% off, 100% default, 200% extra)."
+                );
 
-        CycleButton<Boolean> acclimationEffectToggleWidget = CycleButton.onOffBuilder(working.enableAcclimationEffect)
-                .withTooltip(v -> Tooltip.create(Component.literal("Enable cosmetic post-morph calibration HUD and brief camera settle.")))
-                .create(rightX, y, colW, widgetH, Component.literal("Acclimation"), (btn, val) -> working.enableAcclimationEffect = val);
-        acclimationEffectToggle = new MountedWidget.Mounted<>(acclimationEffectToggleWidget);
-        addRenderableWidget(acclimationEffectToggleWidget);
+                y += rowH + sectionGap;
+                CycleButton<Boolean> hudLabelToggleWidget = CycleButton.onOffBuilder(working.showStageLabelInHud)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Show the active transformation stage label on the visor HUD.")))
+                        .create(leftX, y, colW, widgetH, Component.literal("HUD Stage Label"), (btn, val) -> working.showStageLabelInHud = val);
+                hudLabelToggle = new MountedWidget.Mounted<>(hudLabelToggleWidget);
+                addRenderableWidget(hudLabelToggleWidget);
 
-        y += rowH;
-        CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =
-                CycleButton.<BioSpliceConfig.FiguraRevealMode>builder(
-                                mode -> Component.literal(mode.displayName()),
-                                () -> working.figuraRevealMode
-                        )
-                        .withValues(BioSpliceConfig.FiguraRevealMode.values())
-                        .withTooltip(mode -> Tooltip.create(Component.literal(switch (mode) {
-                            case CPU_QUAD_CLIP -> "CPU quad-clipping sweep against the scan plane. Broadest compatibility with shaderpacks.";
-                            case GPU_SHADER_CLIP -> "GPU shader clip sweep (falls back to CPU clip if unsupported by the active pipeline).";
-                        })))
-                        .create(leftX, y, fullW, widgetH, Component.literal("Avatar Sweep"), (btn, val) -> working.figuraRevealMode = val);
-        figuraRevealModeToggle = new MountedWidget.Mounted<>(figuraRevealModeWidget);
-        addRenderableWidget(figuraRevealModeWidget);
+                CycleButton<Boolean> liquidPulseToggleWidget = CycleButton.onOffBuilder(working.enableLiquidPulses)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Animate target-colored liquid pulses through restraint arms and helmet pipe.")))
+                        .create(rightX, y, colW, widgetH, Component.literal("Liquid Pulses"), (btn, val) -> working.enableLiquidPulses = val);
+                liquidPulseToggle = new MountedWidget.Mounted<>(liquidPulseToggleWidget);
+                addRenderableWidget(liquidPulseToggleWidget);
 
-        int minFooterY = y + widgetH + 4;
-        int footerY = Math.max(minFooterY, Math.min(this.height - footerH - 6, y + rowH + 10));
+                y += rowH;
+                CycleButton<Boolean> podCommentaryToggleWidget = CycleButton.onOffBuilder(working.enablePodCommentary)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Emit [Pod] transformation commentary in chat for the subject and CCTV viewers.")))
+                        .create(leftX, y, colW, widgetH, Component.literal("Pod Chat Log"), (btn, val) -> working.enablePodCommentary = val);
+                podCommentaryToggle = new MountedWidget.Mounted<>(podCommentaryToggleWidget);
+                addRenderableWidget(podCommentaryToggleWidget);
+
+                CycleButton<Boolean> visionTransitionsToggleWidget = CycleButton.onOffBuilder(working.enableVisionTransitions)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Show peripheral visor vignette transitions during head remapping.")))
+                        .create(rightX, y, colW, widgetH, Component.literal("Vision Transitions"), (btn, val) -> working.enableVisionTransitions = val);
+                visionTransitionsToggle = new MountedWidget.Mounted<>(visionTransitionsToggleWidget);
+                addRenderableWidget(visionTransitionsToggleWidget);
+
+                y += rowH;
+                CycleButton<Boolean> podAcousticsToggleWidget = CycleButton.onOffBuilder(working.enablePodAcoustics)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Play subject-only ramping heartbeat acoustics inside the transformation pod.")))
+                        .create(leftX, y, colW, widgetH, Component.literal("Pod Acoustics"), (btn, val) -> working.enablePodAcoustics = val);
+                podAcousticsToggle = new MountedWidget.Mounted<>(podAcousticsToggleWidget);
+                addRenderableWidget(podAcousticsToggleWidget);
+
+                CycleButton<Boolean> acclimationEffectToggleWidget = CycleButton.onOffBuilder(working.enableAcclimationEffect)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Enable cosmetic post-morph calibration HUD and brief camera settle.")))
+                        .create(rightX, y, colW, widgetH, Component.literal("Acclimation"), (btn, val) -> working.enableAcclimationEffect = val);
+                acclimationEffectToggle = new MountedWidget.Mounted<>(acclimationEffectToggleWidget);
+                addRenderableWidget(acclimationEffectToggleWidget);
+
+                y += rowH;
+                CycleButton<Boolean> autoThirdPersonWidget = CycleButton.onOffBuilder(working.autoThirdPersonInPod)
+                        .withTooltip(v -> Tooltip.create(Component.literal("Automatically switch to third-person camera while inside a transformation pod.")))
+                        .create(leftX, y, fullW, widgetH, Component.literal("Auto 3rd Person in Pod"), (btn, val) -> working.autoThirdPersonInPod = val);
+                autoThirdPersonToggle = new MountedWidget.Mounted<>(autoThirdPersonWidget);
+                addRenderableWidget(autoThirdPersonWidget);
+            }
+        }
+
+        int footerY = this.height - footerH - 8;
         int btnW = Math.min(108, Math.max(76, (fullW - 16) / 3));
         int btnGap = 8;
         int startX = this.width / 2 - (btnW * 3 + btnGap * 2) / 2;
@@ -485,6 +595,7 @@ public class BioSpliceConfigScreen extends Screen {
             visionTransitionsToggle.ifMounted(btn -> btn.setValue(working.enableVisionTransitions));
             podAcousticsToggle.ifMounted(btn -> btn.setValue(working.enablePodAcoustics));
             acclimationEffectToggle.ifMounted(btn -> btn.setValue(working.enableAcclimationEffect));
+            autoThirdPersonToggle.ifMounted(btn -> btn.setValue(working.autoThirdPersonInPod));
             figuraRevealModeToggle.ifMounted(btn -> btn.setValue(working.figuraRevealMode));
         } finally {
             syncingWidgets = false;

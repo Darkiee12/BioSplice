@@ -91,17 +91,24 @@ public final class TransformProgressEngine {
 
     private float stageStep(TransformStage stage, BioSpliceConfig cfg) {
         return switch (stage) {
-            case IDLE, LOCKING -> 1.0f / LOCK_BASE_TICKS;
+            case IDLE, LOCKING -> (1.0f / LOCK_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.lockingStageSpeed);
             case SCALE -> (1.0f / SCALE_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.scaleStageSpeed);
             case LIMBS -> {
                 float limbsBase = featureProfile.limbless() ? LIMBS_LIMBLESS_BASE_TICKS : LIMBS_BASE_TICKS;
-                yield (1.0f / limbsBase) * clampSpeed(cfg.overallSpeedMultiplier * cfg.limbsStageSpeed);
+                double speed = cfg.overallSpeedMultiplier * cfg.limbsStageSpeed * subPhaseSpeed(stage, stageProgress, cfg);
+                yield (1.0f / limbsBase) * clampSpeed(speed);
             }
-            case TORSO -> (1.0f / TORSO_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.torsoStageSpeed);
+            case TORSO -> {
+                double speed = cfg.overallSpeedMultiplier * cfg.torsoStageSpeed * subPhaseSpeed(stage, stageProgress, cfg);
+                yield (1.0f / TORSO_BASE_TICKS) * clampSpeed(speed);
+            }
             case BODY_FEATURES -> (1.0f / BODY_FEATURES_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.bodyFeaturesStageSpeed);
-            case HEAD -> (1.0f / HEAD_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.headStageSpeed);
+            case HEAD -> {
+                double speed = cfg.overallSpeedMultiplier * cfg.headStageSpeed * subPhaseSpeed(stage, stageProgress, cfg);
+                yield (1.0f / HEAD_BASE_TICKS) * clampSpeed(speed);
+            }
             case HEAD_FEATURES -> (1.0f / HEAD_FEATURES_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.headFeaturesStageSpeed);
-            case FINALIZE -> 1.0f / FINALIZE_BASE_TICKS;
+            case FINALIZE -> (1.0f / FINALIZE_BASE_TICKS) * clampSpeed(cfg.overallSpeedMultiplier * cfg.finalizeStageSpeed);
         };
     }
 
@@ -226,8 +233,23 @@ public final class TransformProgressEngine {
             return 1.0f;
         }
         if (Double.isInfinite(speed)) {
-            return speed > 0 ? 12.0f : 0.05f;
+            return speed > 0 ? 24.0f : 0.02f;
         }
-        return (float) Math.max(0.05, Math.min(12.0, speed));
+        return (float) Math.max(0.02, Math.min(24.0, speed));
+    }
+
+    private static double subPhaseSpeed(TransformStage stage, float progress, BioSpliceConfig cfg) {
+        return switch (stage) {
+            case LIMBS -> progress < 0.36f
+                    ? cfg.paintSubPhaseSpeed
+                    : (progress < 0.68f ? cfg.resizeSubPhaseSpeed : cfg.carveSubPhaseSpeed);
+            case TORSO -> progress < 0.36f
+                    ? cfg.paintSubPhaseSpeed
+                    : (progress < 0.72f ? cfg.resizeSubPhaseSpeed : cfg.carveSubPhaseSpeed);
+            case HEAD -> progress < 0.44f
+                    ? cfg.paintSubPhaseSpeed
+                    : (progress < 0.74f ? cfg.resizeSubPhaseSpeed : cfg.carveSubPhaseSpeed);
+            default -> 1.0;
+        };
     }
 }
