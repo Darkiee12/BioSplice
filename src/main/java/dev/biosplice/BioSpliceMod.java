@@ -8,6 +8,7 @@ import dev.biosplice.command.BioSpliceCommands;
 import dev.biosplice.compat.cobblemon.CobblemonCompatAdapter;
 import dev.biosplice.compat.cobblemon.CobblemonPokeBallHandler;
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.identity.AvatarBundleRegistry;
 import dev.biosplice.identity.LocalSkinRegistry;
 import dev.biosplice.identity.PlayerDisguiseManager;
 import dev.biosplice.item.BioSwabItem;
@@ -69,6 +70,7 @@ public final class BioSpliceMod implements ModInitializer {
         AssemblyLockManager.init();
         PlayerDisguiseManager.init();
         LocalSkinRegistry.init();
+        AvatarBundleRegistry.init();
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> ScopedCacheRegistry.clearScope(CacheScope.SERVER_LIFECYCLE));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             if (handler.getPlayer() instanceof net.minecraft.server.level.ServerPlayer disconnected) {

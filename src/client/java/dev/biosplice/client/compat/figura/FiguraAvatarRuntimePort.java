@@ -64,19 +64,37 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         record Loaded(UUID ownerUuid, AvatarRef avatarRef, WeakReference<Object> avatarRefObj) implements StagedHandle {}
     }
 
+    private static final class AvatarSession {
+        final boolean remote;
+        final Map<Object, Boolean> savedPartVisibility = new IdentityHashMap<>();
+        StagedHandle stagedHandle = StagedHandle.None.INSTANCE;
+        ProfileLookup profile = ProfileLookup.Absent.INSTANCE;
+        int lastBfsTextureKey = Integer.MIN_VALUE;
+        boolean featureTexturesModified = false;
+
+        AvatarSession(boolean remote) {
+            this.remote = remote;
+        }
+    }
+
     private final FiguraReflectionBridge bridge;
-    private final Map<Object, Boolean> savedPartVisibility = new IdentityHashMap<>();
-    private StagedHandle stagedHandle = StagedHandle.None.INSTANCE;
-    private ProfileLookup activeProfile = ProfileLookup.Absent.INSTANCE;
-    private int lastBfsTextureKey = Integer.MIN_VALUE;
-    private boolean featureTexturesModified = false;
+    private final Map<UUID, AvatarSession> sessions = new java.util.HashMap<>();
 
     FiguraAvatarRuntimePort(FiguraReflectionBridge bridge) {
         this.bridge = bridge;
     }
 
+    ProfileLookup profileFor(UUID ownerUuid) {
+        return sessions.get(ownerUuid) instanceof AvatarSession session
+                ? session.profile
+                : ProfileLookup.Absent.INSTANCE;
+    }
+
     ProfileLookup activeProfile() {
-        return activeProfile;
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player instanceof LocalPlayer lp
+                ? profileFor(lp.getUUID())
+                : ProfileLookup.Absent.INSTANCE;
     }
 
     public Path localAvatarDirectory() {
@@ -87,6 +105,11 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
 
     public Optional<AvatarContentHash> computeLocalDigest(AvatarRef ref) {
         return LocalAvatarDiscovery.computeFreshDigest(ref, localAvatarDirectory());
+    }
+
+    public Optional<Path> resolveLocalSourcePath(AvatarRef ref) {
+        return LocalAvatarDiscovery.findByKey(ref.canonicalKey(), localAvatarDirectory())
+                .map(LocalAvatarDiscovery.DiscoveredAvatar::sourcePath);
     }
 
     public boolean stageLocalAvatar(AvatarRef ref) {
@@ -249,17 +272,16 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (isAlreadyStagedAndHealthy(ownerUuid, avatarRef)) {
             return new StageInitResult.Staged(digest);
         }
-        restoreAllActiveState();
-        activeProfile = ProfileLookup.Absent.INSTANCE;
-        bridge.clearLocalAvatar(ownerUuid);
+        releaseSession(ownerUuid);
+        AvatarSession session = new AvatarSession(false);
         if (!stageLocalAvatar(avatarRef)) {
-            stagedHandle = StagedHandle.None.INSTANCE;
             return new StageInitResult.ImmediateFailure(new AvatarRigTopology.UnavailableAvatar(
                     AvatarRigTopology.AvatarFailureReason.AVATAR_NOT_FOUND,
                     "local-avatar-stage-failed"
             ));
         }
-        stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+        session.stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+        sessions.put(ownerUuid, session);
         return new StageInitResult.Staged(digest);
     }
 
@@ -313,11 +335,12 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (topology instanceof AvatarRigTopology.UnavailableAvatar unavailable) {
             return new AvatarProbeStateMachine.LoadObservation.Failed(unavailable);
         }
-        stagedHandle = new StagedHandle.Loaded(ownerUuid, avatarRef, new WeakReference<>(avatar));
-        activeProfile = new ProfileLookup.Ready(profile);
-        lastBfsTextureKey = Integer.MIN_VALUE;
-        featureTexturesModified = false;
-        hideRootForInitialStaging(root);
+        AvatarSession session = sessions.computeIfAbsent(ownerUuid, ignored -> new AvatarSession(false));
+        session.stagedHandle = new StagedHandle.Loaded(ownerUuid, avatarRef, new WeakReference<>(avatar));
+        session.profile = new ProfileLookup.Ready(profile);
+        session.lastBfsTextureKey = Integer.MIN_VALUE;
+        session.featureTexturesModified = false;
+        hideRootForInitialStaging(session, root);
         return new AvatarProbeStateMachine.LoadObservation.Ready(topology);
     }
 
@@ -328,7 +351,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
             return;
         }
         if (bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root)) {
-            hideRootForInitialStaging(root);
+            AvatarSession session = sessions.computeIfAbsent(ownerUuid, ignored -> new AvatarSession(false));
+            hideRootForInitialStaging(session, root);
         }
     }
 
@@ -336,7 +360,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (isAlreadyStagedAndHealthy(ownerUuid, avatarRef)) {
             return;
         }
-        if (stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
+        if (sessions.get(ownerUuid) instanceof AvatarSession existing
+                && existing.stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
                 && stagedOwner.equals(ownerUuid)
                 && stagedRef.canonicalKey().equals(avatarRef.canonicalKey())
                 && stagedRef.contentHash().equals(avatarRef.contentHash())) {
@@ -346,11 +371,33 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (fresh.isEmpty() || !avatarRef.matchesDigest(fresh.get())) {
             return;
         }
-        restoreAllActiveState();
-        activeProfile = ProfileLookup.Absent.INSTANCE;
-        bridge.clearLocalAvatar(ownerUuid);
+        releaseSession(ownerUuid);
+        AvatarSession session = new AvatarSession(false);
         if (stageLocalAvatar(avatarRef)) {
-            stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+            session.stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+            sessions.put(ownerUuid, session);
+        }
+    }
+
+    public void ensureRemoteStaged(UUID ownerUuid, AvatarRef avatarRef, Path unpackedDir) {
+        if (bridge.isPanicEnabled()) {
+            return;
+        }
+        if (isAlreadyStagedAndHealthy(ownerUuid, avatarRef)) {
+            return;
+        }
+        if (sessions.get(ownerUuid) instanceof AvatarSession existing
+                && existing.stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
+                && stagedOwner.equals(ownerUuid)
+                && stagedRef.canonicalKey().equals(avatarRef.canonicalKey())
+                && stagedRef.contentHash().equals(avatarRef.contentHash())) {
+            return;
+        }
+        releaseSession(ownerUuid);
+        AvatarSession session = new AvatarSession(true);
+        if (bridge.loadPreviewAvatar(ownerUuid, unpackedDir)) {
+            session.stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
+            sessions.put(ownerUuid, session);
         }
     }
 
@@ -373,7 +420,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (bridge.isPanicEnabled()) {
             return false;
         }
-        if (stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, _) && stagedOwner.equals(ownerUuid)) {
+        AvatarSession session = sessions.get(ownerUuid);
+        if (session != null && session.stagedHandle instanceof StagedHandle.Staging) {
             return false;
         }
         if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
@@ -382,8 +430,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 || !bridge.hasNbt(live)) {
             return false;
         }
-        if (stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, _, WeakReference<Object> weak)
-                && stagedOwner.equals(ownerUuid)) {
+        if (session != null && session.stagedHandle instanceof StagedHandle.Loaded(_, _, WeakReference<Object> weak)) {
             return !(weak.get() instanceof Object tracked) || tracked == live;
         }
         return true;
@@ -393,8 +440,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (bridge.isPanicEnabled()) {
             return true;
         }
-        if (!(stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, _, WeakReference<Object> weak))
-                || !stagedOwner.equals(ownerUuid)) {
+        if (!(sessions.get(ownerUuid) instanceof AvatarSession session)
+                || !(session.stagedHandle instanceof StagedHandle.Loaded(_, _, WeakReference<Object> weak))) {
             return false;
         }
         if (!(weak.get() instanceof Object tracked)) {
@@ -421,37 +468,42 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (!(bridge.getRendererRoot(avatar) instanceof FiguraReflectionBridge.ObjectLookup.Present(Object root))) {
             return;
         }
-        if (stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
+        AvatarSession session = sessions.computeIfAbsent(ownerUuid, ignored -> new AvatarSession(true));
+        if (session.stagedHandle instanceof StagedHandle.Staging(UUID stagedOwner, AvatarRef stagedRef)
                 && stagedOwner.equals(ownerUuid)
                 && bridge.hasNbt(avatar)) {
-            stagedHandle = new StagedHandle.Loaded(stagedOwner, stagedRef, new WeakReference<>(avatar));
-            if (activeProfile instanceof ProfileLookup.Absent) {
-                activeProfile = new ProfileLookup.Ready(FiguraRigProfileExtractor.extract(bridge, avatar, root));
-                lastBfsTextureKey = Integer.MIN_VALUE;
-                featureTexturesModified = false;
+            session.stagedHandle = new StagedHandle.Loaded(stagedOwner, stagedRef, new WeakReference<>(avatar));
+            if (session.profile instanceof ProfileLookup.Absent) {
+                session.profile = new ProfileLookup.Ready(FiguraRigProfileExtractor.extract(bridge, avatar, root));
+                session.lastBfsTextureKey = Integer.MIN_VALUE;
+                session.featureTexturesModified = false;
             }
+        } else if (session.profile instanceof ProfileLookup.Absent && bridge.hasNbt(avatar)) {
+            session.profile = new ProfileLookup.Ready(FiguraRigProfileExtractor.extract(bridge, avatar, root));
+            session.lastBfsTextureKey = Integer.MIN_VALUE;
+            session.featureTexturesModified = false;
         }
         switch (mode) {
-            case VANILLA_ONLY_FALLBACK -> restoreAllActiveState();
+            case VANILLA_ONLY_FALLBACK -> restoreSessionState(session);
             case ATOMIC_WHOLE_BODY_DISSOLVE -> {
-                captureInitialVisibility(root);
+                captureInitialVisibility(session, root);
                 if (phase == MorphPhase.MORPHED || atomicRevealed) {
-                    restoreAllActiveState();
+                    restoreSessionState(session);
                 } else {
                     bridge.setPartVisible(root, false);
                 }
             }
             case PER_REGION_MIMIC_SWAP, HYBRID_MAPPED_THEN_ATOMIC_CORE -> {
                 if (phase == MorphPhase.MORPHED || atomicRevealed) {
-                    restoreAllActiveState();
+                    restoreSessionState(session);
                     return;
                 }
-                if (!(activeProfile instanceof ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile))) {
-                    captureInitialVisibility(root);
+                if (!(session.profile instanceof ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile))) {
+                    captureInitialVisibility(session, root);
                     bridge.setPartVisible(root, false);
                     return;
                 }
-                restoreSinglePartVisibility(root);
+                restoreSinglePartVisibility(session, root);
                 boolean hasSwappableTorso = profile.proportions().hasSwappableTorso();
                 boolean hasCoreTorso = profile.proportions().hasCoreTorso();
                 for (FiguraRigProfileExtractor.ClassifiedNode node : profile.nodes()) {
@@ -471,6 +523,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                     applyNodeVisualState(node, visual);
                 }
                 applyFeatureBfsTextures(
+                        session,
                         profile,
                         progresses.bodyFeatures().value(),
                         progresses.headFeatures().value(),
@@ -510,6 +563,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
     }
 
     private void applyFeatureBfsTextures(
+            AvatarSession session,
             FiguraRigProfileExtractor.FiguraRigProfile profile,
             float bodyFeatureProgress,
             float headFeatureProgress,
@@ -525,7 +579,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 ? BFS_TEXTURE_STEPS
                 : Math.max(0, Math.min(BFS_TEXTURE_STEPS, Math.round(headFeatureProgress * BFS_TEXTURE_STEPS)));
         int key = (qBody << 8) | qHead | (fullyRevealed ? (1 << 16) : 0);
-        if (key == lastBfsTextureKey) {
+        if (key == session.lastBfsTextureKey) {
             return;
         }
         float bodyEff = qBody / (float) BFS_TEXTURE_STEPS;
@@ -545,13 +599,13 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
             }
             bridge.markTextureDirty(target.figuraTexture());
         }
-        lastBfsTextureKey = key;
-        featureTexturesModified = !fullyRevealed;
+        session.lastBfsTextureKey = key;
+        session.featureTexturesModified = !fullyRevealed;
     }
 
-    private void restoreAllActiveState() {
-        restoreSavedVisibility();
-        if (activeProfile instanceof ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)) {
+    private void restoreSessionState(AvatarSession session) {
+        restoreSavedVisibility(session);
+        if (session.profile instanceof ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)) {
             for (FiguraRigProfileExtractor.ClassifiedNode node : profile.nodes()) {
                 if (node.inheritsSameCoreParent()) {
                     continue;
@@ -561,16 +615,17 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 FiguraReflectionBridge.Vec3d base = node.initialOffsetScale();
                 bridge.setPartOffsetScale(node.part(), base.x(), base.y(), base.z());
             }
-            if (featureTexturesModified) {
-                applyFeatureBfsTextures(profile, 1.0f, 1.0f, true);
+            if (session.featureTexturesModified) {
+                applyFeatureBfsTextures(session, profile, 1.0f, 1.0f, true);
             }
         }
-        lastBfsTextureKey = Integer.MIN_VALUE;
-        featureTexturesModified = false;
+        session.lastBfsTextureKey = Integer.MIN_VALUE;
+        session.featureTexturesModified = false;
     }
 
     private boolean isAlreadyStagedAndHealthy(UUID ownerUuid, AvatarRef avatarRef) {
-        if (!(stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, AvatarRef stagedRef, WeakReference<Object> weak))) {
+        if (!(sessions.get(ownerUuid) instanceof AvatarSession session)
+                || !(session.stagedHandle instanceof StagedHandle.Loaded(UUID stagedOwner, AvatarRef stagedRef, WeakReference<Object> weak))) {
             return false;
         }
         if (!stagedOwner.equals(ownerUuid)
@@ -636,38 +691,56 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         );
     }
 
-    private void hideRootForInitialStaging(Object root) {
-        captureInitialVisibility(root);
+    private void hideRootForInitialStaging(AvatarSession session, Object root) {
+        captureInitialVisibility(session, root);
         bridge.setPartVisible(root, false);
     }
 
-    private void captureInitialVisibility(Object part) {
-        savedPartVisibility.computeIfAbsent(part, bridge::getPartVisible);
+    private void captureInitialVisibility(AvatarSession session, Object part) {
+        session.savedPartVisibility.computeIfAbsent(part, bridge::getPartVisible);
     }
 
-    private void restoreSinglePartVisibility(Object part) {
-        Boolean saved = savedPartVisibility.get(part);
+    private void restoreSinglePartVisibility(AvatarSession session, Object part) {
+        Boolean saved = session.savedPartVisibility.get(part);
         if (saved instanceof Boolean) {
             bridge.setPartVisible(part, saved);
         }
     }
 
-    private void restoreSavedVisibility() {
-        for (Map.Entry<Object, Boolean> entry : savedPartVisibility.entrySet()) {
+    private void restoreSavedVisibility(AvatarSession session) {
+        for (Map.Entry<Object, Boolean> entry : session.savedPartVisibility.entrySet()) {
             bridge.setPartVisible(entry.getKey(), Boolean.TRUE.equals(entry.getValue()));
         }
-        savedPartVisibility.clear();
+        session.savedPartVisibility.clear();
+    }
+
+    public void releaseSession(UUID ownerUuid) {
+        AvatarSession session = sessions.remove(ownerUuid);
+        if (session == null) {
+            return;
+        }
+        restoreSessionState(session);
+        session.profile = ProfileLookup.Absent.INSTANCE;
+        switch (session.stagedHandle) {
+            case StagedHandle.None _ -> {}
+            case StagedHandle.Staging(UUID id, _) -> clearBridgeAvatar(id, session.remote);
+            case StagedHandle.Loaded(UUID id, _, _) -> clearBridgeAvatar(id, session.remote);
+        }
+        session.stagedHandle = StagedHandle.None.INSTANCE;
+    }
+
+    private void clearBridgeAvatar(UUID ownerUuid, boolean remote) {
+        if (remote) {
+            bridge.clearPreviewAvatar(ownerUuid);
+        } else {
+            bridge.clearLocalAvatar(ownerUuid);
+        }
     }
 
     @Override
     public void releaseActiveHandle() {
-        restoreAllActiveState();
-        activeProfile = ProfileLookup.Absent.INSTANCE;
-        switch (stagedHandle) {
-            case StagedHandle.None _ -> {}
-            case StagedHandle.Staging(UUID ownerUuid, _) -> bridge.clearLocalAvatar(ownerUuid);
-            case StagedHandle.Loaded(UUID ownerUuid, _, _) -> bridge.clearLocalAvatar(ownerUuid);
+        for (UUID ownerUuid : new java.util.ArrayList<>(sessions.keySet())) {
+            releaseSession(ownerUuid);
         }
-        stagedHandle = StagedHandle.None.INSTANCE;
     }
 }

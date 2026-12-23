@@ -430,6 +430,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(MountSteerApplyPayload.TYPE, MountSteerApplyPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(AvatarRigProbeRequestPayload.TYPE, AvatarRigProbeRequestPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(AvatarMorphSyncPayload.TYPE, AvatarMorphSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(dev.biosplice.network.AvatarBundleChunkS2CPayload.TYPE, dev.biosplice.network.AvatarBundleChunkS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
@@ -440,6 +441,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.serverboundPlay().register(MountSteerInputPayload.TYPE, MountSteerInputPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BlueprintInstantBuildPayload.TYPE, BlueprintInstantBuildPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(AvatarRigReportPayload.TYPE, AvatarRigReportPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(dev.biosplice.network.AvatarBundleChunkC2SPayload.TYPE, dev.biosplice.network.AvatarBundleChunkC2SPayload.STREAM_CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(PodStartPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
@@ -554,6 +556,16 @@ public final class BioSpliceRegistries {
                         return;
                     }
                     dev.biosplice.morph.MorphManager.handleAvatarRigReport(player, payload);
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(dev.biosplice.network.AvatarBundleChunkC2SPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    dev.biosplice.identity.AvatarBundleRegistry.onChunkFromClient(player, payload);
                 })
         );
 

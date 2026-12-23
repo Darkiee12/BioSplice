@@ -71,6 +71,8 @@ public final class BioSpliceClient implements ClientModInitializer {
                 context.client().execute(() -> ClientAvatarMorphController.handleProbeRequest(payload)));
         ClientPlayNetworking.registerGlobalReceiver(AvatarMorphSyncPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientAvatarMorphController.handleMorphSync(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.AvatarBundleChunkS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientAvatarMorphController.handleRemoteBundleChunk(payload)));
         ClientPlayNetworking.registerGlobalReceiver(MobMorphSyncPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientMorphState.updateMobMorph(payload)));
         ClientPlayNetworking.registerGlobalReceiver(BloodExtractorStatePayload.TYPE, (payload, context) ->

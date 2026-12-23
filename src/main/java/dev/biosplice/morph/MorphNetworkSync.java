@@ -34,11 +34,17 @@ final class MorphNetworkSync {
         ServerPlayNetworking.send(watcher, buildPayload(subject, session, c));
         if (session.target instanceof MorphTarget.CustomAvatar custom
                 && session.avatarState instanceof MorphSession.AvatarSessionState.Active active) {
+            dev.biosplice.identity.AvatarBundleRegistry.syncToWatcherIfCached(
+                    watcher,
+                    subject.getUUID(),
+                    custom.avatarRef().contentHash().toHex()
+            );
             ServerPlayNetworking.send(watcher, buildAvatarPayload(subject, session, custom, active));
         }
     }
 
     static void syncAvatarIdle(ServerPlayer player) {
+        dev.biosplice.identity.AvatarBundleRegistry.clearOwner(player.getUUID());
         AvatarMorphSyncPayload payload = AvatarMorphSyncPayload.idle(player.getId());
         broadcastAvatarSync(player, player.position(), payload);
     }
@@ -226,6 +232,13 @@ final class MorphNetworkSync {
         if (subject.level() instanceof ServerLevel sl) {
             for (ServerPlayer watcher : sl.players()) {
                 if (watcher != subject && watcher.distanceToSqr(center.x, center.y, center.z) <= 96.0 * 96.0) {
+                    if (payload.state() instanceof AvatarMorphSyncPayload.SyncState.Active active) {
+                        dev.biosplice.identity.AvatarBundleRegistry.syncToWatcherIfCached(
+                                watcher,
+                                subject.getUUID(),
+                                active.avatarRef().contentHash().toHex()
+                        );
+                    }
                     ServerPlayNetworking.send(watcher, payload);
                 }
             }

@@ -119,7 +119,7 @@ public final class ClientMorphState {
 
     private sealed interface RenderFocus permits RenderFocus.Local, RenderFocus.Override {
         enum Local implements RenderFocus { INSTANCE }
-        record Override(PlayerMorphState state) implements RenderFocus {}
+        record Override(int entityId, PlayerMorphState state) implements RenderFocus {}
     }
 
     private sealed interface SavedCamera permits SavedCamera.None, SavedCamera.Stored {
@@ -156,7 +156,16 @@ public final class ClientMorphState {
     private static PlayerMorphState current() {
         return switch (renderFocus) {
             case RenderFocus.Local _ -> LOCAL_STATE;
-            case RenderFocus.Override(PlayerMorphState s) -> s;
+            case RenderFocus.Override(_, PlayerMorphState s) -> s;
+        };
+    }
+
+    public static int currentRenderEntityId() {
+        return switch (renderFocus) {
+            case RenderFocus.Override(int id, _) -> id;
+            case RenderFocus.Local _ -> Minecraft.getInstance().player instanceof net.minecraft.client.player.LocalPlayer lp
+                    ? lp.getId()
+                    : -1;
         };
     }
 
@@ -167,7 +176,7 @@ public final class ClientMorphState {
             return true;
         }
         if (REMOTE_PLAYER_STATES.get(entityId) instanceof PlayerMorphState remote) {
-            renderFocus = new RenderFocus.Override(remote);
+            renderFocus = new RenderFocus.Override(entityId, remote);
             return true;
         }
         return false;
@@ -179,7 +188,7 @@ public final class ClientMorphState {
 
     public static boolean isLocalRenderSubject() {
         return renderFocus instanceof RenderFocus.Local
-                || (renderFocus instanceof RenderFocus.Override(PlayerMorphState s) && s == LOCAL_STATE);
+                || (renderFocus instanceof RenderFocus.Override(_, PlayerMorphState s) && s == LOCAL_STATE);
     }
 
     public static void update(MorphSyncPayload payload) {
@@ -1313,7 +1322,21 @@ public final class ClientMorphState {
     }
 
     public static StageProgresses stageProgresses() {
-        PlayerMorphState st = current();
+        return stageProgressesOf(current());
+    }
+
+    public static StageProgresses stageProgressesFor(int entityId) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && lp.getId() == entityId) {
+            return stageProgressesOf(LOCAL_STATE);
+        }
+        if (REMOTE_PLAYER_STATES.get(entityId) instanceof PlayerMorphState remote) {
+            return stageProgressesOf(remote);
+        }
+        return StageProgresses.ofClamped(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    private static StageProgresses stageProgressesOf(PlayerMorphState st) {
         return StageProgresses.ofClamped(
                 st.scaleProgress,
                 st.limbsProgress,
