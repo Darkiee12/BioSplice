@@ -293,7 +293,6 @@ final class FiguraRigProfileExtractor {
             } else if (role instanceof FiguraNodeRole.HeadFeature) {
                 state.hasHeadFeatures = true;
             }
-            FiguraReflectionBridge.Mat4d worldMatrix = parentMatrix.multiply(bridge.getPartLocalMatrix(child));
             DraftNode draft = new DraftNode(
                     child,
                     role,
@@ -302,14 +301,14 @@ final class FiguraRigProfileExtractor {
                     initialVisible,
                     bridge.getPartAlpha(child),
                     bridge.getPartOffsetScale(child),
-                    transformVertices(bridge.getPartVertices(child), worldMatrix)
+                    bridge.getPartVertices(child)
             );
             parentDraft.children.add(draft);
             outNodes.add(draft);
             CoreAncestor nextAncestor = role instanceof FiguraNodeRole.CoreRegion(BodyRegion region)
                     ? new CoreAncestor.Of(region)
                     : nearestCoreAncestor;
-            collectTree(bridge, child, draft, role, nextAncestor, fullPath, false, worldMatrix, state, outNodes);
+            collectTree(bridge, child, draft, role, nextAncestor, fullPath, false, parentMatrix, state, outNodes);
         }
     }
 

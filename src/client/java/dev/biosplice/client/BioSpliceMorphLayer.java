@@ -160,11 +160,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 BodyRegion.HEAD
         };
         BioSpliceConfig.FiguraRevealMode revealMode = BioSpliceConfig.get().figuraRevealMode;
-        int bandArgb = (revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0xFFFDE047 : 0xFF67E8F9) | 0xFF000000;
-        float bandPad = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0.010f : 0.008f;
+        int bandArgb = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0x99FDE047 : 0x9967E8F9;
+        float bandPad = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0.008f : 0.006f;
         dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation spine =
                 dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.inferFromVolumes(volumes);
         List<SolidProxyBox> solidBoxes = new java.util.ArrayList<>();
+        List<SolidProxyBox> bandBoxes = new java.util.ArrayList<>();
         for (BodyRegion region : regions) {
             if (!mapped.contains(region)) {
                 continue;
@@ -205,18 +206,24 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     solidBoxes.add(new SolidProxyBox(rem.minX(), rem.minY(), rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ(), scan.proxyArgb() | 0xFF000000));
                 }
                 for (dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds band : scan.scanBands()) {
-                    solidBoxes.add(new SolidProxyBox(band.minX(), band.minY(), band.minZ(), band.maxX(), band.maxY(), band.maxZ(), bandArgb));
+                    bandBoxes.add(new SolidProxyBox(band.minX(), band.minY(), band.minZ(), band.maxX(), band.maxY(), band.maxZ(), bandArgb));
                 }
             }
         }
-        if (solidBoxes.isEmpty()) {
-            return;
+        if (!solidBoxes.isEmpty()) {
+            collector.submitCustomGeometry(poseStack, RenderTypes.entitySolid(resolveVoxelWhiteTexture()), (pose, vc) -> {
+                for (SolidProxyBox box : solidBoxes) {
+                    drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
+                }
+            });
         }
-        collector.submitCustomGeometry(poseStack, RenderTypes.entitySolid(resolveVoxelWhiteTexture()), (pose, vc) -> {
-            for (SolidProxyBox box : solidBoxes) {
-                drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
-            }
-        });
+        if (!bandBoxes.isEmpty()) {
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(resolveVoxelWhiteTexture()), (pose, vc) -> {
+                for (SolidProxyBox box : bandBoxes) {
+                    drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
+                }
+            });
+        }
     }
 
     public BioSpliceMorphLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {

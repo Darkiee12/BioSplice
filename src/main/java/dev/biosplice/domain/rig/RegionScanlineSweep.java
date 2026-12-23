@@ -170,20 +170,25 @@ public final class RegionScanlineSweep {
             case ALL_FOUR_INWARD -> {
                 float dx = sizeX * 0.5f * p;
                 float dy = sizeY * 0.5f * p;
+                float dz = sizeZ * 0.5f * p;
                 float rx0 = grid.minX() + dx;
                 float rx1 = grid.maxX() - dx;
                 float ry0 = grid.minY() + dy;
                 float ry1 = grid.maxY() - dy;
-                BoxBounds rem = new BoxBounds(rx0, ry0, grid.minZ(), rx1, ry1, grid.maxZ());
-                float t = SCAN_BAND_HALF_THICKNESS;
-                float bz0 = grid.minZ() - bandPad;
-                float bz1 = grid.maxZ() + bandPad;
+                float rz0 = grid.minZ() + dz;
+                float rz1 = grid.maxZ() - dz;
+                BoxBounds rem = new BoxBounds(rx0, ry0, rz0, rx1, ry1, rz1);
+                float t = SCAN_BAND_HALF_THICKNESS * 0.6f;
+                float bz0 = rz0 - bandPad;
+                float bz1 = rz1 + bandPad;
                 List<BoxBounds> bands = rem.isVisible()
                         ? List.of(
                                 new BoxBounds(rx0 - bandPad, ry0 - t, bz0, rx1 + bandPad, ry0 + t, bz1),
                                 new BoxBounds(rx0 - bandPad, ry1 - t, bz0, rx1 + bandPad, ry1 + t, bz1),
-                                new BoxBounds(rx0 - t, ry0, bz0, rx0 + t, ry1, bz1),
-                                new BoxBounds(rx1 - t, ry0, bz0, rx1 + t, ry1, bz1)
+                                new BoxBounds(rx0 - t, ry0, bz0, rx0 + t, ry1, bz0 + t * 2.0f),
+                                new BoxBounds(rx1 - t, ry0, bz0, rx1 + t, ry1, bz0 + t * 2.0f),
+                                new BoxBounds(rx0 - t, ry0, bz1 - t * 2.0f, rx0 + t, ry1, bz1),
+                                new BoxBounds(rx1 - t, ry0, bz1 - t * 2.0f, rx1 + t, ry1, bz1)
                         )
                         : List.of();
                 yield new SweepState.Scanning(dir, full, rem, bands, p, proxyArgb, carveProgress);

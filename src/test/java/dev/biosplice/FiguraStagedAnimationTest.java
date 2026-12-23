@@ -600,11 +600,13 @@ class FiguraStagedAnimationTest {
                 )
         );
         assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.ALL_FOUR_INWARD, torsoMid.direction());
-        assertEquals(4, torsoMid.scanBands().size());
+        assertEquals(6, torsoMid.scanBands().size());
         assertTrue(torsoMid.remainingBox().minX() > torsoMid.fullBounds().minX());
         assertTrue(torsoMid.remainingBox().maxX() < torsoMid.fullBounds().maxX());
         assertTrue(torsoMid.remainingBox().minY() > torsoMid.fullBounds().minY());
         assertTrue(torsoMid.remainingBox().maxY() < torsoMid.fullBounds().maxY());
+        assertTrue(torsoMid.remainingBox().minZ() > torsoMid.fullBounds().minZ());
+        assertTrue(torsoMid.remainingBox().maxZ() < torsoMid.fullBounds().maxZ());
 
         dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v0 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v1 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(1.0f, 0.0f, 0.0f, 1.0f, 0.0f);
