@@ -340,6 +340,17 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             targetProps.headY(),
                             targetProps.headZ()
                     );
+                    int fallbackArgb = liquidPalette[0] | 0xFF000000;
+                    int torsoArgb = resolveAvatarRegionArgb(avatarCarveVolumes.torso(), fallbackArgb);
+                    int headArgb = resolveAvatarRegionArgb(avatarCarveVolumes.head(), torsoArgb);
+                    int leftLegArgb = resolveAvatarRegionArgb(avatarCarveVolumes.leftLeg(), torsoArgb);
+                    int rightLegArgb = resolveAvatarRegionArgb(avatarCarveVolumes.rightLeg(), leftLegArgb);
+                    int leftArmArgb = resolveAvatarRegionArgb(avatarCarveVolumes.leftArm(), torsoArgb);
+                    int rightArmArgb = resolveAvatarRegionArgb(avatarCarveVolumes.rightArm(), leftArmArgb);
+                    targetKey = "figura|" + headArgb + "|" + torsoArgb + "|" + leftLegArgb + "|" + rightLegArgb + "|" + leftArmArgb + "|" + rightArmArgb;
+                    pixelsResult = new ClientMobTextureCache.FilledPixelsResult.Ready(
+                            getOrBuildAvatarTargetSkinPixels(targetKey, headArgb, torsoArgb, leftLegArgb, rightLegArgb, leftArmArgb, rightArmArgb)
+                    );
                 }
                 float kickedLimbsP = limbsPaintP > 0.005f ? Math.min(1.0f, limbsPaintP + skinPulse.skinWaveKick()) : limbsPaintP;
                 float kickedTorsoP = torsoSkinP > 0.005f ? Math.min(1.0f, torsoSkinP + skinPulse.skinWaveKick()) : torsoSkinP;
@@ -1770,5 +1781,53 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         vc.addVertex(pose, x1, y1, z1).setColor(r, g, b, a).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
         vc.addVertex(pose, x2, y2, z2).setColor(r, g, b, a).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
         vc.addVertex(pose, x3, y3, z3).setColor(r, g, b, a).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+    }
+
+    private static String cachedAvatarSkinKey = "";
+    private static int[] cachedAvatarSkinPixels = new int[64 * 64];
+
+    private static int resolveAvatarRegionArgb(
+            dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume volume,
+            int fallbackArgb
+    ) {
+        if (volume instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid) {
+            return dev.biosplice.domain.rig.RegionScanlineSweep.resolveDominantArgb(grid) | 0xFF000000;
+        }
+        return fallbackArgb | 0xFF000000;
+    }
+
+    private static int[] getOrBuildAvatarTargetSkinPixels(
+            String key,
+            int headArgb,
+            int torsoArgb,
+            int leftLegArgb,
+            int rightLegArgb,
+            int leftArmArgb,
+            int rightArmArgb
+    ) {
+        if (key.equals(cachedAvatarSkinKey)) {
+            return cachedAvatarSkinPixels;
+        }
+        int[] pixels = new int[64 * 64];
+        fillSkinRect(pixels, 0, 0, 64, 64, torsoArgb);
+        fillSkinRect(pixels, 0, 0, 64, 16, headArgb);
+        fillSkinRect(pixels, 0, 16, 16, 48, rightLegArgb);
+        fillSkinRect(pixels, 16, 16, 40, 48, torsoArgb);
+        fillSkinRect(pixels, 40, 16, 56, 48, rightArmArgb);
+        fillSkinRect(pixels, 0, 48, 32, 64, leftLegArgb);
+        fillSkinRect(pixels, 32, 48, 64, 64, leftArmArgb);
+        cachedAvatarSkinKey = key;
+        cachedAvatarSkinPixels = pixels;
+        return pixels;
+    }
+
+    private static void fillSkinRect(int[] pixels, int x0, int y0, int x1, int y1, int argb) {
+        int opaque = argb | 0xFF000000;
+        for (int y = y0; y < y1; y++) {
+            int row = y * 64;
+            for (int x = x0; x < x1; x++) {
+                pixels[row + x] = opaque;
+            }
+        }
     }
 }
