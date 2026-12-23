@@ -367,20 +367,26 @@ public abstract class PlayerModelMixin {
                 self.leftArm.yScale = shrink;
                 self.leftArm.zScale = shrink;
             }
-            if (leftArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
-                self.leftSleeve.visible = false;
-            } else if (leftArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
-                    && avatarCarveVolumes.leftArm() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
-                self.leftArm.visible = false;
-                self.leftSleeve.visible = false;
-            }
-            if (rightArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
-                self.rightSleeve.visible = false;
-            } else if (rightArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
-                    && avatarCarveVolumes.rightArm() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
-                self.rightArm.visible = false;
-                self.rightSleeve.visible = false;
-            }
+            dev.biosplice.domain.avatar.PartRegionMask avatarMapped =
+                    ClientAvatarMorphController.activeMappedCoreRegions();
+            applyRegionOwnerVisibility(
+                    self.leftArm,
+                    self.leftSleeve,
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.LEFT_ARM),
+                            leftArmPhase,
+                            avatarCarveVolumes.leftArm()
+                    )
+            );
+            applyRegionOwnerVisibility(
+                    self.rightArm,
+                    self.rightSleeve,
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.RIGHT_ARM),
+                            rightArmPhase,
+                            avatarCarveVolumes.rightArm()
+                    )
+            );
             if (targetProps.hasLegParts()) {
                 self.leftLeg.xScale = avatarLeftLegFit.xScale();
                 self.leftLeg.yScale = avatarLeftLegFit.yScale();
@@ -388,45 +394,53 @@ public abstract class PlayerModelMixin {
                 self.rightLeg.xScale = avatarRightLegFit.xScale();
                 self.rightLeg.yScale = avatarRightLegFit.yScale();
                 self.rightLeg.zScale = avatarRightLegFit.zScale();
-                if (leftLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
-                    self.leftPants.visible = false;
-                } else if (leftLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
-                        && avatarCarveVolumes.leftLeg() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
-                    self.leftLeg.visible = false;
-                    self.leftPants.visible = false;
-                }
-                if (rightLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
-                    self.rightPants.visible = false;
-                } else if (rightLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
-                        && avatarCarveVolumes.rightLeg() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
-                    self.rightLeg.visible = false;
-                    self.rightPants.visible = false;
-                }
+                applyRegionOwnerVisibility(
+                        self.leftLeg,
+                        self.leftPants,
+                        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.LEFT_LEG),
+                                leftLegPhase,
+                                avatarCarveVolumes.leftLeg()
+                        )
+                );
+                applyRegionOwnerVisibility(
+                        self.rightLeg,
+                        self.rightPants,
+                        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                                avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.RIGHT_LEG),
+                                rightLegPhase,
+                                avatarCarveVolumes.rightLeg()
+                        )
+                );
             }
             if (torsoSubPhase.envelopeScaleProgress() > 0.005f) {
                 self.body.xScale = avatarTorsoFit.xScale();
                 self.body.yScale = avatarTorsoFit.yScale();
                 self.body.zScale = avatarTorsoFit.zScale();
             }
-            if (torsoSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
-                self.jacket.visible = false;
-            } else if (torsoSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
-                    && avatarCarveVolumes.torso() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
-                self.body.visible = false;
-                self.jacket.visible = false;
-            }
+            applyRegionOwnerVisibility(
+                    self.body,
+                    self.jacket,
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.TORSO),
+                            torsoSubPhase,
+                            avatarCarveVolumes.torso()
+                    )
+            );
             if (headSubPhase.envelopeScaleProgress() > 0.005f && targetProps.hasHeadParts()) {
                 self.head.xScale = avatarHeadFit.xScale();
                 self.head.yScale = avatarHeadFit.yScale();
                 self.head.zScale = avatarHeadFit.zScale();
             }
-            if (headSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
-                self.hat.visible = false;
-            } else if (headSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
-                    && avatarCarveVolumes.head() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
-                self.head.visible = false;
-                self.hat.visible = false;
-            }
+            applyRegionOwnerVisibility(
+                    self.head,
+                    self.hat,
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
+                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.HEAD),
+                            headSubPhase,
+                            avatarCarveVolumes.head()
+                    )
+            );
         } else if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
             float torsoP = ClientMorphState.torsoProgress();
@@ -1044,6 +1058,19 @@ public abstract class PlayerModelMixin {
             self.rightPants.xScale *= keep;
             self.rightPants.yScale *= keep;
             self.rightPants.zScale *= keep;
+        }
+    }
+
+    private static void applyRegionOwnerVisibility(
+            net.minecraft.client.model.geom.ModelPart inner,
+            net.minecraft.client.model.geom.ModelPart outer,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionRenderOwner owner
+    ) {
+        if (!owner.showsVanillaInner()) {
+            inner.visible = false;
+        }
+        if (!owner.showsVanillaOuterLayer()) {
+            outer.visible = false;
         }
     }
 }

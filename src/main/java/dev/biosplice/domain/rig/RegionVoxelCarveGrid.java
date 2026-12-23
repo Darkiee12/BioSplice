@@ -89,7 +89,28 @@ public final class RegionVoxelCarveGrid {
             float maxY,
             float maxZ,
             int argb
-    ) {}
+    ) {
+        public SlabBounds {
+            if (!Float.isFinite(minX) || !Float.isFinite(minY) || !Float.isFinite(minZ)
+                    || !Float.isFinite(maxX) || !Float.isFinite(maxY) || !Float.isFinite(maxZ)
+                    || maxX < minX || maxY < minY || maxZ < minZ) {
+                throw new IllegalArgumentException("SlabBounds must be finite with min <= max");
+            }
+        }
+    }
+
+    public sealed interface SlabGeometry permits SlabGeometry.SingleBox, SlabGeometry.SteppedSlabs {
+        record SingleBox(SlabBounds box) implements SlabGeometry {}
+
+        record SteppedSlabs(List<SlabBounds> slabs) implements SlabGeometry {
+            public SteppedSlabs {
+                if (slabs.size() < 2) {
+                    throw new IllegalArgumentException("SteppedSlabs requires at least 2 slabs");
+                }
+                slabs = List.copyOf(slabs);
+            }
+        }
+    }
 
     public sealed interface RegionCarveVolume permits
             RegionCarveVolume.Unavailable,
@@ -106,30 +127,15 @@ public final class RegionVoxelCarveGrid {
                 int resX,
                 int resY,
                 int resZ,
+                int dominantArgb,
                 List<CarveCell> cells,
-                List<SlabBounds> slabs
+                SlabGeometry slabGeometry
         ) implements RegionCarveVolume {
             public VoxelGrid {
                 if (resX <= 0 || resY <= 0 || resZ <= 0) {
                     throw new IllegalArgumentException("VoxelGrid resolution must be positive");
                 }
                 cells = List.copyOf(cells);
-                slabs = List.copyOf(slabs);
-            }
-
-            public VoxelGrid(
-                    float minX,
-                    float minY,
-                    float minZ,
-                    float maxX,
-                    float maxY,
-                    float maxZ,
-                    int resX,
-                    int resY,
-                    int resZ,
-                    List<CarveCell> cells
-            ) {
-                this(minX, minY, minZ, maxX, maxY, maxZ, resX, resY, resZ, cells, List.of());
             }
         }
     }
@@ -174,9 +180,9 @@ public final class RegionVoxelCarveGrid {
         if (!bounds.isValid() || gridRes < 2) {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
-        float rawSizeX = bounds.sizeX();
-        float rawSizeY = bounds.sizeY();
-        float rawSizeZ = bounds.sizeZ();
+        float rawSizeX = bounds.maxX() - bounds.minX();
+        float rawSizeY = bounds.maxY() - bounds.minY();
+        float rawSizeZ = bounds.maxZ() - bounds.minZ();
         if (Math.max(rawSizeX, Math.max(rawSizeY, rawSizeZ)) < 0.01f) {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
@@ -333,14 +339,42 @@ public final class RegionVoxelCarveGrid {
         if (cells.isEmpty()) {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
-        List<SlabBounds> slabs = buildHorizontalSlabs(minX, minY, minZ, maxX, maxY, maxZ, samples, opaqueFallback, res);
+        int dominantArgb = computeDominantArgb(samples, opaqueFallback);
+        List<SlabBounds> slabs = buildHorizontalSlabs(minX, minY, minZ, maxX, maxY, maxZ, samples, dominantArgb, res);
+        SlabGeometry slabGeometry = slabs.size() >= 2
+                ? new SlabGeometry.SteppedSlabs(slabs)
+                : new SlabGeometry.SingleBox(new SlabBounds(minX, minY, minZ, maxX, maxY, maxZ, dominantArgb));
         return new RegionCarveVolume.VoxelGrid(
                 minX, minY, minZ,
                 maxX, maxY, maxZ,
                 res, res, res,
+                dominantArgb,
                 cells,
-                slabs
+                slabGeometry
         );
+    }
+
+    private static int computeDominantArgb(List<SamplePoint> samples, int fallbackArgb) {
+        long rSum = 0L;
+        long gSum = 0L;
+        long bSum = 0L;
+        int count = 0;
+        for (SamplePoint s : samples) {
+            if (((s.argb() >>> 24) & 0xFF) < 96) {
+                continue;
+            }
+            rSum += (s.argb() >>> 16) & 0xFF;
+            gSum += (s.argb() >>> 8) & 0xFF;
+            bSum += s.argb() & 0xFF;
+            count++;
+        }
+        if (count == 0) {
+            return fallbackArgb | 0xFF000000;
+        }
+        int r = (int) Math.min(255L, rSum / count);
+        int g = (int) Math.min(255L, gSum / count);
+        int b = (int) Math.min(255L, bSum / count);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private static List<SlabBounds> buildHorizontalSlabs(

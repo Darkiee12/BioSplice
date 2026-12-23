@@ -71,6 +71,68 @@ public final class FiguraStagedAnimationPlan {
         }
     }
 
+    public sealed interface RegionRenderOwner permits
+            RegionRenderOwner.VanillaUnpainted,
+            RegionRenderOwner.VanillaWithOverlay,
+            RegionRenderOwner.ResizeProxy,
+            RegionRenderOwner.CarveProxyAndMesh,
+            RegionRenderOwner.AvatarMeshOnly {
+        enum VanillaUnpainted implements RegionRenderOwner { INSTANCE }
+
+        enum VanillaWithOverlay implements RegionRenderOwner { INSTANCE }
+
+        record ResizeProxy(
+                UnitInterval resizeProgress,
+                RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid
+        ) implements RegionRenderOwner {}
+
+        record CarveProxyAndMesh(
+                UnitInterval carveProgress,
+                RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid
+        ) implements RegionRenderOwner {}
+
+        enum AvatarMeshOnly implements RegionRenderOwner { INSTANCE }
+
+        default boolean showsVanillaInner() {
+            return this instanceof VanillaUnpainted || this instanceof VanillaWithOverlay;
+        }
+
+        default boolean showsVanillaOuterLayer() {
+            return this instanceof VanillaUnpainted;
+        }
+
+        default boolean showsDirectionalOverlay() {
+            return this instanceof VanillaWithOverlay;
+        }
+
+        default boolean hasProxyShell() {
+            return this instanceof ResizeProxy || this instanceof CarveProxyAndMesh;
+        }
+    }
+
+    public static RegionRenderOwner evaluateRegionRenderOwner(
+            boolean mapped,
+            RegionMorphSubPhase subPhase,
+            RegionVoxelCarveGrid.RegionCarveVolume volume
+    ) {
+        if (!mapped) {
+            return RegionRenderOwner.VanillaUnpainted.INSTANCE;
+        }
+        return switch (subPhase) {
+            case RegionMorphSubPhase.Awaiting _ -> RegionRenderOwner.VanillaUnpainted.INSTANCE;
+            case RegionMorphSubPhase.PaintingOrigin _ -> RegionRenderOwner.VanillaWithOverlay.INSTANCE;
+            case RegionMorphSubPhase.ResizingToBounds(UnitInterval resizeP, _) ->
+                    volume instanceof RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid
+                            ? new RegionRenderOwner.ResizeProxy(resizeP, grid)
+                            : RegionRenderOwner.VanillaWithOverlay.INSTANCE;
+            case RegionMorphSubPhase.CarvingToMesh(UnitInterval carveP) ->
+                    volume instanceof RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid
+                            ? new RegionRenderOwner.CarveProxyAndMesh(carveP, grid)
+                            : RegionRenderOwner.AvatarMeshOnly.INSTANCE;
+            case RegionMorphSubPhase.Completed _ -> RegionRenderOwner.AvatarMeshOnly.INSTANCE;
+        };
+    }
+
     public record AvatarAlignmentOffset(float bodyDyBlocks, float headDyBlocks) {
         public static final AvatarAlignmentOffset ZERO = new AvatarAlignmentOffset(0.0f, 0.0f);
     }
