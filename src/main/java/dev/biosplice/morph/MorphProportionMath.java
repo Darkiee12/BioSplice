@@ -1004,7 +1004,7 @@ public final class MorphProportionMath {
         if (!needsOutwardGrowth) {
             return 0.0f;
         }
-        return smoothRange(headProgress, HEAD_PAINT_COMPLETE_FOR_GROWTH * 0.85f, SWAP_START);
+        return smoothRange(headProgress, HEAD_PAINT_COMPLETE_FOR_GROWTH, SWAP_START);
     }
 
     public static float headInwardShrinkProgress(float headProgress, boolean needsInwardShrink) {
@@ -1042,18 +1042,14 @@ public final class MorphProportionMath {
             HeadResizeMode resizeMode
     ) {
         return switch (resizeMode) {
-            case NONE -> headScaleProgress(torsoProgress, headProgress, hasSwappableTorso);
-            case GROW_OUTWARD -> {
-                float prePaintHint = hasSwappableTorso ? smoothRange(torsoProgress, 0.30f, 1.0f) * 0.12f : 0.0f;
-                float outward = headOutwardLayerProgress(headProgress, true);
-                yield Math.max(prePaintHint, outward);
-            }
+            case NONE -> smoothRange(headProgress, HEAD_PAINT_COMPLETE_FOR_GROWTH, SWAP_START);
+            case GROW_OUTWARD -> headOutwardLayerProgress(headProgress, true);
             case SHRINK_INWARD -> headInwardShrinkProgress(headProgress, true);
         };
     }
 
     public static float torsoAlignProgress(float torsoProgress, boolean hasSwappableTorso) {
-        return hasSwappableTorso ? smoothRange(torsoProgress, 0.05f, 0.85f) : 0.0f;
+        return hasSwappableTorso ? smoothRange(torsoProgress, TORSO_PAINT_COMPLETE, 0.85f) : 0.0f;
     }
 
     public static float headAlignProgress(
@@ -1093,33 +1089,42 @@ public final class MorphProportionMath {
         return Math.min(limbsProgress, torsoProgress);
     }
 
+    public static final float LIMB_PAINT_COMPLETE = 0.40f;
+    public static final float TORSO_PAINT_COMPLETE = TorsoEnvelopePlan.PAINT_COMPLETE;
+
+    public static float limbSkinSpreadProgress(float limbsProgress) {
+        return smoothRange(limbsProgress, 0.0f, LIMB_PAINT_COMPLETE);
+    }
+
+    public static float torsoSkinSpreadProgress(float torsoProgress) {
+        return smoothRange(torsoProgress, 0.0f, TORSO_PAINT_COMPLETE);
+    }
+
     public static float limbGeometryProgress(float limbsProgress, float torsoProgress, boolean hasSwappableTorso) {
-        return smoothRange(limbsProgress, 0.15f, 0.95f);
+        return smoothRange(limbsProgress, LIMB_PAINT_COMPLETE, 0.95f);
     }
 
     public static float armPoseTransitionProgress(float limbsProgress, float torsoProgress) {
         if (!Float.isFinite(limbsProgress) || limbsProgress < 0.85f) {
             return 0.0f;
         }
-        return smoothRange(torsoProgress, 0.14f, 0.76f);
+        return smoothRange(torsoProgress, TORSO_PAINT_COMPLETE, 0.76f);
     }
 
     public static float limbAnchorTrackProgress(float effectiveLimbSwap) {
         return smoothRange(effectiveLimbSwap, 0.72f, 0.96f);
     }
 
-    public static final float SPINE_TILT_COMPLETE = 0.68f;
+    public static final float SPINE_TILT_COMPLETE = 0.76f;
     public static final float HORIZONTAL_TORSO_BLEND_START = 0.76f;
     public static final float VERTICAL_TORSO_BLEND_START = 0.56f;
 
     public static float spineTiltProgress(float limbsProgress, float torsoProgress) {
-        float limbLead = smoothRange(limbsProgress, 0.55f, 1.0f) * 0.12f;
-        float torsoMain = smoothRange(torsoProgress, 0.0f, SPINE_TILT_COMPLETE) * 0.88f;
-        return Math.max(0.0f, Math.min(1.0f, limbLead + torsoMain));
+        return smoothRange(torsoProgress, TORSO_PAINT_COMPLETE, SPINE_TILT_COMPLETE);
     }
 
     public static float torsoGeometryProgress(float torsoProgress, boolean horizontalTorso) {
-        return smoothRange(torsoProgress, 0.0f, horizontalTorso ? 0.74f : 0.84f);
+        return smoothRange(torsoProgress, TORSO_PAINT_COMPLETE, horizontalTorso ? 0.74f : 0.84f);
     }
 
     public static float preSwapTorsoBlend(float torsoProgress, boolean horizontalTorso) {

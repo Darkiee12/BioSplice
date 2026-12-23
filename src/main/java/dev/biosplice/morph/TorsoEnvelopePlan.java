@@ -2,6 +2,7 @@ package dev.biosplice.morph;
 
 import dev.biosplice.type.UnitInterval;
 public final class TorsoEnvelopePlan {
+    public static final float PAINT_COMPLETE = 0.36f;
     public static final float GROW_COMPLETE = 0.76f;
     public static final float CROSSFADE_START = 0.78f;
     public static final float CROSSFADE_END = 0.96f;
@@ -51,6 +52,7 @@ public final class TorsoEnvelopePlan {
 
     public sealed interface InfusionPhase permits
             InfusionPhase.Intact,
+            InfusionPhase.PaintingOrigin,
             InfusionPhase.GrowingOutward,
             InfusionPhase.CrossfadingMatched,
             InfusionPhase.Replaced {
@@ -59,6 +61,8 @@ public final class TorsoEnvelopePlan {
         Replaced REPLACED = new Replaced();
 
         record Intact() implements InfusionPhase {}
+
+        record PaintingOrigin(UnitInterval paintProgress) implements InfusionPhase {}
 
         record GrowingOutward(UnitInterval scaleProgress, UnitInterval alignProgress) implements InfusionPhase {}
 
@@ -70,9 +74,17 @@ public final class TorsoEnvelopePlan {
 
         record Replaced() implements InfusionPhase {}
 
-        default float playerScaleProgress() {
+        default float playerPaintProgress() {
             return switch (this) {
                 case Intact _ -> 0.0f;
+                case PaintingOrigin(UnitInterval paintP) -> paintP.value();
+                case GrowingOutward _, CrossfadingMatched _, Replaced _ -> 1.0f;
+            };
+        }
+
+        default float playerScaleProgress() {
+            return switch (this) {
+                case Intact _, PaintingOrigin _ -> 0.0f;
                 case GrowingOutward(UnitInterval scaleP, _) -> scaleP.value();
                 case CrossfadingMatched _, Replaced _ -> 1.0f;
             };
@@ -80,7 +92,7 @@ public final class TorsoEnvelopePlan {
 
         default float playerAlignProgress() {
             return switch (this) {
-                case Intact _ -> 0.0f;
+                case Intact _, PaintingOrigin _ -> 0.0f;
                 case GrowingOutward(_, UnitInterval alignP) -> alignP.value();
                 case CrossfadingMatched _, Replaced _ -> 1.0f;
             };
@@ -88,7 +100,7 @@ public final class TorsoEnvelopePlan {
 
         default float mobTorsoAlpha() {
             return switch (this) {
-                case Intact _, GrowingOutward _ -> 0.0f;
+                case Intact _, PaintingOrigin _, GrowingOutward _ -> 0.0f;
                 case CrossfadingMatched(UnitInterval alpha, _) -> alpha.value();
                 case Replaced _ -> 1.0f;
             };
@@ -96,14 +108,14 @@ public final class TorsoEnvelopePlan {
 
         default float mobTorsoShellScale() {
             return switch (this) {
-                case Intact _, GrowingOutward _, Replaced _ -> 1.0f;
+                case Intact _, PaintingOrigin _, GrowingOutward _, Replaced _ -> 1.0f;
                 case CrossfadingMatched(_, float shellScale) -> shellScale;
             };
         }
 
         default float playerEnvelopeShrink() {
             return switch (this) {
-                case Intact _, GrowingOutward _ -> 1.0f;
+                case Intact _, PaintingOrigin _, GrowingOutward _ -> 1.0f;
                 case CrossfadingMatched(UnitInterval alpha, _) -> 1.0f - 0.14f * alpha.value();
                 case Replaced _ -> 0.86f;
             };
@@ -122,9 +134,13 @@ public final class TorsoEnvelopePlan {
         if (torsoProgress >= REPLACED_THRESHOLD) {
             return InfusionPhase.REPLACED;
         }
+        if (torsoProgress < PAINT_COMPLETE) {
+            float paintP = MorphProportionMath.smoothRange(torsoProgress, 0.01f, PAINT_COMPLETE);
+            return new InfusionPhase.PaintingOrigin(UnitInterval.ofClamped(paintP));
+        }
         if (torsoProgress < CROSSFADE_START || !allowsPreHeadBlend) {
-            float scaleP = MorphProportionMath.smoothRange(torsoProgress, 0.0f, GROW_COMPLETE);
-            float alignP = MorphProportionMath.smoothRange(torsoProgress, 0.04f, GROW_COMPLETE);
+            float scaleP = MorphProportionMath.smoothRange(torsoProgress, PAINT_COMPLETE, GROW_COMPLETE);
+            float alignP = MorphProportionMath.smoothRange(torsoProgress, PAINT_COMPLETE, GROW_COMPLETE);
             return new InfusionPhase.GrowingOutward(
                     UnitInterval.ofClamped(scaleP),
                     UnitInterval.ofClamped(alignP)

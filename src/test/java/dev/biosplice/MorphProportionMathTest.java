@@ -94,8 +94,9 @@ class MorphProportionMathTest {
         assertEquals(1.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.92f, true), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.effectiveLimbSwapProgress(1.0f, 0.0f, false), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(0.0f, 0.0f, true), 1e-4f);
-        assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(0.15f, 0.0f, true), 1e-4f);
-        float midLimbGeom = MorphProportionMath.limbGeometryProgress(0.55f, 0.0f, true);
+        assertEquals(0.0f, MorphProportionMath.limbGeometryProgress(MorphProportionMath.LIMB_PAINT_COMPLETE, 0.0f, true), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.limbSkinSpreadProgress(MorphProportionMath.LIMB_PAINT_COMPLETE), 1e-4f);
+        float midLimbGeom = MorphProportionMath.limbGeometryProgress(0.68f, 0.0f, true);
         assertTrue(midLimbGeom > 0.0f && midLimbGeom < 1.0f);
         assertEquals(1.0f, MorphProportionMath.limbGeometryProgress(1.0f, 0.0f, true), 1e-4f);
         assertEquals(1.0f, MorphProportionMath.limbGeometryProgress(0.95f, 0.0f, false), 1e-4f);
@@ -112,8 +113,10 @@ class MorphProportionMathTest {
     void spineTiltLivesInTorsoAndBabyScaleLivesInScale() {
         assertEquals(0.0f, MorphProportionMath.spineTiltProgress(0.0f, 0.0f), 1e-4f);
         assertEquals(0.0f, MorphProportionMath.spineTiltProgress(0.50f, 0.0f), 1e-4f);
-        assertEquals(0.12f, MorphProportionMath.spineTiltProgress(1.0f, 0.0f), 1e-4f);
-        assertTrue(MorphProportionMath.spineTiltProgress(1.0f, 0.5f) > 0.50f);
+        assertEquals(0.0f, MorphProportionMath.spineTiltProgress(1.0f, 0.0f), 1e-4f);
+        assertEquals(0.0f, MorphProportionMath.spineTiltProgress(1.0f, MorphProportionMath.TORSO_PAINT_COMPLETE), 1e-4f);
+        assertEquals(1.0f, MorphProportionMath.torsoSkinSpreadProgress(MorphProportionMath.TORSO_PAINT_COMPLETE), 1e-4f);
+        assertTrue(MorphProportionMath.spineTiltProgress(1.0f, 0.60f) > 0.50f);
         assertEquals(1.0f, MorphProportionMath.spineTiltProgress(1.0f, 1.0f), 1e-4f);
 
         assertEquals(0.0f, MorphProportionMath.babyScaleProgress(0.0f, false), 1e-4f);

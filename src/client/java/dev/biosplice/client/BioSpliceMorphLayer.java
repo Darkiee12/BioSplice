@@ -210,14 +210,14 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         : MorphProportionMath.classifyHeadResizeMode(targetProps);
                 float headSkinP = swapPlan.isFusedBody()
                         ? MorphProportionMath.fusedHeadSkinSpreadProgress(headP)
-                        : MorphProportionMath.headSkinSpreadProgress(headP, headResizeMode.delaysResizeUntilPainted());
+                        : MorphProportionMath.headSkinSpreadProgress(headP, true);
                 float headOutwardLayerP = headResizeMode == MorphProportionMath.HeadResizeMode.GROW_OUTWARD
                         ? MorphProportionMath.headOutwardLayerProgress(headP, true)
                         : 0.0f;
                 boolean wipingTorso = swapPlan.torso() instanceof BodySwapPlan.RegionState.DissolvingToOrbit;
                 float torsoSkinP = targetProps.isOrbitingOnlyTorso()
                         ? MorphProportionMath.orbitingTorsoSkinSpreadProgress(torsoP)
-                        : torsoP;
+                        : MorphProportionMath.torsoSkinSpreadProgress(torsoP);
                 boolean wipingHead = swapPlan.head() instanceof BodySwapPlan.RegionState.MergingIntoCore;
                 float skinPulsePos = (ClientMorphState.elapsedTicks() % 20) / 20.0f;
                 dev.biosplice.morph.PodTransformationFxPlan.PulseArrivalSample skinPulse =
@@ -226,7 +226,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                                 1.0f,
                                 ClientMorphState.phase() == MorphPhase.INJECTING || ClientMorphState.phase() == MorphPhase.PARTIAL_MORPH
                         );
-                float limbsPaintP = limbsP;
+                float limbsPaintP = MorphProportionMath.limbSkinSpreadProgress(limbsP);
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset avatarAlignOffset =
                         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset.ZERO;
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarLeftLegFit =

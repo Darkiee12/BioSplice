@@ -243,12 +243,21 @@ class ExtraLimbAndVisionRemapTest {
         assertTrue(envelope.yScale() > 6.5f);
         assertTrue(envelope.zScale() > 6.0f);
 
+        var painting = assertInstanceOf(
+                TorsoEnvelopePlan.InfusionPhase.PaintingOrigin.class,
+                TorsoEnvelopePlan.evaluate(0.20f, true, true, true)
+        );
+        assertEquals(0.0f, painting.playerScaleProgress(), 1e-4f);
+        assertEquals(0.0f, painting.playerAlignProgress(), 1e-4f);
+        assertTrue(painting.playerPaintProgress() > 0.40f);
+
         var midGrow = assertInstanceOf(
                 TorsoEnvelopePlan.InfusionPhase.GrowingOutward.class,
                 TorsoEnvelopePlan.evaluate(0.57f, true, true, true)
         );
+        assertEquals(1.0f, midGrow.playerPaintProgress(), 1e-4f);
         assertEquals(0.0f, midGrow.mobTorsoAlpha(), 1e-4f);
-        assertTrue(midGrow.playerScaleProgress() > 0.70f);
+        assertTrue(midGrow.playerScaleProgress() > 0.45f);
 
         var crossfade = assertInstanceOf(
                 TorsoEnvelopePlan.InfusionPhase.CrossfadingMatched.class,
