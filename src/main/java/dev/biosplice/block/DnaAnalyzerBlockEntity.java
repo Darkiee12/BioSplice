@@ -577,11 +577,6 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     }
 
     @Override
-    public net.minecraft.world.level.@Nullable Level structureLevel() {
-        return this.level;
-    }
-
-    @Override
     public LockValidation validateForLock(net.minecraft.server.level.ServerLevel level) {
         return LockedStructureController.collectMachineNetwork(level, this.worldPosition);
     }

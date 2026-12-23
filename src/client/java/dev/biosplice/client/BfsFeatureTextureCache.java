@@ -96,7 +96,7 @@ public final class BfsFeatureTextureCache {
             return MaskedTextureLookup.Unavailable.INSTANCE;
         }
         CachedFeatureTexture entry;
-        if (CACHE.get(cacheKey) instanceof CachedFeatureTexture existing) {
+        if (CACHE.lookup(cacheKey) instanceof BoundedResourceCache.Lookup.Hit<CachedFeatureTexture>(CachedFeatureTexture existing)) {
             entry = existing;
         } else {
             entry = buildEntry(sourceTexture, polygons);

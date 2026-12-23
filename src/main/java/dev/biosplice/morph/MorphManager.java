@@ -191,7 +191,7 @@ public final class MorphManager {
             if (isSubjectActive(player.getUUID())) {
                 return InteractionResult.FAIL;
             }
-            boolean hasHumanSkinMorph = PlayerDisguiseManager.getDisguise(player.getUUID()) instanceof dev.biosplice.identity.PlayerDisguiseState
+            boolean hasHumanSkinMorph = PlayerDisguiseManager.getDisguise(player.getUUID()) instanceof PlayerDisguiseManager.DisguiseLookup.Active
                     || (SESSIONS.get(player.getUUID()) instanceof MorphSession existing && existing.phase == MorphPhase.MORPHED && existing.targetDna.isHuman());
             if (hasHumanSkinMorph) {
                 resetPlayerMorphState(player);
@@ -255,7 +255,7 @@ public final class MorphManager {
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
-            if (MorphPersistenceData.get(server).getMorph(player.getUUID()) instanceof MorphPersistenceData.SavedMorph saved
+            if (MorphPersistenceData.get(server).getMorph(player.getUUID()) instanceof MorphPersistenceData.SavedMorphLookup.Present(MorphPersistenceData.SavedMorph saved)
                     && saved.targetDna().isValid()) {
                 MorphSession restored = MorphSession.restored(saved);
                 restored.pendingShapeRestore = true;
@@ -840,11 +840,17 @@ public final class MorphManager {
     }
 
     public static boolean tryWaxCopperGolem(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held) {
-        return CopperGolemMorphHandler.tryWax(level, actor, target, held, SESSIONS.get(target.getUUID()));
+        if (!(SESSIONS.get(target.getUUID()) instanceof MorphSession session)) {
+            return false;
+        }
+        return CopperGolemMorphHandler.tryWax(level, actor, target, held, session);
     }
 
     public static boolean tryScrapeCopperGolem(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held) {
-        return CopperGolemMorphHandler.tryScrape(level, actor, target, held, SESSIONS.get(target.getUUID()));
+        if (!(SESSIONS.get(target.getUUID()) instanceof MorphSession session)) {
+            return false;
+        }
+        return CopperGolemMorphHandler.tryScrape(level, actor, target, held, session);
     }
 
     public static void applyFusionTransformation(ServerLevel level, ServerPlayer player, DnaVialComponent targetDna) {

@@ -248,8 +248,7 @@ public final class BucketedPlayerHandler {
         BucketedPlayerRules.ReleaseValidation result = releaseBucketedPlayer(
                 level,
                 targetPos,
-                null,
-                null,
+                ReleaseContext.Dispenser.INSTANCE,
                 facing.toYRot(),
                 stack,
                 comp
@@ -411,8 +410,7 @@ public final class BucketedPlayerHandler {
         BucketedPlayerRules.ReleaseValidation result = releaseBucketedPlayer(
                 level,
                 placePos,
-                hit,
-                actor,
+                new ReleaseContext.PlayerUse(actor, hit),
                 actor.getYRot(),
                 stack,
                 comp
@@ -444,11 +442,16 @@ public final class BucketedPlayerHandler {
         };
     }
 
+    private sealed interface ReleaseContext permits ReleaseContext.Dispenser, ReleaseContext.PlayerUse {
+        enum Dispenser implements ReleaseContext { INSTANCE }
+
+        record PlayerUse(ServerPlayer actor, BlockHitResult hitResult) implements ReleaseContext {}
+    }
+
     private static BucketedPlayerRules.ReleaseValidation releaseBucketedPlayer(
             ServerLevel targetLevel,
             BlockPos placePos,
-            @Nullable BlockHitResult hitResult,
-            @Nullable ServerPlayer actor,
+            ReleaseContext releaseContext,
             float yaw,
             ItemStack stack,
             BucketedPlayerComponent comp
@@ -472,7 +475,12 @@ public final class BucketedPlayerHandler {
             return validation;
         }
         if (stack.getItem() instanceof MobBucketItem mobBucket) {
-            if (!mobBucket.emptyContents(actor, targetLevel, placePos, hitResult)) {
+            boolean emptied = switch (releaseContext) {
+                case ReleaseContext.Dispenser _ -> mobBucket.emptyContents(null, targetLevel, placePos, null);
+                case ReleaseContext.PlayerUse(ServerPlayer actor, BlockHitResult hitResult) ->
+                        mobBucket.emptyContents(actor, targetLevel, placePos, hitResult);
+            };
+            if (!emptied) {
                 return BucketedPlayerRules.ReleaseValidation.BlockedSpace.INSTANCE;
             }
         } else {

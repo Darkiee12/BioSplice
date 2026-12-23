@@ -80,7 +80,7 @@ class PodExperienceUpgradesTest {
 
     @Test
     void stageCommentaryCoversLimblessAndFusedHeadSlime() {
-        MorphTopology slimeTopology = MorphTopology.classify("slime", null, false, true, true);
+        MorphTopology slimeTopology = MorphTopology.classify("slime", MorphProportionMath.TargetProportions.IDENTITY, false, true, true);
         StageCommentary.TransitionSnapshot limbsSecondHalf = new StageCommentary.TransitionSnapshot(
                 TransformStage.LIMBS, MorphPhase.PARTIAL_MORPH, 0.70f, 210,
                 "Steve", 0.8f, slimeTopology,
@@ -111,7 +111,7 @@ class PodExperienceUpgradesTest {
 
     @Test
     void stageCommentaryGatesSecondaryCuesAtHighSpeedAndFallsBackSafely() {
-        MorphTopology slimeTopology = MorphTopology.classify("slime", null, false, true, true);
+        MorphTopology slimeTopology = MorphTopology.classify("slime", MorphProportionMath.TargetProportions.IDENTITY, false, true, true);
         StageCommentary.TransitionSnapshot fastLimbs = new StageCommentary.TransitionSnapshot(
                 TransformStage.LIMBS, MorphPhase.PARTIAL_MORPH, 0.80f, 45,
                 "Steve", 1.0f, slimeTopology,

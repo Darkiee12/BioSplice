@@ -508,11 +508,6 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     }
 
     @Override
-    public net.minecraft.world.level.@Nullable Level structureLevel() {
-        return this.level;
-    }
-
-    @Override
     public LockValidation validateForLock(ServerLevel level) {
         return LockedStructureController.collectMachineNetwork(level, this.worldPosition);
     }

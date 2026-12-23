@@ -17,13 +17,17 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.block.Block;
-import org.jspecify.annotations.Nullable;
-
 public final class DroneConstructAssembler {
+    public sealed interface AssemblyInitiator {
+        enum Automated implements AssemblyInitiator { INSTANCE }
+
+        record ByPlayer(ServerPlayer player) implements AssemblyInitiator {}
+    }
+
     private DroneConstructAssembler() {
     }
 
-    public static boolean tryAssemble(ServerLevel level, BlockPos headPos, @Nullable ServerPlayer builder) {
+    public static boolean tryAssemble(ServerLevel level, BlockPos headPos, AssemblyInitiator initiator) {
         DroneConstructValidator.MatchResult match = DroneConstructValidator.matchFromHead(headPos, pos -> {
             Block b = level.getBlockState(pos).getBlock();
             if (b instanceof StasisHelmetRigBlock) {
@@ -53,7 +57,7 @@ public final class DroneConstructAssembler {
         }
         BlockPos bodyPos = matched.bodyPos();
         drone.setPos(bodyPos.getX() + 0.5, bodyPos.getY() + 0.35, bodyPos.getZ() + 0.5);
-        if (builder instanceof ServerPlayer) {
+        if (initiator instanceof AssemblyInitiator.ByPlayer(ServerPlayer builder)) {
             drone.setOwnerUuid(builder.getUUID());
         }
         level.addFreshEntity(drone);
@@ -74,7 +78,7 @@ public final class DroneConstructAssembler {
                 0.65,
                 0.08
         );
-        if (builder instanceof ServerPlayer) {
+        if (initiator instanceof AssemblyInitiator.ByPlayer(ServerPlayer builder)) {
             builder.sendOverlayMessage(Component.literal(
                     bound
                             ? "Lab Assist Drone assembled and bound to Station"

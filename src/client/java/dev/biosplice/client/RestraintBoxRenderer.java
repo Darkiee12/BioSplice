@@ -459,15 +459,21 @@ public final class RestraintBoxRenderer {
         int accent = glowing ? ((glowArgb & 0x00FFFFFF) | 0xEE000000) : 0xEE38BDF8;
 
         if (clampedLatch < 0.92f) {
-            float hubX = tx - ux * 0.09f;
-            float hubY = ty - uy * 0.09f;
-            float hubZ = tz - uz * 0.09f;
-            BioSpliceMorphLayer.drawBox(pose, vc, hubX - 0.052f, hubY - 0.052f, hubZ - 0.052f, hubX + 0.052f, hubY + 0.052f, hubZ + 0.052f, 0xFF1E293B);
-            BioSpliceMorphLayer.drawBox(pose, vc, hubX - 0.028f, hubY - 0.028f, hubZ - 0.028f, hubX + 0.028f, hubY + 0.028f, hubZ + 0.028f, accent);
+            float clawScale = Math.max(0.28f, Math.min(1.0f, Math.max(dims.halfX(), Math.max(dims.halfY(), dims.halfZ())) / 0.15f));
+            float hubOffset = 0.09f * clawScale;
+            float hubX = tx - ux * hubOffset;
+            float hubY = ty - uy * hubOffset;
+            float hubZ = tz - uz * hubOffset;
+            float hubOuter = 0.052f * clawScale;
+            float hubInner = 0.028f * clawScale;
+            BioSpliceMorphLayer.drawBox(pose, vc, hubX - hubOuter, hubY - hubOuter, hubZ - hubOuter, hubX + hubOuter, hubY + hubOuter, hubZ + hubOuter, 0xFF1E293B);
+            BioSpliceMorphLayer.drawBox(pose, vc, hubX - hubInner, hubY - hubInner, hubZ - hubInner, hubX + hubInner, hubY + hubInner, hubZ + hubInner, accent);
 
             float radius = Math.max(dims.halfX(), dims.halfY()) * (0.75f + 0.85f * spread) * (1.0f - 0.25f * clampedLatch);
-            float prongFwd = 0.14f + 0.08f * spread;
-            float hookIn = 0.06f + 0.08f * clampedLatch;
+            float prongFwd = (0.14f + 0.08f * spread) * clawScale;
+            float hookIn = (0.06f + 0.08f * clampedLatch) * clawScale;
+            float minTipRadius = 0.035f * clawScale;
+            float kneeHalf = 0.022f * clawScale;
             for (int i = 0; i < 4; i++) {
                 float angle = (float) (i * Math.PI * 0.5 + Math.PI * 0.25);
                 float c = (float) Math.cos(angle);
@@ -480,13 +486,13 @@ public final class RestraintBoxRenderer {
                 float kneeY = hubY + uy * (prongFwd * 0.55f) + ry * radius;
                 float kneeZ = hubZ + uz * (prongFwd * 0.55f) + rz * radius;
 
-                float tipX = hubX + ux * prongFwd + rx * Math.max(0.035f, radius - hookIn);
-                float tipY = hubY + uy * prongFwd + ry * Math.max(0.035f, radius - hookIn);
-                float tipZ = hubZ + uz * prongFwd + rz * Math.max(0.035f, radius - hookIn);
+                float tipX = hubX + ux * prongFwd + rx * Math.max(minTipRadius, radius - hookIn);
+                float tipY = hubY + uy * prongFwd + ry * Math.max(minTipRadius, radius - hookIn);
+                float tipZ = hubZ + uz * prongFwd + rz * Math.max(minTipRadius, radius - hookIn);
 
-                BioSpliceMorphLayer.drawBeam(pose, vc, hubX, hubY, hubZ, kneeX, kneeY, kneeZ, 0.024f, clawMetal);
-                BioSpliceMorphLayer.drawBeam(pose, vc, kneeX, kneeY, kneeZ, tipX, tipY, tipZ, 0.017f, clawTip);
-                BioSpliceMorphLayer.drawBox(pose, vc, kneeX - 0.022f, kneeY - 0.022f, kneeZ - 0.022f, kneeX + 0.022f, kneeY + 0.022f, kneeZ + 0.022f, accent);
+                BioSpliceMorphLayer.drawBeam(pose, vc, hubX, hubY, hubZ, kneeX, kneeY, kneeZ, 0.024f * clawScale, clawMetal);
+                BioSpliceMorphLayer.drawBeam(pose, vc, kneeX, kneeY, kneeZ, tipX, tipY, tipZ, 0.017f * clawScale, clawTip);
+                BioSpliceMorphLayer.drawBox(pose, vc, kneeX - kneeHalf, kneeY - kneeHalf, kneeZ - kneeHalf, kneeX + kneeHalf, kneeY + kneeHalf, kneeZ + kneeHalf, accent);
             }
         }
 
@@ -798,9 +804,10 @@ public final class RestraintBoxRenderer {
         int idleCore = 0xAA0E7490;
         int fluidCore = injecting ? ((fluidArgb & 0x00FFFFFF) | 0xCC000000) : idleCore;
         float turns = 2.75f;
+        float tubeScale = Math.max(0.30f, Math.min(1.0f, Math.max(boxHalfX, boxHalfY) / 0.15f));
         float helixRadius = centerCoreTarget
-                ? Math.max(0.032f, Math.min(0.092f, Math.min(boxHalfX, boxHalfY) * 0.78f))
-                : 0.092f;
+                ? Math.max(0.028f, Math.min(0.092f, Math.min(boxHalfX, boxHalfY) * 0.78f))
+                : 0.092f * tubeScale;
         float handedness = inwardX < 0.0f ? -1.0f : 1.0f;
 
         int segs = 24;
@@ -808,8 +815,8 @@ public final class RestraintBoxRenderer {
         for (int i = 1; i <= segs; i++) {
             float f = headFrac * (i / (float) segs);
             float[] cur = evalHelixPoint(ax, ay, az, j1x, j1y, j1z, j2x, j2y, j2z, tx, ty, tz, f, turns, helixRadius, handedness, upSign, boxHalfY);
-            BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.025f, housing);
-            BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.014f, fluidCore);
+            BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.025f * tubeScale, housing);
+            BioSpliceMorphLayer.drawBeam(pose, vc, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.014f * tubeScale, fluidCore);
             prev = cur;
         }
 
@@ -822,7 +829,7 @@ public final class RestraintBoxRenderer {
                 int pulseArgb = (liquidPalette.length > 0)
                         ? dev.biosplice.morph.TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle + k)
                         : ((fluidArgb & 0x00FFFFFF) | 0xFF000000);
-                BioSpliceMorphLayer.drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.035f, pulseArgb);
+                BioSpliceMorphLayer.drawBeam(pose, vc, s0[0], s0[1], s0[2], s1[0], s1[1], s1[2], 0.035f * tubeScale, pulseArgb);
             }
         }
 

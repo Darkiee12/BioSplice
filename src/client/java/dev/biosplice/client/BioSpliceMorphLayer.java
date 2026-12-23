@@ -148,6 +148,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarHeadFit =
                         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+                float avatarTorsoAlignP = 0.0f;
                 float avatarHeadAlignP = 0.0f;
                 boolean hasLeftLegGrid = false;
                 boolean hasRightLegGrid = false;
@@ -193,6 +194,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                                     BodyRegion.HEAD, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
                             );
+                    avatarTorsoAlignP = torsoSubPhase.junctionAlignProgress();
                     avatarHeadAlignP = headSubPhase.junctionAlignProgress();
                     avatarFrameOwners = new AvatarFrameOwners.Active(
                             dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners.resolve(
@@ -307,9 +309,21 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 float bodyShiftX = avatarTorsoFit.dxBlocks();
                 float bodyShiftY = avatarBodyDy + avatarTorsoFit.dyBlocks();
                 float bodyShiftZ = avatarTorsoFit.dzBlocks();
-                float headBaseX = bodyShiftX * (1.0f - avatarHeadAlignP);
-                float headBaseY = bodyShiftY * (1.0f - avatarHeadAlignP) + avatarHeadDy * avatarHeadAlignP;
-                float headBaseZ = bodyShiftZ * (1.0f - avatarHeadAlignP);
+                float torsoHeadX = bodyShiftX;
+                float torsoHeadY = bodyShiftY;
+                float torsoHeadZ = bodyShiftZ;
+                if (avatarTorsoAlignP > 0.005f
+                        && avatarCarveVolumes.head() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid headGrid) {
+                    float neckTargetX = (headGrid.minX() + headGrid.maxX()) * 0.5f - pm.head.x / 16.0f;
+                    float neckTargetY = headGrid.maxY() - pm.head.y / 16.0f;
+                    float neckTargetZ = (headGrid.minZ() + headGrid.maxZ()) * 0.5f - pm.head.z / 16.0f;
+                    torsoHeadX += (neckTargetX - torsoHeadX) * avatarTorsoAlignP;
+                    torsoHeadY += (neckTargetY - torsoHeadY) * avatarTorsoAlignP;
+                    torsoHeadZ += (neckTargetZ - torsoHeadZ) * avatarTorsoAlignP;
+                }
+                float headBaseX = torsoHeadX * (1.0f - avatarHeadAlignP);
+                float headBaseY = torsoHeadY * (1.0f - avatarHeadAlignP) + avatarHeadDy * avatarHeadAlignP;
+                float headBaseZ = torsoHeadZ * (1.0f - avatarHeadAlignP);
                 float headShiftX = headBaseX + avatarHeadFit.dxBlocks();
                 float headShiftY = headBaseY + avatarHeadFit.dyBlocks();
                 float headShiftZ = headBaseZ + avatarHeadFit.dzBlocks();
@@ -1602,17 +1616,23 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float wj2x = wax + (wtx - wax) * 0.70f;
             float wj2y = way + (wty - way) * 0.70f + worldBend * 0.55f;
             float wj2z = waz + (wtz - waz) * 0.70f;
+            float refHalf = Math.max(boxDims.halfX(), Math.max(boxDims.halfY(), boxDims.halfZ()));
+            float rigScale = Math.max(0.28f, Math.min(1.0f, refHalf / 0.15f));
+            float rootScale = Math.max(0.45f, rigScale);
+            float midScale = Math.max(0.36f, rigScale);
             RestraintBoxRenderer.renderWallAperture(
                     worldPose, vc, wax, way, waz, wfx, wfy, wfz,
-                    resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f, 1.0f
+                    resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f, rootScale
             );
             if (limbP > 0.02f) {
-                drawBeam(worldPose, vc, wax, way, waz, wj1x, wj1y, wj1z, 0.062f, 0xFF334155);
-                drawBeam(worldPose, vc, wj1x, wj1y, wj1z, wj2x, wj2y, wj2z, 0.048f, 0xFF283548);
-                drawBeam(worldPose, vc, wj2x, wj2y, wj2z, wtx, wty, wtz, 0.036f, 0xFF1E293B);
+                drawBeam(worldPose, vc, wax, way, waz, wj1x, wj1y, wj1z, 0.062f * rootScale, 0xFF334155);
+                drawBeam(worldPose, vc, wj1x, wj1y, wj1z, wj2x, wj2y, wj2z, 0.048f * midScale, 0xFF283548);
+                drawBeam(worldPose, vc, wj2x, wj2y, wj2z, wtx, wty, wtz, 0.036f * rigScale, 0xFF1E293B);
 
-                drawBox(worldPose, vc, wj1x - 0.075f, wj1y - 0.075f, wj1z - 0.075f, wj1x + 0.075f, wj1y + 0.075f, wj1z + 0.075f, 0xFF475569);
-                drawBox(worldPose, vc, wj2x - 0.065f, wj2y - 0.065f, wj2z - 0.065f, wj2x + 0.065f, wj2y + 0.065f, wj2z + 0.065f, 0xFF475569);
+                float j1Half = 0.075f * midScale;
+                float j2Half = 0.065f * rigScale;
+                drawBox(worldPose, vc, wj1x - j1Half, wj1y - j1Half, wj1z - j1Half, wj1x + j1Half, wj1y + j1Half, wj1z + j1Half, 0xFF475569);
+                drawBox(worldPose, vc, wj2x - j2Half, wj2y - j2Half, wj2z - j2Half, wj2x + j2Half, wj2y + j2Half, wj2z + j2Half, 0xFF475569);
             }
         }
 

@@ -62,15 +62,30 @@ public final class VanillaShapeBehaviorExtractor {
         }
     }
 
-    public static SteerLure requiredSteerLure(@Nullable LivingEntity shape, String mobPath) {
-        if (shape instanceof Pig || "pig".equals(mobPath)) {
+    public sealed interface ShapePresence {
+        enum None implements ShapePresence { INSTANCE }
+
+        record Active(LivingEntity entity) implements ShapePresence {}
+    }
+
+    public static SteerLure requiredSteerLure(ShapePresence shape, String mobPath) {
+        if (shape instanceof ShapePresence.Active(LivingEntity entity)) {
+            if (entity instanceof Pig || "pig".equals(mobPath)) {
+                return new SteerLure.Required(Items.CARROT_ON_A_STICK);
+            }
+            if (entity instanceof Strider || "strider".equals(mobPath)) {
+                return new SteerLure.Required(Items.WARPED_FUNGUS_ON_A_STICK);
+            }
+            if (entity instanceof ItemSteerable) {
+                return new SteerLure.Required(Items.CARROT_ON_A_STICK);
+            }
+            return SteerLure.None.INSTANCE;
+        }
+        if ("pig".equals(mobPath)) {
             return new SteerLure.Required(Items.CARROT_ON_A_STICK);
         }
-        if (shape instanceof Strider || "strider".equals(mobPath)) {
+        if ("strider".equals(mobPath)) {
             return new SteerLure.Required(Items.WARPED_FUNGUS_ON_A_STICK);
-        }
-        if (shape instanceof ItemSteerable) {
-            return new SteerLure.Required(Items.CARROT_ON_A_STICK);
         }
         return SteerLure.None.INSTANCE;
     }
@@ -78,14 +93,14 @@ public final class VanillaShapeBehaviorExtractor {
     public static List<PhobiaRule.ThreatPoint> collectAvoidThreats(
             Level level,
             Player subject,
-            @Nullable LivingEntity shape,
+            ShapePresence shape,
             String mobPath
     ) {
         List<PhobiaRule.ThreatPoint> threats = new ArrayList<>();
         List<AvoidClassSpec> avoidSpecs = new ArrayList<>();
         double maxRadius = 0.0;
 
-        if (shape instanceof Mob mob) {
+        if (shape instanceof ShapePresence.Active(LivingEntity entity) && entity instanceof Mob mob) {
             for (WrappedGoal wrapped : mob.getGoalSelector().getAvailableGoals()) {
                 if (wrapped.getGoal() instanceof AvoidEntityGoal<?> avoid) {
                     AvoidEntityGoalAccessor accessor = (AvoidEntityGoalAccessor) avoid;
@@ -101,7 +116,7 @@ public final class VanillaShapeBehaviorExtractor {
         }
 
         ImmutableMap<EntityType<?>, Float> villagerHostiles = ImmutableMap.of();
-        if (shape instanceof Villager) {
+        if (shape instanceof ShapePresence.Active(LivingEntity entity) && entity instanceof Villager) {
             villagerHostiles = VillagerHostilesSensorAccessor.biosplice$getAcceptableDistances();
             for (Float d : villagerHostiles.values()) {
                 if (d instanceof Float dist) {
@@ -110,7 +125,7 @@ public final class VanillaShapeBehaviorExtractor {
             }
         }
 
-        boolean isPiglin = shape instanceof AbstractPiglin;
+        boolean isPiglin = shape instanceof ShapePresence.Active(LivingEntity entity) && entity instanceof AbstractPiglin;
         if (isPiglin) {
             maxRadius = Math.max(maxRadius, PIGLIN_AVOID_DISTANCE);
         }
@@ -171,9 +186,9 @@ public final class VanillaShapeBehaviorExtractor {
         return matched;
     }
 
-    public static List<Vec3> collectTemptLures(Level level, Player subject, @Nullable LivingEntity shape) {
+    public static List<Vec3> collectTemptLures(Level level, Player subject, ShapePresence shape) {
         List<Vec3> lures = new ArrayList<>();
-        if (!(shape instanceof LivingEntity activeShape)) {
+        if (!(shape instanceof ShapePresence.Active(LivingEntity activeShape))) {
             return lures;
         }
         List<Predicate<ItemStack>> itemPredicates = new ArrayList<>();
@@ -193,7 +208,7 @@ public final class VanillaShapeBehaviorExtractor {
                 }
             }
         }
-        if (itemPredicates.isEmpty() && shape instanceof Animal animal) {
+        if (itemPredicates.isEmpty() && activeShape instanceof Animal animal) {
             itemPredicates.add(animal::isFood);
         }
         if (itemPredicates.isEmpty()) {

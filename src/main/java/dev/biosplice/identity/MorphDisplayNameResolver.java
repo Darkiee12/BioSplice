@@ -49,8 +49,8 @@ public final class MorphDisplayNameResolver {
         if (MorphManager.hasCustomSubjectName(playerUuid) && morphName.isPresent()) {
             return new ResolvedName.Override(morphName.get());
         }
-        PlayerDisguiseState disguise = PlayerDisguiseManager.getDisguise(playerUuid);
-        if (disguise != null && disguise.hasOverrideName()) {
+        if (PlayerDisguiseManager.getDisguise(playerUuid) instanceof PlayerDisguiseManager.DisguiseLookup.Active(PlayerDisguiseState disguise)
+                && disguise.hasOverrideName()) {
             return new ResolvedName.Override(disguise.displayName());
         }
         return morphName

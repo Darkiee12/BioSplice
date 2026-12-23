@@ -228,12 +228,18 @@ public final class ArmorStandMorphHandler {
         }
     }
 
+    sealed interface InteractHitPoint {
+        enum Unspecified implements InteractHitPoint { INSTANCE }
+
+        record At(Vec3 location) implements InteractHitPoint {}
+    }
+
     static InteractionResult handlePlayerInteract(
             ServerLevel level,
             ServerPlayer actor,
             ServerPlayer target,
             ItemStack held,
-            @Nullable Vec3 hitLocation
+            InteractHitPoint hitPoint
     ) {
         if (ITEMIZED.containsKey(target.getUUID())) {
             return InteractionResult.PASS;
@@ -260,7 +266,7 @@ public final class ArmorStandMorphHandler {
             return InteractionResult.PASS;
         }
 
-        double relY = hitLocation instanceof Vec3 ? (hitLocation.y - target.getY()) : 1.0;
+        double relY = hitPoint instanceof InteractHitPoint.At(Vec3 location) ? (location.y - target.getY()) : 1.0;
         EquipmentSlot clickedSlot = ArmorStandRules.slotForClickHeight(relY);
         SlotChoice stripChoice = !target.getItemBySlot(clickedSlot).isEmpty()
                 ? new SlotChoice.Selected(clickedSlot)

@@ -26,7 +26,10 @@ public class StasisHelmetRigBlock extends Block {
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (level instanceof ServerLevel sl) {
-            DroneConstructAssembler.tryAssemble(sl, pos, placer instanceof ServerPlayer sp ? sp : null);
+            DroneConstructAssembler.AssemblyInitiator initiator = placer instanceof ServerPlayer sp
+                    ? new DroneConstructAssembler.AssemblyInitiator.ByPlayer(sp)
+                    : DroneConstructAssembler.AssemblyInitiator.Automated.INSTANCE;
+            DroneConstructAssembler.tryAssemble(sl, pos, initiator);
         }
     }
 

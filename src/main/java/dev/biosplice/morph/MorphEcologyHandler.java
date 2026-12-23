@@ -199,7 +199,9 @@ public final class MorphEcologyHandler {
         if (player.isCreative() || player.isSpectator() || player.isPassenger() || MorphManager.isSubjectActive(player.getUUID())) {
             return;
         }
-        LivingEntity shape = PlayerShape.getCurrentShape(player);
+        VanillaShapeBehaviorExtractor.ShapePresence shape = PlayerShape.getCurrentShape(player) instanceof LivingEntity entity
+                ? new VanillaShapeBehaviorExtractor.ShapePresence.Active(entity)
+                : VanillaShapeBehaviorExtractor.ShapePresence.None.INSTANCE;
         Vec3 cur = player.getDeltaMovement();
         Vec3 next = cur;
 

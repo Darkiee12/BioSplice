@@ -26,7 +26,7 @@ public final class SquidSwimPhysics {
             float tentacleSpeed
     ) {}
 
-    public static boolean isSquidShape(@Nullable LivingEntity shape) {
+    public static boolean isSquidShape(LivingEntity shape) {
         return shape instanceof Squid;
     }
 

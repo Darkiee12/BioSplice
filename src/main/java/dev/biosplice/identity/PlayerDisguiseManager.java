@@ -213,8 +213,16 @@ public final class PlayerDisguiseManager {
         }
     }
 
-    public static @Nullable PlayerDisguiseState getDisguise(UUID playerUuid) {
-        return ACTIVE.get(playerUuid);
+    public sealed interface DisguiseLookup permits DisguiseLookup.None, DisguiseLookup.Active {
+        enum None implements DisguiseLookup { INSTANCE }
+
+        record Active(PlayerDisguiseState state) implements DisguiseLookup {}
+    }
+
+    public static DisguiseLookup getDisguise(UUID playerUuid) {
+        return ACTIVE.get(playerUuid) instanceof PlayerDisguiseState state
+                ? new DisguiseLookup.Active(state)
+                : DisguiseLookup.None.INSTANCE;
     }
 
     private static PlayerDisguiseSyncPayload toSyncPayload(PlayerDisguiseState state) {

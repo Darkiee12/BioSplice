@@ -12,7 +12,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,7 +29,7 @@ class BoundedResourceCacheTest {
 
         cache.put("a", "texA");
         cache.put("b", "texB");
-        assertEquals("texA", cache.get("a"));
+        assertEquals(new BoundedResourceCache.Lookup.Hit<>("texA"), cache.lookup("a"));
 
         cache.put("c", "texC");
         assertEquals(2, cache.size());
@@ -66,7 +66,7 @@ class BoundedResourceCacheTest {
 
         ScopedCacheRegistry.clearScope(CacheScope.CLIENT_SESSION);
         assertEquals(0, clientCache.size());
-        assertNull(clientCache.get("k1"));
+        assertInstanceOf(BoundedResourceCache.Lookup.Miss.class, clientCache.lookup("k1"));
         assertEquals(List.of("clientVal"), clientDisposed);
         assertEquals(1, serverCache.size());
         assertTrue(serverDisposed.isEmpty());
@@ -108,6 +108,6 @@ class BoundedResourceCacheTest {
         cache.put("url", second);
 
         assertTrue(disposed.isEmpty());
-        assertEquals(second, cache.get("url"));
+        assertEquals(new BoundedResourceCache.Lookup.Hit<>(second), cache.lookup("url"));
     }
 }

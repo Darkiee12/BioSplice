@@ -83,8 +83,16 @@ public final class MorphPersistenceData extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
-    public @Nullable SavedMorph getMorph(UUID playerId) {
-        return players.get(playerId.toString());
+    public sealed interface SavedMorphLookup permits SavedMorphLookup.Absent, SavedMorphLookup.Present {
+        enum Absent implements SavedMorphLookup { INSTANCE }
+
+        record Present(SavedMorph morph) implements SavedMorphLookup {}
+    }
+
+    public SavedMorphLookup getMorph(UUID playerId) {
+        return players.get(playerId.toString()) instanceof SavedMorph saved
+                ? new SavedMorphLookup.Present(saved)
+                : SavedMorphLookup.Absent.INSTANCE;
     }
 
     public void setMorph(UUID playerId, SavedMorph morph) {

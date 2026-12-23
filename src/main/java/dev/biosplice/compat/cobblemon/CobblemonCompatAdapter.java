@@ -486,25 +486,17 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         }
     }
 
-    private static final CompoundTag EMPTY_TAG = new CompoundTag();
-
-    private static CompoundTag safeTag(@Nullable CompoundTag tag) {
-        return tag != null ? tag : EMPTY_TAG;
-    }
-
-    private static String resolvePropsString(String variant, @Nullable CompoundTag extraData) {
-        CompoundTag tag = safeTag(extraData);
-        String propsString = tag.contains(KEY_PROPS) ? tag.getStringOr(KEY_PROPS, "") : "";
+    private static String resolvePropsString(String variant, CompoundTag extraData) {
+        String propsString = extraData.contains(KEY_PROPS) ? extraData.getStringOr(KEY_PROPS, "") : "";
         if (propsString.isBlank() && !variant.isBlank()) {
             propsString = variant.trim();
         }
         return propsString;
     }
 
-    private static float resolveScaleModifier(@Nullable CompoundTag extraData) {
-        CompoundTag tag = safeTag(extraData);
-        if (tag.contains(KEY_SCALE_MODIFIER)) {
-            float raw = tag.getFloatOr(KEY_SCALE_MODIFIER, 1.0f);
+    private static float resolveScaleModifier(CompoundTag extraData) {
+        if (extraData.contains(KEY_SCALE_MODIFIER)) {
+            float raw = extraData.getFloatOr(KEY_SCALE_MODIFIER, 1.0f);
             if (raw > 0.05f) {
                 return Math.max(0.5f, Math.min(2.0f, raw));
             }
@@ -657,7 +649,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public void applyToEntity(Level level, LivingEntity entity, String variant, @Nullable CompoundTag extraData) {
+    public void applyToEntity(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
         }
@@ -715,7 +707,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
             Level level,
             Object parsedProps,
             String propsString,
-            @Nullable CompoundTag extraData
+            CompoundTag extraData
     ) throws ReflectiveOperationException {
         ReflectedValue desiredSpeciesRef = lookupSpecies(propsString, extraData);
         if (level.isClientSide()) {
@@ -855,12 +847,12 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, String variant, @Nullable CompoundTag extraData) {
+    public void syncClientShape(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
         syncClientShapeInternal(level, entity, ReflectedValue.Empty.INSTANCE, variant, extraData, 1.0f);
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, @Nullable CompoundTag extraData) {
+    public void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, CompoundTag extraData) {
         ReflectedValue sourceRef = switch (source) {
             case SyncSource.Standalone _ -> ReflectedValue.Empty.INSTANCE;
             case SyncSource.FromPlayer(LivingEntity player) -> ReflectedValue.of(player);
@@ -869,7 +861,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, @Nullable CompoundTag extraData, float partialTicks) {
+    public void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, CompoundTag extraData, float partialTicks) {
         ReflectedValue sourceRef = switch (source) {
             case SyncSource.Standalone _ -> ReflectedValue.Empty.INSTANCE;
             case SyncSource.FromPlayer(LivingEntity player) -> ReflectedValue.of(player);
@@ -877,7 +869,7 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         syncClientShapeInternal(level, entity, sourceRef, variant, extraData, partialTicks);
     }
 
-    private void syncClientShapeInternal(Level level, LivingEntity entity, ReflectedValue sourcePlayerRef, String variant, @Nullable CompoundTag extraData, float partialTicks) {
+    private void syncClientShapeInternal(Level level, LivingEntity entity, ReflectedValue sourcePlayerRef, String variant, CompoundTag extraData, float partialTicks) {
         if (!pokemonEntityClass.isInstance(entity)) {
             return;
         }
@@ -1389,10 +1381,9 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public Optional<Integer> accentColor(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
-        CompoundTag tag = safeTag(extraData);
-        if (tag.contains(KEY_TYPE_HUE)) {
-            int hue = tag.getIntOr(KEY_TYPE_HUE, -1);
+    public Optional<Integer> accentColor(Identifier mobId, String variant, CompoundTag extraData) {
+        if (extraData.contains(KEY_TYPE_HUE)) {
+            int hue = extraData.getIntOr(KEY_TYPE_HUE, -1);
             if (hue >= 0) {
                 return Optional.of(0xFF000000 | (hue & 0xFFFFFF));
             }
@@ -1412,10 +1403,9 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public Optional<String> displayName(Identifier mobId, String variant, @Nullable CompoundTag extraData) {
-        CompoundTag tag = safeTag(extraData);
-        if (tag.contains(KEY_DISPLAY_NAME)) {
-            String stored = tag.getStringOr(KEY_DISPLAY_NAME, "");
+    public Optional<String> displayName(Identifier mobId, String variant, CompoundTag extraData) {
+        if (extraData.contains(KEY_DISPLAY_NAME)) {
+            String stored = extraData.getStringOr(KEY_DISPLAY_NAME, "");
             if (!stored.isBlank()) {
                 return Optional.of(stored);
             }
@@ -1438,12 +1428,11 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
         return Optional.of(false);
     }
 
-    private ReflectedValue lookupSpecies(String variant, @Nullable CompoundTag extraData) {
+    private ReflectedValue lookupSpecies(String variant, CompoundTag extraData) {
         try {
-            CompoundTag tag = safeTag(extraData);
-            if (tag.contains(KEY_SPECIES_ID)) {
-                Identifier id = Identifier.tryParse(tag.getStringOr(KEY_SPECIES_ID, ""));
-                if (id != null && invokeStatic(speciesByIdentifier, id) instanceof ReflectedValue.Present found) {
+            if (extraData.contains(KEY_SPECIES_ID)) {
+                if (Identifier.tryParse(extraData.getStringOr(KEY_SPECIES_ID, "")) instanceof Identifier id
+                        && invokeStatic(speciesByIdentifier, id) instanceof ReflectedValue.Present found) {
                     return found;
                 }
             }

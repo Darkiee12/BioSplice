@@ -270,8 +270,16 @@ public final class AssemblyLockManager {
         return get(level).isAssemblyLocked(level, controllerPos);
     }
 
-    public static @Nullable BlockPos findOwnerController(ServerLevel level, BlockPos pos) {
-        return get(level).findOwnerController(level, pos).orElse(null);
+    public sealed interface ControllerLookup permits ControllerLookup.None, ControllerLookup.Found {
+        enum None implements ControllerLookup { INSTANCE }
+
+        record Found(BlockPos controllerPos) implements ControllerLookup {}
+    }
+
+    public static ControllerLookup findOwnerController(ServerLevel level, BlockPos pos) {
+        return get(level).findOwnerController(level, pos)
+                .<ControllerLookup>map(ControllerLookup.Found::new)
+                .orElse(ControllerLookup.None.INSTANCE);
     }
 
     public static Optional<LockedStructureController.LockedStructureManifest> getManifest(ServerLevel level, BlockPos controllerPos) {

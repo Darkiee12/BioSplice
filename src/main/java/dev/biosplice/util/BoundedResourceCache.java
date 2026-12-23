@@ -71,10 +71,6 @@ public final class BoundedResourceCache<K, V> {
         return wrap(map.get(key));
     }
 
-    public synchronized @Nullable V get(K key) {
-        return map.get(key);
-    }
-
     public synchronized V getOrDefault(K key, V defaultValue) {
         return switch (wrap(map.get(key))) {
             case Lookup.Hit<V>(V value) -> value;
@@ -82,7 +78,7 @@ public final class BoundedResourceCache<K, V> {
         };
     }
 
-    public @Nullable V put(K key, V value) {
+    public Lookup<V> put(K key, V value) {
         Lookup<V> previous;
         List<V> evicted = List.of();
         synchronized (this) {
@@ -103,20 +99,17 @@ public final class BoundedResourceCache<K, V> {
         for (V v : evicted) {
             safeDispose(v);
         }
-        return previous instanceof Lookup.Hit<V>(V prevVal) ? prevVal : null;
+        return previous;
     }
 
-    public @Nullable V computeIfAbsent(K key, Function<? super K, ? extends @Nullable V> mappingFunction) {
+    public V computeIfAbsent(K key, Function<? super K, V> mappingFunction) {
         Objects.requireNonNull(mappingFunction, "mappingFunction");
         synchronized (this) {
             if (wrap(map.get(key)) instanceof Lookup.Hit<V>(V existing)) {
                 return existing;
             }
         }
-        Lookup<V> computedLookup = wrap(mappingFunction.apply(key));
-        if (!(computedLookup instanceof Lookup.Hit<V>(V computed))) {
-            return null;
-        }
+        V computed = Objects.requireNonNull(mappingFunction.apply(key), "computed");
         List<V> toDispose = List.of();
         synchronized (this) {
             if (wrap(map.get(key)) instanceof Lookup.Hit<V>(V existing)) {
@@ -141,16 +134,15 @@ public final class BoundedResourceCache<K, V> {
         return computed;
     }
 
-    public @Nullable V remove(K key) {
+    public Lookup<V> remove(K key) {
         Lookup<V> removed;
         synchronized (this) {
             removed = wrap(map.remove(key));
         }
         if (removed instanceof Lookup.Hit<V>(V val)) {
             safeDispose(val);
-            return val;
         }
-        return null;
+        return removed;
     }
 
     public void removeIf(Predicate<? super Map.Entry<K, V>> filter) {

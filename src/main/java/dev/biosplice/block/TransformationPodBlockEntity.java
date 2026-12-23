@@ -516,7 +516,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     private static dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm resolveActiveHumanForm(ServerPlayer subject) {
-        if (dev.biosplice.identity.PlayerDisguiseManager.getDisguise(subject.getUUID()) instanceof dev.biosplice.identity.PlayerDisguiseState disguise) {
+        if (dev.biosplice.identity.PlayerDisguiseManager.getDisguise(subject.getUUID()) instanceof dev.biosplice.identity.PlayerDisguiseManager.DisguiseLookup.Active(var disguise)) {
             return new dev.biosplice.dna.HumanSubjectIdentityMatcher.ActiveHumanForm.DisguisedSkin(
                     disguise.skinUrl(),
                     disguise.displayName(),
@@ -1337,11 +1337,6 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     @Override
     public BlockPos structureControllerPos() {
         return this.worldPosition;
-    }
-
-    @Override
-    public net.minecraft.world.level.@Nullable Level structureLevel() {
-        return this.level;
     }
 
     @Override

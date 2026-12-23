@@ -89,8 +89,16 @@ public final class SkinUplinkService {
                 }));
     }
 
-    public static @Nullable ServerPlayer findOnlinePlayer(MinecraftServer server, UUID playerId) {
-        return server.getPlayerList().getPlayer(playerId);
+    public sealed interface OnlinePlayerLookup permits OnlinePlayerLookup.Offline, OnlinePlayerLookup.Online {
+        enum Offline implements OnlinePlayerLookup { INSTANCE }
+
+        record Online(ServerPlayer player) implements OnlinePlayerLookup {}
+    }
+
+    public static OnlinePlayerLookup findOnlinePlayer(MinecraftServer server, UUID playerId) {
+        return server.getPlayerList().getPlayer(playerId) instanceof ServerPlayer live
+                ? new OnlinePlayerLookup.Online(live)
+                : OnlinePlayerLookup.Offline.INSTANCE;
     }
 
     public static String unwrapError(Throwable t) {

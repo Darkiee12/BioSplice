@@ -404,7 +404,7 @@ final class CobblemonPartyBridge {
         }
         ServerLevel level = owner.level();
         BlockPos origin = owner.blockPosition();
-        BlockPos bestPos = null;
+        PcAnchorLookup bestAnchor = PcAnchorLookup.Absent.INSTANCE;
         double bestDistSq = Double.MAX_VALUE;
         for (int dx = -6; dx <= 6; dx++) {
             for (int dy = -3; dy <= 3; dy++) {
@@ -418,16 +418,13 @@ final class CobblemonPartyBridge {
                         double d2 = candidate.distSqr(origin);
                         if (d2 < bestDistSq) {
                             bestDistSq = d2;
-                            bestPos = candidate.immutable();
+                            bestAnchor = new PcAnchorLookup.AtBlock(level.dimension(), Vec3.atCenterOf(candidate.immutable()).add(0.0, 0.35, 0.0));
                         }
                     }
                 }
             }
         }
-        if (bestPos != null) {
-            return new PcAnchorLookup.AtBlock(level.dimension(), Vec3.atCenterOf(bestPos).add(0.0, 0.35, 0.0));
-        }
-        return PcAnchorLookup.Absent.INSTANCE;
+        return bestAnchor;
     }
 
     private static ProxyLookup findInPlayerStores(ReflectedHandle storage, ServerPlayer owner, UUID targetUuid) throws ReflectiveOperationException {

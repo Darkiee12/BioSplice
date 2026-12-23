@@ -157,12 +157,15 @@ public final class MorphInteractionManager {
                 return InteractionResult.PASS;
             }
             if ("armor_stand".equals(targetMorph.mobPath())) {
+                ArmorStandMorphHandler.InteractHitPoint hitPoint = hitResult instanceof net.minecraft.world.phys.HitResult hr
+                        ? new ArmorStandMorphHandler.InteractHitPoint.At(hr.getLocation())
+                        : ArmorStandMorphHandler.InteractHitPoint.Unspecified.INSTANCE;
                 return ArmorStandMorphHandler.handlePlayerInteract(
                         (ServerLevel) world,
                         actor,
                         target,
                         actor.getItemInHand(hand),
-                        hitResult != null ? hitResult.getLocation() : null
+                        hitPoint
                 );
             }
             return handleInteraction((ServerLevel) world, actor, target, targetMorph.mobPath(), actor.getItemInHand(hand));
@@ -487,7 +490,10 @@ public final class MorphInteractionManager {
             return false;
         }
         String mountMob = MorphManager.activeMorph(mount.getUUID()).mobPathOrEmpty();
-        if (!(VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob)
+        VanillaShapeBehaviorExtractor.ShapePresence mountShape = PlayerShape.getCurrentShape(mount) instanceof LivingEntity entity
+                ? new VanillaShapeBehaviorExtractor.ShapePresence.Active(entity)
+                : VanillaShapeBehaviorExtractor.ShapePresence.None.INSTANCE;
+        if (!(VanillaShapeBehaviorExtractor.requiredSteerLure(mountShape, mountMob)
                 instanceof VanillaShapeBehaviorExtractor.SteerLure.Required lure)) {
             return false;
         }
@@ -523,7 +529,10 @@ public final class MorphInteractionManager {
         }
         String mountMob = MorphManager.activeMorph(mount.getUUID()).mobPathOrEmpty();
         long now = mount.level().getGameTime();
-        if (VanillaShapeBehaviorExtractor.requiredSteerLure(PlayerShape.getCurrentShape(mount), mountMob)
+        VanillaShapeBehaviorExtractor.ShapePresence mountShape = PlayerShape.getCurrentShape(mount) instanceof LivingEntity entity
+                ? new VanillaShapeBehaviorExtractor.ShapePresence.Active(entity)
+                : VanillaShapeBehaviorExtractor.ShapePresence.None.INSTANCE;
+        if (VanillaShapeBehaviorExtractor.requiredSteerLure(mountShape, mountMob)
                 instanceof VanillaShapeBehaviorExtractor.SteerLure.Required lure) {
             boolean holdingLure = rider.getMainHandItem().is(lure.item()) || rider.getOffhandItem().is(lure.item());
             if (!holdingLure) {

@@ -671,16 +671,16 @@ class FiguraStagedAnimationTest {
                         0.008f
                 )
         );
-        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.ALL_FOUR_INWARD, torsoMid.direction());
-        assertEquals(4, torsoMid.remainingBoxes().size());
-        assertEquals(8, torsoMid.scanBands().size());
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.BOTTOM_TO_TOP, torsoMid.direction());
+        assertFalse(torsoMid.remainingBoxes().isEmpty());
+        assertEquals(1, torsoMid.scanBands().size());
         for (var box : torsoMid.remainingBoxes()) {
-            assertTrue(box.bounds().minX() > torsoMid.fullBounds().minX());
-            assertTrue(box.bounds().maxX() < torsoMid.fullBounds().maxX());
-            assertTrue(box.bounds().minY() >= torsoMid.fullBounds().minY());
-            assertTrue(box.bounds().maxY() <= torsoMid.fullBounds().maxY());
-            assertTrue(box.bounds().minZ() > torsoMid.fullBounds().minZ());
-            assertTrue(box.bounds().maxZ() < torsoMid.fullBounds().maxZ());
+            assertTrue(box.bounds().minX() >= torsoMid.fullBounds().minX() - 1e-4f);
+            assertTrue(box.bounds().maxX() <= torsoMid.fullBounds().maxX() + 1e-4f);
+            assertTrue(box.bounds().minY() >= torsoMid.fullBounds().minY() - 1e-4f);
+            assertTrue(box.bounds().maxY() <= torsoMid.sweepCoord() + 1e-4f);
+            assertTrue(box.bounds().minZ() >= torsoMid.fullBounds().minZ() - 1e-4f);
+            assertTrue(box.bounds().maxZ() <= torsoMid.fullBounds().maxZ() + 1e-4f);
         }
 
         dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v0 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -741,9 +741,11 @@ class FiguraStagedAnimationTest {
                         0.008f
                 )
         );
-        assertEquals(1, legScan.remainingBoxes().size());
-        var legRemaining = legScan.remainingBoxes().getFirst().bounds();
-        assertEquals(0.04f, legRemaining.maxX() - legRemaining.minX(), 1e-4f);
+        assertFalse(legScan.remainingBoxes().isEmpty());
+        for (var box : legScan.remainingBoxes()) {
+            assertEquals(0.04f, box.bounds().maxX() - box.bounds().minX(), 1e-4f);
+            assertTrue(box.bounds().maxY() <= legScan.sweepCoord() + 1e-4f);
+        }
     }
 
     @Test
@@ -781,8 +783,10 @@ class FiguraStagedAnimationTest {
                         0.008f
                 )
         );
-        assertEquals(4, mid.remainingBoxes().size());
-        assertTrue(mid.remainingBoxes().getLast().bounds().maxX() < bottomSlab.maxX());
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.BOTTOM_TO_TOP, mid.direction());
+        assertEquals(3, mid.remainingBoxes().size());
+        assertEquals(topSlab.maxX(), mid.remainingBoxes().getFirst().bounds().maxX(), 1e-4f);
+        assertEquals(mid.sweepCoord(), mid.remainingBoxes().getLast().bounds().maxY(), 1e-4f);
     }
 
     @Test
@@ -919,12 +923,13 @@ class FiguraStagedAnimationTest {
                 )
         );
         dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabBounds topInitial = stepped.slabs().getFirst();
-        dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabBounds bottomInitial = stepped.slabs().getLast();
         var topRemaining = mid.remainingBoxes().getFirst().bounds();
-        var bottomRemaining = mid.remainingBoxes().getLast().bounds();
-        float topFractionKept = (topRemaining.maxX() - topRemaining.minX()) / (topInitial.maxX() - topInitial.minX());
-        float bottomFractionKept = (bottomRemaining.maxX() - bottomRemaining.minX()) / (bottomInitial.maxX() - bottomInitial.minX());
-        assertTrue(bottomFractionKept < topFractionKept);
+        var clippedLowest = mid.remainingBoxes().getLast().bounds();
+        assertEquals(topInitial.minX(), topRemaining.minX(), 1e-4f);
+        assertEquals(topInitial.maxX(), topRemaining.maxX(), 1e-4f);
+        assertEquals(topInitial.maxY(), topRemaining.maxY(), 1e-4f);
+        assertEquals(mid.sweepCoord(), clippedLowest.maxY(), 1e-4f);
+        assertTrue(clippedLowest.maxY() < stepped.slabs().getLast().minY());
 
         assertInstanceOf(
                 dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Inactive.class,

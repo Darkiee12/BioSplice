@@ -246,7 +246,8 @@ public final class MojangProfileResolver {
         String cleanName = rawUsername.trim();
         String cacheKey = cleanName.toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
-        if (CACHE.get(cacheKey) instanceof CachedProfile cached && cached.expiresAtMs() > now) {
+        if (CACHE.lookup(cacheKey) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<CachedProfile>(CachedProfile cached)
+                && cached.expiresAtMs() > now) {
             return CompletableFuture.completedFuture(cached.skin());
         }
 

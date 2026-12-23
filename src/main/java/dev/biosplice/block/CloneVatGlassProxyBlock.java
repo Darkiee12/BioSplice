@@ -52,8 +52,8 @@ public class CloneVatGlassProxyBlock extends Block {
         if (level.isClientSide() || !(level instanceof ServerLevel sl) || !(player instanceof ServerPlayer sp)) {
             return InteractionResult.SUCCESS;
         }
-        BlockPos owner = AssemblyLockManager.findOwnerController(sl, pos);
-        if (owner instanceof BlockPos && sl.getBlockEntity(owner) instanceof CloneVatControllerBlockEntity vat) {
+        if (AssemblyLockManager.findOwnerController(sl, pos) instanceof AssemblyLockManager.ControllerLookup.Found(BlockPos owner)
+                && sl.getBlockEntity(owner) instanceof CloneVatControllerBlockEntity vat) {
             vat.refreshStructure();
             sp.openMenu(vat);
             return InteractionResult.SUCCESS;

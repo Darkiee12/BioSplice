@@ -68,11 +68,6 @@ public final class DroneStationCoreBlockEntity extends BlockEntity implements Lo
     }
 
     @Override
-    public net.minecraft.world.level.@Nullable Level structureLevel() {
-        return this.level;
-    }
-
-    @Override
     public UnlockCheck checkCanUnlock(ServerLevel level) {
         if (lookupBoundDrone(level) instanceof DroneLookup.Found(LabAssistDroneEntity activeDrone)
                 && activeDrone.hasActiveMission()) {

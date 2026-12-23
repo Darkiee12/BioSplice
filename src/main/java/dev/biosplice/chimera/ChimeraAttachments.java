@@ -5,9 +5,14 @@ import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.world.entity.LivingEntity;
-import org.jspecify.annotations.Nullable;
 
 public final class ChimeraAttachments {
+    public sealed interface ChimeraLookup permits ChimeraLookup.None, ChimeraLookup.Attached {
+        enum None implements ChimeraLookup { INSTANCE }
+
+        record Attached(ChimeraData data) implements ChimeraLookup {}
+    }
+
     public static final AttachmentType<ChimeraData> CHIMERA_DATA = AttachmentRegistry.create(
             BioSpliceRegistries.id("chimera_data"),
             builder -> builder
@@ -21,8 +26,10 @@ public final class ChimeraAttachments {
     public static void init() {
     }
 
-    public static @Nullable ChimeraData get(LivingEntity entity) {
-        return entity.getAttached(CHIMERA_DATA);
+    public static ChimeraLookup get(LivingEntity entity) {
+        return entity.getAttached(CHIMERA_DATA) instanceof ChimeraData data
+                ? new ChimeraLookup.Attached(data)
+                : ChimeraLookup.None.INSTANCE;
     }
 
     public static boolean hasChimera(LivingEntity entity) {

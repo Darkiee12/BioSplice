@@ -20,8 +20,7 @@ public abstract class PlayerSquidSwimMixin {
         if (!self.isInWater() || self.getAbilities().flying || self.isPassenger() || self.isSpectator()) {
             return;
         }
-        LivingEntity shape = PlayerShape.getCurrentShape(self);
-        if (!SquidSwimPhysics.isSquidShape(shape)) {
+        if (!(PlayerShape.getCurrentShape(self) instanceof LivingEntity shape) || !SquidSwimPhysics.isSquidShape(shape)) {
             return;
         }
         Vec3 next = SquidSwimPhysics.computeWaterVelocity(

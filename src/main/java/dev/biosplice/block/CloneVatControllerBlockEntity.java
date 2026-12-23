@@ -425,11 +425,6 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
     }
 
     @Override
-    public net.minecraft.world.level.@Nullable Level structureLevel() {
-        return this.level;
-    }
-
-    @Override
     public UnlockCheck checkCanUnlock(ServerLevel serverLevel) {
         if (this.vatState instanceof CloneVatState.Synthesizing || this.vatState instanceof CloneVatState.Lysing || this.lookupInFlight) {
             return new UnlockCheck.Blocked("Wait for the active cycle to finish before unlocking.");
@@ -1006,18 +1001,14 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (this.isRemoved() || !(this.level instanceof Level) || !this.level.isLoaded(this.worldPosition)) {
             return;
         }
-        ServerPlayer live = SkinUplinkService.findOnlinePlayer(server, playerId);
+        if (!(SkinUplinkService.findOnlinePlayer(server, playerId) instanceof SkinUplinkService.OnlinePlayerLookup.Online(ServerPlayer live))) {
+            return;
+        }
         switch (outcome) {
-            case SkinUplinkService.Outcome.Failure(String err) -> {
-                if (live instanceof ServerPlayer) {
+            case SkinUplinkService.Outcome.Failure(String err) ->
                     sendStatus(live, false, "Could not load skin: " + err, "", "", false);
-                }
-            }
-            case SkinUplinkService.Outcome.Success(SkinUplinkService.ResolvedSkin r) -> {
-                if (live instanceof ServerPlayer) {
+            case SkinUplinkService.Outcome.Success(SkinUplinkService.ResolvedSkin r) ->
                     beginSynthesis(live, r.subjectName(), r.skinSource(), r.slim(), r.overrideName());
-                }
-            }
         }
     }
 

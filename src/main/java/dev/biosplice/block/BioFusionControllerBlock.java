@@ -56,7 +56,7 @@ public class BioFusionControllerBlock extends Block implements EntityBlock {
     protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighborBlock, @Nullable Orientation orientation, boolean movedByPiston) {
         if (!level.isClientSide() && level.hasNeighborSignal(pos)) {
             if (level.getBlockEntity(pos) instanceof BioFusionControllerBlockEntity be) {
-                be.tryStartFusion(null, false);
+                be.tryStartFusion(false);
             }
         }
     }

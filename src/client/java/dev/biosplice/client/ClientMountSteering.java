@@ -155,7 +155,9 @@ public final class ClientMountSteering {
         if (local.isCreative() || local.isSpectator() || local.isPassenger()) {
             return;
         }
-        LivingEntity shape = PlayerShape.getCurrentShape(local);
+        VanillaShapeBehaviorExtractor.ShapePresence shape = PlayerShape.getCurrentShape(local) instanceof LivingEntity entity
+                ? new VanillaShapeBehaviorExtractor.ShapePresence.Active(entity)
+                : VanillaShapeBehaviorExtractor.ShapePresence.None.INSTANCE;
         Vec3 cur = local.getDeltaMovement();
         Vec3 next = cur;
 

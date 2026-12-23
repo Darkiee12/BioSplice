@@ -168,8 +168,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             if (isRecipient) {
                 be.restoreSubject(player, be.recipientWasNoAi, be.recipientWasNoGravity);
                 if (be.graftStarted && be.stageTicks < be.totalTicks) {
-                    ChimeraData cur = ChimeraAttachments.get(player);
-                    if (cur instanceof Object && !cur.graftProgress().isComplete()) {
+                    if (ChimeraAttachments.get(player) instanceof ChimeraAttachments.ChimeraLookup.Attached(ChimeraData cur)
+                            && !cur.graftProgress().isComplete()) {
                         ChimeraAttachments.clear(player);
                     }
                 }
@@ -361,10 +361,10 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public boolean tryStartFusion(Player operator) {
-        return tryStartFusion(operator, true);
+        return tryStartFusion(true);
     }
 
-    public boolean tryStartFusion(@Nullable Player operator, boolean allowAbort) {
+    public boolean tryStartFusion(boolean allowAbort) {
         if (!(this.level instanceof ServerLevel sl)) {
             return false;
         }
@@ -720,8 +720,8 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         if (this.recipientRef instanceof SubjectRef.Tracked(UUID recId) && sl.getEntity(recId) instanceof LivingEntity a) {
             restoreSubject(a, this.recipientWasNoAi, this.recipientWasNoGravity);
             if (this.graftStarted && this.stageTicks < totalTicks) {
-                ChimeraData cur = ChimeraAttachments.get(a);
-                if (cur instanceof Object && !cur.graftProgress().isComplete()) {
+                if (ChimeraAttachments.get(a) instanceof ChimeraAttachments.ChimeraLookup.Attached(ChimeraData cur)
+                        && !cur.graftProgress().isComplete()) {
                     ChimeraAttachments.clear(a);
                 }
             }
@@ -1101,11 +1101,6 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     @Override
     public BlockPos structureControllerPos() {
         return this.worldPosition;
-    }
-
-    @Override
-    public net.minecraft.world.level.@Nullable Level structureLevel() {
-        return this.level;
     }
 
     @Override

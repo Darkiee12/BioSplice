@@ -213,6 +213,7 @@ public abstract class PlayerModelMixin {
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarHeadFit =
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+        float avatarTorsoAlignP = 0.0f;
         float avatarHeadAlignP = 0.0f;
         dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes avatarCarveVolumes =
                 dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY;
@@ -265,6 +266,7 @@ public abstract class PlayerModelMixin {
                             targetProps.hasCoreTorso(),
                             avatarGates
                     );
+            avatarTorsoAlignP = torsoSubPhase.junctionAlignProgress();
             avatarHeadAlignP = headSubPhase.junctionAlignProgress();
             avatarLeftLegFit = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
                     BodyRegion.LEFT_LEG,
@@ -825,9 +827,21 @@ public abstract class PlayerModelMixin {
             self.rightPants.x = self.rightLeg.x;
             self.rightPants.y = self.rightLeg.y;
             self.rightPants.z = self.rightLeg.z;
-            float headBaseX = bodyShiftX * (1.0f - avatarHeadAlignP);
-            float headBaseY = bodyShiftY * (1.0f - avatarHeadAlignP) + headDyPx * avatarHeadAlignP;
-            float headBaseZ = bodyShiftZ * (1.0f - avatarHeadAlignP);
+            float torsoHeadX = bodyShiftX;
+            float torsoHeadY = bodyShiftY;
+            float torsoHeadZ = bodyShiftZ;
+            if (avatarTorsoAlignP > 0.005f
+                    && avatarCarveVolumes.head() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid headGrid) {
+                float neckTargetX = ((headGrid.minX() + headGrid.maxX()) * 0.5f) * 16.0f - self.head.x;
+                float neckTargetY = headGrid.maxY() * 16.0f - self.head.y;
+                float neckTargetZ = ((headGrid.minZ() + headGrid.maxZ()) * 0.5f) * 16.0f - self.head.z;
+                torsoHeadX += (neckTargetX - torsoHeadX) * avatarTorsoAlignP;
+                torsoHeadY += (neckTargetY - torsoHeadY) * avatarTorsoAlignP;
+                torsoHeadZ += (neckTargetZ - torsoHeadZ) * avatarTorsoAlignP;
+            }
+            float headBaseX = torsoHeadX * (1.0f - avatarHeadAlignP);
+            float headBaseY = torsoHeadY * (1.0f - avatarHeadAlignP) + headDyPx * avatarHeadAlignP;
+            float headBaseZ = torsoHeadZ * (1.0f - avatarHeadAlignP);
             float headShiftX = headBaseX + avatarHeadFit.dxBlocks() * 16.0f;
             float headShiftY = headBaseY + avatarHeadFit.dyBlocks() * 16.0f;
             float headShiftZ = headBaseZ + avatarHeadFit.dzBlocks() * 16.0f;

@@ -1,7 +1,6 @@
 package dev.biosplice.block;
 
 import dev.biosplice.util.WorldAudio;
-import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.config.BioSpliceParticles;
 import net.minecraft.ChatFormatting;
@@ -157,7 +156,18 @@ public sealed interface LockedStructureController
 
     BlockPos structureControllerPos();
 
-    @Nullable Level structureLevel();
+    sealed interface StructureWorld permits StructureWorld.Unloaded, StructureWorld.Loaded {
+        enum Unloaded implements StructureWorld { INSTANCE }
+
+        record Loaded(Level level) implements StructureWorld {}
+    }
+
+    default StructureWorld structureWorld() {
+        if (this instanceof BlockEntity be && be.getLevel() instanceof Level level) {
+            return new StructureWorld.Loaded(level);
+        }
+        return StructureWorld.Unloaded.INSTANCE;
+    }
 
     LockValidation validateForLock(ServerLevel level);
 
@@ -172,12 +182,13 @@ public sealed interface LockedStructureController
     default void onLockValidationFailed(ServerLevel level, ServerPlayer player, LockValidation.Invalid invalid) {}
 
     default boolean isAssemblyLocked() {
-        return structureLevel() instanceof ServerLevel sl
+        return structureWorld() instanceof StructureWorld.Loaded(Level level)
+                && level instanceof ServerLevel sl
                 && AssemblyLockManager.isAssemblyLocked(sl, structureControllerPos());
     }
 
     default Optional<LockedStructureManifest> lockedManifest() {
-        if (!(structureLevel() instanceof ServerLevel sl)) {
+        if (!(structureWorld() instanceof StructureWorld.Loaded(Level level) && level instanceof ServerLevel sl)) {
             return Optional.empty();
         }
         return AssemblyLockManager.getManifest(sl, structureControllerPos());
@@ -188,14 +199,14 @@ public sealed interface LockedStructureController
     }
 
     default <B extends Block> List<BlockPos> findScopedBlocks(Class<B> blockClass) {
-        if (!(structureLevel() instanceof Level level)) {
+        if (!(structureWorld() instanceof StructureWorld.Loaded(Level level))) {
             return List.of();
         }
         return lockedManifest().map(m -> m.findBlocks(level, blockClass)).orElse(List.of());
     }
 
     default List<BlockPos> findScopedMembers(Predicate<BlockState> predicate) {
-        if (!(structureLevel() instanceof Level level)) {
+        if (!(structureWorld() instanceof StructureWorld.Loaded(Level level))) {
             return List.of();
         }
         return lockedManifest().map(m -> m.findMembers(level, predicate)).orElse(List.of());
@@ -256,8 +267,8 @@ public sealed interface LockedStructureController
         if (!(level instanceof ServerLevel) || !(memberPos instanceof BlockPos)) {
             return Optional.empty();
         }
-        BlockPos ownerPos = AssemblyLockManager.findOwnerController(level, memberPos);
-        if (!(ownerPos instanceof BlockPos) || !level.isLoaded(ownerPos)) {
+        if (!(AssemblyLockManager.findOwnerController(level, memberPos) instanceof AssemblyLockManager.ControllerLookup.Found(BlockPos ownerPos))
+                || !level.isLoaded(ownerPos)) {
             return Optional.empty();
         }
         BlockEntity be = level.getBlockEntity(ownerPos);

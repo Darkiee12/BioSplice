@@ -226,7 +226,7 @@ public final class ClientDisguiseCache {
     }
 
     public static DownloadError getDownloadError(String skinUrl) {
-        return FAILED_URLS.get(skinUrl) instanceof String err
+        return FAILED_URLS.lookup(skinUrl) instanceof dev.biosplice.util.BoundedResourceCache.Lookup.Hit<String>(String err)
                 ? new DownloadError.Failed(err)
                 : DownloadError.None.INSTANCE;
     }

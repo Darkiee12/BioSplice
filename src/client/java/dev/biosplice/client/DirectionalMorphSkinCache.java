@@ -75,9 +75,7 @@ public final class DirectionalMorphSkinCache {
         int qH = Math.max(0, Math.min(32, Math.round(headProgress * 32.0f)));
         long packedState = packStateKey(qL, qT, qH, torsoOrigin.ordinal(), headOrigin.ordinal(), frontierArgb);
 
-        if (!(OVERLAYS.computeIfAbsent(entityId, DirectionalMorphSkinCache::allocate) instanceof CachedOverlay entry)) {
-            return OverlayLookup.Unavailable.INSTANCE;
-        }
+        CachedOverlay entry = OVERLAYS.computeIfAbsent(entityId, DirectionalMorphSkinCache::allocate);
         if (entry.lastPackedState != packedState || !targetKey.equals(entry.lastTargetKey)) {
             int fr = (frontierArgb >>> 16) & 0xFF;
             int fg = (frontierArgb >>> 8) & 0xFF;

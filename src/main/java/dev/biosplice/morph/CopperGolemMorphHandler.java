@@ -101,8 +101,8 @@ final class CopperGolemMorphHandler {
         }
     }
 
-    static boolean tryWax(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, @Nullable MorphSession session) {
-        if (!(session instanceof MorphSession) || session.phase != MorphPhase.MORPHED
+    static boolean tryWax(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, MorphSession session) {
+        if (session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())
                 || session.copperOxidation.isWaxed()) {
             return false;
@@ -119,8 +119,8 @@ final class CopperGolemMorphHandler {
         return true;
     }
 
-    static boolean tryScrape(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, @Nullable MorphSession session) {
-        if (!(session instanceof MorphSession) || session.phase != MorphPhase.MORPHED
+    static boolean tryScrape(ServerLevel level, ServerPlayer actor, ServerPlayer target, ItemStack held, MorphSession session) {
+        if (session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())) {
             return false;
         }

@@ -56,9 +56,16 @@ public final class LocalSkinRegistry {
         }
     }
 
-    public static byte @Nullable [] get(String localKey) {
-        byte[] bytes = CACHE.get(localKey);
-        return bytes == null ? null : bytes.clone();
+    public sealed interface SkinBytesLookup permits SkinBytesLookup.Missing, SkinBytesLookup.Present {
+        enum Missing implements SkinBytesLookup { INSTANCE }
+
+        record Present(byte[] pngBytes) implements SkinBytesLookup {}
+    }
+
+    public static SkinBytesLookup get(String localKey) {
+        return CACHE.get(localKey) instanceof byte[] bytes
+                ? new SkinBytesLookup.Present(bytes.clone())
+                : SkinBytesLookup.Missing.INSTANCE;
     }
 
     public static void clear() {

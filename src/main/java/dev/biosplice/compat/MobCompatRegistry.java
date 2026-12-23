@@ -270,11 +270,21 @@ public final class MobCompatRegistry {
         return MobArchetype.BIPED;
     }
 
-    public static float resolveTargetScale(Identifier mobId) {
-        return resolveTargetScale(mobId, null);
+    private sealed interface SampleEntity {
+        enum Absent implements SampleEntity { INSTANCE }
+
+        record Present(LivingEntity entity) implements SampleEntity {}
     }
 
-    public static float resolveTargetScale(Identifier mobId, @Nullable LivingEntity sampleEntity) {
+    public static float resolveTargetScale(Identifier mobId) {
+        return resolveTargetScale(mobId, SampleEntity.Absent.INSTANCE);
+    }
+
+    public static float resolveTargetScale(Identifier mobId, LivingEntity sampleEntity) {
+        return resolveTargetScale(mobId, new SampleEntity.Present(sampleEntity));
+    }
+
+    private static float resolveTargetScale(Identifier mobId, SampleEntity sampleEntity) {
         if (DnaVialComponent.HUMAN_DNA_ID.equals(mobId)) {
             return 1.0f;
         }
@@ -282,16 +292,16 @@ public final class MobCompatRegistry {
         if (profile.isPresent()) {
             return profile.get().targetScale();
         }
-        if (sampleEntity instanceof LivingEntity) {
+        if (sampleEntity instanceof SampleEntity.Present(LivingEntity entity)) {
             for (MobCompatAdapter adapter : ADAPTERS) {
                 if (adapter.supports(mobId)) {
-                    Optional<Float> custom = adapter.targetScale(sampleEntity);
+                    Optional<Float> custom = adapter.targetScale(entity);
                     if (custom.isPresent()) {
                         return custom.get();
                     }
                 }
             }
-            return Math.max(0.35f, Math.min(2.5f, sampleEntity.getBbHeight() / 1.8f));
+            return Math.max(0.35f, Math.min(2.5f, entity.getBbHeight() / 1.8f));
         }
         Optional<EntityType<?>> typeOpt = BuiltInRegistries.ENTITY_TYPE.getOptional(mobId);
         if (typeOpt.isPresent()) {

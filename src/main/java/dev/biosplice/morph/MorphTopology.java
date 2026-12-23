@@ -44,7 +44,7 @@ public record MorphTopology(
 
     public static MorphTopology classify(
             String mobPath,
-            MorphProportionMath.@Nullable TargetProportions props,
+            MorphProportionMath.TargetProportions props,
             boolean quadrupedHint,
             boolean forceLimbless,
             boolean forceFusedBody
@@ -58,11 +58,10 @@ public record MorphTopology(
                     new CoreRenderMode.ProceduralCube(cubeKind.get())
             );
         }
-        boolean validProps = props instanceof MorphProportionMath.TargetProportions && props.valid();
-        MorphProportionMath.TargetProportions safeProps = props instanceof MorphProportionMath.TargetProportions present ? present : MorphProportionMath.TargetProportions.IDENTITY;
-        boolean hasArms = validProps && safeProps.hasArmOrWingParts();
-        boolean hasLegs = validProps && safeProps.hasLegParts();
-        boolean isQuad = quadrupedHint || (validProps && safeProps.quadrupedModel());
+        boolean validProps = props.valid();
+        boolean hasArms = validProps && props.hasArmOrWingParts();
+        boolean hasLegs = validProps && props.hasLegParts();
+        boolean isQuad = quadrupedHint || (validProps && props.quadrupedModel());
 
         LimbLayout limbLayout;
         if (forceLimbless) {
@@ -81,14 +80,14 @@ public record MorphTopology(
             limbLayout = LimbLayout.LIMBLESS;
         }
 
-        boolean horizontal = (validProps && safeProps.horizontalTorso())
+        boolean horizontal = (validProps && props.horizontalTorso())
                 || (quadrupedHint && limbLayout != LimbLayout.ARMS_ONLY);
         BodyAxis axis = horizontal ? BodyAxis.HORIZONTAL_Z : BodyAxis.VERTICAL_Y;
 
         HeadCoupling coupling;
         if (forceFusedBody) {
             coupling = HeadCoupling.FUSED_INTO_TORSO;
-        } else if (validProps && !safeProps.hasHeadParts() && safeProps.hasTorsoParts()) {
+        } else if (validProps && !props.hasHeadParts() && props.hasTorsoParts()) {
             coupling = HeadCoupling.FUSED_INTO_TORSO;
         } else {
             coupling = HeadCoupling.SEPARATE_HEAD;

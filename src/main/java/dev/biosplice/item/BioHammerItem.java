@@ -72,7 +72,7 @@ public final class BioHammerItem extends Item {
         }
 
         if (state.getBlock() instanceof StasisHelmetRigBlock) {
-            if (DroneConstructAssembler.tryAssemble(serverLevel, pos, sp)) {
+            if (DroneConstructAssembler.tryAssemble(serverLevel, pos, new DroneConstructAssembler.AssemblyInitiator.ByPlayer(sp))) {
                 sp.getCooldowns().addCooldown(stack, HAMMER_COOLDOWN_TICKS);
                 return InteractionResult.SUCCESS;
             }
@@ -85,8 +85,11 @@ public final class BioHammerItem extends Item {
         }
 
         if (AssemblyLockManager.isProtected(serverLevel, pos)) {
-            BlockPos owner = AssemblyLockManager.findOwnerController(serverLevel, pos);
-            String loc = owner != null ? " at (" + owner.getX() + ", " + owner.getY() + ", " + owner.getZ() + ")" : "";
+            String loc = switch (AssemblyLockManager.findOwnerController(serverLevel, pos)) {
+                case AssemblyLockManager.ControllerLookup.Found(BlockPos owner) ->
+                        " at (" + owner.getX() + ", " + owner.getY() + ", " + owner.getZ() + ")";
+                case AssemblyLockManager.ControllerLookup.None _ -> "";
+            };
             sp.sendOverlayMessage(Component.literal("Locked assembly block — right-click its controller" + loc + " to unlock")
                     .withStyle(ChatFormatting.YELLOW));
             return InteractionResult.SUCCESS;

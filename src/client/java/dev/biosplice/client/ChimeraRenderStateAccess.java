@@ -1,7 +1,7 @@
 package dev.biosplice.client;
 
+import dev.biosplice.chimera.ChimeraAttachments;
 import dev.biosplice.chimera.ChimeraData;
-import org.jspecify.annotations.Nullable;
 
 public interface ChimeraRenderStateAccess {
     sealed interface ChimeraAttachment permits ChimeraAttachment.None, ChimeraAttachment.Attached {
@@ -9,8 +9,11 @@ public interface ChimeraRenderStateAccess {
 
         record Attached(ChimeraData data) implements ChimeraAttachment {}
 
-        static ChimeraAttachment ofNullable(@Nullable ChimeraData data) {
-            return data instanceof ChimeraData present ? new Attached(present) : None.INSTANCE;
+        static ChimeraAttachment fromLookup(ChimeraAttachments.ChimeraLookup lookup) {
+            return switch (lookup) {
+                case ChimeraAttachments.ChimeraLookup.None _ -> None.INSTANCE;
+                case ChimeraAttachments.ChimeraLookup.Attached(ChimeraData data) -> new Attached(data);
+            };
         }
     }
 
