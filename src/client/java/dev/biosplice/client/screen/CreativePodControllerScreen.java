@@ -456,13 +456,19 @@ public final class CreativePodControllerScreen extends AbstractContainerScreen<C
     private void selectEntry(PickerColumn col, CreativePodCatalog.Entry entry) {
         Minecraft mc = Minecraft.getInstance();
         long gameTime = mc.level instanceof ClientLevel ? mc.level.getGameTime() : 0L;
-        col.selected = new CreativeDnaChoice.Selected(entry.toDnaComponent(gameTime));
+        var dna = entry.toDnaComponent(gameTime);
+        col.selected = new CreativeDnaChoice.Selected(dna);
         col.listOpen = false;
         col.scrollOffset = 0;
         col.searchBox.clearAndBlur();
         if (col == targetCol) {
             this.variantPickerOpen = false;
             this.variantScrollOffset = 0;
+            if (dna.isCustomAvatar() && dna.avatarTarget().isPresent()) {
+                String avatarName = SubjectName.sanitize(dna.avatarTarget().get().ref().displayLabel()).wireValue();
+                subjectNameBox.ifMounted(box -> box.setValue(avatarName));
+                LAST_SUBJECT_NAMES.put(cacheKey(), avatarName);
+            }
         }
         sendSelectionToServer();
     }

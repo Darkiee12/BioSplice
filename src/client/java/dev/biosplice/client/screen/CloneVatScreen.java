@@ -1293,8 +1293,10 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
                 scanLocalAvatars();
                 for (LocalAvatarDiscovery.DiscoveredAvatar entry : discoveredAvatars) {
                     if (entry.ref().displayLabel().equalsIgnoreCase(raw) || entry.ref().canonicalKey().equalsIgnoreCase(raw)) {
+                        boolean avatarChanged = !(previewState instanceof VatPreviewState.AvatarReady(LocalAvatarDiscovery.DiscoveredAvatar prev))
+                                || !prev.ref().canonicalKey().equals(entry.ref().canonicalKey());
                         previewState = new VatPreviewState.AvatarReady(entry);
-                        if (subjectBox.isMounted() && subjectBox.valueOrEmpty().isBlank()) {
+                        if (subjectBox.isMounted() && (subjectBox.valueOrEmpty().isBlank() || avatarChanged)) {
                             subjectBox.setValue(SubjectName.sanitize(entry.ref().displayLabel()).wireValue());
                         }
                         status = new VatStatus.Info("Loaded " + entry.ref().displayLabel() + ".");
