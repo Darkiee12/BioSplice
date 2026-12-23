@@ -1,6 +1,5 @@
 package dev.biosplice.client;
 
-import org.jspecify.annotations.Nullable;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.biosplice.morph.BfsPixelDiscovery;
 import dev.biosplice.morph.MorphProportionMath;
@@ -79,14 +78,22 @@ public final class BfsFeatureTextureCache {
         }
     }
 
-    public static @Nullable Identifier getMaskedTexture(
+    public sealed interface MaskedTextureLookup permits
+            MaskedTextureLookup.Unavailable,
+            MaskedTextureLookup.Ready {
+        enum Unavailable implements MaskedTextureLookup { INSTANCE }
+
+        record Ready(Identifier textureId) implements MaskedTextureLookup {}
+    }
+
+    public static MaskedTextureLookup getMaskedTexture(
             Identifier sourceTexture,
             String cacheKey,
             List<WingPolygonInput> polygons,
             float progress
     ) {
         if (polygons.isEmpty()) {
-            return null;
+            return MaskedTextureLookup.Unavailable.INSTANCE;
         }
         CachedFeatureTexture entry;
         if (CACHE.get(cacheKey) instanceof CachedFeatureTexture existing) {
@@ -96,7 +103,7 @@ public final class BfsFeatureTextureCache {
             CACHE.put(cacheKey, entry);
         }
         if (!(entry instanceof CachedFeatureTexture.Ready ready)) {
-            return null;
+            return MaskedTextureLookup.Unavailable.INSTANCE;
         }
         int qStep = Math.max(0, Math.min(PROGRESS_STEPS, Math.round(progress * PROGRESS_STEPS)));
         if (ready.lastQuantizedStep != qStep) {
@@ -118,7 +125,7 @@ public final class BfsFeatureTextureCache {
             tex.upload();
             ready.lastQuantizedStep = qStep;
         }
-        return ready.id;
+        return new MaskedTextureLookup.Ready(ready.id);
     }
 
     public static void reset() {

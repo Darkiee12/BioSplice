@@ -3,9 +3,8 @@ package dev.biosplice.client.mixin;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.client.PlayerModelVisibilityPolicy;
 import dev.biosplice.client.compat.figura.ClientAvatarMorphController;
-import dev.biosplice.domain.avatar.BodyRegion;
-import dev.biosplice.domain.avatar.PartRegionMask;
 import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
@@ -67,10 +66,7 @@ public abstract class ModelFeatureRendererMixin {
         }
         AvatarProbeStateMachine.VanillaVisibilityPlan plan =
                 ClientAvatarMorphController.resolveVanillaVisibilityPlan(avatarState.id, playerUuid, stripOuter);
-        if (!(plan instanceof AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(
-                PartRegionMask hiddenCoreMask,
-                PartRegionMask hiddenOuterMask
-        ))) {
+        if (!(plan instanceof AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask enforceMask)) {
             return;
         }
         boolean firstPersonWorldSelf = mc.options.getCameraType().isFirstPerson()
@@ -79,55 +75,20 @@ public abstract class ModelFeatureRendererMixin {
                 && avatarState.id == mc.player.getId();
         this.biosplice$activeOverride = new ActiveOverride.Applied(playerModel, avatarState);
         if (firstPersonWorldSelf) {
-            if (hiddenCoreMask.contains(BodyRegion.HEAD)) {
-                playerModel.head.visible = false;
-                playerModel.hat.visible = false;
-            }
-            if (hiddenCoreMask.contains(BodyRegion.TORSO)) {
-                playerModel.body.visible = false;
-                playerModel.jacket.visible = false;
-            }
-            if (hiddenCoreMask.contains(BodyRegion.LEFT_ARM)) {
-                playerModel.leftArm.visible = false;
-                playerModel.leftSleeve.visible = false;
-            }
-            if (hiddenCoreMask.contains(BodyRegion.RIGHT_ARM)) {
-                playerModel.rightArm.visible = false;
-                playerModel.rightSleeve.visible = false;
-            }
-            if (hiddenCoreMask.contains(BodyRegion.LEFT_LEG)) {
-                playerModel.leftLeg.visible = false;
-                playerModel.leftPants.visible = false;
-            }
-            if (hiddenCoreMask.contains(BodyRegion.RIGHT_LEG)) {
-                playerModel.rightLeg.visible = false;
-                playerModel.rightPants.visible = false;
-            }
+            PlayerModelVisibilityPolicy.apply(
+                    playerModel,
+                    enforceMask,
+                    PlayerModelVisibilityPolicy.VisibilityPrecedence.RestrictExisting.INSTANCE,
+                    PlayerModelVisibilityPolicy.OuterLayerPolicy.HideOnlyWhenCoreHidden.INSTANCE
+            );
             return;
         }
-        boolean headVisible = !hiddenCoreMask.contains(BodyRegion.HEAD);
-        playerModel.head.visible = headVisible;
-        playerModel.hat.visible = headVisible && !hiddenOuterMask.contains(BodyRegion.HEAD) && avatarState.showHat;
-
-        boolean torsoVisible = !hiddenCoreMask.contains(BodyRegion.TORSO);
-        playerModel.body.visible = torsoVisible;
-        playerModel.jacket.visible = torsoVisible && !hiddenOuterMask.contains(BodyRegion.TORSO) && avatarState.showJacket;
-
-        boolean leftArmVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_ARM);
-        playerModel.leftArm.visible = leftArmVisible;
-        playerModel.leftSleeve.visible = leftArmVisible && !hiddenOuterMask.contains(BodyRegion.LEFT_ARM) && avatarState.showLeftSleeve;
-
-        boolean rightArmVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_ARM);
-        playerModel.rightArm.visible = rightArmVisible;
-        playerModel.rightSleeve.visible = rightArmVisible && !hiddenOuterMask.contains(BodyRegion.RIGHT_ARM) && avatarState.showRightSleeve;
-
-        boolean leftLegVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_LEG);
-        playerModel.leftLeg.visible = leftLegVisible;
-        playerModel.leftPants.visible = leftLegVisible && !hiddenOuterMask.contains(BodyRegion.LEFT_LEG) && avatarState.showLeftPants;
-
-        boolean rightLegVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_LEG);
-        playerModel.rightLeg.visible = rightLegVisible;
-        playerModel.rightPants.visible = rightLegVisible && !hiddenOuterMask.contains(BodyRegion.RIGHT_LEG) && avatarState.showRightPants;
+        PlayerModelVisibilityPolicy.apply(
+                playerModel,
+                enforceMask,
+                PlayerModelVisibilityPolicy.VisibilityPrecedence.AuthoritativeOverride.INSTANCE,
+                new PlayerModelVisibilityPolicy.OuterLayerPolicy.RespectAvatarState(avatarState)
+        );
     }
 
     @Inject(
@@ -143,18 +104,7 @@ public abstract class ModelFeatureRendererMixin {
             return;
         }
         this.biosplice$activeOverride = ActiveOverride.None.INSTANCE;
-        playerModel.head.visible = true;
-        playerModel.body.visible = true;
-        playerModel.leftArm.visible = true;
-        playerModel.rightArm.visible = true;
-        playerModel.leftLeg.visible = true;
-        playerModel.rightLeg.visible = true;
-        playerModel.hat.visible = avatarState.showHat;
-        playerModel.jacket.visible = avatarState.showJacket;
-        playerModel.leftSleeve.visible = avatarState.showLeftSleeve;
-        playerModel.rightSleeve.visible = avatarState.showRightSleeve;
-        playerModel.leftPants.visible = avatarState.showLeftPants;
-        playerModel.rightPants.visible = avatarState.showRightPants;
+        PlayerModelVisibilityPolicy.restore(playerModel, avatarState);
     }
 
     @Unique

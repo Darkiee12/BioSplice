@@ -90,8 +90,14 @@ public final class FiguraFeatureBfsPlan {
         }
         boolean[] exclusiveBody = new boolean[total];
         boolean[] exclusiveHead = new boolean[total];
-        int bodyPixelCount = markExclusiveMask(width, height, sourceArgb, coreUsedMask, null, bodyRects, exclusiveBody);
-        int headPixelCount = markExclusiveMask(width, height, sourceArgb, coreUsedMask, exclusiveBody, headRects, exclusiveHead);
+        int bodyPixelCount = markExclusiveMask(
+                width, height, sourceArgb, coreUsedMask,
+                PixelClaimMask.Unrestricted.INSTANCE, bodyRects, exclusiveBody
+        );
+        int headPixelCount = markExclusiveMask(
+                width, height, sourceArgb, coreUsedMask,
+                new PixelClaimMask.Excluding(exclusiveBody), headRects, exclusiveHead
+        );
         if (bodyPixelCount == 0 && headPixelCount == 0) {
             return MaskState.Empty.INSTANCE;
         }
@@ -120,12 +126,27 @@ public final class FiguraFeatureBfsPlan {
         );
     }
 
+    private sealed interface PixelClaimMask permits
+            PixelClaimMask.Unrestricted,
+            PixelClaimMask.Excluding {
+        enum Unrestricted implements PixelClaimMask { INSTANCE }
+
+        record Excluding(boolean[] claimed) implements PixelClaimMask {}
+
+        default boolean isClaimed(int idx) {
+            return switch (this) {
+                case Unrestricted _ -> false;
+                case Excluding(boolean[] claimed) -> claimed[idx];
+            };
+        }
+    }
+
     private static int markExclusiveMask(
             int width,
             int height,
             int[] sourceArgb,
             boolean[] coreUsedMask,
-            boolean @org.jspecify.annotations.Nullable [] alreadyClaimed,
+            PixelClaimMask claimMask,
             List<FeatureUvRect> rects,
             boolean[] outMask
     ) {
@@ -139,10 +160,7 @@ public final class FiguraFeatureBfsPlan {
                 int row = y * width;
                 for (int x = x0; x < x1; x++) {
                     int idx = row + x;
-                    if (outMask[idx] || coreUsedMask[idx]) {
-                        continue;
-                    }
-                    if (alreadyClaimed != null && alreadyClaimed[idx]) {
+                    if (outMask[idx] || coreUsedMask[idx] || claimMask.isClaimed(idx)) {
                         continue;
                     }
                     if (((sourceArgb[idx] >>> 24) & 0xFF) >= ALPHA_OPAQUE_THRESHOLD) {

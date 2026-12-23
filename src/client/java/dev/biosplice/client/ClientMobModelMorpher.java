@@ -198,8 +198,11 @@ public final class ClientMobModelMorpher {
         record Masked(Identifier texture) implements BfsTexturePass {
         }
 
-        static BfsTexturePass of(@Nullable Identifier texture) {
-            return texture instanceof Identifier ? new Masked(texture) : Skipped.INSTANCE;
+        static BfsTexturePass of(BfsFeatureTextureCache.MaskedTextureLookup lookup) {
+            return switch (lookup) {
+                case BfsFeatureTextureCache.MaskedTextureLookup.Ready(Identifier texture) -> new Masked(texture);
+                case BfsFeatureTextureCache.MaskedTextureLookup.Unavailable _ -> Skipped.INSTANCE;
+            };
         }
     }
 

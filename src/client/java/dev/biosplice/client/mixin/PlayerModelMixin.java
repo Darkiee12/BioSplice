@@ -89,35 +89,14 @@ public abstract class PlayerModelMixin {
         }
         AvatarProbeStateMachine.VanillaVisibilityPlan plan =
                 ClientAvatarMorphController.resolveVanillaVisibilityPlan(state.id, uuid, stripOuter);
-        if (!(plan instanceof AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(
-                PartRegionMask hiddenCoreMask,
-                PartRegionMask hiddenOuterMask
-        ))) {
-            return;
+        if (plan instanceof AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask enforceMask) {
+            dev.biosplice.client.PlayerModelVisibilityPolicy.apply(
+                    self,
+                    enforceMask,
+                    dev.biosplice.client.PlayerModelVisibilityPolicy.VisibilityPrecedence.RestrictExisting.INSTANCE,
+                    new dev.biosplice.client.PlayerModelVisibilityPolicy.OuterLayerPolicy.RespectAvatarState(state)
+            );
         }
-        boolean headVisible = !hiddenCoreMask.contains(BodyRegion.HEAD);
-        self.head.visible &= headVisible;
-        self.hat.visible &= headVisible && !hiddenOuterMask.contains(BodyRegion.HEAD) && state.showHat;
-
-        boolean torsoVisible = !hiddenCoreMask.contains(BodyRegion.TORSO);
-        self.body.visible &= torsoVisible;
-        self.jacket.visible &= torsoVisible && !hiddenOuterMask.contains(BodyRegion.TORSO) && state.showJacket;
-
-        boolean leftArmVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_ARM);
-        self.leftArm.visible &= leftArmVisible;
-        self.leftSleeve.visible &= leftArmVisible && !hiddenOuterMask.contains(BodyRegion.LEFT_ARM) && state.showLeftSleeve;
-
-        boolean rightArmVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_ARM);
-        self.rightArm.visible &= rightArmVisible;
-        self.rightSleeve.visible &= rightArmVisible && !hiddenOuterMask.contains(BodyRegion.RIGHT_ARM) && state.showRightSleeve;
-
-        boolean leftLegVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_LEG);
-        self.leftLeg.visible &= leftLegVisible;
-        self.leftPants.visible &= leftLegVisible && !hiddenOuterMask.contains(BodyRegion.LEFT_LEG) && state.showLeftPants;
-
-        boolean rightLegVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_LEG);
-        self.rightLeg.visible &= rightLegVisible;
-        self.rightPants.visible &= rightLegVisible && !hiddenOuterMask.contains(BodyRegion.RIGHT_LEG) && state.showRightPants;
     }
 
     @Unique
@@ -234,6 +213,7 @@ public abstract class PlayerModelMixin {
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarHeadFit =
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+        float avatarHeadAlignP = 0.0f;
         dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes avatarCarveVolumes =
                 dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY;
         if (targetProps.valid() && isCustomAvatar) {
@@ -285,6 +265,7 @@ public abstract class PlayerModelMixin {
                             targetProps.hasCoreTorso(),
                             avatarGates
                     );
+            avatarHeadAlignP = headSubPhase.junctionAlignProgress();
             avatarLeftLegFit = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
                     BodyRegion.LEFT_LEG,
                     leftLegPhase,
@@ -844,9 +825,12 @@ public abstract class PlayerModelMixin {
             self.rightPants.x = self.rightLeg.x;
             self.rightPants.y = self.rightLeg.y;
             self.rightPants.z = self.rightLeg.z;
-            float headShiftX = avatarHeadFit.dxBlocks() * 16.0f;
-            float headShiftY = headDyPx + avatarHeadFit.dyBlocks() * 16.0f;
-            float headShiftZ = avatarHeadFit.dzBlocks() * 16.0f;
+            float headBaseX = bodyShiftX * (1.0f - avatarHeadAlignP);
+            float headBaseY = bodyShiftY * (1.0f - avatarHeadAlignP) + headDyPx * avatarHeadAlignP;
+            float headBaseZ = bodyShiftZ * (1.0f - avatarHeadAlignP);
+            float headShiftX = headBaseX + avatarHeadFit.dxBlocks() * 16.0f;
+            float headShiftY = headBaseY + avatarHeadFit.dyBlocks() * 16.0f;
+            float headShiftZ = headBaseZ + avatarHeadFit.dzBlocks() * 16.0f;
             if (Math.abs(headShiftX) > 0.01f || Math.abs(headShiftY) > 0.01f || Math.abs(headShiftZ) > 0.01f) {
                 self.head.x += headShiftX;
                 self.head.y += headShiftY;

@@ -148,6 +148,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
                 dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarHeadFit =
                         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+                float avatarHeadAlignP = 0.0f;
                 boolean hasLeftLegGrid = false;
                 boolean hasRightLegGrid = false;
                 dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes avatarCarveVolumes =
@@ -192,6 +193,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                                     BodyRegion.HEAD, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
                             );
+                    avatarHeadAlignP = headSubPhase.junctionAlignProgress();
                     avatarFrameOwners = new AvatarFrameOwners.Active(
                             dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners.resolve(
                                     avatarMapped,
@@ -305,9 +307,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 float bodyShiftX = avatarTorsoFit.dxBlocks();
                 float bodyShiftY = avatarBodyDy + avatarTorsoFit.dyBlocks();
                 float bodyShiftZ = avatarTorsoFit.dzBlocks();
-                float headShiftX = avatarHeadFit.dxBlocks();
-                float headShiftY = avatarHeadDy + avatarHeadFit.dyBlocks();
-                float headShiftZ = avatarHeadFit.dzBlocks();
+                float headBaseX = bodyShiftX * (1.0f - avatarHeadAlignP);
+                float headBaseY = bodyShiftY * (1.0f - avatarHeadAlignP) + avatarHeadDy * avatarHeadAlignP;
+                float headBaseZ = bodyShiftZ * (1.0f - avatarHeadAlignP);
+                float headShiftX = headBaseX + avatarHeadFit.dxBlocks();
+                float headShiftY = headBaseY + avatarHeadFit.dyBlocks();
+                float headShiftZ = headBaseZ + avatarHeadFit.dzBlocks();
                 if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                     if (limbsPaintP > 0.005f) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {

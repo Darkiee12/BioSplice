@@ -25,7 +25,7 @@ public final class ChimeraRenderLayer<S extends LivingEntityRenderState, M exten
 
     public static void recordState(LivingEntityRenderState state, @Nullable ChimeraData data) {
         if (state instanceof ChimeraRenderStateAccess access) {
-            access.biosplice$setChimeraData(data);
+            access.biosplice$setChimeraAttachment(ChimeraRenderStateAccess.ChimeraAttachment.ofNullable(data));
         }
     }
 
@@ -39,7 +39,7 @@ public final class ChimeraRenderLayer<S extends LivingEntityRenderState, M exten
             float xRot
     ) {
         if (!(state instanceof ChimeraRenderStateAccess access)
-                || !(access.biosplice$getChimeraData() instanceof ChimeraData data)
+                || !(access.biosplice$getChimeraAttachment() instanceof ChimeraRenderStateAccess.ChimeraAttachment.Attached(ChimeraData data))
                 || data.graftProgress().value() <= 0.01f) {
             return;
         }

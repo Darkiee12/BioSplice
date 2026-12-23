@@ -131,9 +131,15 @@ final class FiguraReflectionBridge {
     private final RefMethod partSetVisibleMethod;
     private final RefField customizationVisibleField;
     private final RefField customizationAlphaField;
+    private final RefMethod customizationGetPosMethod;
+    private final RefMethod customizationGetOffsetPosMethod;
+    private final RefMethod customizationGetAnimPosMethod;
+    private final RefMethod customizationGetScaleMethod;
     private final RefMethod customizationGetOffsetScaleMethod;
+    private final RefMethod customizationGetAnimScaleMethod;
     private final RefMethod customizationOffsetScaleMethod;
     private final RefMethod customizationGetPivotMethod;
+    private final RefMethod customizationGetOffsetPivotMethod;
     private final RefMethod customizationRecalculateMethod;
     private final RefMethod customizationGetPositionMatrixMethod;
     private final RefField customizationPositionMatrixField;
@@ -230,9 +236,15 @@ final class FiguraReflectionBridge {
         this.partSetVisibleMethod = findMethod(modelPartCls, "setVisible", boolean.class);
         this.customizationVisibleField = findField(customizationCls, "visible");
         this.customizationAlphaField = findField(customizationCls, "alpha");
+        this.customizationGetPosMethod = findMethod(customizationCls, "getPos");
+        this.customizationGetOffsetPosMethod = findMethod(customizationCls, "getOffsetPos");
+        this.customizationGetAnimPosMethod = findMethod(customizationCls, "getAnimPos");
+        this.customizationGetScaleMethod = findMethod(customizationCls, "getScale");
         this.customizationGetOffsetScaleMethod = findMethod(customizationCls, "getOffsetScale");
+        this.customizationGetAnimScaleMethod = findMethod(customizationCls, "getAnimScale");
         this.customizationOffsetScaleMethod = findMethod(customizationCls, "offsetScale", double.class, double.class, double.class);
         this.customizationGetPivotMethod = findMethod(customizationCls, "getPivot");
+        this.customizationGetOffsetPivotMethod = findMethod(customizationCls, "getOffsetPivot");
         this.customizationRecalculateMethod = findMethod(customizationCls, "recalculate");
         this.customizationGetPositionMatrixMethod = findMethod(customizationCls, "getPositionMatrix");
         this.customizationPositionMatrixField = findField(customizationCls, "positionMatrix");
@@ -1116,6 +1128,111 @@ final class FiguraReflectionBridge {
         } catch (Throwable ignored) {
             return Mat4d.IDENTITY;
         }
+    }
+
+    sealed interface PartSpatialTransform permits PartSpatialTransform.Collapsed, PartSpatialTransform.Affine {
+        enum Collapsed implements PartSpatialTransform { INSTANCE }
+
+        record Affine(double sx, double sy, double sz, double tx, double ty, double tz) implements PartSpatialTransform {
+            static final Affine IDENTITY = new Affine(1.0, 1.0, 1.0, 0.0, 0.0, 0.0);
+
+            boolean isIdentity() {
+                return Math.abs(sx - 1.0) < 1e-6 && Math.abs(sy - 1.0) < 1e-6 && Math.abs(sz - 1.0) < 1e-6
+                        && Math.abs(tx) < 1e-6 && Math.abs(ty) < 1e-6 && Math.abs(tz) < 1e-6;
+            }
+
+            RawVertex transform(RawVertex v) {
+                if (isIdentity()) {
+                    return v;
+                }
+                float nx = (float) (sx * v.x() + tx);
+                float ny = (float) (sy * v.y() + ty);
+                float nz = (float) (sz * v.z() + tz);
+                if (!Float.isFinite(nx) || !Float.isFinite(ny) || !Float.isFinite(nz)) {
+                    return v;
+                }
+                return new RawVertex(nx, ny, nz, v.u(), v.v());
+            }
+        }
+
+        default PartSpatialTransform compose(PartSpatialTransform child) {
+            if (this instanceof Collapsed || child instanceof Collapsed) {
+                return Collapsed.INSTANCE;
+            }
+            Affine p = (Affine) this;
+            Affine c = (Affine) child;
+            if (p.isIdentity()) {
+                return c;
+            }
+            if (c.isIdentity()) {
+                return p;
+            }
+            return new Affine(
+                    p.sx * c.sx,
+                    p.sy * c.sy,
+                    p.sz * c.sz,
+                    p.sx * c.tx + p.tx,
+                    p.sy * c.ty + p.ty,
+                    p.sz * c.tz + p.tz
+            );
+        }
+    }
+
+    PartSpatialTransform getPartSpatialTransform(Object part) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))) {
+            return PartSpatialTransform.Affine.IDENTITY;
+        }
+        try {
+            if (!(readField(custF, part) instanceof ObjectLookup.Present(Object cust))) {
+                return PartSpatialTransform.Affine.IDENTITY;
+            }
+            Vec3d pos = invokeVec3d(customizationGetPosMethod, cust, Vec3d.ZERO);
+            Vec3d offsetPos = invokeVec3d(customizationGetOffsetPosMethod, cust, Vec3d.ZERO);
+            Vec3d animPos = invokeVec3d(customizationGetAnimPosMethod, cust, Vec3d.ZERO);
+            Vec3d scale = invokeVec3d(customizationGetScaleMethod, cust, Vec3d.ONE);
+            Vec3d offsetScale = invokeVec3d(customizationGetOffsetScaleMethod, cust, Vec3d.ONE);
+            Vec3d animScale = invokeVec3d(customizationGetAnimScaleMethod, cust, Vec3d.ONE);
+            Vec3d pivot = invokeVec3d(customizationGetPivotMethod, cust, Vec3d.ZERO);
+            Vec3d offsetPivot = invokeVec3d(customizationGetOffsetPivotMethod, cust, Vec3d.ZERO);
+
+            double sx = scale.x * offsetScale.x * animScale.x;
+            double sy = scale.y * offsetScale.y * animScale.y;
+            double sz = scale.z * offsetScale.z * animScale.z;
+            if (!Double.isFinite(sx) || !Double.isFinite(sy) || !Double.isFinite(sz)) {
+                return PartSpatialTransform.Affine.IDENTITY;
+            }
+            if (Math.abs(sx) < 0.01 || Math.abs(sy) < 0.01 || Math.abs(sz) < 0.01) {
+                return PartSpatialTransform.Collapsed.INSTANCE;
+            }
+            if (Math.abs(sx) > 8.0 || Math.abs(sy) > 8.0 || Math.abs(sz) > 8.0) {
+                return PartSpatialTransform.Affine.IDENTITY;
+            }
+            double totalShiftX = offsetPos.x + pos.x + animPos.x;
+            double totalShiftY = offsetPos.y + pos.y + animPos.y;
+            double totalShiftZ = offsetPos.z + pos.z + animPos.z;
+            if (Math.abs(totalShiftX) > 64.0 || Math.abs(totalShiftY) > 64.0 || Math.abs(totalShiftZ) > 64.0) {
+                return PartSpatialTransform.Collapsed.INSTANCE;
+            }
+            double px = pivot.x + offsetPivot.x;
+            double py = pivot.y + offsetPivot.y;
+            double pz = pivot.z + offsetPivot.z;
+            double tx = (offsetPos.x - px) * sx + px + pos.x + animPos.x;
+            double ty = (offsetPos.y - py) * sy + py + pos.y + animPos.y;
+            double tz = (offsetPos.z - pz) * sz + pz + pos.z + animPos.z;
+            if (!Double.isFinite(tx) || !Double.isFinite(ty) || !Double.isFinite(tz)) {
+                return PartSpatialTransform.Affine.IDENTITY;
+            }
+            return new PartSpatialTransform.Affine(sx, sy, sz, tx, ty, tz);
+        } catch (Throwable ignored) {
+            return PartSpatialTransform.Affine.IDENTITY;
+        }
+    }
+
+    private Vec3d invokeVec3d(RefMethod method, Object target, Vec3d fallback) throws ReflectiveOperationException {
+        if (!(method instanceof RefMethod.Bound(Method bound))) {
+            return fallback;
+        }
+        return readVec3d(invokeMethod(bound, target), fallback);
     }
 
     Vec3d getPartPivot(Object part) {
