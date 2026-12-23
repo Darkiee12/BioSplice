@@ -40,6 +40,36 @@ public final class AvatarContentHasher {
         throw new IOException("Unsupported avatar source path: " + source);
     }
 
+    public static boolean isIgnoredFileName(String fileName) {
+        return IGNORED_FILES.contains(fileName.toLowerCase(Locale.ROOT));
+    }
+
+    public static AvatarContentHash hashInMemoryEntries(List<InMemoryEntry> rawEntries) {
+        Objects.requireNonNull(rawEntries, "rawEntries");
+        List<InMemoryEntry> entries = new ArrayList<>(rawEntries.size());
+        for (InMemoryEntry entry : rawEntries) {
+            String normalized = entry.normalizedPath().replace('\\', '/');
+            while (normalized.startsWith("/")) {
+                normalized = normalized.substring(1);
+            }
+            int slash = normalized.lastIndexOf('/');
+            String fileName = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+            if (!normalized.isEmpty() && !isIgnoredFileName(fileName)) {
+                entries.add(new InMemoryEntry(normalized, entry.bytes()));
+            }
+        }
+        entries.sort(Comparator.comparing(InMemoryEntry::normalizedPath));
+        MessageDigest digest = sha256();
+        for (InMemoryEntry entry : entries) {
+            byte[] pathBytes = entry.normalizedPath().getBytes(StandardCharsets.UTF_8);
+            digest.update(ByteBuffer.allocate(4).putInt(pathBytes.length).array());
+            digest.update(pathBytes);
+            digest.update(ByteBuffer.allocate(8).putLong(entry.bytes().length).array());
+            digest.update(entry.bytes());
+        }
+        return new AvatarContentHash(digest.digest());
+    }
+
     public static AvatarContentHash hashRootDirectory(Path root) throws IOException {
         Objects.requireNonNull(root, "root");
         List<EntryRef> entries = new ArrayList<>();
@@ -47,8 +77,8 @@ public final class AvatarContentHasher {
             walk.filter(Files::isRegularFile).forEach(file -> {
                 Path rel = root.relativize(file);
                 String normalized = normalizeRelativePath(rel);
-                String fileName = file.getFileName() != null
-                        ? file.getFileName().toString().toLowerCase(Locale.ROOT)
+                String fileName = file.getFileName() instanceof Path namePath
+                        ? namePath.toString().toLowerCase(Locale.ROOT)
                         : "";
                 if (!normalized.isEmpty() && !IGNORED_FILES.contains(fileName)) {
                     entries.add(new EntryRef(normalized, file));
@@ -124,6 +154,13 @@ public final class AvatarContentHasher {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public record InMemoryEntry(String normalizedPath, byte[] bytes) {
+        public InMemoryEntry {
+            Objects.requireNonNull(normalizedPath, "normalizedPath");
+            Objects.requireNonNull(bytes, "bytes");
         }
     }
 

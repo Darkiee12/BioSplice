@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -229,6 +230,114 @@ public final class AvatarBundleArchive {
         }
     }
 
+    public static Optional<Path> findCachedDirectory(Path cacheRoot, String contentHash) {
+        if (!isValidHashHex(contentHash)) {
+            return Optional.empty();
+        }
+        Path targetDir = cacheRoot.resolve(contentHash).normalize();
+        if (!targetDir.startsWith(cacheRoot.normalize())) {
+            return Optional.empty();
+        }
+        if (Files.isDirectory(targetDir) && Files.isRegularFile(targetDir.resolve(COMPLETE_MARKER))) {
+            return Optional.of(targetDir);
+        }
+        return Optional.empty();
+    }
+
+    public static boolean verifyZipDigest(byte[] zipBytes, String expectedHash) {
+        if (!isValidHashHex(expectedHash)) {
+            return false;
+        }
+        if (zipBytes.length == 0 || zipBytes.length > MAX_ARCHIVE_BYTES) {
+            return false;
+        }
+        List<AvatarContentHasher.InMemoryEntry> entries = new ArrayList<>();
+        int entryCount = 0;
+        long totalUnpacked = 0;
+        byte[] buffer = new byte[8192];
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String rawName = entry.getName().replace('\\', '/');
+                if (rawName.isBlank() || entry.isDirectory()) {
+                    zis.closeEntry();
+                    continue;
+                }
+                if (hasUnsafePath(rawName)) {
+                    return false;
+                }
+                if (shouldSkipEntry(rawName)) {
+                    zis.closeEntry();
+                    continue;
+                }
+                entryCount++;
+                if (entryCount > MAX_ARCHIVE_ENTRIES) {
+                    return false;
+                }
+                ByteArrayOutputStream entryOut = new ByteArrayOutputStream();
+                int read;
+                while ((read = zis.read(buffer)) >= 0) {
+                    totalUnpacked += read;
+                    if (totalUnpacked > MAX_UNPACKED_BYTES) {
+                        return false;
+                    }
+                    entryOut.write(buffer, 0, read);
+                }
+                entries.add(new AvatarContentHasher.InMemoryEntry(rawName, entryOut.toByteArray()));
+                zis.closeEntry();
+            }
+        } catch (IOException ex) {
+            return false;
+        }
+        if (entries.isEmpty()) {
+            return false;
+        }
+        return AvatarContentHasher.hashInMemoryEntries(entries).toHex().equals(expectedHash);
+    }
+
+    public static Path resolveAvatarRoot(Path unpackedDir) {
+        if (hasAvatarMetadata(unpackedDir)) {
+            return unpackedDir;
+        }
+        try (Stream<Path> children = Files.list(unpackedDir)) {
+            List<Path> dirs = children.filter(Files::isDirectory).toList();
+            if (dirs.size() == 1 && hasAvatarMetadata(dirs.getFirst())) {
+                return dirs.getFirst();
+            }
+        } catch (IOException ignored) {
+        }
+        return unpackedDir;
+    }
+
+    public static void pruneCache(Path cacheRoot, int maxDirectories) {
+        if (maxDirectories < 1 || !Files.isDirectory(cacheRoot)) {
+            return;
+        }
+        record CachedDir(Path path, long modifiedMillis) {}
+        List<CachedDir> cached = new ArrayList<>();
+        try (Stream<Path> children = Files.list(cacheRoot)) {
+            for (Path child : children.toList()) {
+                if (Files.isDirectory(child) && Files.isRegularFile(child.resolve(COMPLETE_MARKER))) {
+                    long mtime = 0L;
+                    try {
+                        mtime = Files.getLastModifiedTime(child).toMillis();
+                    } catch (IOException ignored) {
+                    }
+                    cached.add(new CachedDir(child, mtime));
+                }
+            }
+        } catch (IOException ignored) {
+            return;
+        }
+        if (cached.size() <= maxDirectories) {
+            return;
+        }
+        cached.sort(Comparator.comparingLong(CachedDir::modifiedMillis).reversed());
+        for (int i = maxDirectories; i < cached.size(); i++) {
+            deleteQuietly(cached.get(i).path());
+        }
+    }
+
     public static UnpackResult unpackToCache(Path cacheRoot, String contentHash, byte[] zipBytes) {
         if (!isValidHashHex(contentHash)) {
             return new UnpackResult.Failed("invalid-hash");
@@ -254,7 +363,15 @@ public final class AvatarBundleArchive {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
                     String rawName = entry.getName().replace('\\', '/');
-                    if (rawName.isBlank() || entry.isDirectory() || shouldSkipEntry(rawName)) {
+                    if (rawName.isBlank() || entry.isDirectory()) {
+                        zis.closeEntry();
+                        continue;
+                    }
+                    if (hasUnsafePath(rawName)) {
+                        deleteQuietly(stagingDir);
+                        return new UnpackResult.Failed("zip-slip-rejected");
+                    }
+                    if (shouldSkipEntry(rawName)) {
                         zis.closeEntry();
                         continue;
                     }
@@ -289,6 +406,10 @@ public final class AvatarBundleArchive {
                 deleteQuietly(stagingDir);
                 return new UnpackResult.Failed("empty-archive");
             }
+            if (!AvatarContentHasher.hashRootDirectory(stagingDir).toHex().equals(contentHash)) {
+                deleteQuietly(stagingDir);
+                return new UnpackResult.Failed("digest-mismatch");
+            }
             Files.writeString(stagingDir.resolve(COMPLETE_MARKER), contentHash);
             Files.createDirectories(cacheRoot);
             if (Files.exists(targetDir)) {
@@ -302,13 +423,30 @@ public final class AvatarBundleArchive {
         }
     }
 
-    private static boolean shouldSkipEntry(String relPath) {
+    private static boolean hasAvatarMetadata(Path dir) {
+        return Files.isRegularFile(dir.resolve("avatar.json")) || Files.isRegularFile(dir.resolve("avatar.jsonc"));
+    }
+
+    private static boolean hasUnsafePath(String relPath) {
         String normalized = relPath.replace('\\', '/');
-        if (normalized.startsWith("/") || normalized.contains("..")) {
+        if (normalized.startsWith("/")) {
             return true;
         }
         for (String segment : normalized.split("/")) {
-            if (segment.equals(".git") || segment.equals("__MACOSX") || segment.equals(".DS_Store")) {
+            if ("..".equals(segment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean shouldSkipEntry(String relPath) {
+        String normalized = relPath.replace('\\', '/');
+        if (hasUnsafePath(normalized)) {
+            return true;
+        }
+        for (String segment : normalized.split("/")) {
+            if (segment.equals(".git") || segment.equals("__MACOSX") || AvatarContentHasher.isIgnoredFileName(segment)) {
                 return true;
             }
         }

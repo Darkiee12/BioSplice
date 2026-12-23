@@ -154,6 +154,14 @@ public final class MorphManager {
         return Optional.of(resolved);
     }
 
+    public static boolean hasActiveCustomAvatarHash(UUID playerUuid, String expectedHash) {
+        return SESSIONS.get(playerUuid) instanceof MorphSession session
+                && session.phase != MorphPhase.IDLE
+                && session.phase != MorphPhase.FAILED
+                && session.target instanceof MorphTarget.CustomAvatar custom
+                && custom.avatarRef().contentHash().toHex().equals(expectedHash);
+    }
+
     public static boolean hasCustomSubjectName(UUID playerUuid) {
         return SESSIONS.get(playerUuid) instanceof MorphSession session
                 && session.phase != MorphPhase.IDLE

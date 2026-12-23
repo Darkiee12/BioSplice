@@ -481,23 +481,41 @@ final class FiguraReflectionBridge {
         return previewBinding instanceof PreviewBinding.Ready;
     }
 
-    @SuppressWarnings("unchecked")
     boolean loadPreviewAvatar(UUID previewUuid, Path sourcePath) {
+        return loadAvatarIntoSlot(previewUuid, sourcePath, true);
+    }
+
+    boolean loadRemoteAvatar(UUID ownerUuid, Path sourcePath) {
+        return loadAvatarIntoSlot(ownerUuid, sourcePath, false);
+    }
+
+    void clearPreviewAvatar(UUID previewUuid) {
+        clearAvatarFromSlot(previewUuid, true);
+    }
+
+    void clearRemoteAvatar(UUID ownerUuid) {
+        clearAvatarFromSlot(ownerUuid, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean loadAvatarIntoSlot(UUID ownerUuid, Path sourcePath, boolean elevatePermissions) {
         if (!(previewBinding instanceof PreviewBinding.Ready ready)) {
             return false;
         }
         try {
-            grantPreviewPermissions(previewUuid);
-            invokeStatic(ready.clearAvatarsMethod(), previewUuid);
+            if (elevatePermissions) {
+                grantPreviewPermissions(ownerUuid);
+            }
+            invokeStatic(ready.clearAvatarsMethod(), ownerUuid);
             if (readStaticField(ready.fetchedUsersField()) instanceof ObjectLookup.Present(Set<?> fetched)) {
-                ((Set<UUID>) fetched).add(previewUuid);
+                ((Set<UUID>) fetched).add(ownerUuid);
             }
             if (!(readStaticField(ready.loadedUsersField()) instanceof ObjectLookup.Present(Map<?, ?> rawMap))) {
                 return false;
             }
             Map<UUID, Object> loadedMap = (Map<UUID, Object>) rawMap;
-            Object userData = ready.userDataCtor().newInstance(previewUuid);
-            loadedMap.put(previewUuid, userData);
+            Object userData = ready.userDataCtor().newInstance(ownerUuid);
+            loadedMap.put(ownerUuid, userData);
             invokeStatic(ready.localLoaderLoadMethod(), sourcePath, userData);
             return true;
         } catch (Throwable ignored) {
@@ -506,19 +524,21 @@ final class FiguraReflectionBridge {
     }
 
     @SuppressWarnings("unchecked")
-    void clearPreviewAvatar(UUID previewUuid) {
+    private void clearAvatarFromSlot(UUID ownerUuid, boolean revokePermissions) {
         if (!(previewBinding instanceof PreviewBinding.Ready ready)) {
             return;
         }
         try {
-            invokeStatic(ready.clearAvatarsMethod(), previewUuid);
+            invokeStatic(ready.clearAvatarsMethod(), ownerUuid);
             if (readStaticField(ready.loadedUsersField()) instanceof ObjectLookup.Present(Map<?, ?> rawMap)) {
-                ((Map<UUID, Object>) rawMap).remove(previewUuid);
+                ((Map<UUID, Object>) rawMap).remove(ownerUuid);
             }
             if (readStaticField(ready.fetchedUsersField()) instanceof ObjectLookup.Present(Set<?> rawSet)) {
-                ((Set<UUID>) rawSet).remove(previewUuid);
+                ((Set<UUID>) rawSet).remove(ownerUuid);
             }
-            revokePreviewPermissions(previewUuid);
+            if (revokePermissions) {
+                revokePreviewPermissions(ownerUuid);
+            }
         } catch (Throwable ignored) {
         }
     }

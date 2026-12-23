@@ -54,9 +54,6 @@ public final class ClientAvatarMorphController {
 
     private static final Map<Integer, ActiveAvatarState> ACTIVE_BY_ENTITY = new HashMap<>();
     private static final Map<Integer, UUID> ENTITY_UUID_CACHE = new HashMap<>();
-    private static final java.util.Set<String> UPLOADED_HASHES = new java.util.HashSet<>();
-    private static final Map<String, dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAccumulator> INCOMING_BUNDLES = new HashMap<>();
-    private static final Map<String, java.nio.file.Path> CACHED_REMOTE_BUNDLES = new HashMap<>();
     private static final AvatarProbeStateMachine PROBE_MACHINE = new AvatarProbeStateMachine();
     private static PendingProbeSubject pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
     private static int layerAndAvatarSetupDepth = 0;
@@ -139,53 +136,30 @@ public final class ClientAvatarMorphController {
         if (portOpt.isEmpty()) {
             return FiguraAvatarRuntimePort.ProfileLookup.Absent.INSTANCE;
         }
+        Minecraft mc = Minecraft.getInstance();
         int renderEntityId = ClientMorphState.currentRenderEntityId();
-        Optional<UUID> subjectUuid = resolveEntityUuid(Minecraft.getInstance(), renderEntityId);
+        Optional<UUID> subjectUuid = resolveEntityUuid(mc, renderEntityId);
         if (subjectUuid.isPresent()) {
             return portOpt.get().profileFor(subjectUuid.get());
         }
-        return portOpt.get().activeProfile();
+        return mc.player instanceof LocalPlayer lp
+                ? portOpt.get().profileFor(lp.getUUID())
+                : FiguraAvatarRuntimePort.ProfileLookup.Absent.INSTANCE;
     }
 
     public static void handleRemoteBundleChunk(dev.biosplice.network.AvatarBundleChunkS2CPayload payload) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player instanceof LocalPlayer lp && lp.getUUID().equals(payload.ownerUuid())) {
-            return;
-        }
-        String key = payload.ownerUuid() + ":" + payload.contentHash();
-        dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAccumulator existing = INCOMING_BUNDLES.get(key);
-        dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAccumulator acc;
-        if (existing != null
-                && existing.contentHash().equals(payload.contentHash())
-                && existing.totalChunks() == payload.totalChunks()) {
-            acc = existing;
-        } else {
-            acc = new dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAccumulator(
-                    payload.contentHash(),
-                    payload.totalChunks()
-            );
-            INCOMING_BUNDLES.put(key, acc);
-        }
-        switch (acc.accept(payload.chunkIndex(), payload.data())) {
-            case dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAcceptResult.Incomplete _ -> {}
-            case dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAcceptResult.Invalid _ -> INCOMING_BUNDLES.remove(key);
-            case dev.biosplice.domain.avatar.AvatarBundleArchive.ChunkAcceptResult.Complete(String completedHash, byte[] fullBytes) -> {
-                INCOMING_BUNDLES.remove(key);
-                java.nio.file.Path cacheRoot = mc.gameDirectory.toPath().resolve("biosplice_remote_avatars");
-                if (dev.biosplice.domain.avatar.AvatarBundleArchive.unpackToCache(cacheRoot, completedHash, fullBytes)
-                        instanceof dev.biosplice.domain.avatar.AvatarBundleArchive.UnpackResult.Ready(java.nio.file.Path dir)) {
-                    CACHED_REMOTE_BUNDLES.put(completedHash, dir);
-                    FiguraCompatBootstrap.livePort().ifPresent(port -> {
-                        for (ActiveAvatarState state : ACTIVE_BY_ENTITY.values()) {
-                            if (state.avatarRef().contentHash().toHex().equals(completedHash)
-                                    && resolveEntityUuid(mc, state.entityId()).filter(payload.ownerUuid()::equals).isPresent()) {
-                                port.ensureRemoteStaged(payload.ownerUuid(), state.avatarRef(), dir);
-                            }
+        String hash = payload.contentHash();
+        ClientAvatarBundleStore.handleRemoteBundleChunk(mc, payload, (ownerUuid, dir) ->
+                FiguraCompatBootstrap.livePort().ifPresent(port -> {
+                    for (ActiveAvatarState state : ACTIVE_BY_ENTITY.values()) {
+                        if (state.avatarRef().contentHash().toHex().equals(hash)
+                                && resolveEntityUuid(mc, state.entityId()).filter(ownerUuid::equals).isPresent()) {
+                            port.ensureRemoteStaged(ownerUuid, state.avatarRef(), dir);
                         }
-                    });
-                }
-            }
-        }
+                    }
+                })
+        );
     }
 
     public static void handleProbeRequest(AvatarRigProbeRequestPayload payload) {
@@ -292,7 +266,7 @@ public final class ClientAvatarMorphController {
             if (state.entityId() == lp.getId()) {
                 if (state.phase() == MorphPhase.MORPHED) {
                     port.ensureStagedForActiveMorph(lp.getUUID(), state.avatarRef());
-                    uploadLocalBundleIfNeeded(port, state.avatarRef());
+                    ClientAvatarBundleStore.uploadLocalBundleIfNeeded(client, port, state.avatarRef());
                 } else if (state.phase().isTransforming() && port.detectMidMorphReloadOrFault(lp.getUUID())) {
                     onRuntimeFault(lp.getId(), state.transactionId(), AvatarRigTopology.AvatarFailureReason.DISPOSED_MID_MORPH, "avatar-reloaded-or-faulted");
                     continue;
@@ -311,9 +285,8 @@ public final class ClientAvatarMorphController {
                 }
                 UUID remoteUuid = remoteUuidOpt.get();
                 String hash = state.avatarRef().contentHash().toHex();
-                if (CACHED_REMOTE_BUNDLES.get(hash) instanceof java.nio.file.Path unpackedDir) {
-                    port.ensureRemoteStaged(remoteUuid, state.avatarRef(), unpackedDir);
-                }
+                ClientAvatarBundleStore.resolveCachedDirectory(client, hash)
+                        .ifPresent(unpackedDir -> port.ensureRemoteStaged(remoteUuid, state.avatarRef(), unpackedDir));
                 port.applyStagedAnimation(
                         remoteUuid,
                         state.handoffMode(),
@@ -339,7 +312,7 @@ public final class ClientAvatarMorphController {
                 }
             }
             case AvatarProbeStateMachine.StepOutcome.ReportReady(UUID txId, AvatarContentHash digest, AvatarRigTopology topology) -> {
-                uploadLocalBundleIfNeeded(port, awaiting.avatarRef());
+                ClientAvatarBundleStore.uploadLocalBundleIfNeeded(client, port, awaiting.avatarRef());
                 sendProbeReport(txId, Optional.of(digest), topology);
             }
             case AvatarProbeStateMachine.StepOutcome.ReportFailure(
@@ -351,31 +324,6 @@ public final class ClientAvatarMorphController {
                 releaseLocalPlayerSession(port);
                 sendProbeReport(txId, digest, failure);
             }
-        }
-    }
-
-    private static void uploadLocalBundleIfNeeded(FiguraAvatarRuntimePort port, AvatarRef avatarRef) {
-        if (!ClientPlayNetworking.canSend(dev.biosplice.network.AvatarBundleChunkC2SPayload.TYPE)) {
-            return;
-        }
-        String hash = avatarRef.contentHash().toHex();
-        if (!UPLOADED_HASHES.add(hash)) {
-            return;
-        }
-        Optional<java.nio.file.Path> sourcePath = port.resolveLocalSourcePath(avatarRef);
-        if (sourcePath.isEmpty()) {
-            UPLOADED_HASHES.remove(hash);
-            return;
-        }
-        if (dev.biosplice.domain.avatar.AvatarBundleArchive.pack(sourcePath.get())
-                instanceof dev.biosplice.domain.avatar.AvatarBundleArchive.PackResult.Packed(byte[] zipBytes)) {
-            java.util.List<byte[]> chunks = dev.biosplice.domain.avatar.AvatarBundleArchive.splitChunks(zipBytes);
-            int total = chunks.size();
-            for (int i = 0; i < total; i++) {
-                ClientPlayNetworking.send(new dev.biosplice.network.AvatarBundleChunkC2SPayload(hash, i, total, chunks.get(i)));
-            }
-        } else {
-            UPLOADED_HASHES.remove(hash);
         }
     }
 
@@ -526,8 +474,7 @@ public final class ClientAvatarMorphController {
     public static void reset() {
         ACTIVE_BY_ENTITY.clear();
         ENTITY_UUID_CACHE.clear();
-        UPLOADED_HASHES.clear();
-        INCOMING_BUNDLES.clear();
+        ClientAvatarBundleStore.reset();
         PROBE_MACHINE.cancel();
         pendingProbeSubject = PendingProbeSubject.None.INSTANCE;
         FiguraCompatBootstrap.activePort().releaseActiveHandle();
@@ -542,7 +489,7 @@ public final class ClientAvatarMorphController {
         if (mc.player instanceof LocalPlayer lp && lp.getId() == state.entityId()) {
             if (state.phase() == MorphPhase.MORPHED) {
                 port.ensureStagedForActiveMorph(lp.getUUID(), state.avatarRef());
-                uploadLocalBundleIfNeeded(port, state.avatarRef());
+                ClientAvatarBundleStore.uploadLocalBundleIfNeeded(mc, port, state.avatarRef());
             }
             port.applyStagedAnimation(
                     lp.getUUID(),
@@ -559,9 +506,8 @@ public final class ClientAvatarMorphController {
         }
         UUID remoteUuid = remoteUuidOpt.get();
         String hash = state.avatarRef().contentHash().toHex();
-        if (CACHED_REMOTE_BUNDLES.get(hash) instanceof java.nio.file.Path unpackedDir) {
-            port.ensureRemoteStaged(remoteUuid, state.avatarRef(), unpackedDir);
-        }
+        ClientAvatarBundleStore.resolveCachedDirectory(mc, hash)
+                .ifPresent(unpackedDir -> port.ensureRemoteStaged(remoteUuid, state.avatarRef(), unpackedDir));
         port.applyStagedAnimation(
                 remoteUuid,
                 state.handoffMode(),
@@ -585,7 +531,8 @@ public final class ClientAvatarMorphController {
         if (mc.player instanceof LocalPlayer lp && lp.getId() == entityId) {
             return Optional.of(lp.getUUID());
         }
-        if (mc.level != null && mc.level.getEntity(entityId) instanceof net.minecraft.world.entity.Entity entity) {
+        if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel level
+                && level.getEntity(entityId) instanceof net.minecraft.world.entity.Entity entity) {
             UUID uuid = entity.getUUID();
             ENTITY_UUID_CACHE.put(entityId, uuid);
             return Optional.of(uuid);

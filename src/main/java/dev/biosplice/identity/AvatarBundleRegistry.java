@@ -1,6 +1,7 @@
 package dev.biosplice.identity;
 
 import dev.biosplice.domain.avatar.AvatarBundleArchive;
+import dev.biosplice.morph.MorphManager;
 import dev.biosplice.network.AvatarBundleChunkC2SPayload;
 import dev.biosplice.network.AvatarBundleChunkS2CPayload;
 import dev.biosplice.util.CacheScope;
@@ -59,9 +60,12 @@ public final class AvatarBundleRegistry {
     public static void onChunkFromClient(ServerPlayer sender, AvatarBundleChunkC2SPayload payload) {
         UUID senderId = sender.getUUID();
         String hash = payload.contentHash();
-        AvatarBundleArchive.ChunkAccumulator existing = PENDING_UPLOADS.get(senderId);
+        if (!MorphManager.hasActiveCustomAvatarHash(senderId, hash)) {
+            PENDING_UPLOADS.remove(senderId);
+            return;
+        }
         AvatarBundleArchive.ChunkAccumulator acc;
-        if (existing != null
+        if (PENDING_UPLOADS.get(senderId) instanceof AvatarBundleArchive.ChunkAccumulator existing
                 && existing.contentHash().equals(hash)
                 && existing.totalChunks() == payload.totalChunks()) {
             acc = existing;
@@ -74,6 +78,9 @@ public final class AvatarBundleRegistry {
             case AvatarBundleArchive.ChunkAcceptResult.Invalid _ -> PENDING_UPLOADS.remove(senderId);
             case AvatarBundleArchive.ChunkAcceptResult.Complete(String completedHash, byte[] fullBytes) -> {
                 PENDING_UPLOADS.remove(senderId);
+                if (!AvatarBundleArchive.verifyZipDigest(fullBytes, completedHash)) {
+                    return;
+                }
                 COMPLETED_BUNDLES.put(completedHash, fullBytes);
                 ACTIVE_OWNER_HASH.put(senderId, completedHash);
                 if (sender.level().getServer() instanceof MinecraftServer server) {
@@ -91,8 +98,7 @@ public final class AvatarBundleRegistry {
         if (watcher.getUUID().equals(ownerUuid)) {
             return;
         }
-        byte[] archiveBytes = COMPLETED_BUNDLES.get(contentHash);
-        if (archiveBytes == null) {
+        if (!(COMPLETED_BUNDLES.get(contentHash) instanceof byte[] archiveBytes)) {
             return;
         }
         Set<String> sent = SENT_TO_WATCHER.computeIfAbsent(watcher.getUUID(), ignored -> new HashSet<>());

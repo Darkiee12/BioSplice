@@ -2,6 +2,7 @@ package dev.biosplice.client.compat.figura;
 
 import net.minecraft.client.player.LocalPlayer;
 import com.mojang.blaze3d.platform.NativeImage;
+import dev.biosplice.domain.avatar.AvatarBundleArchive;
 import dev.biosplice.domain.avatar.AvatarContentHash;
 import dev.biosplice.domain.avatar.AvatarRef;
 import dev.biosplice.domain.avatar.PartRegionMask;
@@ -87,13 +88,6 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
     ProfileLookup profileFor(UUID ownerUuid) {
         return sessions.get(ownerUuid) instanceof AvatarSession session
                 ? session.profile
-                : ProfileLookup.Absent.INSTANCE;
-    }
-
-    ProfileLookup activeProfile() {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.player instanceof LocalPlayer lp
-                ? profileFor(lp.getUUID())
                 : ProfileLookup.Absent.INSTANCE;
     }
 
@@ -395,7 +389,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         }
         releaseSession(ownerUuid);
         AvatarSession session = new AvatarSession(true);
-        if (bridge.loadPreviewAvatar(ownerUuid, unpackedDir)) {
+        Path avatarRoot = AvatarBundleArchive.resolveAvatarRoot(unpackedDir);
+        if (bridge.loadRemoteAvatar(ownerUuid, avatarRoot)) {
             session.stagedHandle = new StagedHandle.Staging(ownerUuid, avatarRef);
             sessions.put(ownerUuid, session);
         }
@@ -420,8 +415,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
         if (bridge.isPanicEnabled()) {
             return false;
         }
-        AvatarSession session = sessions.get(ownerUuid);
-        if (session != null && session.stagedHandle instanceof StagedHandle.Staging) {
+        if (sessions.get(ownerUuid) instanceof AvatarSession stagingSession
+                && stagingSession.stagedHandle instanceof StagedHandle.Staging) {
             return false;
         }
         if (!(bridge.getLoadedAvatar(ownerUuid) instanceof FiguraReflectionBridge.AvatarLookup.Loaded(Object live))
@@ -430,7 +425,8 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
                 || !bridge.hasNbt(live)) {
             return false;
         }
-        if (session != null && session.stagedHandle instanceof StagedHandle.Loaded(_, _, WeakReference<Object> weak)) {
+        if (sessions.get(ownerUuid) instanceof AvatarSession loadedSession
+                && loadedSession.stagedHandle instanceof StagedHandle.Loaded(_, _, WeakReference<Object> weak)) {
             return !(weak.get() instanceof Object tracked) || tracked == live;
         }
         return true;
@@ -715,8 +711,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
     }
 
     public void releaseSession(UUID ownerUuid) {
-        AvatarSession session = sessions.remove(ownerUuid);
-        if (session == null) {
+        if (!(sessions.remove(ownerUuid) instanceof AvatarSession session)) {
             return;
         }
         restoreSessionState(session);
@@ -731,7 +726,7 @@ public final class FiguraAvatarRuntimePort implements MorphTransactionCoordinato
 
     private void clearBridgeAvatar(UUID ownerUuid, boolean remote) {
         if (remote) {
-            bridge.clearPreviewAvatar(ownerUuid);
+            bridge.clearRemoteAvatar(ownerUuid);
         } else {
             bridge.clearLocalAvatar(ownerUuid);
         }
