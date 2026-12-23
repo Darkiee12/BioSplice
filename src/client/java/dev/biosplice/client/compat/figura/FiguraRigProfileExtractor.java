@@ -175,7 +175,8 @@ final class FiguraRigProfileExtractor {
                 bridge.getPartOffsetScale(root),
                 Map.of()
         );
-        collectTree(bridge, root, rootDraft, FiguraNodeRole.Container.INSTANCE, CoreAncestor.None.INSTANCE, "", true, state, allNodes);
+        FiguraReflectionBridge.Mat4d rootMatrix = bridge.getPartLocalMatrix(root);
+        collectTree(bridge, root, rootDraft, FiguraNodeRole.Container.INSTANCE, CoreAncestor.None.INSTANCE, "", true, rootMatrix, state, allNodes);
         assignBfsFeatureChains(rootDraft, FiguraNodeRole.Container.INSTANCE);
 
         MorphProportionMath.PartBounds overallHint = computeOverallBoundsHint(allNodes);
@@ -237,6 +238,7 @@ final class FiguraRigProfileExtractor {
             CoreAncestor nearestCoreAncestor,
             String parentPath,
             boolean isRoot,
+            FiguraReflectionBridge.Mat4d parentMatrix,
             ExtractionState state,
             List<DraftNode> outNodes
     ) {
@@ -291,6 +293,7 @@ final class FiguraRigProfileExtractor {
             } else if (role instanceof FiguraNodeRole.HeadFeature) {
                 state.hasHeadFeatures = true;
             }
+            FiguraReflectionBridge.Mat4d worldMatrix = parentMatrix.multiply(bridge.getPartLocalMatrix(child));
             DraftNode draft = new DraftNode(
                     child,
                     role,
@@ -299,15 +302,34 @@ final class FiguraRigProfileExtractor {
                     initialVisible,
                     bridge.getPartAlpha(child),
                     bridge.getPartOffsetScale(child),
-                    bridge.getPartVertices(child)
+                    transformVertices(bridge.getPartVertices(child), worldMatrix)
             );
             parentDraft.children.add(draft);
             outNodes.add(draft);
             CoreAncestor nextAncestor = role instanceof FiguraNodeRole.CoreRegion(BodyRegion region)
                     ? new CoreAncestor.Of(region)
                     : nearestCoreAncestor;
-            collectTree(bridge, child, draft, role, nextAncestor, fullPath, false, state, outNodes);
+            collectTree(bridge, child, draft, role, nextAncestor, fullPath, false, worldMatrix, state, outNodes);
         }
+    }
+
+    private static Map<Integer, List<FiguraReflectionBridge.RawVertex>> transformVertices(
+            Map<Integer, List<FiguraReflectionBridge.RawVertex>> raw,
+            FiguraReflectionBridge.Mat4d matrix
+    ) {
+        if (raw.isEmpty() || matrix.isIdentity()) {
+            return raw;
+        }
+        Map<Integer, List<FiguraReflectionBridge.RawVertex>> out = new java.util.LinkedHashMap<>(raw.size());
+        for (Map.Entry<Integer, List<FiguraReflectionBridge.RawVertex>> entry : raw.entrySet()) {
+            List<FiguraReflectionBridge.RawVertex> src = entry.getValue();
+            List<FiguraReflectionBridge.RawVertex> dst = new ArrayList<>(src.size());
+            for (FiguraReflectionBridge.RawVertex v : src) {
+                dst.add(matrix.transform(v));
+            }
+            out.put(entry.getKey(), dst);
+        }
+        return out;
     }
 
     private static void assignBfsFeatureChains(DraftNode node, FiguraNodeRole parentRole) {

@@ -67,10 +67,74 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return VOXEL_WHITE_TEX_ID;
     }
 
+    private record SolidProxyBox(float minX, float minY, float minZ, float maxX, float maxY, float maxZ, int argb) {
+    }
+
+    private static SolidProxyBox vanillaRegionBox(
+            BodyRegion region,
+            PlayerModel pm,
+            float avatarBodyDy,
+            float avatarHeadDy,
+            int argb
+    ) {
+        return switch (region) {
+            case TORSO -> {
+                float cx = pm.body.x / 16.0f;
+                float cy = pm.body.y / 16.0f + 0.375f + avatarBodyDy;
+                float cz = pm.body.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.25f, cy - 0.375f, cz - 0.125f, cx + 0.25f, cy + 0.375f, cz + 0.125f, argb);
+            }
+            case HEAD -> {
+                float cx = pm.head.x / 16.0f;
+                float cy = pm.head.y / 16.0f - 0.25f + avatarHeadDy;
+                float cz = pm.head.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.25f, cy - 0.25f, cz - 0.25f, cx + 0.25f, cy + 0.25f, cz + 0.25f, argb);
+            }
+            case LEFT_LEG -> {
+                float cx = pm.leftLeg.x / 16.0f;
+                float cy = pm.leftLeg.y / 16.0f + 0.375f;
+                float cz = pm.leftLeg.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
+            }
+            case RIGHT_LEG -> {
+                float cx = pm.rightLeg.x / 16.0f;
+                float cy = pm.rightLeg.y / 16.0f + 0.375f;
+                float cz = pm.rightLeg.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
+            }
+            case LEFT_ARM -> {
+                float cx = pm.leftArm.x / 16.0f + 0.0625f;
+                float cy = pm.leftArm.y / 16.0f + 0.3125f + avatarBodyDy;
+                float cz = pm.leftArm.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
+            }
+            case RIGHT_ARM -> {
+                float cx = pm.rightArm.x / 16.0f - 0.0625f;
+                float cy = pm.rightArm.y / 16.0f + 0.3125f + avatarBodyDy;
+                float cz = pm.rightArm.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
+            }
+            default -> {
+                float cx = pm.body.x / 16.0f;
+                float cy = pm.body.y / 16.0f + 0.375f + avatarBodyDy;
+                float cz = pm.body.z / 16.0f;
+                yield new SolidProxyBox(cx - 0.25f, cy - 0.375f, cz - 0.125f, cx + 0.25f, cy + 0.375f, cz + 0.125f, argb);
+            }
+        };
+    }
+
+    private static float lerpFloat(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
+
     private static void submitAvatarVoxelCarveShells(
             SubmitNodeCollector collector,
             PoseStack poseStack,
-            MorphProportionMath.TargetProportions targetProps
+            PlayerModel pm,
+            MorphProportionMath.TargetProportions targetProps,
+            float avatarBodyDy,
+            float avatarHeadDy,
+            int fallbackArgb
     ) {
         dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes volumes =
                 ClientAvatarMorphController.activeCarveVolumes();
@@ -92,11 +156,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 BodyRegion.HEAD
         };
         BioSpliceConfig.FiguraRevealMode revealMode = BioSpliceConfig.get().figuraRevealMode;
-        int bandArgb = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0xFFFDE047 : 0xFF67E8F9;
+        int bandArgb = (revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0xFFFDE047 : 0xFF67E8F9) | 0xFF000000;
         float bandPad = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0.010f : 0.008f;
         dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation spine =
                 dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.inferFromVolumes(volumes);
-        List<dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning> activeSweeps = new java.util.ArrayList<>();
+        List<SolidProxyBox> solidBoxes = new java.util.ArrayList<>();
         for (BodyRegion region : regions) {
             if (!mapped.contains(region)) {
                 continue;
@@ -110,26 +174,43 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             hasCoreTorso,
                             gates
                     );
+            dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume volume = volumes.forRegion(region);
+            if (subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds(dev.biosplice.type.UnitInterval resizeP, _)
+                    && volume instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid) {
+                int boxArgb = resolveAvatarRegionArgb(volume, fallbackArgb) | 0xFF000000;
+                SolidProxyBox start = vanillaRegionBox(region, pm, avatarBodyDy, avatarHeadDy, boxArgb);
+                float t = resizeP.value();
+                solidBoxes.add(new SolidProxyBox(
+                        lerpFloat(start.minX(), grid.minX(), t),
+                        lerpFloat(start.minY(), grid.minY(), t),
+                        lerpFloat(start.minZ(), grid.minZ(), t),
+                        lerpFloat(start.maxX(), grid.maxX(), t),
+                        lerpFloat(start.maxY(), grid.maxY(), t),
+                        lerpFloat(start.maxZ(), grid.maxZ(), t),
+                        boxArgb
+                ));
+                continue;
+            }
             if (!(subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh(dev.biosplice.type.UnitInterval carveP))) {
                 continue;
             }
-            if (dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(region, spine, volumes.forRegion(region), carveP, bandPad)
+            if (dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(region, spine, volume, carveP, bandPad)
                     instanceof dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scan) {
-                activeSweeps.add(scan);
-            }
-        }
-        if (activeSweeps.isEmpty()) {
-            return;
-        }
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(resolveVoxelWhiteTexture()), (pose, vc) -> {
-            for (dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scan : activeSweeps) {
                 if (scan.hasRemainingBox()) {
                     dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds rem = scan.remainingBox();
-                    drawBox(pose, vc, rem.minX(), rem.minY(), rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ(), scan.proxyArgb());
+                    solidBoxes.add(new SolidProxyBox(rem.minX(), rem.minY(), rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ(), scan.proxyArgb() | 0xFF000000));
                 }
                 for (dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds band : scan.scanBands()) {
-                    drawBox(pose, vc, band.minX(), band.minY(), band.minZ(), band.maxX(), band.maxY(), band.maxZ(), bandArgb);
+                    solidBoxes.add(new SolidProxyBox(band.minX(), band.minY(), band.minZ(), band.maxX(), band.maxY(), band.maxZ(), bandArgb));
                 }
+            }
+        }
+        if (solidBoxes.isEmpty()) {
+            return;
+        }
+        collector.submitCustomGeometry(poseStack, RenderTypes.entitySolid(resolveVoxelWhiteTexture()), (pose, vc) -> {
+            for (SolidProxyBox box : solidBoxes) {
+                drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
             }
         });
     }
@@ -457,7 +538,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     }
                 }
                 if (isCustomAvatar && targetProps.valid()) {
-                    submitAvatarVoxelCarveShells(collector, poseStack, targetProps);
+                    submitAvatarVoxelCarveShells(collector, poseStack, pm, targetProps, avatarBodyDy, avatarHeadDy, liquidPalette[0] | 0xFF000000);
                 }
             }
 

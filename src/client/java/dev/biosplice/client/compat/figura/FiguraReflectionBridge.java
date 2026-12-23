@@ -134,6 +134,21 @@ final class FiguraReflectionBridge {
     private final RefMethod customizationGetOffsetScaleMethod;
     private final RefMethod customizationOffsetScaleMethod;
     private final RefMethod customizationGetPivotMethod;
+    private final RefMethod customizationRecalculateMethod;
+    private final RefMethod customizationGetPositionMatrixMethod;
+    private final RefField customizationPositionMatrixField;
+    private final RefField mat4V11Field;
+    private final RefField mat4V12Field;
+    private final RefField mat4V13Field;
+    private final RefField mat4V14Field;
+    private final RefField mat4V21Field;
+    private final RefField mat4V22Field;
+    private final RefField mat4V23Field;
+    private final RefField mat4V24Field;
+    private final RefField mat4V31Field;
+    private final RefField mat4V32Field;
+    private final RefField mat4V33Field;
+    private final RefField mat4V34Field;
     private final RefField vec3XField;
     private final RefField vec3YField;
     private final RefField vec3ZField;
@@ -218,6 +233,37 @@ final class FiguraReflectionBridge {
         this.customizationGetOffsetScaleMethod = findMethod(customizationCls, "getOffsetScale");
         this.customizationOffsetScaleMethod = findMethod(customizationCls, "offsetScale", double.class, double.class, double.class);
         this.customizationGetPivotMethod = findMethod(customizationCls, "getPivot");
+        this.customizationRecalculateMethod = findMethod(customizationCls, "recalculate");
+        this.customizationGetPositionMatrixMethod = findMethod(customizationCls, "getPositionMatrix");
+        this.customizationPositionMatrixField = findField(customizationCls, "positionMatrix");
+        RefClass mat4Cls = findClass("org.figuramc.figura.math.matrix.FiguraMat4");
+        if (mat4Cls instanceof RefClass.Bound(Class<?> matType)) {
+            this.mat4V11Field = findField(matType, "v11");
+            this.mat4V12Field = findField(matType, "v12");
+            this.mat4V13Field = findField(matType, "v13");
+            this.mat4V14Field = findField(matType, "v14");
+            this.mat4V21Field = findField(matType, "v21");
+            this.mat4V22Field = findField(matType, "v22");
+            this.mat4V23Field = findField(matType, "v23");
+            this.mat4V24Field = findField(matType, "v24");
+            this.mat4V31Field = findField(matType, "v31");
+            this.mat4V32Field = findField(matType, "v32");
+            this.mat4V33Field = findField(matType, "v33");
+            this.mat4V34Field = findField(matType, "v34");
+        } else {
+            this.mat4V11Field = RefField.Missing.INSTANCE;
+            this.mat4V12Field = RefField.Missing.INSTANCE;
+            this.mat4V13Field = RefField.Missing.INSTANCE;
+            this.mat4V14Field = RefField.Missing.INSTANCE;
+            this.mat4V21Field = RefField.Missing.INSTANCE;
+            this.mat4V22Field = RefField.Missing.INSTANCE;
+            this.mat4V23Field = RefField.Missing.INSTANCE;
+            this.mat4V24Field = RefField.Missing.INSTANCE;
+            this.mat4V31Field = RefField.Missing.INSTANCE;
+            this.mat4V32Field = RefField.Missing.INSTANCE;
+            this.mat4V33Field = RefField.Missing.INSTANCE;
+            this.mat4V34Field = RefField.Missing.INSTANCE;
+        }
         RefClass vec3Cls = findClass("org.figuramc.figura.math.vector.FiguraVec3");
         if (vec3Cls instanceof RefClass.Bound(Class<?> vecType)) {
             this.vec3XField = findField(vecType, "x");
@@ -958,6 +1004,117 @@ final class FiguraReflectionBridge {
                 setM.invoke(cust, x, y, z);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    record Mat4d(
+            double v11, double v12, double v13, double v14,
+            double v21, double v22, double v23, double v24,
+            double v31, double v32, double v33, double v34
+    ) {
+        static final Mat4d IDENTITY = new Mat4d(
+                1.0, 0.0, 0.0, 0.0,
+                0.0, 1.0, 0.0, 0.0,
+                0.0, 0.0, 1.0, 0.0
+        );
+
+        boolean isIdentity() {
+            return Math.abs(v11 - 1.0) < 1e-6 && Math.abs(v12) < 1e-6 && Math.abs(v13) < 1e-6 && Math.abs(v14) < 1e-6
+                    && Math.abs(v21) < 1e-6 && Math.abs(v22 - 1.0) < 1e-6 && Math.abs(v23) < 1e-6 && Math.abs(v24) < 1e-6
+                    && Math.abs(v31) < 1e-6 && Math.abs(v32) < 1e-6 && Math.abs(v33 - 1.0) < 1e-6 && Math.abs(v34) < 1e-6;
+        }
+
+        Mat4d multiply(Mat4d b) {
+            if (this.isIdentity()) {
+                return b;
+            }
+            if (b.isIdentity()) {
+                return this;
+            }
+            return new Mat4d(
+                    v11 * b.v11 + v12 * b.v21 + v13 * b.v31,
+                    v11 * b.v12 + v12 * b.v22 + v13 * b.v32,
+                    v11 * b.v13 + v12 * b.v23 + v13 * b.v33,
+                    v11 * b.v14 + v12 * b.v24 + v13 * b.v34 + v14,
+                    v21 * b.v11 + v22 * b.v21 + v23 * b.v31,
+                    v21 * b.v12 + v22 * b.v22 + v23 * b.v32,
+                    v21 * b.v13 + v22 * b.v23 + v23 * b.v33,
+                    v21 * b.v14 + v22 * b.v24 + v23 * b.v34 + v24,
+                    v31 * b.v11 + v32 * b.v21 + v33 * b.v31,
+                    v31 * b.v12 + v32 * b.v22 + v33 * b.v32,
+                    v31 * b.v13 + v32 * b.v23 + v33 * b.v33,
+                    v31 * b.v14 + v32 * b.v24 + v33 * b.v34 + v34
+            );
+        }
+
+        RawVertex transform(RawVertex v) {
+            if (isIdentity()) {
+                return v;
+            }
+            float x = v.x();
+            float y = v.y();
+            float z = v.z();
+            float tx = (float) (v11 * x + v12 * y + v13 * z + v14);
+            float ty = (float) (v21 * x + v22 * y + v23 * z + v24);
+            float tz = (float) (v31 * x + v32 * y + v33 * z + v34);
+            if (!Float.isFinite(tx) || !Float.isFinite(ty) || !Float.isFinite(tz)) {
+                return v;
+            }
+            return new RawVertex(tx, ty, tz, v.u(), v.v());
+        }
+    }
+
+    Mat4d getPartLocalMatrix(Object part) {
+        if (!(partCustomizationField instanceof RefField.Bound(Field custF))
+                || !(mat4V11Field instanceof RefField.Bound(Field f11))
+                || !(mat4V12Field instanceof RefField.Bound(Field f12))
+                || !(mat4V13Field instanceof RefField.Bound(Field f13))
+                || !(mat4V14Field instanceof RefField.Bound(Field f14))
+                || !(mat4V21Field instanceof RefField.Bound(Field f21))
+                || !(mat4V22Field instanceof RefField.Bound(Field f22))
+                || !(mat4V23Field instanceof RefField.Bound(Field f23))
+                || !(mat4V24Field instanceof RefField.Bound(Field f24))
+                || !(mat4V31Field instanceof RefField.Bound(Field f31))
+                || !(mat4V32Field instanceof RefField.Bound(Field f32))
+                || !(mat4V33Field instanceof RefField.Bound(Field f33))
+                || !(mat4V34Field instanceof RefField.Bound(Field f34))) {
+            return Mat4d.IDENTITY;
+        }
+        try {
+            if (!(readField(custF, part) instanceof ObjectLookup.Present(Object cust))) {
+                return Mat4d.IDENTITY;
+            }
+            if (customizationRecalculateMethod instanceof RefMethod.Bound(Method recalcM)) {
+                recalcM.invoke(cust);
+            }
+            ObjectLookup matLookup = customizationGetPositionMatrixMethod instanceof RefMethod.Bound(Method getMatM)
+                    ? invokeMethod(getMatM, cust)
+                    : (customizationPositionMatrixField instanceof RefField.Bound(Field matF)
+                            ? readField(matF, cust)
+                            : ObjectLookup.Absent.INSTANCE);
+            if (!(matLookup instanceof ObjectLookup.Present(Object mat))) {
+                return Mat4d.IDENTITY;
+            }
+            double m11 = f11.getDouble(mat);
+            double m12 = f12.getDouble(mat);
+            double m13 = f13.getDouble(mat);
+            double m14 = f14.getDouble(mat);
+            double m21 = f21.getDouble(mat);
+            double m22 = f22.getDouble(mat);
+            double m23 = f23.getDouble(mat);
+            double m24 = f24.getDouble(mat);
+            double m31 = f31.getDouble(mat);
+            double m32 = f32.getDouble(mat);
+            double m33 = f33.getDouble(mat);
+            double m34 = f34.getDouble(mat);
+            if (!Double.isFinite(m11) || !Double.isFinite(m12) || !Double.isFinite(m13) || !Double.isFinite(m14)
+                    || !Double.isFinite(m21) || !Double.isFinite(m22) || !Double.isFinite(m23) || !Double.isFinite(m24)
+                    || !Double.isFinite(m31) || !Double.isFinite(m32) || !Double.isFinite(m33) || !Double.isFinite(m34)) {
+                return Mat4d.IDENTITY;
+            }
+            return new Mat4d(m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34);
+        } catch (Throwable ignored) {
+            return Mat4d.IDENTITY;
         }
     }
 

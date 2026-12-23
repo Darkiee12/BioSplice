@@ -356,16 +356,44 @@ public abstract class PlayerModelMixin {
                 self.rightLeg.xScale = avatarRightLegFit.xScale();
                 self.rightLeg.yScale = avatarRightLegFit.yScale();
                 self.rightLeg.zScale = avatarRightLegFit.zScale();
+                if (leftLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
+                    self.leftPants.visible = false;
+                } else if (leftLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                        && avatarCarveVolumes.leftLeg() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
+                    self.leftLeg.visible = false;
+                    self.leftPants.visible = false;
+                }
+                if (rightLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
+                    self.rightPants.visible = false;
+                } else if (rightLegPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                        && avatarCarveVolumes.rightLeg() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
+                    self.rightLeg.visible = false;
+                    self.rightPants.visible = false;
+                }
             }
             if (torsoSubPhase.envelopeScaleProgress() > 0.005f) {
                 self.body.xScale = avatarTorsoFit.xScale();
                 self.body.yScale = avatarTorsoFit.yScale();
                 self.body.zScale = avatarTorsoFit.zScale();
             }
+            if (torsoSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
+                self.jacket.visible = false;
+            } else if (torsoSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                    && avatarCarveVolumes.torso() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
+                self.body.visible = false;
+                self.jacket.visible = false;
+            }
             if (headSubPhase.envelopeScaleProgress() > 0.005f && targetProps.hasHeadParts()) {
                 self.head.xScale = avatarHeadFit.xScale();
                 self.head.yScale = avatarHeadFit.yScale();
                 self.head.zScale = avatarHeadFit.zScale();
+            }
+            if (headSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
+                self.hat.visible = false;
+            } else if (headSubPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                    && avatarCarveVolumes.head() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
+                self.head.visible = false;
+                self.hat.visible = false;
             }
         } else if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
