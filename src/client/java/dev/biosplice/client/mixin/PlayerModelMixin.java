@@ -220,7 +220,9 @@ public abstract class PlayerModelMixin {
         String mob = ClientMorphState.mobPath();
         BodySwapPlan swapPlan = ClientMorphState.bodySwapPlan();
         MorphProportionMath.TargetProportions targetProps = ClientMorphState.isTransforming()
-                ? ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant())
+                ? (isCustomAvatar
+                        ? ClientAvatarMorphController.activeTargetProportions()
+                        : ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant()))
                 : MorphProportionMath.TargetProportions.IDENTITY;
         if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
@@ -554,7 +556,12 @@ public abstract class PlayerModelMixin {
             float baseLeftZ = -baseRightZ;
             float baseX = -0.22f * r;
             float armBlend = (targetProps.valid() && targetProps.hasArmOrWingParts() && !swapPlan.anatomy().isArmless())
-                    ? MorphProportionMath.armPoseTransitionProgress(ClientMorphState.limbsProgress(), ClientMorphState.torsoProgress())
+                    ? (isCustomAvatar
+                            ? dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateAvatarArmPoseBlend(
+                                    ClientMorphState.stageProgresses(),
+                                    ClientAvatarMorphController.activeRegionHierarchyGates()
+                            )
+                            : MorphProportionMath.armPoseTransitionProgress(ClientMorphState.limbsProgress(), ClientMorphState.torsoProgress()))
                     : 0.0f;
             if (armBlend > 0.001f) {
                 dev.biosplice.morph.ArmPoseArchetype.ArmEulerPose goal = targetProps.armPoseArchetype().targetArmPose();
@@ -609,27 +616,33 @@ public abstract class PlayerModelMixin {
         if (!deferAvatarPass1 && isCustomAvatar && targetProps.valid()) {
             dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
                     ClientAvatarMorphController.activeVisualGeometry();
-            float limbJunctionAlign = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateLimbJunctionAlign(
-                    ClientMorphState.stageProgresses(),
-                    avatarGeom
-            );
-            float hipDropPx = avatarGeom.hipJunctionDropY() * 16.0f * limbJunctionAlign;
-            if (Math.abs(hipDropPx) > 0.01f) {
-                self.body.y += hipDropPx;
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset alignOffset =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeAvatarAlignmentOffset(
+                            ClientMorphState.stageProgresses(),
+                            avatarGeom,
+                            targetProps,
+                            swapPlan.allowsPreHeadTorsoBlend()
+                    );
+            float bodyDyPx = alignOffset.bodyDyBlocks() * 16.0f;
+            float headDyPx = alignOffset.headDyBlocks() * 16.0f;
+            if (Math.abs(bodyDyPx) > 0.01f) {
+                self.body.y += bodyDyPx;
                 self.jacket.y = self.body.y;
-                self.head.y += hipDropPx;
-                self.hat.y = self.head.y;
-                self.rightArm.y += hipDropPx;
-                self.leftArm.y += hipDropPx;
+                self.rightArm.y += bodyDyPx;
+                self.leftArm.y += bodyDyPx;
                 self.rightSleeve.y = self.rightArm.y;
                 self.leftSleeve.y = self.leftArm.y;
-                self.rightLeg.y += hipDropPx;
-                self.leftLeg.y += hipDropPx;
+                self.rightLeg.y += bodyDyPx;
+                self.leftLeg.y += bodyDyPx;
                 self.rightPants.y = self.rightLeg.y;
                 self.leftPants.y = self.leftLeg.y;
             }
+            if (Math.abs(headDyPx) > 0.01f) {
+                self.head.y += headDyPx;
+                self.hat.y = self.head.y;
+            }
         }
-        if (!deferAvatarPass1 && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+        if (!deferAvatarPass1 && !isCustomAvatar && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
             dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
                     dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
                             ClientMorphState.torsoProgress(),
@@ -699,7 +712,7 @@ public abstract class PlayerModelMixin {
             }
         }
 
-        if (!deferAvatarPass1 && targetProps.hasSwappableHead()) {
+        if (!deferAvatarPass1 && !isCustomAvatar && targetProps.hasSwappableHead()) {
             boolean hasSpineTilt = ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f;
             float align = MorphProportionMath.headSocketAlignProgress(
                     ClientMorphState.torsoProgress(),

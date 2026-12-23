@@ -1,6 +1,5 @@
 package dev.biosplice.block;
 
-import org.jspecify.annotations.Nullable;
 import dev.biosplice.vat.CloneVatStage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,9 +17,14 @@ import java.util.Set;
 public final class PipeFlowAnalyzer {
     private static final int MAX_STEPS = 64;
 
+    public sealed interface FlowDirection permits FlowDirection.None, FlowDirection.Toward {
+        enum None implements FlowDirection { INSTANCE }
+        record Toward(Direction direction) implements FlowDirection {}
+    }
+
     public record FlowInfo(
             PerfusionTubingBlock.FluidType fluid,
-            @Nullable Direction flowDirection,
+            FlowDirection flowDirection,
             String sourceLabel,
             String sinkLabel
     ) {}
@@ -33,11 +37,6 @@ public final class PipeFlowAnalyzer {
     private sealed interface SinkMatch permits SinkMatch.None, SinkMatch.Found {
         enum None implements SinkMatch { INSTANCE }
         record Found(BlockPos pos, String label) implements SinkMatch {}
-    }
-
-    private sealed interface StepDirection permits StepDirection.Unreachable, StepDirection.Toward {
-        enum Unreachable implements StepDirection { INSTANCE }
-        record Toward(Direction direction) implements StepDirection {}
     }
 
     private PipeFlowAnalyzer() {}
@@ -95,27 +94,23 @@ public final class PipeFlowAnalyzer {
         };
 
         if (!(nearestSource instanceof SourceMatch.Found(BlockPos sourcePos, String sourceLabel, PerfusionTubingBlock.FluidType fluid))) {
-            return new FlowInfo(PerfusionTubingBlock.FluidType.EMPTY, null, "", sinkLabel);
+            return new FlowInfo(PerfusionTubingBlock.FluidType.EMPTY, FlowDirection.None.INSTANCE, "", sinkLabel);
         }
 
-        StepDirection flowStep = nearestSink instanceof SinkMatch.Found(BlockPos sinkPos, _)
+        FlowDirection flowStep = nearestSink instanceof SinkMatch.Found(BlockPos sinkPos, _)
                 ? firstStepToward(pipePos, sinkPos, parent)
-                : StepDirection.Unreachable.INSTANCE;
+                : FlowDirection.None.INSTANCE;
 
-        if (flowStep instanceof StepDirection.Unreachable) {
-            if (firstStepToward(pipePos, sourcePos, parent) instanceof StepDirection.Toward(Direction towardSource)) {
-                flowStep = new StepDirection.Toward(pickDownstreamDirection(level, pipePos, towardSource));
+        if (flowStep instanceof FlowDirection.None) {
+            if (firstStepToward(pipePos, sourcePos, parent) instanceof FlowDirection.Toward(Direction towardSource)) {
+                flowStep = new FlowDirection.Toward(pickDownstreamDirection(level, pipePos, towardSource));
             }
         }
 
-        @Nullable Direction flowDir = switch (flowStep) {
-            case StepDirection.Unreachable _ -> null;
-            case StepDirection.Toward(Direction direction) -> direction;
-        };
-        return new FlowInfo(fluid, flowDir, sourceLabel, sinkLabel);
+        return new FlowInfo(fluid, flowStep, sourceLabel, sinkLabel);
     }
 
-    private static StepDirection firstStepToward(BlockPos start, BlockPos target, Map<BlockPos, BlockPos> parent) {
+    private static FlowDirection firstStepToward(BlockPos start, BlockPos target, Map<BlockPos, BlockPos> parent) {
         BlockPos cur = target;
         BlockPos prev = parent.get(cur);
         while (prev instanceof BlockPos && !prev.equals(start)) {
@@ -123,17 +118,17 @@ public final class PipeFlowAnalyzer {
             prev = parent.get(cur);
         }
         if (!(prev instanceof BlockPos)) {
-            return StepDirection.Unreachable.INSTANCE;
+            return FlowDirection.None.INSTANCE;
         }
         int dx = cur.getX() - start.getX();
         int dy = cur.getY() - start.getY();
         int dz = cur.getZ() - start.getZ();
         for (Direction dir : Direction.values()) {
             if (dir.getStepX() == dx && dir.getStepY() == dy && dir.getStepZ() == dz) {
-                return new StepDirection.Toward(dir);
+                return new FlowDirection.Toward(dir);
             }
         }
-        return StepDirection.Unreachable.INSTANCE;
+        return FlowDirection.None.INSTANCE;
     }
 
     private static Direction pickDownstreamDirection(Level level, BlockPos pos, Direction towardSource) {

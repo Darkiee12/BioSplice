@@ -102,9 +102,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
                 ticks = ClientMorphState.elapsedTicks();
                 helmetWorldY = ClientMorphState.helmetY();
                 restrained = ClientMorphState.isRestrained();
-                if (ClientMorphState.dissolveTexture(matchedOwner) instanceof Identifier resolvedTex) {
-                    liveMobTex = new ClientMobTextureCache.TextureLookup.Resolved(resolvedTex);
-                }
+                liveMobTex = ClientMorphState.dissolveTexture(matchedOwner);
                 dissolveP = ClientMorphState.dissolveProgress();
                 limbsP = ClientMorphState.limbsProgress();
                 torsoP = ClientMorphState.torsoProgress();
@@ -127,9 +125,7 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
             ticks = vis.elapsedTicks();
             helmetWorldY = vis.helmetY();
             restrained = vis.isRestrained();
-            if (vis.dissolveTexture() instanceof Identifier resolvedTex) {
-                liveMobTex = new ClientMobTextureCache.TextureLookup.Resolved(resolvedTex);
-            }
+            liveMobTex = vis.dissolveTexture();
             dissolveP = vis.dissolveProgress();
             limbsP = vis.limbsProgress();
             torsoP = vis.torsoProgress();

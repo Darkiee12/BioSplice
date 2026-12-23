@@ -234,9 +234,7 @@ final class MorphNetworkSync {
 
     static void syncMob(ServerLevel level, LivingEntity subject, MobMorphSession session) {
         Vec3 c = session.chamber.center();
-        double helmetY = session.chamber.helmetRigPos() != null
-                ? session.chamber.helmetRigPos().getY() + 0.2
-                : c.y + 2.8;
+        double helmetY = session.chamber.helmetRigPos().getY() + 0.2;
         MobMorphSyncPayload payload = new MobMorphSyncPayload(
                 subject.getId(),
                 session.podPos,

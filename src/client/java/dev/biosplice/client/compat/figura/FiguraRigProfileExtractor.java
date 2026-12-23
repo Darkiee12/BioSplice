@@ -6,6 +6,7 @@ import dev.biosplice.domain.avatar.PartRegionMask;
 import dev.biosplice.domain.rig.FiguraFeatureBfsPlan;
 import dev.biosplice.domain.rig.FiguraNodeRole;
 import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
+import dev.biosplice.domain.rig.RegionVoxelCarveGrid;
 import dev.biosplice.morph.ArmPoseArchetype;
 import dev.biosplice.morph.BfsPixelDiscovery;
 import dev.biosplice.morph.DirectionalSkinMath;
@@ -49,10 +50,24 @@ final class FiguraRigProfileExtractor {
             FiguraFeatureBfsPlan.MaskState.Active plan
     ) {}
 
+    private sealed interface CoreAncestor permits CoreAncestor.None, CoreAncestor.Of {
+        enum None implements CoreAncestor { INSTANCE }
+
+        record Of(BodyRegion region) implements CoreAncestor {}
+    }
+
+    private sealed interface TextureSlotLookup permits TextureSlotLookup.Missing, TextureSlotLookup.Found {
+        enum Missing implements TextureSlotLookup { INSTANCE }
+
+        record Found(DecodedTextureSlot slot) implements TextureSlotLookup {}
+    }
+
     record FiguraRigProfile(
             MorphProportionMath.TargetProportions proportions,
             RestraintAnchorMapper.TargetLimbLayout limbLayout,
             FiguraStagedAnimationPlan.AvatarVisualGeometry visualGeometry,
+            FiguraStagedAnimationPlan.RegionHierarchyGates hierarchyGates,
+            RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes,
             PartRegionMask mappedCoreRegions,
             boolean hasBodyFeatures,
             boolean hasHeadFeatures,
@@ -68,6 +83,7 @@ final class FiguraRigProfileExtractor {
     private static final class DraftNode {
         final Object part;
         FiguraNodeRole role;
+        final CoreAncestor distinctCoreAncestor;
         final boolean inheritsSameCoreParent;
         final boolean initialVisible;
         final FiguraReflectionBridge.AlphaValue initialAlpha;
@@ -79,6 +95,7 @@ final class FiguraRigProfileExtractor {
         DraftNode(
                 Object part,
                 FiguraNodeRole role,
+                CoreAncestor distinctCoreAncestor,
                 boolean inheritsSameCoreParent,
                 boolean initialVisible,
                 FiguraReflectionBridge.AlphaValue initialAlpha,
@@ -87,6 +104,7 @@ final class FiguraRigProfileExtractor {
         ) {
             this.part = part;
             this.role = role;
+            this.distinctCoreAncestor = distinctCoreAncestor;
             this.inheritsSameCoreParent = inheritsSameCoreParent;
             this.initialVisible = initialVisible;
             this.initialAlpha = initialAlpha;
@@ -136,6 +154,12 @@ final class FiguraRigProfileExtractor {
         MorphProportionMath.PartBounds tailOrBodyFeature = MorphProportionMath.PartBounds.EMPTY;
         MorphProportionMath.PartBounds headFeature = MorphProportionMath.PartBounds.EMPTY;
         MorphProportionMath.PartBounds wings = MorphProportionMath.PartBounds.EMPTY;
+        final List<RegionVoxelCarveGrid.SamplePoint> leftLegSamples = new ArrayList<>();
+        final List<RegionVoxelCarveGrid.SamplePoint> rightLegSamples = new ArrayList<>();
+        final List<RegionVoxelCarveGrid.SamplePoint> leftArmSamples = new ArrayList<>();
+        final List<RegionVoxelCarveGrid.SamplePoint> rightArmSamples = new ArrayList<>();
+        final List<RegionVoxelCarveGrid.SamplePoint> torsoSamples = new ArrayList<>();
+        final List<RegionVoxelCarveGrid.SamplePoint> headSamples = new ArrayList<>();
     }
 
     static FiguraRigProfile extract(FiguraReflectionBridge bridge, Object avatar, Object root) {
@@ -144,24 +168,33 @@ final class FiguraRigProfileExtractor {
         DraftNode rootDraft = new DraftNode(
                 root,
                 FiguraNodeRole.Container.INSTANCE,
+                CoreAncestor.None.INSTANCE,
                 false,
                 bridge.getPartVisible(root),
                 bridge.getPartAlpha(root),
                 bridge.getPartOffsetScale(root),
                 Map.of()
         );
-        collectTree(bridge, root, rootDraft, FiguraNodeRole.Container.INSTANCE, "", true, state, allNodes);
+        collectTree(bridge, root, rootDraft, FiguraNodeRole.Container.INSTANCE, CoreAncestor.None.INSTANCE, "", true, state, allNodes);
         assignBfsFeatureChains(rootDraft, FiguraNodeRole.Container.INSTANCE);
 
+        MorphProportionMath.PartBounds overallHint = computeOverallBoundsHint(allNodes);
         List<DecodedTextureSlot> textures = decodeTextures(bridge, avatar);
         for (DraftNode node : allNodes) {
-            accumulateNodeGeometryAndUvs(node, state, textures);
+            accumulateNodeGeometryAndUvs(node, state, textures, overallHint);
+        }
+        if (state.hasHeadFeatures && !state.head.isValid() && state.headFeature.isValid()) {
+            state.head = state.headFeature;
+            state.mappedCoreRegions = state.mappedCoreRegions.with(BodyRegion.HEAD);
         }
 
         MorphProportionMath.TargetProportions proportions = buildProportions(state);
         RestraintAnchorMapper.TargetLimbLayout limbLayout = buildLimbLayout(state);
         FiguraStagedAnimationPlan.AvatarVisualGeometry visualGeometry = buildVisualGeometry(state);
+        FiguraStagedAnimationPlan.RegionHierarchyGates hierarchyGates = buildHierarchyGates(allNodes);
         int[] palette = extractCombinedPalette(textures);
+        int fallbackColor = palette.length > 0 ? palette[0] : 0xFF7B8FA6;
+        RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes = buildCarveVolumes(state, fallbackColor);
         int[] filledSkin = synthesizeRegionAwareSkin(textures, palette);
         List<FeatureTextureTarget> featureTextures = buildFeatureBfsTextures(textures);
 
@@ -181,6 +214,8 @@ final class FiguraRigProfileExtractor {
                 proportions,
                 limbLayout,
                 visualGeometry,
+                hierarchyGates,
+                carveVolumes,
                 state.mappedCoreRegions,
                 state.hasBodyFeatures,
                 state.hasHeadFeatures,
@@ -199,6 +234,7 @@ final class FiguraRigProfileExtractor {
             Object parentPart,
             DraftNode parentDraft,
             FiguraNodeRole inheritedRole,
+            CoreAncestor nearestCoreAncestor,
             String parentPath,
             boolean isRoot,
             ExtractionState state,
@@ -239,6 +275,12 @@ final class FiguraRigProfileExtractor {
             boolean inheritsSameCore = role instanceof FiguraNodeRole.CoreRegion(BodyRegion cur)
                     && inheritedRole instanceof FiguraNodeRole.CoreRegion(BodyRegion prev)
                     && cur == prev;
+            CoreAncestor distinctAncestor = CoreAncestor.None.INSTANCE;
+            if (role instanceof FiguraNodeRole.CoreRegion(BodyRegion curRegion)
+                    && nearestCoreAncestor instanceof CoreAncestor.Of(BodyRegion ancRegion)
+                    && ancRegion != curRegion) {
+                distinctAncestor = nearestCoreAncestor;
+            }
             if (role instanceof FiguraNodeRole.CoreRegion(BodyRegion region)) {
                 state.mappedCoreRegions = state.mappedCoreRegions.with(region);
                 if (region == BodyRegion.CAPE || region == BodyRegion.ELYTRA) {
@@ -252,6 +294,7 @@ final class FiguraRigProfileExtractor {
             DraftNode draft = new DraftNode(
                     child,
                     role,
+                    distinctAncestor,
                     inheritsSameCore,
                     initialVisible,
                     bridge.getPartAlpha(child),
@@ -260,7 +303,10 @@ final class FiguraRigProfileExtractor {
             );
             parentDraft.children.add(draft);
             outNodes.add(draft);
-            collectTree(bridge, child, draft, role, fullPath, false, state, outNodes);
+            CoreAncestor nextAncestor = role instanceof FiguraNodeRole.CoreRegion(BodyRegion region)
+                    ? new CoreAncestor.Of(region)
+                    : nearestCoreAncestor;
+            collectTree(bridge, child, draft, role, nextAncestor, fullPath, false, state, outNodes);
         }
     }
 
@@ -334,17 +380,99 @@ final class FiguraRigProfileExtractor {
         return slots;
     }
 
+    private static MorphProportionMath.PartBounds computeOverallBoundsHint(List<DraftNode> allNodes) {
+        MorphProportionMath.PartBounds bounds = MorphProportionMath.PartBounds.EMPTY;
+        for (DraftNode node : allNodes) {
+            if (node.vertices.isEmpty()) {
+                continue;
+            }
+            for (List<FiguraReflectionBridge.RawVertex> verts : node.vertices.values()) {
+                for (FiguraReflectionBridge.RawVertex v : verts) {
+                    if (!Float.isFinite(v.x()) || !Float.isFinite(v.y()) || !Float.isFinite(v.z())) {
+                        continue;
+                    }
+                    bounds = bounds.includePoint(
+                            v.x() / 16.0f,
+                            MorphProportionMath.PLAYER_FLOOR_Y - (v.y() / 16.0f),
+                            v.z() / 16.0f
+                    );
+                }
+            }
+        }
+        return bounds;
+    }
+
+    private static FiguraStagedAnimationPlan.RegionHierarchyGates buildHierarchyGates(List<DraftNode> allNodes) {
+        return new FiguraStagedAnimationPlan.RegionHierarchyGates(
+                resolveRegionGate(BodyRegion.LEFT_ARM, allNodes),
+                resolveRegionGate(BodyRegion.RIGHT_ARM, allNodes),
+                resolveRegionGate(BodyRegion.LEFT_LEG, allNodes),
+                resolveRegionGate(BodyRegion.RIGHT_LEG, allNodes),
+                resolveRegionGate(BodyRegion.TORSO, allNodes),
+                resolveRegionGate(BodyRegion.HEAD, allNodes)
+        );
+    }
+
+    private static FiguraStagedAnimationPlan.ParentRegionGate resolveRegionGate(
+            BodyRegion targetRegion,
+            List<DraftNode> allNodes
+    ) {
+        boolean foundAny = false;
+        CoreAncestor commonAncestor = CoreAncestor.None.INSTANCE;
+        for (DraftNode node : allNodes) {
+            if (!(node.role instanceof FiguraNodeRole.CoreRegion(BodyRegion region))
+                    || region != targetRegion
+                    || node.inheritsSameCoreParent) {
+                continue;
+            }
+            foundAny = true;
+            if (node.distinctCoreAncestor instanceof CoreAncestor.None) {
+                return FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE;
+            }
+            if (commonAncestor instanceof CoreAncestor.None) {
+                commonAncestor = node.distinctCoreAncestor;
+            } else if (!commonAncestor.equals(node.distinctCoreAncestor)) {
+                return FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE;
+            }
+        }
+        if (!foundAny) {
+            return FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE;
+        }
+        return switch (commonAncestor) {
+            case CoreAncestor.None _ -> FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE;
+            case CoreAncestor.Of(BodyRegion ancestor) ->
+                    new FiguraStagedAnimationPlan.ParentRegionGate.GatedByAncestor(ancestor);
+        };
+    }
+
+    private static RegionVoxelCarveGrid.AvatarCarveVolumes buildCarveVolumes(
+            ExtractionState state,
+            int fallbackArgb
+    ) {
+        return new RegionVoxelCarveGrid.AvatarCarveVolumes(
+                RegionVoxelCarveGrid.build(state.leftLeg, state.leftLegSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
+                RegionVoxelCarveGrid.build(state.rightLeg, state.rightLegSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
+                RegionVoxelCarveGrid.build(state.leftArm, state.leftArmSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
+                RegionVoxelCarveGrid.build(state.rightArm, state.rightArmSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
+                RegionVoxelCarveGrid.build(state.torso, state.torsoSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
+                RegionVoxelCarveGrid.build(state.head, state.headSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES)
+        );
+    }
+
     private static void accumulateNodeGeometryAndUvs(
             DraftNode node,
             ExtractionState state,
-            List<DecodedTextureSlot> textures
+            List<DecodedTextureSlot> textures,
+            MorphProportionMath.PartBounds overallHint
     ) {
         if (node.vertices.isEmpty()) {
             return;
         }
         MorphProportionMath.PartBounds partBounds = MorphProportionMath.PartBounds.EMPTY;
+        List<RegionVoxelCarveGrid.SamplePoint> nodeSamples = new ArrayList<>();
         for (Map.Entry<Integer, List<FiguraReflectionBridge.RawVertex>> entry : node.vertices.entrySet()) {
             List<FiguraReflectionBridge.RawVertex> verts = entry.getValue();
+            TextureSlotLookup slotLookup = resolveTextureSlot(textures, entry.getKey());
             for (FiguraReflectionBridge.RawVertex v : verts) {
                 if (!Float.isFinite(v.x()) || !Float.isFinite(v.y()) || !Float.isFinite(v.z())) {
                     continue;
@@ -353,9 +481,12 @@ final class FiguraRigProfileExtractor {
                 float my = MorphProportionMath.PLAYER_FLOOR_Y - (v.y() / 16.0f);
                 float mz = v.z() / 16.0f;
                 partBounds = partBounds.includePoint(mx, my, mz);
+                int sampleArgb = slotLookup instanceof TextureSlotLookup.Found(DecodedTextureSlot slot)
+                        ? sampleSlotPixel(slot, v.u(), v.v())
+                        : 0x00000000;
+                nodeSamples.add(new RegionVoxelCarveGrid.SamplePoint(mx, my, mz, sampleArgb));
             }
-            DecodedTextureSlot slot = resolveTextureSlot(textures, entry.getKey());
-            if (slot instanceof DecodedTextureSlot) {
+            if (slotLookup instanceof TextureSlotLookup.Found(DecodedTextureSlot slot)) {
                 markVertexUvs(node, verts, slot);
             }
         }
@@ -363,7 +494,7 @@ final class FiguraRigProfileExtractor {
             return;
         }
         if (node.role instanceof FiguraNodeRole.Container) {
-            BodyRegion inferred = inferRegionFromBounds(partBounds);
+            BodyRegion inferred = inferRegionFromBounds(partBounds, overallHint);
             node.role = new FiguraNodeRole.CoreRegion(inferred);
             state.mappedCoreRegions = state.mappedCoreRegions.with(inferred);
         }
@@ -372,12 +503,30 @@ final class FiguraRigProfileExtractor {
             case FiguraNodeRole.CoreRegion(BodyRegion region) -> {
                 state.coreWhole = state.coreWhole.union(partBounds);
                 switch (region) {
-                    case HEAD -> state.head = state.head.union(partBounds);
-                    case TORSO -> state.torso = state.torso.union(partBounds);
-                    case LEFT_ARM -> state.leftArm = state.leftArm.union(partBounds);
-                    case RIGHT_ARM -> state.rightArm = state.rightArm.union(partBounds);
-                    case LEFT_LEG -> state.leftLeg = state.leftLeg.union(partBounds);
-                    case RIGHT_LEG -> state.rightLeg = state.rightLeg.union(partBounds);
+                    case HEAD -> {
+                        state.head = state.head.union(partBounds);
+                        state.headSamples.addAll(nodeSamples);
+                    }
+                    case TORSO -> {
+                        state.torso = state.torso.union(partBounds);
+                        state.torsoSamples.addAll(nodeSamples);
+                    }
+                    case LEFT_ARM -> {
+                        state.leftArm = state.leftArm.union(partBounds);
+                        state.leftArmSamples.addAll(nodeSamples);
+                    }
+                    case RIGHT_ARM -> {
+                        state.rightArm = state.rightArm.union(partBounds);
+                        state.rightArmSamples.addAll(nodeSamples);
+                    }
+                    case LEFT_LEG -> {
+                        state.leftLeg = state.leftLeg.union(partBounds);
+                        state.leftLegSamples.addAll(nodeSamples);
+                    }
+                    case RIGHT_LEG -> {
+                        state.rightLeg = state.rightLeg.union(partBounds);
+                        state.rightLegSamples.addAll(nodeSamples);
+                    }
                     case CAPE, ELYTRA -> state.wings = state.wings.union(partBounds);
                 }
             }
@@ -387,9 +536,35 @@ final class FiguraRigProfileExtractor {
         }
     }
 
-    private static BodyRegion inferRegionFromBounds(MorphProportionMath.PartBounds bounds) {
+    private static int sampleSlotPixel(DecodedTextureSlot slot, float u, float v) {
+        if (!Float.isFinite(u) || !Float.isFinite(v) || slot.width <= 0 || slot.height <= 0) {
+            return 0x00000000;
+        }
+        int x = Math.max(0, Math.min(slot.width - 1, Math.round(u)));
+        int y = Math.max(0, Math.min(slot.height - 1, Math.round(v)));
+        return slot.argb[y * slot.width + x];
+    }
+
+    private static BodyRegion inferRegionFromBounds(
+            MorphProportionMath.PartBounds bounds,
+            MorphProportionMath.PartBounds overall
+    ) {
         float cy = bounds.centerY();
         float cx = bounds.centerX();
+        if (overall.isValid() && overall.sizeY() > 0.25f) {
+            float relY = (cy - overall.minY()) / overall.sizeY();
+            if (relY > 0.62f) {
+                return cx >= 0.0f ? BodyRegion.LEFT_LEG : BodyRegion.RIGHT_LEG;
+            }
+            if (relY < 0.28f) {
+                return BodyRegion.HEAD;
+            }
+            float halfW = Math.max(0.18f, overall.sizeX() * 0.28f);
+            if (Math.abs(cx - overall.centerX()) > halfW) {
+                return cx >= overall.centerX() ? BodyRegion.LEFT_ARM : BodyRegion.RIGHT_ARM;
+            }
+            return BodyRegion.TORSO;
+        }
         if (cy > 0.72f) {
             return cx >= 0.0f ? BodyRegion.LEFT_LEG : BodyRegion.RIGHT_LEG;
         }
@@ -402,17 +577,17 @@ final class FiguraRigProfileExtractor {
         return BodyRegion.TORSO;
     }
 
-    private static @org.jspecify.annotations.Nullable DecodedTextureSlot resolveTextureSlot(
+    private static TextureSlotLookup resolveTextureSlot(
             List<DecodedTextureSlot> textures,
             int texIndex
     ) {
         if (textures.isEmpty()) {
-            return null;
+            return TextureSlotLookup.Missing.INSTANCE;
         }
         if (texIndex >= 0 && texIndex < textures.size()) {
-            return textures.get(texIndex);
+            return new TextureSlotLookup.Found(textures.get(texIndex));
         }
-        return textures.getFirst();
+        return new TextureSlotLookup.Found(textures.getFirst());
     }
 
     private static void markVertexUvs(

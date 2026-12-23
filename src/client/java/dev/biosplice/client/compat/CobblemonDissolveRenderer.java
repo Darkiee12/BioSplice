@@ -98,7 +98,7 @@ public final class CobblemonDissolveRenderer {
             float dissolveP = ClientMorphState.dissolveProgress();
             if ((phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH)
                     && dissolveP > 0.02f
-                    && ClientMorphState.dissolveTexture() instanceof Identifier dissolveTex) {
+                    && ClientMorphState.dissolveTexture() instanceof dev.biosplice.client.ClientMobTextureCache.TextureLookup.Resolved(Identifier dissolveTex)) {
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);
                 boolean sourceQuad = srcArch == MobArchetype.QUADRUPED
                         || srcArch == MobArchetype.AQUATIC
@@ -121,7 +121,7 @@ public final class CobblemonDissolveRenderer {
             float dissolveP = vis.dissolveProgress();
             if ((phase == MorphPhase.INJECTING || phase == MorphPhase.PARTIAL_MORPH)
                     && dissolveP > 0.02f
-                    && vis.dissolveTexture() instanceof Identifier dissolveTex) {
+                    && vis.dissolveTexture() instanceof dev.biosplice.client.ClientMobTextureCache.TextureLookup.Resolved(Identifier dissolveTex)) {
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(mobEntity);
                 String srcId = BuiltInRegistries.ENTITY_TYPE.getKey(mobEntity.getType()).toString();
                 boolean sourceQuad = srcArch == MobArchetype.QUADRUPED

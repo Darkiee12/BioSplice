@@ -790,7 +790,7 @@ public final class ArmorStandMorphHandler {
             for (EquipmentSlot slot : ARMOR_SLOTS) {
                 stand.setItemSlot(slot, player.getItemBySlot(slot).copy());
             }
-            MorphManager.updateShapeInternal(player, stand);
+            MorphManager.updateShapeInternal(player, new MorphManager.ShapeUpdate.ApplyCreature(stand));
         }
     }
 

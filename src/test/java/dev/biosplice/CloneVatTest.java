@@ -118,7 +118,7 @@ class CloneVatTest {
                     controllerPos,
                     facing,
                     pos -> world.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR),
-                    pos -> 0xA855F7
+                    pos -> new CloneVatStructureValidator.GlassTint.Tinted(0xA855F7)
             );
             assertTrue(result.isValid(), "Failed for facing " + facing + ": " + result.status());
             assertEquals(25, result.baseBlocks().size());
@@ -138,26 +138,26 @@ class CloneVatTest {
         Map<BlockPos, CloneVatStructureValidator.BlockKind> blockedInterior = buildValidVat(controllerPos, facing);
         blockedInterior.put(center.offset(1, 2, -1), CloneVatStructureValidator.BlockKind.CASING);
         CloneVatStructureValidator.ValidationResult interiorRes = CloneVatStructureValidator.validate(
-                controllerPos, facing, pos -> blockedInterior.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> null);
+                controllerPos, facing, pos -> blockedInterior.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> CloneVatStructureValidator.GlassTint.Clear.INSTANCE);
         assertFalse(interiorRes.isValid());
         assertEquals(CloneVatStructureValidator.Status.INTERIOR_BLOCKED, interiorRes.status());
 
         Map<BlockPos, CloneVatStructureValidator.BlockKind> missingGlass = buildValidVat(controllerPos, facing);
         missingGlass.remove(center.offset(2, 2, 2));
         CloneVatStructureValidator.ValidationResult glassRes = CloneVatStructureValidator.validate(
-                controllerPos, facing, pos -> missingGlass.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> null);
+                controllerPos, facing, pos -> missingGlass.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> CloneVatStructureValidator.GlassTint.Clear.INSTANCE);
         assertEquals(CloneVatStructureValidator.Status.MISSING_GLASS, glassRes.status());
 
         Map<BlockPos, CloneVatStructureValidator.BlockKind> missingCap = buildValidVat(controllerPos, facing);
         missingCap.remove(center.offset(0, 4, 0));
         CloneVatStructureValidator.ValidationResult capRes = CloneVatStructureValidator.validate(
-                controllerPos, facing, pos -> missingCap.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> null);
+                controllerPos, facing, pos -> missingCap.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> CloneVatStructureValidator.GlassTint.Clear.INSTANCE);
         assertEquals(CloneVatStructureValidator.Status.MISSING_CAP, capRes.status());
 
         Map<BlockPos, CloneVatStructureValidator.BlockKind> missingBase = buildValidVat(controllerPos, facing);
         missingBase.remove(center);
         CloneVatStructureValidator.ValidationResult baseRes = CloneVatStructureValidator.validate(
-                controllerPos, facing, pos -> missingBase.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> null);
+                controllerPos, facing, pos -> missingBase.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> CloneVatStructureValidator.GlassTint.Clear.INSTANCE);
         assertEquals(CloneVatStructureValidator.Status.MISSING_BASE, baseRes.status());
     }
 
@@ -219,7 +219,7 @@ class CloneVatTest {
         world.put(routerPos, CloneVatStructureValidator.BlockKind.ROUTER);
 
         CloneVatStructureValidator.ValidationResult result = CloneVatStructureValidator.validate(
-                controllerPos, facing, pos -> world.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> null);
+                controllerPos, facing, pos -> world.getOrDefault(pos, CloneVatStructureValidator.BlockKind.AIR), pos -> CloneVatStructureValidator.GlassTint.Clear.INSTANCE);
         assertTrue(result.isValid());
         assertEquals(2, result.uplinkBlocks().size());
         assertTrue(result.uplinkBlocks().contains(dishPos));

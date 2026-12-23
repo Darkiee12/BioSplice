@@ -186,15 +186,15 @@ public abstract class AvatarRendererMixin {
                 && !ClientMorphState.mobId().isEmpty()
                 && !"human".equals(ClientMorphState.mobPath())
                 && !ClientMorphState.hasTargetPlayerSkin()) {
-            Identifier liveTex = switch (ClientMobTextureCache.resolveFilledMobSkin(
+            ClientMobTextureCache.TextureLookup liveTexLookup = ClientMobTextureCache.resolveFilledMobSkin(
                     ClientMorphState.mobId(),
                     ClientMorphState.targetBaby(),
                     ClientMorphState.targetVariant()
-            )) {
-                case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
-                case ClientMobTextureCache.TextureLookup.Unavailable _ -> ClientMorphState.dissolveTexture();
-            };
-            if (liveTex instanceof Identifier resolvedTex) {
+            );
+            if (!(liveTexLookup instanceof ClientMobTextureCache.TextureLookup.Resolved)) {
+                liveTexLookup = ClientMorphState.dissolveTexture();
+            }
+            if (liveTexLookup instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier resolvedTex)) {
                 float targetScale = (Identifier.tryParse(ClientMorphState.mobId()) instanceof Identifier parsed
                         && ClientMobTextureCache.getPreviewEntity(parsed, ClientMorphState.targetBaby(), ClientMorphState.targetVariant()) instanceof ClientMobTextureCache.PreviewEntityResult.Ready(var preview))
                         ? Math.max(0.55f, Math.min(1.35f, preview.getBbHeight() / 1.8f))
@@ -256,16 +256,13 @@ public abstract class AvatarRendererMixin {
                         DirectionalSkinMath.HeadSpreadOrigin.NECK_UP
                 );
             }
-            Identifier overlayTex = overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier readyTex)
-                    ? readyTex
-                    : null;
             arm.resetPose();
             arm.visible = true;
             poseStack.pushPose();
             poseStack.scale(handPlan.scaleX(), handPlan.scaleY(), handPlan.scaleZ());
             ClientMobModelMorpher.submitWipedPlayerLimb(
-                    collector, poseStack, texture, overlayTex, packedLight,
-                    arm, null, false, handPlan.visibleFraction(), 0xFF22D3EE
+                    collector, poseStack, texture, overlayLookup, packedLight,
+                    arm, ClientMobModelMorpher.OuterLayer.None.INSTANCE, handPlan.visibleFraction(), 0xFF22D3EE
             );
             poseStack.popPose();
             ci.cancel();
@@ -358,7 +355,7 @@ public abstract class AvatarRendererMixin {
             poseStack.popPose();
         } else {
             float frac = ClientMorphState.limbDissolveAlpha(0.00f, 0.45f);
-            if (ClientMorphState.resolveTargetSkinTexture() instanceof Identifier liveTex && frac > 0.02f) {
+            if (ClientMorphState.resolveTargetSkinTexture() instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier liveTex) && frac > 0.02f) {
                 boolean opaque = frac >= 0.90f;
                 int alpha = opaque ? 255 : Math.max(28, Math.min(255, Math.round(frac * 255.0f)));
                 int tint = (alpha << 24) | 0xFFFFFF;

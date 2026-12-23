@@ -161,7 +161,7 @@ public final class CreeperMorphHandler {
         }
         creeper.ignite();
         creeper.setSwellDir(1);
-        MorphManager.updateShapeInternal(target, creeper);
+        MorphManager.updateShapeInternal(target, new MorphManager.ShapeUpdate.ApplyCreature(creeper));
         ACTIVE_FUSES.put(target.getUUID(), new FuseSession(actor.getUUID(), level.dimension(), creeper.isPowered()));
         BioSpliceParticles.send(level, ParticleTypes.FLAME, target.getX(), target.getY() + 0.9, target.getZ(), 10, 0.25, 0.35, 0.25, 0.03);
         target.sendOverlayMessage(Component.literal("Your fuse was ignited!").withStyle(ChatFormatting.RED));
@@ -217,7 +217,7 @@ public final class CreeperMorphHandler {
             accessor.biosplice$setOldSwell(0);
             accessor.biosplice$setSwell(0);
         }
-        MorphManager.updateShapeInternal(target, creeper);
+        MorphManager.updateShapeInternal(target, new MorphManager.ShapeUpdate.ApplyCreature(creeper));
     }
 
     private static void detonateBlast(

@@ -188,7 +188,11 @@ public class BioSpliceJadePlugin implements IWailaPlugin {
         public void appendServerData(CompoundTag data, BlockAccessor accessor) {
             PipeFlowAnalyzer.FlowInfo info = PipeFlowAnalyzer.analyze(accessor.getLevel(), accessor.getPosition());
             data.putString("fluid", info.fluid().name());
-            data.putString("direction", info.flowDirection() != null ? info.flowDirection().getName() : "");
+            String directionName = switch (info.flowDirection()) {
+                case PipeFlowAnalyzer.FlowDirection.None _ -> "";
+                case PipeFlowAnalyzer.FlowDirection.Toward(net.minecraft.core.Direction dir) -> dir.getName();
+            };
+            data.putString("direction", directionName);
             data.putString("source", info.sourceLabel());
             data.putString("sink", info.sinkLabel());
         }

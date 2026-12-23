@@ -180,20 +180,20 @@ public final class MobCompatRegistry {
     }
 
     public static void syncClientShape(Level level, LivingEntity living, String variant, CompoundTag extraData) {
-        syncClientShape(level, living, null, variant, extraData, 1.0f);
+        syncClientShape(level, living, MobCompatAdapter.SyncSource.Standalone.INSTANCE, variant, extraData, 1.0f);
     }
 
-    public static void syncClientShape(Level level, LivingEntity living, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
-        syncClientShape(level, living, sourcePlayer, variant, extraData, 1.0f);
+    public static void syncClientShape(Level level, LivingEntity living, MobCompatAdapter.SyncSource source, String variant, CompoundTag extraData) {
+        syncClientShape(level, living, source, variant, extraData, 1.0f);
     }
 
-    public static void syncClientShape(Level level, LivingEntity living, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
+    public static void syncClientShape(Level level, LivingEntity living, MobCompatAdapter.SyncSource source, String variant, CompoundTag extraData, float partialTicks) {
         Identifier mobId = BuiltInRegistries.ENTITY_TYPE.getKey(living.getType());
         CompoundTag safeExtra = extraData;
         String safeVariant = variant;
         for (MobCompatAdapter adapter : ADAPTERS) {
             if (adapter.supports(mobId)) {
-                adapter.syncClientShape(level, living, sourcePlayer, safeVariant, safeExtra, partialTicks);
+                adapter.syncClientShape(level, living, source, safeVariant, safeExtra, partialTicks);
             }
         }
     }

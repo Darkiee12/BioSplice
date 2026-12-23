@@ -550,8 +550,9 @@ public final class DnaAnalyzerBlockEntity extends BioContainerBlockEntity implem
     protected void loadMachineData(ValueInput input) {
         this.hasVial = input.getBooleanOr("has_vial", false);
         String mobStr = input.getStringOr("mob_id", "");
-        Identifier parsed = mobStr.isEmpty() ? null : Identifier.tryParse(mobStr);
-        this.vialSpecies = parsed instanceof Identifier ? new VialSpecies.Identified(parsed) : VialSpecies.None.INSTANCE;
+        this.vialSpecies = !mobStr.isEmpty() && Identifier.tryParse(mobStr) instanceof Identifier parsed
+                ? new VialSpecies.Identified(parsed)
+                : VialSpecies.None.INSTANCE;
         this.sampleUnits = input.getDoubleOr("sample_units", 0.0);
         this.purity = input.getIntOr("purity", 0);
         this.variant = input.getStringOr("variant", "");

@@ -10,6 +10,7 @@ import dev.biosplice.domain.avatar.PartRegionMask;
 import dev.biosplice.domain.avatar.ScaleRatio;
 import dev.biosplice.domain.rig.AvatarRigTopology;
 import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
+import dev.biosplice.domain.rig.RegionVoxelCarveGrid;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.tx.AvatarProbeStateMachine;
 import dev.biosplice.morph.MorphPhase;
@@ -94,6 +95,24 @@ public final class ClientAvatarMorphController {
         return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
                 ? profile.visualGeometry()
                 : FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED;
+    }
+
+    public static FiguraStagedAnimationPlan.RegionHierarchyGates activeRegionHierarchyGates() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                ? profile.hierarchyGates()
+                : FiguraStagedAnimationPlan.RegionHierarchyGates.ALL_INDEPENDENT;
+    }
+
+    public static RegionVoxelCarveGrid.AvatarCarveVolumes activeCarveVolumes() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                ? profile.carveVolumes()
+                : RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY;
+    }
+
+    public static PartRegionMask activeMappedCoreRegions() {
+        return activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)
+                ? profile.mappedCoreRegions()
+                : PartRegionMask.EMPTY;
     }
 
     public static ClientMobTextureCache.FilledPixelsResult activeFilledSkinPixels() {
@@ -374,7 +393,8 @@ public final class ClientAvatarMorphController {
                     state.handoffMode(),
                     profile.mappedCoreRegions(),
                     ClientMorphState.stageProgresses(),
-                    state.isAtomicRevealed()
+                    state.isAtomicRevealed(),
+                    profile.hierarchyGates()
             );
         }
         return state.hiddenVanillaMask();

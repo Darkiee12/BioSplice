@@ -62,10 +62,10 @@ final class MorphVisualEffects {
         double phase = (ticks % 20) / 20.0;
         double baseY = c.y + lift;
 
-        @Nullable BlockPos helmetPos = chamber.helmetRigPos();
-        double headTopX = helmetPos instanceof BlockPos ? helmetPos.getX() + 0.5 : c.x;
-        double headTopY = helmetPos instanceof BlockPos ? helmetPos.getY() + 0.2 : baseY + 2.55;
-        double headTopZ = helmetPos instanceof BlockPos ? helmetPos.getZ() + 0.5 : c.z;
+        BlockPos helmetPos = chamber.helmetRigPos();
+        double headTopX = helmetPos.getX() + 0.5;
+        double headTopY = helmetPos.getY() + 0.2;
+        double headTopZ = helmetPos.getZ() + 0.5;
         double curHeadX = headTopX + (c.x - headTopX) * phase;
         double curHeadY = headTopY + ((baseY + 1.80) - headTopY) * phase;
         double curHeadZ = headTopZ + (c.z - headTopZ) * phase;
@@ -115,10 +115,10 @@ final class MorphVisualEffects {
             }
             case HOLDING -> {
                 if (ticks % 10 == 0) {
-                    @Nullable BlockPos helmetPos = chamber.helmetRigPos();
-                    double hx = helmetPos instanceof BlockPos ? helmetPos.getX() + 0.5 : c.x;
-                    double hy = helmetPos instanceof BlockPos ? helmetPos.getY() + 0.05 : c.y + lift + 2.35;
-                    double hz = helmetPos instanceof BlockPos ? helmetPos.getZ() + 0.5 : c.z;
+                    BlockPos helmetPos = chamber.helmetRigPos();
+                    double hx = helmetPos.getX() + 0.5;
+                    double hy = helmetPos.getY() + 0.05;
+                    double hz = helmetPos.getZ() + 0.5;
                     BioSpliceParticles.send(level, ParticleTypes.DRIPPING_WATER, hx, hy, hz, 2, 0.42, 0.04, 0.42, 0.0);
                 }
             }

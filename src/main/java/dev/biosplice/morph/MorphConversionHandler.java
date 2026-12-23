@@ -87,7 +87,7 @@ public final class MorphConversionHandler {
                 LivingEntity shape = PlayerShape.getCurrentShape(player);
                 if (shape instanceof Creeper creeper && !creeper.isPowered()) {
                     creeper.thunderHit(level, lightning);
-                    MorphManager.updateShapeInternal(player, creeper);
+                    MorphManager.updateShapeInternal(player, new MorphManager.ShapeUpdate.ApplyCreature(creeper));
                     BioSpliceParticles.send(level, ParticleTypes.ELECTRIC_SPARK, player.getX(), player.getY() + 0.9, player.getZ(), 18, 0.4, 0.5, 0.4, 0.05);
                     player.sendOverlayMessage(Component.literal("Lightning supercharged you into a Charged Creeper!").withStyle(ChatFormatting.AQUA));
                 }

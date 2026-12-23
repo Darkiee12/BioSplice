@@ -45,6 +45,67 @@ import java.util.List;
 public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
     static final Identifier RIG_TEX = BioSpliceRegistries.id("textures/entity/stasis_rig.png");
 
+    private static void submitAvatarVoxelCarveShells(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            MorphProportionMath.TargetProportions targetProps
+    ) {
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes volumes =
+                ClientAvatarMorphController.activeCarveVolumes();
+        dev.biosplice.domain.avatar.PartRegionMask mapped =
+                ClientAvatarMorphController.activeMappedCoreRegions();
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry geom =
+                ClientAvatarMorphController.activeVisualGeometry();
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionHierarchyGates gates =
+                ClientAvatarMorphController.activeRegionHierarchyGates();
+        dev.biosplice.morph.StageProgresses progresses = ClientMorphState.stageProgresses();
+        boolean hasSwappableTorso = targetProps.hasSwappableTorso();
+        boolean hasCoreTorso = targetProps.hasCoreTorso();
+        BodyRegion[] regions = {
+                BodyRegion.LEFT_LEG,
+                BodyRegion.RIGHT_LEG,
+                BodyRegion.LEFT_ARM,
+                BodyRegion.RIGHT_ARM,
+                BodyRegion.TORSO,
+                BodyRegion.HEAD
+        };
+        List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.CellRenderState.Visible> visibleCells = new java.util.ArrayList<>();
+        for (BodyRegion region : regions) {
+            if (!mapped.contains(region)) {
+                continue;
+            }
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase subPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            region,
+                            progresses,
+                            geom,
+                            hasSwappableTorso,
+                            hasCoreTorso,
+                            gates
+                    );
+            if (!(subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh(dev.biosplice.type.UnitInterval carveP))) {
+                continue;
+            }
+            if (!(volumes.forRegion(region) instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid)) {
+                continue;
+            }
+            float p = carveP.value();
+            for (dev.biosplice.domain.rig.RegionVoxelCarveGrid.CarveCell cell : grid.cells()) {
+                if (cell.evaluate(p) instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.CellRenderState.Visible vis) {
+                    visibleCells.add(vis);
+                }
+            }
+        }
+        if (visibleCells.isEmpty()) {
+            return;
+        }
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            for (dev.biosplice.domain.rig.RegionVoxelCarveGrid.CellRenderState.Visible vis : visibleCells) {
+                drawBox(pose, vc, vis.minX(), vis.minY(), vis.minZ(), vis.maxX(), vis.maxY(), vis.maxZ(), vis.argb());
+            }
+        });
+    }
+
     public BioSpliceMorphLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
         super(parent);
     }
@@ -149,26 +210,16 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 boolean hideRightLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_LEG);
                 boolean hideTorsoAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.TORSO);
                 boolean hideHeadAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.HEAD);
-                float avatarBodyDy = 0.0f;
-                float avatarHeadDy = 0.0f;
-                if (isCustomAvatar && targetProps.valid()) {
-                    if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
-                        float torsoAlign = dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
-                                torsoP, true, true, swapPlan.allowsPreHeadTorsoBlend()
-                        ).playerAlignProgress();
-                        if (torsoAlign > 0.005f) {
-                            avatarBodyDy = (targetProps.torsoCenterY() - 0.375f * pm.body.yScale) * torsoAlign;
-                            avatarHeadDy = avatarBodyDy;
-                        }
-                    }
-                    if (targetProps.hasSwappableHead()) {
-                        float headAlign = MorphProportionMath.headSocketAlignProgress(torsoP, headP, targetProps.hasSwappableTorso());
-                        if (headAlign > 0.005f) {
-                            float targetHeadY = targetProps.headCenterY() + 0.25f * pm.head.yScale;
-                            avatarHeadDy += (targetHeadY - avatarHeadDy) * headAlign;
-                        }
-                    }
-                }
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset avatarAlignOffset = isCustomAvatar && targetProps.valid()
+                        ? dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeAvatarAlignmentOffset(
+                                ClientMorphState.stageProgresses(),
+                                ClientAvatarMorphController.activeVisualGeometry(),
+                                targetProps,
+                                swapPlan.allowsPreHeadTorsoBlend()
+                        )
+                        : dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset.ZERO;
+                float avatarBodyDy = avatarAlignOffset.bodyDyBlocks();
+                float avatarHeadDy = avatarAlignOffset.headDyBlocks();
                 if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                     if (limbsP > 0.005f) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
@@ -211,8 +262,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         poseStack.popPose();
                     }
                 } else {
-                    Identifier liveMobTex = ClientMorphState.resolveTargetSkinTexture();
-                    if (liveMobTex instanceof Identifier) {
+                    if (ClientMorphState.resolveTargetSkinTexture() instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier liveMobTex)) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
                             if (!hideLeftArmAvatar) {
                                 submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsP, 1.06f, 0.0625f, 0.3125f);
@@ -249,25 +299,27 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 }
                 if (wipingArms || wipingLegs || wipingTorso || wipingHead) {
                     Identifier playerSkinTex = state.skin.body().texturePath();
-                    Identifier wipeOverlay = overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier r) ? r : null;
                     if (swapPlan.arms() instanceof BodySwapPlan.LimbState.Absorbing armAbsorb && armAbsorb.visibleFraction().value() > 0.01f) {
                         float armVis = armAbsorb.visibleFraction().value();
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.leftArm, pm.leftSleeve, state.showLeftSleeve, armVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.rightArm, pm.rightSleeve, state.showRightSleeve, armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, overlayLookup, packedLight, pm.leftArm, ClientMobModelMorpher.OuterLayer.of(state.showLeftSleeve, pm.leftSleeve), armVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, overlayLookup, packedLight, pm.rightArm, ClientMobModelMorpher.OuterLayer.of(state.showRightSleeve, pm.rightSleeve), armVis, liquidPalette[0]);
                     }
                     if (swapPlan.legs() instanceof BodySwapPlan.LimbState.Absorbing legAbsorb && legAbsorb.visibleFraction().value() > 0.01f) {
                         float legVis = legAbsorb.visibleFraction().value();
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.leftLeg, pm.leftPants, state.showLeftPants, legVis, liquidPalette[0]);
-                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.rightLeg, pm.rightPants, state.showRightPants, legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, overlayLookup, packedLight, pm.leftLeg, ClientMobModelMorpher.OuterLayer.of(state.showLeftPants, pm.leftPants), legVis, liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerLimb(collector, poseStack, playerSkinTex, overlayLookup, packedLight, pm.rightLeg, ClientMobModelMorpher.OuterLayer.of(state.showRightPants, pm.rightPants), legVis, liquidPalette[0]);
                     }
                     if (swapPlan.torso() instanceof BodySwapPlan.RegionState.DissolvingToOrbit(dev.biosplice.type.UnitInterval torsoVisible, _, _)
                             && torsoVisible.value() > 0.01f) {
-                        ClientMobModelMorpher.submitWipedPlayerTorso(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.body, pm.jacket, state.showJacket, torsoVisible.value(), liquidPalette[0]);
+                        ClientMobModelMorpher.submitWipedPlayerTorso(collector, poseStack, playerSkinTex, overlayLookup, packedLight, pm.body, ClientMobModelMorpher.OuterLayer.of(state.showJacket, pm.jacket), torsoVisible.value(), liquidPalette[0]);
                     }
                     if (swapPlan.head() instanceof BodySwapPlan.RegionState.MergingIntoCore(dev.biosplice.type.UnitInterval headVisible)
                             && headVisible.value() > 0.01f) {
-                        ClientMobModelMorpher.submitWipedPlayerHead(collector, poseStack, playerSkinTex, wipeOverlay, packedLight, pm.head, pm.hat, state.showHat, headVisible.value(), liquidPalette[0], morphPolicy.headDissolveClipDirection());
+                        ClientMobModelMorpher.submitWipedPlayerHead(collector, poseStack, playerSkinTex, overlayLookup, packedLight, pm.head, ClientMobModelMorpher.OuterLayer.of(state.showHat, pm.hat), headVisible.value(), liquidPalette[0], morphPolicy.headDissolveClipDirection());
                     }
+                }
+                if (isCustomAvatar && targetProps.valid()) {
+                    submitAvatarVoxelCarveShells(collector, poseStack, targetProps);
                 }
             }
 
@@ -336,58 +388,22 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float[] rightWristPos = transformModelPartPoint(pm.rightArm, -0.0625f, wristAnchorY, 0.0f, modelToUpright);
             float[] leftAnklePos = transformModelPartPoint(pm.leftLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
             float[] rightAnklePos = transformModelPartPoint(pm.rightLeg, 0.0f, ankleAnchorY, 0.0f, modelToUpright);
-            float avatarShiftX = 0.0f;
-            float avatarShiftY = 0.0f;
-            float avatarShiftZ = 0.0f;
+            float avatarBodyShiftY = 0.0f;
             if (isCustomAvatar && targetProps.valid()) {
-                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
-                        dev.biosplice.client.compat.figura.ClientAvatarMorphController.activeVisualGeometry();
-                float limbJunctionAlign = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateLimbJunctionAlign(
-                        ClientMorphState.stageProgresses(),
-                        avatarGeom
-                );
-                avatarShiftY = avatarGeom.hipJunctionDropY() * limbJunctionAlign * combinedAvatarScale;
-                if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
-                    dev.biosplice.morph.TorsoEnvelopePlan.InfusionPhase alignPhase =
-                            dev.biosplice.morph.TorsoEnvelopePlan.evaluate(
-                                    torsoPNow,
-                                    true,
-                                    true,
-                                    swapPlan.allowsPreHeadTorsoBlend()
-                            );
-                    float torsoAlign = alignPhase.playerAlignProgress();
-                    if (torsoAlign > 0.005f) {
-                        float[] targetTorso = ClientMobModelMorpher.targetTorsoCenterUpright(targetProps, curTargetBaby, babyP, visualFitScale);
-                        float[] baseTorso = transformModelPartPoint(pm.body, 0.0f, 0.375f, 0.0f, modelToUpright);
-                        avatarShiftX += (targetTorso[0] - (baseTorso[0] + avatarShiftX)) * torsoAlign;
-                        avatarShiftY += (targetTorso[1] - (baseTorso[1] + avatarShiftY)) * torsoAlign;
-                        avatarShiftZ += (targetTorso[2] - (baseTorso[2] + avatarShiftZ)) * torsoAlign;
-                    }
-                }
-                headPos[0] += avatarShiftX;
-                headPos[1] += avatarShiftY;
-                headPos[2] += avatarShiftZ;
-                leftWristPos[0] += avatarShiftX;
-                leftWristPos[1] += avatarShiftY;
-                leftWristPos[2] += avatarShiftZ;
-                rightWristPos[0] += avatarShiftX;
-                rightWristPos[1] += avatarShiftY;
-                rightWristPos[2] += avatarShiftZ;
-                leftAnklePos[0] += avatarShiftX;
-                leftAnklePos[1] += avatarShiftY;
-                leftAnklePos[2] += avatarShiftZ;
-                rightAnklePos[0] += avatarShiftX;
-                rightAnklePos[1] += avatarShiftY;
-                rightAnklePos[2] += avatarShiftZ;
-            }
-            if (isCustomAvatar && targetProps.valid() && targetProps.hasSwappableHead()) {
-                float headAlign = MorphProportionMath.headSocketAlignProgress(torsoPNow, headPNow, targetProps.hasSwappableTorso());
-                if (headAlign > 0.005f) {
-                    float[] targetHead = ClientMobModelMorpher.targetHeadCenterUpright(targetProps, curTargetBaby, babyP, visualFitScale);
-                    headPos[0] += (targetHead[0] - headPos[0]) * headAlign;
-                    headPos[1] += (targetHead[1] - headPos[1]) * headAlign;
-                    headPos[2] += (targetHead[2] - headPos[2]) * headAlign;
-                }
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset alignOffset =
+                        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeAvatarAlignmentOffset(
+                                ClientMorphState.stageProgresses(),
+                                ClientAvatarMorphController.activeVisualGeometry(),
+                                targetProps,
+                                swapPlan.allowsPreHeadTorsoBlend()
+                        );
+                avatarBodyShiftY = alignOffset.bodyDyBlocks() * combinedAvatarScale;
+                float headShiftY = alignOffset.headDyBlocks() * combinedAvatarScale;
+                headPos[1] += headShiftY;
+                leftWristPos[1] += avatarBodyShiftY;
+                rightWristPos[1] += avatarBodyShiftY;
+                leftAnklePos[1] += avatarBodyShiftY;
+                rightAnklePos[1] += avatarBodyShiftY;
             }
             float babyCuffScale = combinedAvatarScale;
             float armNormScale = Math.max(0.18f, Math.min(1.65f, (Math.abs(pm.rightArm.xScale) + Math.abs(pm.rightArm.zScale)) * 0.5f)) * babyCuffScale;
@@ -433,9 +449,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 torsoCoreDims = RestraintRigKinematics.computeCubeCoreCuffDimensions(cube, babyCuffScale);
             } else {
                 torsoCenterPos = transformModelPartPoint(pm.body, 0.0f, 0.375f, 0.0f, modelToUpright);
-                torsoCenterPos[0] += avatarShiftX;
-                torsoCenterPos[1] += avatarShiftY;
-                torsoCenterPos[2] += avatarShiftZ;
+                torsoCenterPos[1] += avatarBodyShiftY;
                 torsoCoreDims = RestraintRigKinematics.computeLimblessTorsoCuffDimensions(
                         pm.body.xScale, pm.body.yScale, pm.body.zScale, babyCuffScale, torsoCuffAxis
                 );
@@ -1172,10 +1186,10 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subject).getScale()) * modelScale;
         float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subject).getScale()) * modelScale;
         boolean isPlayerSubject = subject instanceof net.minecraft.world.entity.player.Player;
-        var connection = mc.getConnection();
         boolean slimArm = isPlayerSubject
-                && connection != null
-                && java.util.Optional.ofNullable(connection.getPlayerInfo(subject.getUUID())).map(info -> info.getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM).orElse(false);
+                && mc.getConnection() instanceof net.minecraft.client.multiplayer.ClientPacketListener connection
+                && connection.getPlayerInfo(subject.getUUID()) instanceof net.minecraft.client.multiplayer.PlayerInfo info
+                && info.getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
         boolean quad = !isPlayerSubject && ClientMorphState.isQuadrupedMobId(
                 net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(subject.getType()).toString(), false, "");
         boolean limbless = !isPlayerSubject && !quad && (subject.getBbWidth() >= subject.getBbHeight() * 0.72f);

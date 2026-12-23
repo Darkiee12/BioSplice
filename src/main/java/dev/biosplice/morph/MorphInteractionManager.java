@@ -1096,7 +1096,7 @@ public final class MorphInteractionManager {
             boolean hasBagItems = saddlebagOf(player.getUUID()) instanceof SaddlebagSlot.Present(var bag) && !bag.isEmpty();
             chested.setChest(hasBagItems);
         }
-        MorphManager.updateShapeInternal(player, shape);
+        MorphManager.updateShapeInternal(player, new MorphManager.ShapeUpdate.ApplyCreature(shape));
     }
 
     private static void returnItem(ServerLevel level, ServerPlayer recipient, ItemStack stack) {

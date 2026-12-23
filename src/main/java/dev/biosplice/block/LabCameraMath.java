@@ -82,13 +82,18 @@ public final class LabCameraMath {
         return sortAndIndex(found, maxCount);
     }
 
+    public sealed interface CameraFacing permits CameraFacing.Absent, CameraFacing.Mounted {
+        enum Absent implements CameraFacing { INSTANCE }
+        record Mounted(Direction facing) implements CameraFacing {}
+    }
+
     public static List<CameraEntry> discoverConnectedCameras(
             BlockPos origin,
             int maxDistance,
             int maxCount,
             int maxVisited,
             Predicate<BlockPos> isAssemblyMember,
-            Function<BlockPos, @Nullable Direction> cameraFacingLookup
+            Function<BlockPos, CameraFacing> cameraFacingLookup
     ) {
         if (maxDistance < 0 || maxCount <= 0 || maxVisited <= 0) {
             return List.of();
@@ -114,8 +119,7 @@ public final class LabCameraMath {
                 if (distSq > maxDistSq) {
                     continue;
                 }
-                Direction facing = cameraFacingLookup.apply(next);
-                if (facing instanceof Direction) {
+                if (cameraFacingLookup.apply(next) instanceof CameraFacing.Mounted(Direction facing)) {
                     found.add(new RawCamera(next, facing, distSq));
                     queue.add(next);
                 } else if (isAssemblyMember.test(next)) {

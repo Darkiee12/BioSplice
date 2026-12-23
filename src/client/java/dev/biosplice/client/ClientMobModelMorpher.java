@@ -244,12 +244,15 @@ public final class ClientMobModelMorpher {
         record Texture(Identifier texture) implements OverlayLayer {
         }
 
-        static OverlayLayer of(@Nullable Identifier texture) {
-            return texture instanceof Identifier ? new Texture(texture) : None.INSTANCE;
+        static OverlayLayer fromLookup(DirectionalMorphSkinCache.OverlayLookup lookup) {
+            return switch (lookup) {
+                case DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier tex) -> new Texture(tex);
+                case DirectionalMorphSkinCache.OverlayLookup.Unavailable _ -> None.INSTANCE;
+            };
         }
     }
 
-    private sealed interface OuterLayer permits OuterLayer.None, OuterLayer.Part {
+    public sealed interface OuterLayer permits OuterLayer.None, OuterLayer.Part {
         enum None implements OuterLayer {
             INSTANCE
         }
@@ -257,8 +260,8 @@ public final class ClientMobModelMorpher {
         record Part(ModelPart part) implements OuterLayer {
         }
 
-        static OuterLayer of(boolean showOuter, @Nullable ModelPart part) {
-            return (showOuter && part instanceof ModelPart) ? new Part(part) : None.INSTANCE;
+        public static OuterLayer of(boolean showOuter, ModelPart part) {
+            return showOuter ? new Part(part) : None.INSTANCE;
         }
     }
 
@@ -1291,80 +1294,46 @@ public final class ClientMobModelMorpher {
             SubmitNodeCollector collector,
             PoseStack poseStack,
             Identifier skinTex,
+            DirectionalMorphSkinCache.OverlayLookup overlayLookup,
             int packedLight,
             ModelPart limbPart,
-            @Nullable ModelPart outerPart,
-            boolean showOuter,
+            OuterLayer outerLayer,
             float visibleFrac,
             int frontierArgb
     ) {
-        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.None.INSTANCE, packedLight, limbPart,
-                OuterLayer.of(showOuter, outerPart), visibleFrac, frontierArgb, MorphProportionMath.ClipDirection.POS_Y);
-    }
-
-    public static void submitWipedPlayerLimb(
-            SubmitNodeCollector collector,
-            PoseStack poseStack,
-            Identifier skinTex,
-            @Nullable Identifier overlayTex,
-            int packedLight,
-            ModelPart limbPart,
-            @Nullable ModelPart outerPart,
-            boolean showOuter,
-            float visibleFrac,
-            int frontierArgb
-    ) {
-        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.of(overlayTex), packedLight, limbPart,
-                OuterLayer.of(showOuter, outerPart), visibleFrac, frontierArgb, MorphProportionMath.ClipDirection.POS_Y);
+        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.fromLookup(overlayLookup), packedLight, limbPart,
+                outerLayer, visibleFrac, frontierArgb, MorphProportionMath.ClipDirection.POS_Y);
     }
 
     public static void submitWipedPlayerTorso(
             SubmitNodeCollector collector,
             PoseStack poseStack,
             Identifier skinTex,
-            @Nullable Identifier overlayTex,
+            DirectionalMorphSkinCache.OverlayLookup overlayLookup,
             int packedLight,
             ModelPart bodyPart,
-            @Nullable ModelPart jacketPart,
-            boolean showJacket,
+            OuterLayer outerLayer,
             float visibleFrac,
             int frontierArgb
     ) {
-        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.of(overlayTex), packedLight, bodyPart,
-                OuterLayer.of(showJacket, jacketPart), visibleFrac, frontierArgb, MorphProportionMath.ClipDirection.POS_Y);
+        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.fromLookup(overlayLookup), packedLight, bodyPart,
+                outerLayer, visibleFrac, frontierArgb, MorphProportionMath.ClipDirection.POS_Y);
     }
 
     public static void submitWipedPlayerHead(
             SubmitNodeCollector collector,
             PoseStack poseStack,
             Identifier skinTex,
-            @Nullable Identifier overlayTex,
+            DirectionalMorphSkinCache.OverlayLookup overlayLookup,
             int packedLight,
             ModelPart headPart,
-            @Nullable ModelPart hatPart,
-            boolean showHat,
-            float visibleFrac,
-            int frontierArgb
-    ) {
-        submitWipedPlayerHead(collector, poseStack, skinTex, overlayTex, packedLight, headPart, hatPart, showHat,
-                visibleFrac, frontierArgb, MorphProportionMath.ClipDirection.NEG_Y);
-    }
-
-    public static void submitWipedPlayerHead(
-            SubmitNodeCollector collector,
-            PoseStack poseStack,
-            Identifier skinTex,
-            @Nullable Identifier overlayTex,
-            int packedLight,
-            ModelPart headPart,
-            @Nullable ModelPart hatPart,
-            boolean showHat,
+            OuterLayer outerLayer,
             float visibleFrac,
             int frontierArgb,
             MorphProportionMath.ClipDirection keepDir
     ) {
-        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.of(overlayTex), packedLight, headPart,
-                OuterLayer.of(showHat, hatPart), visibleFrac, frontierArgb, keepDir);
+        submitWipedPlayerPart(collector, poseStack, skinTex, OverlayLayer.fromLookup(overlayLookup), packedLight, headPart,
+                outerLayer, visibleFrac, frontierArgb, keepDir);
     }
 
     private static void submitWipedPlayerPart(

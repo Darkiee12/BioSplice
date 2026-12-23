@@ -1,0 +1,302 @@
+package dev.biosplice.domain.rig;
+
+import dev.biosplice.domain.avatar.BodyRegion;
+import dev.biosplice.morph.MorphProportionMath;
+import org.jspecify.annotations.NullMarked;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+@NullMarked
+public final class RegionVoxelCarveGrid {
+    public static final int DEFAULT_GRID_RES = 4;
+    private static final float SURFACE_COVER_END = 0.28f;
+    private static final float CELL_SHRINK_SPAN = 0.36f;
+    private static final float MIN_VISIBLE_EXTENT = 0.002f;
+
+    private RegionVoxelCarveGrid() {}
+
+    public record SamplePoint(float x, float y, float z, int argb) {}
+
+    public sealed interface CellRenderState permits
+            CellRenderState.Vanished,
+            CellRenderState.Visible {
+        enum Vanished implements CellRenderState { INSTANCE }
+
+        record Visible(
+                float minX,
+                float minY,
+                float minZ,
+                float maxX,
+                float maxY,
+                float maxZ,
+                int argb
+        ) implements CellRenderState {}
+    }
+
+    public record CarveCell(
+            float centerX,
+            float centerY,
+            float centerZ,
+            float halfX,
+            float halfY,
+            float halfZ,
+            float inwardTargetX,
+            float inwardTargetY,
+            float inwardTargetZ,
+            float shellDepth,
+            boolean surfaceCover,
+            int argb
+    ) {
+        public CellRenderState evaluate(float carveProgress) {
+            float p = Float.isFinite(carveProgress) ? Math.max(0.0f, Math.min(1.0f, carveProgress)) : 1.0f;
+            float local;
+            if (surfaceCover) {
+                local = MorphProportionMath.smoothRange(p, 0.0f, SURFACE_COVER_END);
+            } else {
+                float start = shellDepth * (1.0f - CELL_SHRINK_SPAN);
+                float end = Math.min(1.0f, start + CELL_SHRINK_SPAN);
+                local = MorphProportionMath.smoothRange(p, start, end);
+            }
+            if (local >= 0.99f) {
+                return CellRenderState.Vanished.INSTANCE;
+            }
+            float scale = 1.0f - local;
+            float hx = halfX * scale;
+            float hy = halfY * scale;
+            float hz = halfZ * scale;
+            if (hx < MIN_VISIBLE_EXTENT || hy < MIN_VISIBLE_EXTENT || hz < MIN_VISIBLE_EXTENT) {
+                return CellRenderState.Vanished.INSTANCE;
+            }
+            float pull = surfaceCover ? local * 0.25f : local * 0.82f;
+            float cx = centerX + (inwardTargetX - centerX) * pull;
+            float cy = centerY + (inwardTargetY - centerY) * pull;
+            float cz = centerZ + (inwardTargetZ - centerZ) * pull;
+            int baseAlpha = (argb >>> 24) & 0xFF;
+            int alpha = Math.max(24, Math.min(255, Math.round(baseAlpha * (1.0f - local * 0.65f))));
+            int tinted = (alpha << 24) | (argb & 0x00FFFFFF);
+            return new CellRenderState.Visible(cx - hx, cy - hy, cz - hz, cx + hx, cy + hy, cz + hz, tinted);
+        }
+    }
+
+    public sealed interface RegionCarveVolume permits
+            RegionCarveVolume.Unavailable,
+            RegionCarveVolume.VoxelGrid {
+        enum Unavailable implements RegionCarveVolume { INSTANCE }
+
+        record VoxelGrid(
+                float minX,
+                float minY,
+                float minZ,
+                float maxX,
+                float maxY,
+                float maxZ,
+                int resX,
+                int resY,
+                int resZ,
+                List<CarveCell> cells
+        ) implements RegionCarveVolume {
+            public VoxelGrid {
+                if (resX <= 0 || resY <= 0 || resZ <= 0) {
+                    throw new IllegalArgumentException("VoxelGrid resolution must be positive");
+                }
+                cells = List.copyOf(cells);
+            }
+        }
+    }
+
+    public record AvatarCarveVolumes(
+            RegionCarveVolume leftLeg,
+            RegionCarveVolume rightLeg,
+            RegionCarveVolume leftArm,
+            RegionCarveVolume rightArm,
+            RegionCarveVolume torso,
+            RegionCarveVolume head
+    ) {
+        public static final AvatarCarveVolumes EMPTY = new AvatarCarveVolumes(
+                RegionCarveVolume.Unavailable.INSTANCE,
+                RegionCarveVolume.Unavailable.INSTANCE,
+                RegionCarveVolume.Unavailable.INSTANCE,
+                RegionCarveVolume.Unavailable.INSTANCE,
+                RegionCarveVolume.Unavailable.INSTANCE,
+                RegionCarveVolume.Unavailable.INSTANCE
+        );
+
+        public RegionCarveVolume forRegion(BodyRegion region) {
+            return switch (region) {
+                case LEFT_LEG -> leftLeg;
+                case RIGHT_LEG -> rightLeg;
+                case LEFT_ARM -> leftArm;
+                case RIGHT_ARM -> rightArm;
+                case TORSO, CAPE, ELYTRA -> torso;
+                case HEAD -> head;
+            };
+        }
+    }
+
+    public static RegionCarveVolume build(
+            MorphProportionMath.PartBounds bounds,
+            List<SamplePoint> samples,
+            int fallbackArgb,
+            int gridRes
+    ) {
+        if (!bounds.isValid() || gridRes < 2) {
+            return RegionCarveVolume.Unavailable.INSTANCE;
+        }
+        float sizeX = bounds.sizeX();
+        float sizeY = bounds.sizeY();
+        float sizeZ = bounds.sizeZ();
+        if (sizeX < 0.01f || sizeY < 0.01f || sizeZ < 0.01f) {
+            return RegionCarveVolume.Unavailable.INSTANCE;
+        }
+        int res = Math.min(6, gridRes);
+        int total = res * res * res;
+        boolean[] occupied = new boolean[total];
+        long[] sumR = new long[total];
+        long[] sumG = new long[total];
+        long[] sumB = new long[total];
+        int[] count = new int[total];
+        int opaqueFallback = (fallbackArgb & 0x00FFFFFF) | 0xFF000000;
+
+        for (SamplePoint s : samples) {
+            int ix = clampCell((s.x() - bounds.minX()) / sizeX, res);
+            int iy = clampCell((s.y() - bounds.minY()) / sizeY, res);
+            int iz = clampCell((s.z() - bounds.minZ()) / sizeZ, res);
+            int idx = cellIndex(ix, iy, iz, res);
+            occupied[idx] = true;
+            int a = (s.argb() >>> 24) & 0xFF;
+            if (a >= 96) {
+                sumR[idx] += (s.argb() >>> 16) & 0xFF;
+                sumG[idx] += (s.argb() >>> 8) & 0xFF;
+                sumB[idx] += s.argb() & 0xFF;
+                count[idx]++;
+            }
+        }
+
+        int[] cellColor = new int[total];
+        Arrays.fill(cellColor, opaqueFallback);
+        int[] nearestOccupied = new int[total];
+        Arrays.fill(nearestOccupied, -1);
+        ArrayDeque<Integer> colorQueue = new ArrayDeque<>();
+        int occupiedCount = 0;
+
+        for (int idx = 0; idx < total; idx++) {
+            if (occupied[idx]) {
+                occupiedCount++;
+                nearestOccupied[idx] = idx;
+                if (count[idx] > 0) {
+                    int r = (int) (sumR[idx] / count[idx]);
+                    int g = (int) (sumG[idx] / count[idx]);
+                    int b = (int) (sumB[idx] / count[idx]);
+                    cellColor[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
+                colorQueue.add(idx);
+            }
+        }
+
+        int[] dx = {1, -1, 0, 0, 0, 0};
+        int[] dy = {0, 0, 1, -1, 0, 0};
+        int[] dz = {0, 0, 0, 0, 1, -1};
+
+        while (!colorQueue.isEmpty()) {
+            int cur = colorQueue.poll();
+            int cz = cur / (res * res);
+            int rem = cur % (res * res);
+            int cy = rem / res;
+            int cx = rem % res;
+            for (int d = 0; d < 6; d++) {
+                int nx = cx + dx[d];
+                int ny = cy + dy[d];
+                int nz = cz + dz[d];
+                if (nx < 0 || nx >= res || ny < 0 || ny >= res || nz < 0 || nz >= res) {
+                    continue;
+                }
+                int nIdx = cellIndex(nx, ny, nz, res);
+                if (nearestOccupied[nIdx] < 0) {
+                    nearestOccupied[nIdx] = nearestOccupied[cur];
+                    cellColor[nIdx] = cellColor[cur];
+                    colorQueue.add(nIdx);
+                }
+            }
+        }
+
+        float stepX = sizeX / res;
+        float stepY = sizeY / res;
+        float stepZ = sizeZ / res;
+        float halfX = stepX * 0.51f;
+        float halfY = stepY * 0.51f;
+        float halfZ = stepZ * 0.51f;
+        int maxWallDist = Math.max(1, (res - 1) / 2);
+        List<CarveCell> cells = new ArrayList<>(total);
+
+        for (int iz = 0; iz < res; iz++) {
+            for (int iy = 0; iy < res; iy++) {
+                for (int ix = 0; ix < res; ix++) {
+                    int idx = cellIndex(ix, iy, iz, res);
+                    boolean onOuterWall = ix == 0 || ix == res - 1
+                            || iy == 0 || iy == res - 1
+                            || iz == 0 || iz == res - 1;
+                    boolean isOccupied = occupied[idx] && occupiedCount > 0;
+                    if (isOccupied && !onOuterWall) {
+                        continue;
+                    }
+                    float cx = bounds.minX() + (ix + 0.5f) * stepX;
+                    float cy = bounds.minY() + (iy + 0.5f) * stepY;
+                    float cz = bounds.minZ() + (iz + 0.5f) * stepZ;
+
+                    float targetX = bounds.centerX();
+                    float targetY = bounds.centerY();
+                    float targetZ = bounds.centerZ();
+                    int nearIdx = nearestOccupied[idx];
+                    if (nearIdx >= 0) {
+                        int nz = nearIdx / (res * res);
+                        int nRem = nearIdx % (res * res);
+                        int ny = nRem / res;
+                        int nx = nRem % res;
+                        targetX = bounds.minX() + (nx + 0.5f) * stepX;
+                        targetY = bounds.minY() + (ny + 0.5f) * stepY;
+                        targetZ = bounds.minZ() + (nz + 0.5f) * stepZ;
+                    }
+
+                    int distFromWall = Math.min(
+                            Math.min(ix, res - 1 - ix),
+                            Math.min(Math.min(iy, res - 1 - iy), Math.min(iz, res - 1 - iz))
+                    );
+                    float shellDepth = Math.max(0.0f, Math.min(1.0f, distFromWall / (float) maxWallDist));
+                    cells.add(new CarveCell(
+                            cx, cy, cz,
+                            halfX, halfY, halfZ,
+                            targetX, targetY, targetZ,
+                            shellDepth,
+                            isOccupied,
+                            cellColor[idx]
+                    ));
+                }
+            }
+        }
+
+        if (cells.isEmpty()) {
+            return RegionCarveVolume.Unavailable.INSTANCE;
+        }
+        return new RegionCarveVolume.VoxelGrid(
+                bounds.minX(), bounds.minY(), bounds.minZ(),
+                bounds.maxX(), bounds.maxY(), bounds.maxZ(),
+                res, res, res,
+                cells
+        );
+    }
+
+    private static int clampCell(float norm, int res) {
+        if (!Float.isFinite(norm)) {
+            return 0;
+        }
+        int idx = (int) Math.floor(norm * res);
+        return Math.max(0, Math.min(res - 1, idx));
+    }
+
+    private static int cellIndex(int x, int y, int z, int res) {
+        return (z * res + y) * res + x;
+    }
+}

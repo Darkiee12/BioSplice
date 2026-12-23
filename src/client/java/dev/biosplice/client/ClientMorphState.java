@@ -454,7 +454,7 @@ public final class ClientMorphState {
                     ? st.activeShapeVariant
                     : (!st.targetVariant.isEmpty() ? st.targetVariant : st.activeShapeVariant);
         }
-        MobCompatRegistry.syncClientShape(mc.level, shape, targetPlayer, variantToSync, new net.minecraft.nbt.CompoundTag(), partialTicks);
+        MobCompatRegistry.syncClientShape(mc.level, shape, new dev.biosplice.compat.MobCompatAdapter.SyncSource.FromPlayer(targetPlayer), variantToSync, new net.minecraft.nbt.CompoundTag(), partialTicks);
         if (st instanceof PlayerMorphState
                 && st.phase != MorphPhase.IDLE
                 && st.phase != MorphPhase.FAILED
@@ -752,14 +752,12 @@ public final class ClientMorphState {
             return MorphProportionMath.spineTiltProgress(limbsProgress(), torsoProgress());
         }
 
-        public @Nullable Identifier dissolveTexture() {
-            if (ClientMobTextureCache.resolveFilledMobSkin(targetMobId, targetBaby, targetVariant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier filled)) {
+        public ClientMobTextureCache.TextureLookup dissolveTexture() {
+            ClientMobTextureCache.TextureLookup filled = ClientMobTextureCache.resolveFilledMobSkin(targetMobId, targetBaby, targetVariant);
+            if (filled instanceof ClientMobTextureCache.TextureLookup.Resolved) {
                 return filled;
             }
-            return switch (ClientMobTextureCache.resolveMobTexture(targetMobId, targetBaby, targetVariant)) {
-                case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
-                case ClientMobTextureCache.TextureLookup.Unavailable _ -> null;
-            };
+            return ClientMobTextureCache.resolveMobTexture(targetMobId, targetBaby, targetVariant);
         }
     }
 
@@ -1061,18 +1059,13 @@ public final class ClientMorphState {
         return java.util.Optional.of(resolved);
     }
 
-    public static @Nullable Identifier resolveTargetSkinTexture() {
+    public static ClientMobTextureCache.TextureLookup resolveTargetSkinTexture() {
         PlayerMorphState st = current();
         if ("human".equals(mobPathFor(st.mobId))) {
-            return switch (ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid)) {
-                case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
-                case ClientMobTextureCache.TextureLookup.Unavailable _ -> null;
-            };
+            return ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid);
         }
-        return switch (ClientMobTextureCache.resolveFilledMobSkin(st.mobId, st.targetBaby, st.targetVariant)) {
-            case ClientMobTextureCache.TextureLookup.Resolved(Identifier live) -> live;
-            case ClientMobTextureCache.TextureLookup.Unavailable _ -> dissolveTexture();
-        };
+        ClientMobTextureCache.TextureLookup filled = ClientMobTextureCache.resolveFilledMobSkin(st.mobId, st.targetBaby, st.targetVariant);
+        return filled instanceof ClientMobTextureCache.TextureLookup.Resolved ? filled : dissolveTexture();
     }
 
     public static String targetSkinUuid() { return current().targetSkinUuid; }
@@ -1399,31 +1392,23 @@ public final class ClientMorphState {
         return targetAnatomy().isLegless();
     }
 
-    public static @Nullable Identifier dissolveTexture() {
+    public static ClientMobTextureCache.TextureLookup dissolveTexture() {
         return dissolveTexture(ClientMobTextureCache.HumanSkinFallback.LocalPlayer.INSTANCE);
     }
 
-    public static @Nullable Identifier dissolveTexture(@Nullable Entity subjectEntity) {
-        ClientMobTextureCache.HumanSkinFallback fallback = subjectEntity instanceof Entity ent
-                ? new ClientMobTextureCache.HumanSkinFallback.SubjectEntity(ent)
-                : ClientMobTextureCache.HumanSkinFallback.LocalPlayer.INSTANCE;
-        return dissolveTexture(fallback);
+    public static ClientMobTextureCache.TextureLookup dissolveTexture(Entity subjectEntity) {
+        return dissolveTexture(new ClientMobTextureCache.HumanSkinFallback.SubjectEntity(subjectEntity));
     }
 
-    private static @Nullable Identifier dissolveTexture(ClientMobTextureCache.HumanSkinFallback fallback) {
+    private static ClientMobTextureCache.TextureLookup dissolveTexture(ClientMobTextureCache.HumanSkinFallback fallback) {
         PlayerMorphState st = current();
         if ("human".equals(mobPathFor(st.mobId)) || dev.biosplice.dna.DnaVialComponent.HUMAN_DNA_ID.toString().equals(st.mobId)) {
-            return switch (ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid, fallback)) {
-                case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
-                case ClientMobTextureCache.TextureLookup.Unavailable _ -> null;
-            };
+            return ClientMobTextureCache.resolveHumanSkin(st.targetSkinUuid, fallback);
         }
-        if (ClientMobTextureCache.resolveFilledMobSkin(st.mobId, st.targetBaby, st.targetVariant) instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier filled)) {
+        ClientMobTextureCache.TextureLookup filled = ClientMobTextureCache.resolveFilledMobSkin(st.mobId, st.targetBaby, st.targetVariant);
+        if (filled instanceof ClientMobTextureCache.TextureLookup.Resolved) {
             return filled;
         }
-        return switch (ClientMobTextureCache.resolveMobTexture(st.mobId, st.targetBaby, st.targetVariant)) {
-            case ClientMobTextureCache.TextureLookup.Resolved(Identifier tex) -> tex;
-            case ClientMobTextureCache.TextureLookup.Unavailable _ -> null;
-        };
+        return ClientMobTextureCache.resolveMobTexture(st.mobId, st.targetBaby, st.targetVariant);
     }
 }

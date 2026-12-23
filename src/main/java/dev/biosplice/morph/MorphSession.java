@@ -17,6 +17,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.UUID;
 
 final class MorphSession {
+    sealed interface PriorSession permits PriorSession.None, PriorSession.Recorded {
+        enum None implements PriorSession { INSTANCE }
+        record Recorded(MorphSession session) implements PriorSession {}
+    }
+
     sealed interface PodBinding permits PodBinding.Detached, PodBinding.Bound {
         Detached DETACHED = new Detached();
 
@@ -34,9 +39,7 @@ final class MorphSession {
         default double helmetRigYOr(double fallbackY) {
             return switch (this) {
                 case Detached _ -> fallbackY;
-                case Bound(_, var chamber) -> chamber.helmetRigPos() != null
-                        ? chamber.helmetRigPos().getY() + 0.2
-                        : fallbackY;
+                case Bound(_, var chamber) -> chamber.helmetRigPos().getY() + 0.2;
             };
         }
 
@@ -115,7 +118,7 @@ final class MorphSession {
     float prevHeadProgress = 0.0f;
     UnitInterval stability = UnitInterval.ONE;
     AvatarSessionState avatarState = AvatarSessionState.None.INSTANCE;
-    @Nullable MorphSession previousSession = null;
+    PriorSession previousSession = PriorSession.None.INSTANCE;
 
     MorphSession(
             BlockPos podPos,

@@ -78,7 +78,9 @@ class LabCameraMathTest {
                 8,
                 256,
                 assembly::contains,
-                cameras::get
+                pos -> cameras.containsKey(pos)
+                        ? new LabCameraMath.CameraFacing.Mounted(cameras.get(pos))
+                        : LabCameraMath.CameraFacing.Absent.INSTANCE
         );
         assertEquals(1, found.size());
         assertEquals(new BlockPos(3, 64, 0), found.get(0).pos());

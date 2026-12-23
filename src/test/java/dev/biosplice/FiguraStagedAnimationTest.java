@@ -5,6 +5,7 @@ import dev.biosplice.domain.avatar.PartRegionMask;
 import dev.biosplice.domain.rig.FiguraFeatureBfsPlan;
 import dev.biosplice.domain.rig.FiguraNodeRole;
 import dev.biosplice.domain.rig.FiguraStagedAnimationPlan;
+import dev.biosplice.domain.rig.RegionVoxelCarveGrid;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.morph.ArmPoseArchetype;
 import dev.biosplice.morph.BfsPixelDiscovery;
@@ -158,9 +159,7 @@ class FiguraStagedAnimationTest {
                 true,
                 true
         );
-        FiguraStagedAnimationPlan.PartVisualState.Emerging emerging =
-                assertInstanceOf(FiguraStagedAnimationPlan.PartVisualState.Emerging.class, crossfadeState);
-        assertTrue(emerging.alpha().value() > 0.1f && emerging.alpha().value() < 1.0f);
+        assertEquals(FiguraStagedAnimationPlan.PartVisualState.FullVisible.INSTANCE, crossfadeState);
 
         StageProgresses torsoDone = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.60f);
         PartRegionMask hiddenAfterTorso = FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
@@ -177,7 +176,7 @@ class FiguraStagedAnimationTest {
     @Test
     void limbsStayHiddenUntilVanillaHideThresholdThenEmergeWithoutOverlap() {
         FiguraNodeRole leftLeg = new FiguraNodeRole.CoreRegion(BodyRegion.LEFT_LEG);
-        StageProgresses midLimbs = StageProgresses.ofClamped(1.0f, 0.65f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
+        StageProgresses midLimbs = StageProgresses.ofClamped(1.0f, 0.45f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
         assertEquals(
                 FiguraStagedAnimationPlan.PartVisualState.Hidden.INSTANCE,
                 FiguraStagedAnimationPlan.evaluatePart(
@@ -200,9 +199,9 @@ class FiguraStagedAnimationTest {
                 false
         ).contains(BodyRegion.LEFT_LEG));
 
-        StageProgresses handoffLimbs = StageProgresses.ofClamped(1.0f, 0.92f, 0.0f, 0.0f, 0.0f, 0.0f, 0.30f);
-        assertInstanceOf(
-                FiguraStagedAnimationPlan.PartVisualState.Emerging.class,
+        StageProgresses handoffLimbs = StageProgresses.ofClamped(1.0f, 0.78f, 0.0f, 0.0f, 0.0f, 0.0f, 0.30f);
+        assertEquals(
+                FiguraStagedAnimationPlan.PartVisualState.FullVisible.INSTANCE,
                 FiguraStagedAnimationPlan.evaluatePart(
                         leftLeg,
                         false,
@@ -339,7 +338,7 @@ class FiguraStagedAnimationTest {
         assertTrue(geom.legs().startingMorphScale() > 1.0f);
         assertTrue(geom.head().startingMorphScale() < 1.0f);
 
-        StageProgresses limbsAdapting = StageProgresses.ofClamped(1.0f, 0.50f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f);
+        StageProgresses limbsAdapting = StageProgresses.ofClamped(1.0f, 0.42f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f);
         FiguraStagedAnimationPlan.RegionMorphSubPhase limbAdapt = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                 BodyRegion.LEFT_LEG, limbsAdapting, geom, true, true
         );
@@ -348,25 +347,105 @@ class FiguraStagedAnimationTest {
         assertTrue(adaptState.junctionAlign().value() > 0.5f);
         assertFalse(adaptState.hidesVanillaRegion());
 
-        StageProgresses limbsMorphing = StageProgresses.ofClamped(1.0f, 0.84f, 0.0f, 0.0f, 0.0f, 0.0f, 0.28f);
-        FiguraStagedAnimationPlan.RegionMorphSubPhase limbMorph = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
-                BodyRegion.LEFT_LEG, limbsMorphing, geom, true, true
+        StageProgresses limbsCarving = StageProgresses.ofClamped(1.0f, 0.76f, 0.0f, 0.0f, 0.0f, 0.0f, 0.28f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase limbCarve = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG, limbsCarving, geom, true, true
         );
-        FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh morphState =
-                assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh.class, limbMorph);
-        assertTrue(morphState.targetUniformScale() > 1.0f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh carveState =
+                assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh.class, limbCarve);
+        assertTrue(carveState.carveProgress().value() > 0.1f && carveState.carveProgress().value() < 0.9f);
+        assertTrue(carveState.hidesVanillaRegion());
+        assertTrue(carveState.revealsTargetMesh());
 
-        StageProgresses headAdapting = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.50f, 0.0f, 0.72f);
+        StageProgresses headAdapting = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.42f, 0.0f, 0.72f);
         assertInstanceOf(
                 FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class,
                 FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headAdapting, geom, true, true)
         );
-        StageProgresses headMorphing = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.86f, 0.0f, 0.78f);
-        FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh headMesh = assertInstanceOf(
-                FiguraStagedAnimationPlan.RegionMorphSubPhase.MorphingMesh.class,
-                FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headMorphing, geom, true, true)
+        StageProgresses headCarving = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.78f, 0.0f, 0.78f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh headCarve = assertInstanceOf(
+                FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh.class,
+                FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headCarving, geom, true, true)
         );
-        assertTrue(headMesh.targetUniformScale() < 1.0f);
+        assertTrue(headCarve.carveProgress().value() > 0.2f && headCarve.carveProgress().value() < 0.9f);
+    }
+
+    @Test
+    void torsoGatedArmsStayVisibleDuringLimbsAndRotateSmoothly() {
+        FiguraStagedAnimationPlan.RegionHierarchyGates sonicGates = new FiguraStagedAnimationPlan.RegionHierarchyGates(
+                new FiguraStagedAnimationPlan.ParentRegionGate.GatedByAncestor(BodyRegion.TORSO),
+                new FiguraStagedAnimationPlan.ParentRegionGate.GatedByAncestor(BodyRegion.TORSO),
+                FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE,
+                FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE,
+                FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE,
+                FiguraStagedAnimationPlan.ParentRegionGate.Independent.INSTANCE
+        );
+        StageProgresses lateLimbs = StageProgresses.ofClamped(1.0f, 0.96f, 0.0f, 0.0f, 0.0f, 0.0f, 0.30f);
+        PartRegionMask hidden = FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                MorphPhase.PARTIAL_MORPH,
+                RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                PartRegionMask.ALL_CORE,
+                lateLimbs,
+                false,
+                sonicGates
+        );
+        assertTrue(hidden.contains(BodyRegion.LEFT_LEG));
+        assertTrue(hidden.contains(BodyRegion.RIGHT_LEG));
+        assertFalse(hidden.contains(BodyRegion.LEFT_ARM));
+        assertFalse(hidden.contains(BodyRegion.RIGHT_ARM));
+
+        float midLimbRotate = FiguraStagedAnimationPlan.evaluateAvatarArmPoseBlend(
+                StageProgresses.ofClamped(1.0f, 0.45f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f),
+                sonicGates
+        );
+        assertTrue(midLimbRotate > 0.25f && midLimbRotate < 0.90f);
+
+        StageProgresses torsoCarving = StageProgresses.ofClamped(1.0f, 1.0f, 0.85f, 0.0f, 0.0f, 0.0f, 0.55f);
+        PartRegionMask hiddenDuringTorso = FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                MorphPhase.PARTIAL_MORPH,
+                RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                PartRegionMask.ALL_CORE,
+                torsoCarving,
+                false,
+                sonicGates
+        );
+        assertTrue(hiddenDuringTorso.contains(BodyRegion.LEFT_ARM));
+        assertTrue(hiddenDuringTorso.contains(BodyRegion.RIGHT_ARM));
+        assertTrue(hiddenDuringTorso.contains(BodyRegion.TORSO));
+    }
+
+    @Test
+    void voxelCarveGridBuildsMarginCellsAndShrinksInwardToVanish() {
+        MorphProportionMath.PartBounds legAabb = new MorphProportionMath.PartBounds(-0.20f, 1.00f, -0.20f, 0.20f, 1.50f, 0.20f);
+        List<RegionVoxelCarveGrid.SamplePoint> slimLegSamples = List.of(
+                new RegionVoxelCarveGrid.SamplePoint(0.0f, 1.12f, 0.0f, 0xFF1D4ED8),
+                new RegionVoxelCarveGrid.SamplePoint(0.0f, 1.25f, 0.0f, 0xFF1D4ED8),
+                new RegionVoxelCarveGrid.SamplePoint(0.0f, 1.44f, 0.14f, 0xFFDC2626)
+        );
+        RegionVoxelCarveGrid.RegionCarveVolume volume = RegionVoxelCarveGrid.build(
+                legAabb, slimLegSamples, 0xFF1D4ED8, RegionVoxelCarveGrid.DEFAULT_GRID_RES
+        );
+        RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid =
+                assertInstanceOf(RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid.class, volume);
+        assertFalse(grid.cells().isEmpty());
+
+        int visibleAtStart = 0;
+        int visibleAtMid = 0;
+        int visibleAtEnd = 0;
+        for (RegionVoxelCarveGrid.CarveCell cell : grid.cells()) {
+            if (cell.evaluate(0.0f) instanceof RegionVoxelCarveGrid.CellRenderState.Visible) {
+                visibleAtStart++;
+            }
+            if (cell.evaluate(0.55f) instanceof RegionVoxelCarveGrid.CellRenderState.Visible) {
+                visibleAtMid++;
+            }
+            if (cell.evaluate(1.0f) instanceof RegionVoxelCarveGrid.CellRenderState.Visible) {
+                visibleAtEnd++;
+            }
+        }
+        assertTrue(visibleAtStart > 0);
+        assertTrue(visibleAtMid < visibleAtStart);
+        assertEquals(0, visibleAtEnd);
     }
 
     @Test

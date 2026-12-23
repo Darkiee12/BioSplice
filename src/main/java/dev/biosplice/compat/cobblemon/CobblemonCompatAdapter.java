@@ -860,13 +860,21 @@ public final class CobblemonCompatAdapter implements MobCompatAdapter {
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, @Nullable CompoundTag extraData) {
-        syncClientShapeInternal(level, entity, ReflectedValue.of(sourcePlayer), variant, extraData, 1.0f);
+    public void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, @Nullable CompoundTag extraData) {
+        ReflectedValue sourceRef = switch (source) {
+            case SyncSource.Standalone _ -> ReflectedValue.Empty.INSTANCE;
+            case SyncSource.FromPlayer(LivingEntity player) -> ReflectedValue.of(player);
+        };
+        syncClientShapeInternal(level, entity, sourceRef, variant, extraData, 1.0f);
     }
 
     @Override
-    public void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, @Nullable CompoundTag extraData, float partialTicks) {
-        syncClientShapeInternal(level, entity, ReflectedValue.of(sourcePlayer), variant, extraData, partialTicks);
+    public void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, @Nullable CompoundTag extraData, float partialTicks) {
+        ReflectedValue sourceRef = switch (source) {
+            case SyncSource.Standalone _ -> ReflectedValue.Empty.INSTANCE;
+            case SyncSource.FromPlayer(LivingEntity player) -> ReflectedValue.of(player);
+        };
+        syncClientShapeInternal(level, entity, sourceRef, variant, extraData, partialTicks);
     }
 
     private void syncClientShapeInternal(Level level, LivingEntity entity, ReflectedValue sourcePlayerRef, String variant, @Nullable CompoundTag extraData, float partialTicks) {

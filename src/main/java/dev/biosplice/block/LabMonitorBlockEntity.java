@@ -95,7 +95,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         record Found(TransformationPodBlockEntity pod) implements PodLookup {}
     }
 
-    private sealed interface MachineLookup permits MachineLookup.None, MachineLookup.Pod, MachineLookup.Reconfigurator, MachineLookup.Analyzer {
+    public sealed interface MachineLookup permits MachineLookup.None, MachineLookup.Pod, MachineLookup.Reconfigurator, MachineLookup.Analyzer {
         enum None implements MachineLookup { INSTANCE }
         record Pod(TransformationPodBlockEntity pod) implements MachineLookup {}
         record Reconfigurator(DnaReconfiguratorBlockEntity reconfigurator) implements MachineLookup {}
@@ -368,13 +368,13 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 },
                 pos -> {
                     if (!lvl.isLoaded(pos)) {
-                        return null;
+                        return LabCameraMath.CameraFacing.Absent.INSTANCE;
                     }
                     BlockState st = lvl.getBlockState(pos);
                     if (st.getBlock() instanceof LabCameraBlock && st.hasProperty(LabCameraBlock.FACING)) {
-                        return st.getValue(LabCameraBlock.FACING);
+                        return new LabCameraMath.CameraFacing.Mounted(st.getValue(LabCameraBlock.FACING));
                     }
-                    return null;
+                    return LabCameraMath.CameraFacing.Absent.INSTANCE;
                 }
         );
     }
@@ -397,13 +397,6 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 || b instanceof BioConveyorControllerBlock
                 || b instanceof BioConveyorBeltBlock
                 || b instanceof BioFusionControllerBlock;
-    }
-
-    public @Nullable DnaReconfiguratorBlockEntity findLinkedReconfigurator() {
-        return switch (findLinkedMachine()) {
-            case MachineLookup.Reconfigurator(DnaReconfiguratorBlockEntity reconfig) -> reconfig;
-            case MachineLookup.None _, MachineLookup.Pod _, MachineLookup.Analyzer _ -> null;
-        };
     }
 
     private AdjacentBlock findAdjacentBlock(Class<?> blockClass) {
@@ -490,7 +483,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
         return PodLookup.None.INSTANCE;
     }
 
-    private MachineLookup findLinkedMachine() {
+    public MachineLookup findLinkedMachine() {
         if (!(this.level instanceof Level)) {
             return MachineLookup.None.INSTANCE;
         }

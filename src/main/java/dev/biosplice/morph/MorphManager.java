@@ -85,11 +85,20 @@ public final class MorphManager {
 
     private MorphManager() {}
 
-    public static boolean updateShapeInternal(ServerPlayer player, @Nullable LivingEntity shape) {
+    public sealed interface ShapeUpdate permits ShapeUpdate.ClearToHuman, ShapeUpdate.ApplyCreature {
+        enum ClearToHuman implements ShapeUpdate { INSTANCE }
+
+        record ApplyCreature(LivingEntity creature) implements ShapeUpdate {}
+    }
+
+    public static boolean updateShapeInternal(ServerPlayer player, ShapeUpdate update) {
         boolean prev = internalShapeUpdate;
         internalShapeUpdate = true;
         try {
-            return PlayerShape.updateShapes(player, shape);
+            return switch (update) {
+                case ShapeUpdate.ClearToHuman _ -> PlayerShape.updateShapes(player, null);
+                case ShapeUpdate.ApplyCreature(LivingEntity creature) -> PlayerShape.updateShapes(player, creature);
+            };
         } finally {
             internalShapeUpdate = prev;
         }
@@ -446,7 +455,7 @@ public final class MorphManager {
         clearTransformationEffects(player);
         if (txRollback.isPresent()
                 && txRollback.get().restoredTarget().isPresent()
-                && session.previousSession != null) {
+                && session.previousSession instanceof MorphSession.PriorSession.Recorded(MorphSession restoredSession)) {
             MorphTransactionCoordinator.RollbackResult res = txRollback.get();
             if (Math.abs(res.restoredScale().value() - ScaleRatio.IDENTITY.value()) <= 0.001f) {
                 MorphShapeApplier.resetPehkui(player);
@@ -456,8 +465,8 @@ public final class MorphManager {
             if (!res.walkersRestored()) {
                 clearShapeInternal(player);
             }
-            SESSIONS.put(player.getUUID(), session.previousSession);
-            MorphNetworkSync.sync(player, session.previousSession);
+            SESSIONS.put(player.getUUID(), restoredSession);
+            MorphNetworkSync.sync(player, restoredSession);
             MorphDisplayNameResolver.refreshTabListName(player);
             return;
         }
@@ -649,7 +658,7 @@ public final class MorphManager {
         MorphInteractionManager.onPlayerUnmorphed(player);
         MorphSession session = new MorphSession(podPos, chamber, sourceDna, targetDna, Purity.clamped(purity), subjectName);
         if (SESSIONS.get(playerId) instanceof MorphSession previous && previous.phase == MorphPhase.MORPHED) {
-            session.previousSession = previous;
+            session.previousSession = new MorphSession.PriorSession.Recorded(previous);
         }
         if (session.target instanceof MorphTarget.CustomAvatar custom) {
             UUID txId = UUID.randomUUID();
@@ -1625,7 +1634,7 @@ public final class MorphManager {
     }
 
     private static void clearShapeInternal(ServerPlayer player) {
-        updateShapeInternal(player, null);
+        updateShapeInternal(player, ShapeUpdate.ClearToHuman.INSTANCE);
     }
 
     private static void clearSavedState(MinecraftServer server, UUID playerId) {

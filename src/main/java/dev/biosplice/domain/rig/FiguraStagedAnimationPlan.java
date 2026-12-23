@@ -15,18 +15,60 @@ import org.jspecify.annotations.NullMarked;
 public final class FiguraStagedAnimationPlan {
     private static final float FEATURE_MIN_SCALE = 0.06f;
     private static final float FEATURE_MIN_ALPHA = 0.18f;
-    private static final float LIMB_ADAPT_END = 0.74f;
-    private static final float LIMB_MORPH_START = 0.76f;
-    private static final float HEAD_ADAPT_END = 0.74f;
-    private static final float HEAD_MORPH_START = 0.76f;
-    private static final float COMPLETE_THRESHOLD = 0.98f;
-    private static final float MORPH_ALPHA_FULL = 0.72f;
+    private static final float LIMB_ADAPT_END = 0.56f;
+    private static final float LIMB_CARVE_START = 0.58f;
+    private static final float HEAD_ADAPT_END = 0.56f;
+    private static final float HEAD_CARVE_START = 0.58f;
+    private static final float COMPLETE_THRESHOLD = 0.94f;
     private static final float MIN_MORPH_START_SCALE = 0.72f;
     private static final float MAX_MORPH_START_SCALE = 1.32f;
     private static final float MIN_HIP_DROP = -0.45f;
     private static final float MAX_HIP_DROP = 0.75f;
+    private static final float ARM_POSE_ROTATE_START = 0.10f;
+    private static final float ARM_POSE_ROTATE_END = 0.72f;
 
     private FiguraStagedAnimationPlan() {}
+
+    public sealed interface ParentRegionGate permits
+            ParentRegionGate.Independent,
+            ParentRegionGate.GatedByAncestor {
+        enum Independent implements ParentRegionGate { INSTANCE }
+
+        record GatedByAncestor(BodyRegion ancestor) implements ParentRegionGate {}
+    }
+
+    public record RegionHierarchyGates(
+            ParentRegionGate leftArm,
+            ParentRegionGate rightArm,
+            ParentRegionGate leftLeg,
+            ParentRegionGate rightLeg,
+            ParentRegionGate torso,
+            ParentRegionGate head
+    ) {
+        public static final RegionHierarchyGates ALL_INDEPENDENT = new RegionHierarchyGates(
+                ParentRegionGate.Independent.INSTANCE,
+                ParentRegionGate.Independent.INSTANCE,
+                ParentRegionGate.Independent.INSTANCE,
+                ParentRegionGate.Independent.INSTANCE,
+                ParentRegionGate.Independent.INSTANCE,
+                ParentRegionGate.Independent.INSTANCE
+        );
+
+        public ParentRegionGate gateFor(BodyRegion region) {
+            return switch (region) {
+                case LEFT_ARM -> leftArm;
+                case RIGHT_ARM -> rightArm;
+                case LEFT_LEG -> leftLeg;
+                case RIGHT_LEG -> rightLeg;
+                case TORSO, CAPE, ELYTRA -> torso;
+                case HEAD -> head;
+            };
+        }
+    }
+
+    public record AvatarAlignmentOffset(float bodyDyBlocks, float headDyBlocks) {
+        public static final AvatarAlignmentOffset ZERO = new AvatarAlignmentOffset(0.0f, 0.0f);
+    }
 
     public record ChainPosition(int depth, int maxDepth) {
         public static final ChainPosition ROOT = new ChainPosition(0, 0);
@@ -188,7 +230,7 @@ public final class FiguraStagedAnimationPlan {
     public sealed interface RegionMorphSubPhase permits
             RegionMorphSubPhase.Awaiting,
             RegionMorphSubPhase.AdaptingEnvelope,
-            RegionMorphSubPhase.MorphingMesh,
+            RegionMorphSubPhase.CarvingToMesh,
             RegionMorphSubPhase.Completed {
         enum Awaiting implements RegionMorphSubPhase { INSTANCE }
 
@@ -197,26 +239,21 @@ public final class FiguraStagedAnimationPlan {
                 UnitInterval junctionAlign
         ) implements RegionMorphSubPhase {}
 
-        record MorphingMesh(
-                UnitInterval progress,
-                UnitInterval targetAlpha,
-                float targetUniformScale,
-                UnitInterval vanillaFade
-        ) implements RegionMorphSubPhase {
-            public MorphingMesh {
-                targetUniformScale = Float.isFinite(targetUniformScale)
-                        ? Math.max(0.35f, Math.min(1.85f, targetUniformScale))
-                        : 1.0f;
-            }
-        }
+        record CarvingToMesh(UnitInterval carveProgress) implements RegionMorphSubPhase {}
 
         enum Completed implements RegionMorphSubPhase { INSTANCE }
 
         default boolean hidesVanillaRegion() {
             return switch (this) {
                 case Awaiting _, AdaptingEnvelope _ -> false;
-                case MorphingMesh m -> m.progress().value() >= MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD;
-                case Completed _ -> true;
+                case CarvingToMesh _, Completed _ -> true;
+            };
+        }
+
+        default boolean revealsTargetMesh() {
+            return switch (this) {
+                case Awaiting _, AdaptingEnvelope _ -> false;
+                case CarvingToMesh _, Completed _ -> true;
             };
         }
 
@@ -224,7 +261,7 @@ public final class FiguraStagedAnimationPlan {
             return switch (this) {
                 case Awaiting _ -> 0.0f;
                 case AdaptingEnvelope(_, UnitInterval align) -> align.value();
-                case MorphingMesh _, Completed _ -> 1.0f;
+                case CarvingToMesh _, Completed _ -> 1.0f;
             };
         }
     }
@@ -250,30 +287,155 @@ public final class FiguraStagedAnimationPlan {
             boolean hasSwappableTorso,
             boolean hasCoreTorso
     ) {
-        RegionVisualEnvelope envelope = geometry.forRegion(region);
+        return evaluateCoreSubPhase(
+                region,
+                progresses,
+                geometry,
+                hasSwappableTorso,
+                hasCoreTorso,
+                RegionHierarchyGates.ALL_INDEPENDENT
+        );
+    }
+
+    public static RegionMorphSubPhase evaluateCoreSubPhase(
+            BodyRegion region,
+            StageProgresses progresses,
+            AvatarVisualGeometry geometry,
+            boolean hasSwappableTorso,
+            boolean hasCoreTorso,
+            RegionHierarchyGates gates
+    ) {
+        RegionMorphSubPhase raw = evaluateUngatedCoreSubPhase(
+                region,
+                progresses,
+                geometry,
+                hasSwappableTorso,
+                hasCoreTorso
+        );
+        if (gates.gateFor(region) instanceof ParentRegionGate.GatedByAncestor(BodyRegion ancestor)
+                && ancestor != region) {
+            RegionMorphSubPhase ancestorPhase = evaluateUngatedCoreSubPhase(
+                    ancestor,
+                    progresses,
+                    geometry,
+                    hasSwappableTorso,
+                    hasCoreTorso
+            );
+            if (!ancestorPhase.revealsTargetMesh() && raw.revealsTargetMesh()) {
+                return new RegionMorphSubPhase.AdaptingEnvelope(UnitInterval.ONE, UnitInterval.ONE);
+            }
+            if (ancestorPhase instanceof RegionMorphSubPhase.CarvingToMesh(UnitInterval ancestorCarve)
+                    && raw instanceof RegionMorphSubPhase.Completed) {
+                return new RegionMorphSubPhase.CarvingToMesh(ancestorCarve);
+            }
+        }
+        return raw;
+    }
+
+    private static RegionMorphSubPhase evaluateUngatedCoreSubPhase(
+            BodyRegion region,
+            StageProgresses progresses,
+            AvatarVisualGeometry geometry,
+            boolean hasSwappableTorso,
+            boolean hasCoreTorso
+    ) {
         return switch (region) {
             case LEFT_ARM, RIGHT_ARM, LEFT_LEG, RIGHT_LEG ->
-                    evaluateRegionSubPhase(progresses.limbs().value(), LIMB_ADAPT_END, LIMB_MORPH_START, envelope);
+                    evaluateRegionSubPhase(progresses.limbs().value(), LIMB_ADAPT_END, LIMB_CARVE_START);
             case TORSO, CAPE, ELYTRA -> evaluateTorsoSubPhase(
                     progresses.torso().value(),
                     hasSwappableTorso,
-                    hasCoreTorso,
-                    envelope
+                    hasCoreTorso
             );
             case HEAD ->
-                    evaluateRegionSubPhase(progresses.head().value(), HEAD_ADAPT_END, HEAD_MORPH_START, envelope);
+                    evaluateRegionSubPhase(progresses.head().value(), HEAD_ADAPT_END, HEAD_CARVE_START);
         };
     }
 
     public static float evaluateLimbJunctionAlign(StageProgresses progresses, AvatarVisualGeometry geometry) {
-        return evaluateCoreSubPhase(BodyRegion.LEFT_LEG, progresses, geometry, true, true).junctionAlignProgress();
+        return evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG,
+                progresses,
+                geometry,
+                true,
+                true,
+                RegionHierarchyGates.ALL_INDEPENDENT
+        ).junctionAlignProgress();
+    }
+
+    public static float evaluateAvatarArmPoseBlend(
+            StageProgresses progresses,
+            RegionHierarchyGates gates
+    ) {
+        float limbsP = progresses.limbs().value();
+        float torsoP = progresses.torso().value();
+        boolean armsGated = gates.leftArm() instanceof ParentRegionGate.GatedByAncestor
+                || gates.rightArm() instanceof ParentRegionGate.GatedByAncestor;
+        if (limbsP <= ARM_POSE_ROTATE_START && torsoP <= 0.01f) {
+            return 0.0f;
+        }
+        float limbRotate = MorphProportionMath.smoothRange(limbsP, ARM_POSE_ROTATE_START, ARM_POSE_ROTATE_END);
+        if (armsGated) {
+            float torsoFinish = MorphProportionMath.smoothRange(torsoP, 0.0f, 0.35f);
+            return Math.max(limbRotate, torsoFinish);
+        }
+        return limbRotate;
+    }
+
+    public static AvatarAlignmentOffset computeAvatarAlignmentOffset(
+            StageProgresses progresses,
+            AvatarVisualGeometry geometry,
+            MorphProportionMath.TargetProportions targetProps,
+            boolean allowsPreHeadTorsoBlend
+    ) {
+        if (!targetProps.valid()) {
+            return AvatarAlignmentOffset.ZERO;
+        }
+        float limbAlign = evaluateLimbJunctionAlign(progresses, geometry);
+        float hipDropY = geometry.hipJunctionDropY() * limbAlign;
+        float bodyDy = hipDropY;
+        float headDy = hipDropY;
+
+        float torsoP = progresses.torso().value();
+        float headP = progresses.head().value();
+        if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
+            TorsoEnvelopePlan.InfusionPhase torsoPhase = TorsoEnvelopePlan.evaluate(
+                    torsoP,
+                    true,
+                    true,
+                    allowsPreHeadTorsoBlend
+            );
+            float torsoAlign = torsoPhase.playerAlignProgress();
+            if (torsoAlign > 0.005f) {
+                float unshrunkBodyScaleY = MorphProportionMath.lerpScale(
+                        targetProps.torsoY(),
+                        torsoPhase.playerScaleProgress()
+                );
+                float desiredBodyTopY = targetProps.torsoCenterY() - 0.375f * unshrunkBodyScaleY;
+                bodyDy += (desiredBodyTopY - bodyDy) * torsoAlign;
+                headDy = bodyDy;
+            }
+        }
+        if (targetProps.hasSwappableHead()) {
+            float headAlign = MorphProportionMath.headSocketAlignProgress(
+                    torsoP,
+                    headP,
+                    targetProps.hasSwappableTorso()
+            );
+            if (headAlign > 0.005f) {
+                float headScaleP = MorphProportionMath.smoothRange(headP, 0.0f, HEAD_ADAPT_END);
+                float unshrunkHeadScaleY = MorphProportionMath.lerpScale(targetProps.headY(), headScaleP);
+                float desiredHeadPivotY = targetProps.headCenterY() + 0.25f * unshrunkHeadScaleY;
+                headDy += (desiredHeadPivotY - headDy) * headAlign;
+            }
+        }
+        return new AvatarAlignmentOffset(bodyDy, headDy);
     }
 
     private static RegionMorphSubPhase evaluateRegionSubPhase(
             float stageProgress,
             float adaptEnd,
-            float morphStart,
-            RegionVisualEnvelope envelope
+            float carveStart
     ) {
         if (!Float.isFinite(stageProgress) || stageProgress <= 0.01f) {
             return RegionMorphSubPhase.Awaiting.INSTANCE;
@@ -281,7 +443,7 @@ public final class FiguraStagedAnimationPlan {
         if (stageProgress >= COMPLETE_THRESHOLD) {
             return RegionMorphSubPhase.Completed.INSTANCE;
         }
-        if (stageProgress < morphStart) {
+        if (stageProgress < carveStart) {
             float adaptP = MorphProportionMath.smoothRange(stageProgress, 0.0f, adaptEnd);
             float alignP = MorphProportionMath.smoothRange(stageProgress, 0.04f, adaptEnd);
             return new RegionMorphSubPhase.AdaptingEnvelope(
@@ -289,24 +451,14 @@ public final class FiguraStagedAnimationPlan {
                     UnitInterval.ofClamped(alignP)
             );
         }
-        float morphP = MorphProportionMath.smoothRange(stageProgress, morphStart, COMPLETE_THRESHOLD);
-        float startScale = envelope.startingMorphScale();
-        float uniformScale = startScale + (1.0f - startScale) * morphP;
-        float alpha = MorphProportionMath.smoothRange(morphP, 0.0f, MORPH_ALPHA_FULL);
-        float vanillaFade = 1.0f - MorphProportionMath.smoothRange(morphP, 0.0f, MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD);
-        return new RegionMorphSubPhase.MorphingMesh(
-                UnitInterval.ofClamped(morphP),
-                UnitInterval.ofClamped(alpha),
-                uniformScale,
-                UnitInterval.ofClamped(vanillaFade)
-        );
+        float carveP = MorphProportionMath.smoothRange(stageProgress, carveStart, COMPLETE_THRESHOLD);
+        return new RegionMorphSubPhase.CarvingToMesh(UnitInterval.ofClamped(carveP));
     }
 
     private static RegionMorphSubPhase evaluateTorsoSubPhase(
             float torsoProgress,
             boolean hasSwappableTorso,
-            boolean hasCoreTorso,
-            RegionVisualEnvelope envelope
+            boolean hasCoreTorso
     ) {
         TorsoEnvelopePlan.InfusionPhase torsoPhase = TorsoEnvelopePlan.evaluate(
                 torsoProgress,
@@ -318,27 +470,13 @@ public final class FiguraStagedAnimationPlan {
             case TorsoEnvelopePlan.InfusionPhase.Intact _ -> RegionMorphSubPhase.Awaiting.INSTANCE;
             case TorsoEnvelopePlan.InfusionPhase.GrowingOutward(UnitInterval scaleP, UnitInterval alignP) ->
                     new RegionMorphSubPhase.AdaptingEnvelope(scaleP, alignP);
-            case TorsoEnvelopePlan.InfusionPhase.CrossfadingMatched(UnitInterval alpha, float shellScale) -> {
-                float morphP = MorphProportionMath.smoothRange(
+            case TorsoEnvelopePlan.InfusionPhase.CrossfadingMatched _ -> {
+                float carveP = MorphProportionMath.smoothRange(
                         torsoProgress,
                         TorsoEnvelopePlan.CROSSFADE_START,
                         TorsoEnvelopePlan.REPLACED_THRESHOLD
                 );
-                float startScale = envelope instanceof RegionVisualEnvelope.Measured
-                        ? envelope.startingMorphScale()
-                        : shellScale;
-                float uniformScale = startScale + (1.0f - startScale) * morphP;
-                float vanillaFade = 1.0f - MorphProportionMath.smoothRange(
-                        morphP,
-                        0.0f,
-                        MorphProportionMath.HIDE_PLAYER_PART_THRESHOLD
-                );
-                yield new RegionMorphSubPhase.MorphingMesh(
-                        UnitInterval.ofClamped(morphP),
-                        alpha,
-                        uniformScale,
-                        UnitInterval.ofClamped(vanillaFade)
-                );
+                yield new RegionMorphSubPhase.CarvingToMesh(UnitInterval.ofClamped(carveP));
             }
             case TorsoEnvelopePlan.InfusionPhase.Replaced _ -> RegionMorphSubPhase.Completed.INSTANCE;
         };
@@ -364,7 +502,8 @@ public final class FiguraStagedAnimationPlan {
                 atomicRevealed,
                 hasSwappableTorso,
                 hasCoreTorso,
-                AvatarVisualGeometry.UNMEASURED
+                AvatarVisualGeometry.UNMEASURED,
+                RegionHierarchyGates.ALL_INDEPENDENT
         );
     }
 
@@ -389,7 +528,8 @@ public final class FiguraStagedAnimationPlan {
                 atomicRevealed,
                 hasSwappableTorso,
                 hasCoreTorso,
-                AvatarVisualGeometry.UNMEASURED
+                AvatarVisualGeometry.UNMEASURED,
+                RegionHierarchyGates.ALL_INDEPENDENT
         );
     }
 
@@ -404,6 +544,34 @@ public final class FiguraStagedAnimationPlan {
             boolean hasSwappableTorso,
             boolean hasCoreTorso,
             AvatarVisualGeometry geometry
+    ) {
+        return evaluatePart(
+                role,
+                inheritsSameCoreParent,
+                chain,
+                phase,
+                handoffMode,
+                progresses,
+                atomicRevealed,
+                hasSwappableTorso,
+                hasCoreTorso,
+                geometry,
+                RegionHierarchyGates.ALL_INDEPENDENT
+        );
+    }
+
+    public static PartVisualState evaluatePart(
+            FiguraNodeRole role,
+            boolean inheritsSameCoreParent,
+            ChainPosition chain,
+            MorphPhase phase,
+            RigExecutionPolicy.RenderHandoffMode handoffMode,
+            StageProgresses progresses,
+            boolean atomicRevealed,
+            boolean hasSwappableTorso,
+            boolean hasCoreTorso,
+            AvatarVisualGeometry geometry,
+            RegionHierarchyGates gates
     ) {
         if (role instanceof FiguraNodeRole.CosmeticExcluded) {
             return PartVisualState.Unchanged.INSTANCE;
@@ -431,7 +599,8 @@ public final class FiguraStagedAnimationPlan {
                     progresses,
                     geometry,
                     hasSwappableTorso,
-                    hasCoreTorso
+                    hasCoreTorso,
+                    gates
             );
             case FiguraNodeRole.BodyFeature _ -> evaluateFeatureGrowth(
                     progresses.bodyFeatures().value(),
@@ -449,22 +618,22 @@ public final class FiguraStagedAnimationPlan {
             StageProgresses progresses,
             AvatarVisualGeometry geometry,
             boolean hasSwappableTorso,
-            boolean hasCoreTorso
+            boolean hasCoreTorso,
+            RegionHierarchyGates gates
     ) {
         RegionMorphSubPhase subPhase = evaluateCoreSubPhase(
                 region,
                 progresses,
                 geometry,
                 hasSwappableTorso,
-                hasCoreTorso
+                hasCoreTorso,
+                gates
         );
         return switch (subPhase) {
             case RegionMorphSubPhase.Awaiting _,
                  RegionMorphSubPhase.AdaptingEnvelope _ -> PartVisualState.Hidden.INSTANCE;
-            case RegionMorphSubPhase.MorphingMesh m -> m.targetAlpha().value() <= RenderOpacity.HIDDEN_THRESHOLD
-                    ? PartVisualState.Hidden.INSTANCE
-                    : new PartVisualState.Emerging(m.targetAlpha(), m.targetUniformScale());
-            case RegionMorphSubPhase.Completed _ -> PartVisualState.FullVisible.INSTANCE;
+            case RegionMorphSubPhase.CarvingToMesh _,
+                 RegionMorphSubPhase.Completed _ -> PartVisualState.FullVisible.INSTANCE;
         };
     }
 
@@ -492,6 +661,24 @@ public final class FiguraStagedAnimationPlan {
             StageProgresses progresses,
             boolean atomicRevealed
     ) {
+        return evaluateVanillaHiddenMask(
+                phase,
+                handoffMode,
+                mappedRegions,
+                progresses,
+                atomicRevealed,
+                RegionHierarchyGates.ALL_INDEPENDENT
+        );
+    }
+
+    public static PartRegionMask evaluateVanillaHiddenMask(
+            MorphPhase phase,
+            RigExecutionPolicy.RenderHandoffMode handoffMode,
+            PartRegionMask mappedRegions,
+            StageProgresses progresses,
+            boolean atomicRevealed,
+            RegionHierarchyGates gates
+    ) {
         if (phase == MorphPhase.MORPHED || atomicRevealed) {
             return PartRegionMask.ALL_CORE;
         }
@@ -501,18 +688,24 @@ public final class FiguraStagedAnimationPlan {
             return PartRegionMask.EMPTY;
         }
         PartRegionMask hidden = PartRegionMask.EMPTY;
-        if (evaluateCoreSubPhase(BodyRegion.LEFT_LEG, progresses, AvatarVisualGeometry.UNMEASURED, true, true).hidesVanillaRegion()) {
-            hidden = hidden.with(BodyRegion.LEFT_ARM)
-                    .with(BodyRegion.RIGHT_ARM)
-                    .with(BodyRegion.LEFT_LEG)
-                    .with(BodyRegion.RIGHT_LEG);
+        if (evaluateCoreSubPhase(BodyRegion.LEFT_ARM, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+            hidden = hidden.with(BodyRegion.LEFT_ARM);
         }
-        if (evaluateCoreSubPhase(BodyRegion.TORSO, progresses, AvatarVisualGeometry.UNMEASURED, true, true).hidesVanillaRegion()) {
+        if (evaluateCoreSubPhase(BodyRegion.RIGHT_ARM, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+            hidden = hidden.with(BodyRegion.RIGHT_ARM);
+        }
+        if (evaluateCoreSubPhase(BodyRegion.LEFT_LEG, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+            hidden = hidden.with(BodyRegion.LEFT_LEG);
+        }
+        if (evaluateCoreSubPhase(BodyRegion.RIGHT_LEG, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+            hidden = hidden.with(BodyRegion.RIGHT_LEG);
+        }
+        if (evaluateCoreSubPhase(BodyRegion.TORSO, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
             hidden = hidden.with(BodyRegion.TORSO)
                     .with(BodyRegion.CAPE)
                     .with(BodyRegion.ELYTRA);
         }
-        if (evaluateCoreSubPhase(BodyRegion.HEAD, progresses, AvatarVisualGeometry.UNMEASURED, true, true).hidesVanillaRegion()) {
+        if (evaluateCoreSubPhase(BodyRegion.HEAD, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
             hidden = hidden.with(BodyRegion.HEAD);
         }
         return new PartRegionMask(hidden.bits() & mappedRegions.bits());

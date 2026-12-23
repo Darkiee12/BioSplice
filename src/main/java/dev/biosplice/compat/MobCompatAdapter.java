@@ -28,15 +28,21 @@ public interface MobCompatAdapter {
     default void applyToEntity(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
     }
 
+    sealed interface SyncSource permits SyncSource.Standalone, SyncSource.FromPlayer {
+        enum Standalone implements SyncSource { INSTANCE }
+
+        record FromPlayer(LivingEntity player) implements SyncSource {}
+    }
+
     default void syncClientShape(Level level, LivingEntity entity, String variant, CompoundTag extraData) {
     }
 
-    default void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData) {
+    default void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, CompoundTag extraData) {
         syncClientShape(level, entity, variant, extraData);
     }
 
-    default void syncClientShape(Level level, LivingEntity entity, @Nullable LivingEntity sourcePlayer, String variant, CompoundTag extraData, float partialTicks) {
-        syncClientShape(level, entity, sourcePlayer, variant, extraData);
+    default void syncClientShape(Level level, LivingEntity entity, SyncSource source, String variant, CompoundTag extraData, float partialTicks) {
+        syncClientShape(level, entity, source, variant, extraData);
     }
 
     default boolean renderCustomDissolveOverlay(

@@ -53,7 +53,7 @@ public class LabMonitorBlock extends Block implements EntityBlock {
         if (level.getBlockEntity(pos) instanceof LabMonitorBlockEntity monitor) {
             monitor.refreshNow();
             if (!player.isShiftKeyDown()
-                    && monitor.findLinkedReconfigurator() instanceof DnaReconfiguratorBlockEntity reconfig) {
+                    && monitor.findLinkedMachine() instanceof LabMonitorBlockEntity.MachineLookup.Reconfigurator(DnaReconfiguratorBlockEntity reconfig)) {
                 reconfig.refreshAssembly();
                 serverPlayer.openMenu(reconfig);
                 return InteractionResult.SUCCESS;

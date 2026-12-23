@@ -16,7 +16,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
-import org.jspecify.annotations.Nullable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -82,6 +81,11 @@ public final class CloneVatStructureValidator {
         }
     }
 
+    public sealed interface GlassTint permits GlassTint.Clear, GlassTint.Tinted {
+        enum Clear implements GlassTint { INSTANCE }
+        record Tinted(int rgb) implements GlassTint {}
+    }
+
     private CloneVatStructureValidator() {}
 
     public static BlockPos computeCenterBase(BlockPos controllerPos, Direction facing) {
@@ -93,7 +97,7 @@ public final class CloneVatStructureValidator {
             BlockPos controllerPos,
             Direction facing,
             Function<BlockPos, BlockKind> lookup,
-            Function<BlockPos, @Nullable Integer> tintLookup
+            Function<BlockPos, GlassTint> tintLookup
     ) {
         BlockPos center = computeCenterBase(controllerPos, facing);
         List<BlockPos> base = new ArrayList<>(25);
@@ -143,8 +147,7 @@ public final class CloneVatStructureValidator {
                         if (k == BlockKind.GLASS || k == BlockKind.GLASS_PROXY) {
                             glass.add(p);
                             if (!foundTint) {
-                                Integer sampled = tintLookup.apply(p);
-                                if (sampled instanceof Integer) {
+                                if (tintLookup.apply(p) instanceof GlassTint.Tinted(int sampled)) {
                                     tint = sampled & 0xFFFFFF;
                                     foundTint = true;
                                 }
@@ -250,18 +253,18 @@ public final class CloneVatStructureValidator {
         return BlockKind.OTHER;
     }
 
-    public static @Nullable Integer resolveGlassTint(Level level, BlockPos pos) {
+    public static GlassTint resolveGlassTint(Level level, BlockPos pos) {
         if (!level.isLoaded(pos)) {
-            return null;
+            return GlassTint.Clear.INSTANCE;
         }
         Block b = level.getBlockState(pos).getBlock();
         if (b instanceof StainedGlassBlock stained) {
             DyeColor color = stained.getColor();
-            return color.getTextureDiffuseColor() & 0xFFFFFF;
+            return new GlassTint.Tinted(color.getTextureDiffuseColor() & 0xFFFFFF);
         }
         if (b instanceof ContainmentGlassCubeBlock) {
-            return 0x38BDF8;
+            return new GlassTint.Tinted(0x38BDF8);
         }
-        return null;
+        return GlassTint.Clear.INSTANCE;
     }
 }
