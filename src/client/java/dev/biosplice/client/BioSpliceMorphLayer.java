@@ -73,51 +73,53 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
     private static SolidProxyBox vanillaRegionBox(
             BodyRegion region,
             PlayerModel pm,
-            float avatarBodyDy,
-            float avatarHeadDy,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit leftLegFit,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit rightLegFit,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit torsoFit,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit headFit,
             int argb
     ) {
         return switch (region) {
             case TORSO -> {
-                float cx = pm.body.x / 16.0f;
-                float cy = pm.body.y / 16.0f + 0.375f + avatarBodyDy;
-                float cz = pm.body.z / 16.0f;
+                float cx = pm.body.x / 16.0f - torsoFit.dxBlocks();
+                float cy = pm.body.y / 16.0f - torsoFit.dyBlocks() + 0.375f;
+                float cz = pm.body.z / 16.0f - torsoFit.dzBlocks();
                 yield new SolidProxyBox(cx - 0.25f, cy - 0.375f, cz - 0.125f, cx + 0.25f, cy + 0.375f, cz + 0.125f, argb);
             }
             case HEAD -> {
-                float cx = pm.head.x / 16.0f;
-                float cy = pm.head.y / 16.0f - 0.25f + avatarHeadDy;
-                float cz = pm.head.z / 16.0f;
+                float cx = pm.head.x / 16.0f - headFit.dxBlocks();
+                float cy = pm.head.y / 16.0f - headFit.dyBlocks() - 0.25f;
+                float cz = pm.head.z / 16.0f - headFit.dzBlocks();
                 yield new SolidProxyBox(cx - 0.25f, cy - 0.25f, cz - 0.25f, cx + 0.25f, cy + 0.25f, cz + 0.25f, argb);
             }
             case LEFT_LEG -> {
-                float cx = pm.leftLeg.x / 16.0f;
-                float cy = pm.leftLeg.y / 16.0f + 0.375f;
-                float cz = pm.leftLeg.z / 16.0f;
+                float cx = pm.leftLeg.x / 16.0f - leftLegFit.dxBlocks();
+                float cy = pm.leftLeg.y / 16.0f - leftLegFit.dyBlocks() + 0.375f;
+                float cz = pm.leftLeg.z / 16.0f - leftLegFit.dzBlocks();
                 yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
             }
             case RIGHT_LEG -> {
-                float cx = pm.rightLeg.x / 16.0f;
-                float cy = pm.rightLeg.y / 16.0f + 0.375f;
-                float cz = pm.rightLeg.z / 16.0f;
+                float cx = pm.rightLeg.x / 16.0f - rightLegFit.dxBlocks();
+                float cy = pm.rightLeg.y / 16.0f - rightLegFit.dyBlocks() + 0.375f;
+                float cz = pm.rightLeg.z / 16.0f - rightLegFit.dzBlocks();
                 yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
             }
             case LEFT_ARM -> {
                 float cx = pm.leftArm.x / 16.0f + 0.0625f;
-                float cy = pm.leftArm.y / 16.0f + 0.3125f + avatarBodyDy;
+                float cy = pm.leftArm.y / 16.0f + 0.3125f;
                 float cz = pm.leftArm.z / 16.0f;
                 yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
             }
             case RIGHT_ARM -> {
                 float cx = pm.rightArm.x / 16.0f - 0.0625f;
-                float cy = pm.rightArm.y / 16.0f + 0.3125f + avatarBodyDy;
+                float cy = pm.rightArm.y / 16.0f + 0.3125f;
                 float cz = pm.rightArm.z / 16.0f;
                 yield new SolidProxyBox(cx - 0.125f, cy - 0.375f, cz - 0.125f, cx + 0.125f, cy + 0.375f, cz + 0.125f, argb);
             }
             default -> {
-                float cx = pm.body.x / 16.0f;
-                float cy = pm.body.y / 16.0f + 0.375f + avatarBodyDy;
-                float cz = pm.body.z / 16.0f;
+                float cx = pm.body.x / 16.0f - torsoFit.dxBlocks();
+                float cy = pm.body.y / 16.0f - torsoFit.dyBlocks() + 0.375f;
+                float cz = pm.body.z / 16.0f - torsoFit.dzBlocks();
                 yield new SolidProxyBox(cx - 0.25f, cy - 0.375f, cz - 0.125f, cx + 0.25f, cy + 0.375f, cz + 0.125f, argb);
             }
         };
@@ -132,8 +134,10 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack poseStack,
             PlayerModel pm,
             MorphProportionMath.TargetProportions targetProps,
-            float avatarBodyDy,
-            float avatarHeadDy,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit leftLegFit,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit rightLegFit,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit torsoFit,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit headFit,
             int fallbackArgb
     ) {
         dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes volumes =
@@ -178,7 +182,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             if (subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds(dev.biosplice.type.UnitInterval resizeP, _)
                     && volume instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid) {
                 int boxArgb = resolveAvatarRegionArgb(volume, fallbackArgb) | 0xFF000000;
-                SolidProxyBox start = vanillaRegionBox(region, pm, avatarBodyDy, avatarHeadDy, boxArgb);
+                SolidProxyBox start = vanillaRegionBox(region, pm, leftLegFit, rightLegFit, torsoFit, headFit, boxArgb);
                 float t = resizeP.value();
                 solidBoxes.add(new SolidProxyBox(
                         lerpFloat(start.minX(), grid.minX(), t),
@@ -538,7 +542,17 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     }
                 }
                 if (isCustomAvatar && targetProps.valid()) {
-                    submitAvatarVoxelCarveShells(collector, poseStack, pm, targetProps, avatarBodyDy, avatarHeadDy, liquidPalette[0] | 0xFF000000);
+                    submitAvatarVoxelCarveShells(
+                            collector,
+                            poseStack,
+                            pm,
+                            targetProps,
+                            avatarLeftLegFit,
+                            avatarRightLegFit,
+                            avatarTorsoFit,
+                            avatarHeadFit,
+                            liquidPalette[0] | 0xFF000000
+                    );
                 }
             }
 

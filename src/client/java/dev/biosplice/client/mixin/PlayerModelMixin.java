@@ -96,28 +96,28 @@ public abstract class PlayerModelMixin {
             return;
         }
         boolean headVisible = !hiddenCoreMask.contains(BodyRegion.HEAD);
-        self.head.visible = headVisible;
-        self.hat.visible = headVisible && !stripOuterLayers && state.showHat;
+        self.head.visible &= headVisible;
+        self.hat.visible &= headVisible && !stripOuterLayers && state.showHat;
 
         boolean torsoVisible = !hiddenCoreMask.contains(BodyRegion.TORSO);
-        self.body.visible = torsoVisible;
-        self.jacket.visible = torsoVisible && !stripOuterLayers && state.showJacket;
+        self.body.visible &= torsoVisible;
+        self.jacket.visible &= torsoVisible && !stripOuterLayers && state.showJacket;
 
         boolean leftArmVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_ARM);
-        self.leftArm.visible = leftArmVisible;
-        self.leftSleeve.visible = leftArmVisible && !stripOuterLayers && state.showLeftSleeve;
+        self.leftArm.visible &= leftArmVisible;
+        self.leftSleeve.visible &= leftArmVisible && !stripOuterLayers && state.showLeftSleeve;
 
         boolean rightArmVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_ARM);
-        self.rightArm.visible = rightArmVisible;
-        self.rightSleeve.visible = rightArmVisible && !stripOuterLayers && state.showRightSleeve;
+        self.rightArm.visible &= rightArmVisible;
+        self.rightSleeve.visible &= rightArmVisible && !stripOuterLayers && state.showRightSleeve;
 
         boolean leftLegVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_LEG);
-        self.leftLeg.visible = leftLegVisible;
-        self.leftPants.visible = leftLegVisible && !stripOuterLayers && state.showLeftPants;
+        self.leftLeg.visible &= leftLegVisible;
+        self.leftPants.visible &= leftLegVisible && !stripOuterLayers && state.showLeftPants;
 
         boolean rightLegVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_LEG);
-        self.rightLeg.visible = rightLegVisible;
-        self.rightPants.visible = rightLegVisible && !stripOuterLayers && state.showRightPants;
+        self.rightLeg.visible &= rightLegVisible;
+        self.rightPants.visible &= rightLegVisible && !stripOuterLayers && state.showRightPants;
     }
 
     @Unique
@@ -329,7 +329,25 @@ public abstract class PlayerModelMixin {
                     targetProps.headY(),
                     targetProps.headZ()
             );
-            float armScaleP = leftLegPhase.envelopeScaleProgress();
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase leftArmPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            BodyRegion.LEFT_ARM,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates
+                    );
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase rightArmPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            BodyRegion.RIGHT_ARM,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates
+                    );
+            float armScaleP = leftArmPhase.envelopeScaleProgress();
             if (armScaleP > 0.005f && targetProps.hasArmOrWingParts()) {
                 float ax = MorphProportionMath.lerpScale(targetProps.armX(), armScaleP);
                 float ay = MorphProportionMath.lerpScale(targetProps.armY(), armScaleP);
@@ -348,6 +366,20 @@ public abstract class PlayerModelMixin {
                 self.leftArm.xScale = shrink;
                 self.leftArm.yScale = shrink;
                 self.leftArm.zScale = shrink;
+            }
+            if (leftArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
+                self.leftSleeve.visible = false;
+            } else if (leftArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                    && avatarCarveVolumes.leftArm() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
+                self.leftArm.visible = false;
+                self.leftSleeve.visible = false;
+            }
+            if (rightArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin) {
+                self.rightSleeve.visible = false;
+            } else if (rightArmPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                    && avatarCarveVolumes.rightArm() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid) {
+                self.rightArm.visible = false;
+                self.rightSleeve.visible = false;
             }
             if (targetProps.hasLegParts()) {
                 self.leftLeg.xScale = avatarLeftLegFit.xScale();
