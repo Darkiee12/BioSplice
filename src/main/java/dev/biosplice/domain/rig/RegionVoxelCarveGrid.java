@@ -81,6 +81,16 @@ public final class RegionVoxelCarveGrid {
         }
     }
 
+    public record SlabBounds(
+            float minX,
+            float minY,
+            float minZ,
+            float maxX,
+            float maxY,
+            float maxZ,
+            int argb
+    ) {}
+
     public sealed interface RegionCarveVolume permits
             RegionCarveVolume.Unavailable,
             RegionCarveVolume.VoxelGrid {
@@ -96,13 +106,30 @@ public final class RegionVoxelCarveGrid {
                 int resX,
                 int resY,
                 int resZ,
-                List<CarveCell> cells
+                List<CarveCell> cells,
+                List<SlabBounds> slabs
         ) implements RegionCarveVolume {
             public VoxelGrid {
                 if (resX <= 0 || resY <= 0 || resZ <= 0) {
                     throw new IllegalArgumentException("VoxelGrid resolution must be positive");
                 }
                 cells = List.copyOf(cells);
+                slabs = List.copyOf(slabs);
+            }
+
+            public VoxelGrid(
+                    float minX,
+                    float minY,
+                    float minZ,
+                    float maxX,
+                    float maxY,
+                    float maxZ,
+                    int resX,
+                    int resY,
+                    int resZ,
+                    List<CarveCell> cells
+            ) {
+                this(minX, minY, minZ, maxX, maxY, maxZ, resX, resY, resZ, cells, List.of());
             }
         }
     }
@@ -306,12 +333,104 @@ public final class RegionVoxelCarveGrid {
         if (cells.isEmpty()) {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
+        List<SlabBounds> slabs = buildHorizontalSlabs(minX, minY, minZ, maxX, maxY, maxZ, samples, opaqueFallback, res);
         return new RegionCarveVolume.VoxelGrid(
                 minX, minY, minZ,
                 maxX, maxY, maxZ,
                 res, res, res,
-                cells
+                cells,
+                slabs
         );
+    }
+
+    private static List<SlabBounds> buildHorizontalSlabs(
+            float minX,
+            float minY,
+            float minZ,
+            float maxX,
+            float maxY,
+            float maxZ,
+            List<SamplePoint> samples,
+            int fallbackArgb,
+            int slabCount
+    ) {
+        int count = Math.max(2, Math.min(6, slabCount));
+        float sizeY = maxY - minY;
+        float slabH = sizeY / count;
+        float[] sMinX = new float[count];
+        float[] sMaxX = new float[count];
+        float[] sMinZ = new float[count];
+        float[] sMaxZ = new float[count];
+        long[] sumR = new long[count];
+        long[] sumG = new long[count];
+        long[] sumB = new long[count];
+        int[] colorCnt = new int[count];
+        boolean[] hasSamples = new boolean[count];
+        Arrays.fill(sMinX, Float.POSITIVE_INFINITY);
+        Arrays.fill(sMaxX, Float.NEGATIVE_INFINITY);
+        Arrays.fill(sMinZ, Float.POSITIVE_INFINITY);
+        Arrays.fill(sMaxZ, Float.NEGATIVE_INFINITY);
+
+        for (SamplePoint s : samples) {
+            int k = clampCell((s.y() - minY) / sizeY, count);
+            hasSamples[k] = true;
+            if (s.x() < sMinX[k]) sMinX[k] = s.x();
+            if (s.x() > sMaxX[k]) sMaxX[k] = s.x();
+            if (s.z() < sMinZ[k]) sMinZ[k] = s.z();
+            if (s.z() > sMaxZ[k]) sMaxZ[k] = s.z();
+            int a = (s.argb() >>> 24) & 0xFF;
+            if (a >= 96) {
+                sumR[k] += (s.argb() >>> 16) & 0xFF;
+                sumG[k] += (s.argb() >>> 8) & 0xFF;
+                sumB[k] += s.argb() & 0xFF;
+                colorCnt[k]++;
+            }
+        }
+
+        List<SlabBounds> out = new ArrayList<>(count);
+        for (int k = 0; k < count; k++) {
+            float y0 = minY + k * slabH;
+            float y1 = k == count - 1 ? maxY : minY + (k + 1) * slabH;
+            int src = k;
+            if (!hasSamples[src]) {
+                int best = -1;
+                int bestDist = Integer.MAX_VALUE;
+                for (int j = 0; j < count; j++) {
+                    if (hasSamples[j] && Math.abs(j - k) < bestDist) {
+                        best = j;
+                        bestDist = Math.abs(j - k);
+                    }
+                }
+                src = best;
+            }
+            float x0 = src >= 0 ? sMinX[src] : minX;
+            float x1 = src >= 0 ? sMaxX[src] : maxX;
+            float z0 = src >= 0 ? sMinZ[src] : minZ;
+            float z1 = src >= 0 ? sMaxZ[src] : maxZ;
+            if (x1 - x0 < MIN_PLANAR_AXIS_EXTENT) {
+                float mid = (x0 + x1) * 0.5f;
+                x0 = mid - MIN_PLANAR_AXIS_EXTENT * 0.5f;
+                x1 = mid + MIN_PLANAR_AXIS_EXTENT * 0.5f;
+            }
+            if (z1 - z0 < MIN_PLANAR_AXIS_EXTENT) {
+                float mid = (z0 + z1) * 0.5f;
+                z0 = mid - MIN_PLANAR_AXIS_EXTENT * 0.5f;
+                z1 = mid + MIN_PLANAR_AXIS_EXTENT * 0.5f;
+            }
+            x0 = Math.max(minX, x0);
+            x1 = Math.min(maxX, x1);
+            z0 = Math.max(minZ, z0);
+            z1 = Math.min(maxZ, z1);
+            int argb = fallbackArgb;
+            if (src >= 0 && colorCnt[src] > 0) {
+                int r = (int) (sumR[src] / colorCnt[src]);
+                int g = (int) (sumG[src] / colorCnt[src]);
+                int b = (int) (sumB[src] / colorCnt[src]);
+                argb = 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
+            out.add(new SlabBounds(x0, y0, z0, x1, y1, z1, argb));
+        }
+        return out;
     }
 
     private static int clampCell(float norm, int res) {

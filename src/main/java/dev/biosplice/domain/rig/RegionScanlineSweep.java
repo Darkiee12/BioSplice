@@ -67,6 +67,8 @@ public final class RegionScanlineSweep {
         }
     }
 
+    public record ColoredBox(BoxBounds bounds, int argb) {}
+
     public sealed interface SweepState permits SweepState.Inactive, SweepState.Scanning {
         enum Inactive implements SweepState { INSTANCE }
 
@@ -74,13 +76,40 @@ public final class RegionScanlineSweep {
                 CarveDirection direction,
                 BoxBounds fullBounds,
                 BoxBounds remainingBox,
+                List<ColoredBox> remainingBoxes,
                 List<BoxBounds> scanBands,
                 float sweepCoord,
                 int proxyArgb,
                 UnitInterval progress
         ) implements SweepState {
+            public Scanning {
+                remainingBoxes = List.copyOf(remainingBoxes);
+                scanBands = List.copyOf(scanBands);
+            }
+
+            public Scanning(
+                    CarveDirection direction,
+                    BoxBounds fullBounds,
+                    BoxBounds remainingBox,
+                    List<BoxBounds> scanBands,
+                    float sweepCoord,
+                    int proxyArgb,
+                    UnitInterval progress
+            ) {
+                this(
+                        direction,
+                        fullBounds,
+                        remainingBox,
+                        remainingBox.isVisible() ? List.of(new ColoredBox(remainingBox, proxyArgb)) : List.of(),
+                        scanBands,
+                        sweepCoord,
+                        proxyArgb,
+                        progress
+                );
+            }
+
             public boolean hasRemainingBox() {
-                return remainingBox.isVisible();
+                return !remainingBoxes.isEmpty() || remainingBox.isVisible();
             }
         }
     }
@@ -179,6 +208,39 @@ public final class RegionScanlineSweep {
                 float rz1 = grid.maxZ() - dz;
                 BoxBounds rem = new BoxBounds(rx0, ry0, rz0, rx1, ry1, rz1);
                 float t = SCAN_BAND_HALF_THICKNESS * 0.6f;
+                List<RegionVoxelCarveGrid.SlabBounds> slabs = grid.slabs();
+                if (slabs.size() >= 2) {
+                    int slabCount = slabs.size();
+                    java.util.ArrayList<ColoredBox> remSlabs = new java.util.ArrayList<>(slabCount);
+                    java.util.ArrayList<BoxBounds> bands = new java.util.ArrayList<>(slabCount * 2);
+                    float staggerSpan = 0.24f;
+                    float activeSpan = 1.0f - staggerSpan;
+                    for (int k = 0; k < slabCount; k++) {
+                        RegionVoxelCarveGrid.SlabBounds slab = slabs.get(k);
+                        float normFromBottom = (slabCount - 1 - k) / (float) Math.max(1, slabCount - 1);
+                        float start = normFromBottom * staggerSpan;
+                        float localP = Math.max(0.0f, Math.min(1.0f, (p - start) / activeSpan));
+                        float sDx = (slab.maxX() - slab.minX()) * 0.5f * localP;
+                        float sDz = (slab.maxZ() - slab.minZ()) * 0.5f * localP;
+                        float sDy = (slab.maxY() - slab.minY()) * 0.35f * localP * localP;
+                        BoxBounds slabRem = new BoxBounds(
+                                slab.minX() + sDx,
+                                slab.minY() + sDy,
+                                slab.minZ() + sDz,
+                                slab.maxX() - sDx,
+                                slab.maxY() - sDy,
+                                slab.maxZ() - sDz
+                        );
+                        if (slabRem.isVisible()) {
+                            remSlabs.add(new ColoredBox(slabRem, slab.argb()));
+                            float bz0 = slabRem.minZ() - bandPad;
+                            float bz1 = slabRem.maxZ() + bandPad;
+                            bands.add(new BoxBounds(slabRem.minX() - bandPad, slabRem.minY() - t, bz0, slabRem.maxX() + bandPad, slabRem.minY() + t, bz1));
+                            bands.add(new BoxBounds(slabRem.minX() - bandPad, slabRem.maxY() - t, bz0, slabRem.maxX() + bandPad, slabRem.maxY() + t, bz1));
+                        }
+                    }
+                    yield new SweepState.Scanning(dir, full, rem, remSlabs, bands, p, proxyArgb, carveProgress);
+                }
                 float bz0 = rz0 - bandPad;
                 float bz1 = rz1 + bandPad;
                 List<BoxBounds> bands = rem.isVisible()

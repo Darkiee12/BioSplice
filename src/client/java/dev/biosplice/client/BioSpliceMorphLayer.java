@@ -129,6 +129,28 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return a + (b - a) * t;
     }
 
+    private static net.minecraft.client.model.geom.ModelPart regionModelPart(PlayerModel pm, BodyRegion region) {
+        return switch (region) {
+            case HEAD -> pm.head;
+            case LEFT_LEG -> pm.leftLeg;
+            case RIGHT_LEG -> pm.rightLeg;
+            case LEFT_ARM -> pm.leftArm;
+            case RIGHT_ARM -> pm.rightArm;
+            case TORSO, CAPE, ELYTRA -> pm.body;
+        };
+    }
+
+    private static boolean isRegionResizingWithGrid(
+            BodyRegion region,
+            dev.biosplice.domain.avatar.PartRegionMask mapped,
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase subPhase,
+            dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes volumes
+    ) {
+        return mapped.contains(region)
+                && subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds
+                && volumes.forRegion(region) instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid;
+    }
+
     private static void submitAvatarVoxelCarveShells(
             SubmitNodeCollector collector,
             PoseStack poseStack,
@@ -164,8 +186,6 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         float bandPad = revealMode == BioSpliceConfig.FiguraRevealMode.GPU_SHADER_CLIP ? 0.008f : 0.006f;
         dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation spine =
                 dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.inferFromVolumes(volumes);
-        List<SolidProxyBox> solidBoxes = new java.util.ArrayList<>();
-        List<SolidProxyBox> bandBoxes = new java.util.ArrayList<>();
         for (BodyRegion region : regions) {
             if (!mapped.contains(region)) {
                 continue;
@@ -180,49 +200,81 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             gates
                     );
             dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume volume = volumes.forRegion(region);
+            List<SolidProxyBox> solidBoxes = new java.util.ArrayList<>();
+            List<SolidProxyBox> bandBoxes = new java.util.ArrayList<>();
             if (subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds(dev.biosplice.type.UnitInterval resizeP, _)
                     && volume instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid) {
                 int boxArgb = resolveAvatarRegionArgb(volume, fallbackArgb) | 0xFF000000;
                 SolidProxyBox start = vanillaRegionBox(region, pm, leftLegFit, rightLegFit, torsoFit, headFit, boxArgb);
                 float t = resizeP.value();
-                solidBoxes.add(new SolidProxyBox(
-                        lerpFloat(start.minX(), grid.minX(), t),
-                        lerpFloat(start.minY(), grid.minY(), t),
-                        lerpFloat(start.minZ(), grid.minZ(), t),
-                        lerpFloat(start.maxX(), grid.maxX(), t),
-                        lerpFloat(start.maxY(), grid.maxY(), t),
-                        lerpFloat(start.maxZ(), grid.maxZ(), t),
-                        boxArgb
-                ));
-                continue;
-            }
-            if (!(subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh(dev.biosplice.type.UnitInterval carveP))) {
-                continue;
-            }
-            if (dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(region, spine, volume, carveP, bandPad)
-                    instanceof dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scan) {
-                if (scan.hasRemainingBox()) {
-                    dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds rem = scan.remainingBox();
-                    solidBoxes.add(new SolidProxyBox(rem.minX(), rem.minY(), rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ(), scan.proxyArgb() | 0xFF000000));
+                List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabBounds> slabs = grid.slabs();
+                if (region == BodyRegion.TORSO && slabs.size() >= 2) {
+                    int slabCount = slabs.size();
+                    float startH = (start.maxY() - start.minY()) / slabCount;
+                    for (int k = 0; k < slabCount; k++) {
+                        dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabBounds slab = slabs.get(k);
+                        float sy0 = start.minY() + k * startH;
+                        float sy1 = k == slabCount - 1 ? start.maxY() : start.minY() + (k + 1) * startH;
+                        solidBoxes.add(new SolidProxyBox(
+                                lerpFloat(start.minX(), slab.minX(), t),
+                                lerpFloat(sy0, slab.minY(), t),
+                                lerpFloat(start.minZ(), slab.minZ(), t),
+                                lerpFloat(start.maxX(), slab.maxX(), t),
+                                lerpFloat(sy1, slab.maxY(), t),
+                                lerpFloat(start.maxZ(), slab.maxZ(), t),
+                                slab.argb() | 0xFF000000
+                        ));
+                    }
+                } else {
+                    solidBoxes.add(new SolidProxyBox(
+                            lerpFloat(start.minX(), grid.minX(), t),
+                            lerpFloat(start.minY(), grid.minY(), t),
+                            lerpFloat(start.minZ(), grid.minZ(), t),
+                            lerpFloat(start.maxX(), grid.maxX(), t),
+                            lerpFloat(start.maxY(), grid.maxY(), t),
+                            lerpFloat(start.maxZ(), grid.maxZ(), t),
+                            boxArgb
+                    ));
+                }
+            } else if (subPhase instanceof dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh(dev.biosplice.type.UnitInterval carveP)
+                    && dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(region, spine, volume, carveP, bandPad)
+                            instanceof dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning scan) {
+                for (dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox cb : scan.remainingBoxes()) {
+                    dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds rem = cb.bounds();
+                    solidBoxes.add(new SolidProxyBox(rem.minX(), rem.minY(), rem.minZ(), rem.maxX(), rem.maxY(), rem.maxZ(), cb.argb() | 0xFF000000));
                 }
                 for (dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds band : scan.scanBands()) {
                     bandBoxes.add(new SolidProxyBox(band.minX(), band.minY(), band.minZ(), band.maxX(), band.maxY(), band.maxZ(), bandArgb));
                 }
             }
-        }
-        if (!solidBoxes.isEmpty()) {
-            collector.submitCustomGeometry(poseStack, RenderTypes.entitySolid(resolveVoxelWhiteTexture()), (pose, vc) -> {
-                for (SolidProxyBox box : solidBoxes) {
-                    drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
-                }
-            });
-        }
-        if (!bandBoxes.isEmpty()) {
-            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(resolveVoxelWhiteTexture()), (pose, vc) -> {
-                for (SolidProxyBox box : bandBoxes) {
-                    drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
-                }
-            });
+            if (solidBoxes.isEmpty() && bandBoxes.isEmpty()) {
+                continue;
+            }
+            net.minecraft.client.model.geom.ModelPart part = regionModelPart(pm, region);
+            poseStack.pushPose();
+            float px = part.x / 16.0f;
+            float py = part.y / 16.0f;
+            float pz = part.z / 16.0f;
+            if (part.xRot != 0.0f || part.yRot != 0.0f || part.zRot != 0.0f) {
+                poseStack.translate(px, py, pz);
+                poseStack.mulPose(new Matrix4f().rotationZYX(part.zRot, part.yRot, part.xRot));
+                poseStack.translate(-px, -py, -pz);
+            }
+            if (!solidBoxes.isEmpty()) {
+                collector.submitCustomGeometry(poseStack, RenderTypes.entitySolid(resolveVoxelWhiteTexture()), (pose, vc) -> {
+                    for (SolidProxyBox box : solidBoxes) {
+                        drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
+                    }
+                });
+            }
+            if (!bandBoxes.isEmpty()) {
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(resolveVoxelWhiteTexture()), (pose, vc) -> {
+                    for (SolidProxyBox box : bandBoxes) {
+                        drawBox(pose, vc, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ(), box.argb());
+                    }
+                });
+            }
+            poseStack.popPose();
         }
     }
 
@@ -331,6 +383,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                         dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
                 boolean hasLeftLegGrid = false;
                 boolean hasRightLegGrid = false;
+                boolean resizingLeftArmAvatar = false;
+                boolean resizingRightArmAvatar = false;
+                boolean resizingLeftLegAvatar = false;
+                boolean resizingRightLegAvatar = false;
+                boolean resizingTorsoAvatar = false;
+                boolean resizingHeadAvatar = false;
                 if (isCustomAvatar && targetProps.valid()) {
                     dev.biosplice.morph.StageProgresses stageProgresses = ClientMorphState.stageProgresses();
                     dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
@@ -339,12 +397,32 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                             ClientAvatarMorphController.activeRegionHierarchyGates();
                     dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes avatarCarveVolumes =
                             ClientAvatarMorphController.activeCarveVolumes();
+                    dev.biosplice.domain.avatar.PartRegionMask avatarMapped =
+                            ClientAvatarMorphController.activeMappedCoreRegions();
                     avatarAlignOffset = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeAvatarAlignmentOffset(
                             stageProgresses,
                             avatarGeom,
                             targetProps,
                             swapPlan.allowsPreHeadTorsoBlend()
                     );
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase leftArmPhase =
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.LEFT_ARM,
+                                    stageProgresses,
+                                    avatarGeom,
+                                    targetProps.hasSwappableTorso(),
+                                    targetProps.hasCoreTorso(),
+                                    avatarGates
+                            );
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase rightArmPhase =
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                                    BodyRegion.RIGHT_ARM,
+                                    stageProgresses,
+                                    avatarGeom,
+                                    targetProps.hasSwappableTorso(),
+                                    targetProps.hasCoreTorso(),
+                                    avatarGates
+                            );
                     dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase leftLegPhase =
                             dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                                     BodyRegion.LEFT_LEG,
@@ -381,6 +459,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                                     targetProps.hasCoreTorso(),
                                     avatarGates
                             );
+                    resizingLeftArmAvatar = isRegionResizingWithGrid(BodyRegion.LEFT_ARM, avatarMapped, leftArmPhase, avatarCarveVolumes);
+                    resizingRightArmAvatar = isRegionResizingWithGrid(BodyRegion.RIGHT_ARM, avatarMapped, rightArmPhase, avatarCarveVolumes);
+                    resizingLeftLegAvatar = isRegionResizingWithGrid(BodyRegion.LEFT_LEG, avatarMapped, leftLegPhase, avatarCarveVolumes);
+                    resizingRightLegAvatar = isRegionResizingWithGrid(BodyRegion.RIGHT_LEG, avatarMapped, rightLegPhase, avatarCarveVolumes);
+                    resizingTorsoAvatar = isRegionResizingWithGrid(BodyRegion.TORSO, avatarMapped, torsoSubPhase, avatarCarveVolumes);
+                    resizingHeadAvatar = isRegionResizingWithGrid(BodyRegion.HEAD, avatarMapped, headSubPhase, avatarCarveVolumes);
                     limbsPaintP = leftLegPhase.envelopePaintProgress();
                     torsoSkinP = (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso())
                             ? torsoSubPhase.envelopePaintProgress()
@@ -450,12 +534,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 DirectionalMorphSkinCache.OverlayLookup overlayLookup = pixelsResult instanceof ClientMobTextureCache.FilledPixelsResult.Ready(int[] targetPixels)
                         ? DirectionalMorphSkinCache.getOverlayTexture(subjectPlayer.getUUID(), targetKey, targetPixels, liquidPalette[0], kickedLimbsP, kickedTorsoP, kickedHeadP, torsoOrigin, headOrigin)
                         : DirectionalMorphSkinCache.OverlayLookup.Unavailable.INSTANCE;
-                boolean hideLeftArmAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_ARM);
-                boolean hideRightArmAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_ARM);
-                boolean hideLeftLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_LEG);
-                boolean hideRightLegAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_LEG);
-                boolean hideTorsoAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.TORSO);
-                boolean hideHeadAvatar = isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.HEAD);
+                boolean hideLeftArmAvatar = resizingLeftArmAvatar || (isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_ARM));
+                boolean hideRightArmAvatar = resizingRightArmAvatar || (isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_ARM));
+                boolean hideLeftLegAvatar = resizingLeftLegAvatar || (isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.LEFT_LEG));
+                boolean hideRightLegAvatar = resizingRightLegAvatar || (isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.RIGHT_LEG));
+                boolean hideTorsoAvatar = resizingTorsoAvatar || (isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.TORSO));
+                boolean hideHeadAvatar = resizingHeadAvatar || (isCustomAvatar && ClientAvatarMorphController.isVanillaRegionHidden(state.id, subjectPlayer.getUUID(), BodyRegion.HEAD));
                 float avatarBodyDy = avatarAlignOffset.bodyDyBlocks();
                 float avatarHeadDy = avatarAlignOffset.headDyBlocks();
                 float leftLegDx = hasLeftLegGrid ? avatarLeftLegFit.dxBlocks() : 0.0f;

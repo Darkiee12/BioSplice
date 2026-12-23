@@ -600,7 +600,8 @@ class FiguraStagedAnimationTest {
                 )
         );
         assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.ALL_FOUR_INWARD, torsoMid.direction());
-        assertEquals(6, torsoMid.scanBands().size());
+        assertEquals(4, torsoMid.remainingBoxes().size());
+        assertEquals(8, torsoMid.scanBands().size());
         assertTrue(torsoMid.remainingBox().minX() > torsoMid.fullBounds().minX());
         assertTrue(torsoMid.remainingBox().maxX() < torsoMid.fullBounds().maxX());
         assertTrue(torsoMid.remainingBox().minY() > torsoMid.fullBounds().minY());
@@ -667,5 +668,40 @@ class FiguraStagedAnimationTest {
                 )
         );
         assertEquals(0.04f, legScan.remainingBox().maxX() - legScan.remainingBox().minX(), 1e-4f);
+    }
+
+    @Test
+    void flaredTorsoSlabsFollowCrossSectionAndStaggerInward() {
+        MorphProportionMath.PartBounds skirtBounds = new MorphProportionMath.PartBounds(
+                -0.48f, 0.10f, -0.46f,
+                0.48f, 0.78f, 0.46f
+        );
+        List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint> samples = List.of(
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(-0.12f, 0.14f, -0.06f, 0xFF201824),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.12f, 0.14f, 0.06f, 0xFF201824),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(-0.48f, 0.74f, -0.46f, 0xFFC84B6E),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.48f, 0.74f, 0.46f, 0xFFC84B6E)
+        );
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid.class,
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.build(skirtBounds, samples, 0xFFC84B6E, 4)
+        );
+        assertEquals(4, grid.slabs().size());
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabBounds topSlab = grid.slabs().getFirst();
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.SlabBounds bottomSlab = grid.slabs().getLast();
+        assertTrue((bottomSlab.maxX() - bottomSlab.minX()) > (topSlab.maxX() - topSlab.minX()) * 2.0f);
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning mid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.TORSO,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        grid,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.45f),
+                        0.008f
+                )
+        );
+        assertEquals(4, mid.remainingBoxes().size());
+        assertTrue(mid.remainingBoxes().getLast().bounds().maxX() < bottomSlab.maxX());
     }
 }
