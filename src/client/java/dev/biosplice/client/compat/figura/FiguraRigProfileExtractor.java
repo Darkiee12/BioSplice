@@ -473,21 +473,47 @@ final class FiguraRigProfileExtractor {
         for (Map.Entry<Integer, List<FiguraReflectionBridge.RawVertex>> entry : node.vertices.entrySet()) {
             List<FiguraReflectionBridge.RawVertex> verts = entry.getValue();
             TextureSlotLookup slotLookup = resolveTextureSlot(textures, entry.getKey());
-            for (FiguraReflectionBridge.RawVertex v : verts) {
-                if (!Float.isFinite(v.x()) || !Float.isFinite(v.y()) || !Float.isFinite(v.z())) {
-                    continue;
-                }
-                float mx = v.x() / 16.0f;
-                float my = MorphProportionMath.PLAYER_FLOOR_Y - (v.y() / 16.0f);
-                float mz = v.z() / 16.0f;
-                partBounds = partBounds.includePoint(mx, my, mz);
-                int sampleArgb = slotLookup instanceof TextureSlotLookup.Found(DecodedTextureSlot slot)
-                        ? sampleSlotPixel(slot, v.u(), v.v())
-                        : 0x00000000;
-                nodeSamples.add(new RegionVoxelCarveGrid.SamplePoint(mx, my, mz, sampleArgb));
-            }
             if (slotLookup instanceof TextureSlotLookup.Found(DecodedTextureSlot slot)) {
+                int quadCount = verts.size() / 4;
+                for (int q = 0; q < quadCount; q++) {
+                    int base = q * 4;
+                    partBounds = sampleOpaqueQuad(
+                            verts.get(base),
+                            verts.get(base + 1),
+                            verts.get(base + 2),
+                            verts.get(base + 3),
+                            slot,
+                            partBounds,
+                            nodeSamples
+                    );
+                }
+                for (int i = quadCount * 4; i < verts.size(); i++) {
+                    FiguraReflectionBridge.RawVertex v = verts.get(i);
+                    if (!Float.isFinite(v.x()) || !Float.isFinite(v.y()) || !Float.isFinite(v.z())) {
+                        continue;
+                    }
+                    int sampleArgb = sampleSlotPixel(slot, v.u(), v.v());
+                    if (((sampleArgb >>> 24) & 0xFF) < ALPHA_OPAQUE_THRESHOLD) {
+                        continue;
+                    }
+                    float mx = v.x() / 16.0f;
+                    float my = MorphProportionMath.PLAYER_FLOOR_Y - (v.y() / 16.0f);
+                    float mz = v.z() / 16.0f;
+                    partBounds = partBounds.includePoint(mx, my, mz);
+                    nodeSamples.add(new RegionVoxelCarveGrid.SamplePoint(mx, my, mz, sampleArgb));
+                }
                 markVertexUvs(node, verts, slot);
+            } else {
+                for (FiguraReflectionBridge.RawVertex v : verts) {
+                    if (!Float.isFinite(v.x()) || !Float.isFinite(v.y()) || !Float.isFinite(v.z())) {
+                        continue;
+                    }
+                    float mx = v.x() / 16.0f;
+                    float my = MorphProportionMath.PLAYER_FLOOR_Y - (v.y() / 16.0f);
+                    float mz = v.z() / 16.0f;
+                    partBounds = partBounds.includePoint(mx, my, mz);
+                    nodeSamples.add(new RegionVoxelCarveGrid.SamplePoint(mx, my, mz, 0x00000000));
+                }
             }
         }
         if (!partBounds.isValid()) {
@@ -536,12 +562,66 @@ final class FiguraRigProfileExtractor {
         }
     }
 
+    private static MorphProportionMath.PartBounds sampleOpaqueQuad(
+            FiguraReflectionBridge.RawVertex v0,
+            FiguraReflectionBridge.RawVertex v1,
+            FiguraReflectionBridge.RawVertex v2,
+            FiguraReflectionBridge.RawVertex v3,
+            DecodedTextureSlot slot,
+            MorphProportionMath.PartBounds bounds,
+            List<RegionVoxelCarveGrid.SamplePoint> outSamples
+    ) {
+        if (!isFiniteVertex(v0) || !isFiniteVertex(v1) || !isFiniteVertex(v2) || !isFiniteVertex(v3)) {
+            return bounds;
+        }
+        float du = Math.max(Math.abs(v1.u() - v0.u()), Math.abs(v2.u() - v3.u()));
+        float dv = Math.max(Math.abs(v3.v() - v0.v()), Math.abs(v2.v() - v1.v()));
+        int stepsU = Math.max(2, Math.min(8, Math.round(du) + 1));
+        int stepsV = Math.max(2, Math.min(8, Math.round(dv) + 1));
+        MorphProportionMath.PartBounds updated = bounds;
+        for (int iv = 0; iv <= stepsV; iv++) {
+            float t = (iv + 0.5f) / (stepsV + 1.0f);
+            float tPos = iv / (float) stepsV;
+            for (int iu = 0; iu <= stepsU; iu++) {
+                float s = (iu + 0.5f) / (stepsU + 1.0f);
+                float sPos = iu / (float) stepsU;
+                float uTop = v0.u() + (v1.u() - v0.u()) * s;
+                float uBot = v3.u() + (v2.u() - v3.u()) * s;
+                float u = uTop + (uBot - uTop) * t;
+                float vTop = v0.v() + (v1.v() - v0.v()) * s;
+                float vBot = v3.v() + (v2.v() - v3.v()) * s;
+                float v = vTop + (vBot - vTop) * t;
+                int argb = sampleSlotPixel(slot, u, v);
+                if (((argb >>> 24) & 0xFF) < ALPHA_OPAQUE_THRESHOLD) {
+                    continue;
+                }
+                float xTop = v0.x() + (v1.x() - v0.x()) * sPos;
+                float xBot = v3.x() + (v2.x() - v3.x()) * sPos;
+                float yTop = v0.y() + (v1.y() - v0.y()) * sPos;
+                float yBot = v3.y() + (v2.y() - v3.y()) * sPos;
+                float zTop = v0.z() + (v1.z() - v0.z()) * sPos;
+                float zBot = v3.z() + (v2.z() - v3.z()) * sPos;
+                float mx = (xTop + (xBot - xTop) * tPos) / 16.0f;
+                float my = MorphProportionMath.PLAYER_FLOOR_Y - ((yTop + (yBot - yTop) * tPos) / 16.0f);
+                float mz = (zTop + (zBot - zTop) * tPos) / 16.0f;
+                updated = updated.includePoint(mx, my, mz);
+                outSamples.add(new RegionVoxelCarveGrid.SamplePoint(mx, my, mz, argb));
+            }
+        }
+        return updated;
+    }
+
+    private static boolean isFiniteVertex(FiguraReflectionBridge.RawVertex v) {
+        return Float.isFinite(v.x()) && Float.isFinite(v.y()) && Float.isFinite(v.z())
+                && Float.isFinite(v.u()) && Float.isFinite(v.v());
+    }
+
     private static int sampleSlotPixel(DecodedTextureSlot slot, float u, float v) {
         if (!Float.isFinite(u) || !Float.isFinite(v) || slot.width <= 0 || slot.height <= 0) {
             return 0x00000000;
         }
-        int x = Math.max(0, Math.min(slot.width - 1, Math.round(u)));
-        int y = Math.max(0, Math.min(slot.height - 1, Math.round(v)));
+        int x = Math.max(0, Math.min(slot.width - 1, (int) Math.floor(u)));
+        int y = Math.max(0, Math.min(slot.height - 1, (int) Math.floor(v)));
         return slot.argb[y * slot.width + x];
     }
 

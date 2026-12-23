@@ -340,6 +340,14 @@ public abstract class PlayerModelMixin {
                 self.leftArm.xScale = ax;
                 self.leftArm.yScale = ay;
                 self.leftArm.zScale = az;
+            } else if (armScaleP > 0.005f) {
+                float shrink = Math.max(0.08f, 1.0f - 0.92f * armScaleP);
+                self.rightArm.xScale = shrink;
+                self.rightArm.yScale = shrink;
+                self.rightArm.zScale = shrink;
+                self.leftArm.xScale = shrink;
+                self.leftArm.yScale = shrink;
+                self.leftArm.zScale = shrink;
             }
             if (targetProps.hasLegParts()) {
                 self.leftLeg.xScale = avatarLeftLegFit.xScale();

@@ -158,7 +158,7 @@ public final class FiguraStagedAnimationPlan {
             if (!Float.isFinite(v) || v <= 0.0f) {
                 return 1.0f;
             }
-            return Math.max(0.22f, Math.min(3.20f, v));
+            return Math.max(0.12f, Math.min(3.20f, v));
         }
     }
 
@@ -351,7 +351,7 @@ public final class FiguraStagedAnimationPlan {
         if (!Float.isFinite(value) || value <= 0.0f) {
             return 1.0f;
         }
-        return Math.max(0.22f, Math.min(3.20f, value));
+        return Math.max(0.12f, Math.min(3.20f, value));
     }
 
     public sealed interface PartVisualState permits
@@ -796,7 +796,7 @@ public final class FiguraStagedAnimationPlan {
         if (evaluateCoreSubPhase(BodyRegion.HEAD, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
             hidden = hidden.with(BodyRegion.HEAD);
         }
-        return new PartRegionMask(hidden.bits() & mappedRegions.bits());
+        return hidden;
     }
 
     public static boolean requiresOutwardTorsoGrowth(BodySwapPlan swapPlan, float torsoProgress) {

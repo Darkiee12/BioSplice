@@ -12,7 +12,7 @@ import java.util.List;
 @NullMarked
 public final class RegionVoxelCarveGrid {
     public static final int DEFAULT_GRID_RES = 4;
-    private static final float SURFACE_COVER_END = 0.28f;
+    private static final float SURFACE_COVER_END = 0.18f;
     private static final float CELL_SHRINK_SPAN = 0.36f;
     private static final float MIN_VISIBLE_EXTENT = 0.002f;
 

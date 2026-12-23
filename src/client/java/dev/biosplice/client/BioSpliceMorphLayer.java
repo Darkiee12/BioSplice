@@ -364,107 +364,57 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 if (overlayLookup instanceof DirectionalMorphSkinCache.OverlayLookup.Ready(Identifier directionalTex)) {
                     if (limbsPaintP > 0.005f) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
-                            poseStack.pushPose();
-                            if (Math.abs(avatarBodyDy) > 0.001f) {
-                                poseStack.translate(0.0f, avatarBodyDy, 0.0f);
-                            }
                             if (!hideLeftArmAvatar) {
-                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f);
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftArm, 1.06f, 0.0625f, 0.3125f, 0.125f, 0.375f, 0.125f, 0.0f, avatarBodyDy, 0.0f);
                             }
                             if (!hideRightArmAvatar) {
-                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightArm, 1.06f, -0.0625f, 0.3125f);
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightArm, 1.06f, -0.0625f, 0.3125f, 0.125f, 0.375f, 0.125f, 0.0f, avatarBodyDy, 0.0f);
                             }
-                            poseStack.popPose();
                         }
                         if (!wipingLegs && !swapPlan.hidePlayerLegs()) {
                             if (!hideLeftLegAvatar) {
-                                poseStack.pushPose();
-                                if (Math.abs(leftLegDx) > 0.001f || Math.abs(leftLegDy) > 0.001f || Math.abs(leftLegDz) > 0.001f) {
-                                    poseStack.translate(leftLegDx, leftLegDy, leftLegDz);
-                                }
-                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftLeg, 1.06f, 0.0f, 0.375f);
-                                poseStack.popPose();
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.leftLeg, 1.06f, 0.0f, 0.375f, 0.125f, 0.375f, 0.125f, leftLegDx, leftLegDy, leftLegDz);
                             }
                             if (!hideRightLegAvatar) {
-                                poseStack.pushPose();
-                                if (Math.abs(rightLegDx) > 0.001f || Math.abs(rightLegDy) > 0.001f || Math.abs(rightLegDz) > 0.001f) {
-                                    poseStack.translate(rightLegDx, rightLegDy, rightLegDz);
-                                }
-                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightLeg, 1.06f, 0.0f, 0.375f);
-                                poseStack.popPose();
+                                submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.rightLeg, 1.06f, 0.0f, 0.375f, 0.125f, 0.375f, 0.125f, rightLegDx, rightLegDy, rightLegDz);
                             }
                         }
                     }
                     if (torsoSkinP > 0.005f && !wipingTorso && !swapPlan.hidePlayerTorso() && !hideTorsoAvatar) {
-                        poseStack.pushPose();
-                        if (Math.abs(bodyShiftX) > 0.001f || Math.abs(bodyShiftY) > 0.001f || Math.abs(bodyShiftZ) > 0.001f) {
-                            poseStack.translate(bodyShiftX, bodyShiftY, bodyShiftZ);
-                        }
-                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.body, 1.06f, 0.0f, 0.375f, 0.25f, 0.375f, 0.125f);
-                        poseStack.popPose();
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.body, 1.06f, 0.0f, 0.375f, 0.25f, 0.375f, 0.125f, bodyShiftX, bodyShiftY, bodyShiftZ);
                     }
                     if (headSkinP > 0.005f && !wipingHead && !swapPlan.hidePlayerHead() && !hideHeadAvatar) {
-                        poseStack.pushPose();
-                        if (Math.abs(headShiftX) > 0.001f || Math.abs(headShiftY) > 0.001f || Math.abs(headShiftZ) > 0.001f) {
-                            poseStack.translate(headShiftX, headShiftY, headShiftZ);
-                        }
-                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.head, 1.06f, 0.0f, -0.25f, 0.25f, 0.25f, 0.25f);
+                        submitDirectionalPart(collector, poseStack, directionalTex, packedLight, pm.head, 1.06f, 0.0f, -0.25f, 0.25f, 0.25f, 0.25f, headShiftX, headShiftY, headShiftZ);
                         if (headOutwardLayerP > 0.01f) {
                             submitOutwardHeadGrowthLayers(
                                     collector, poseStack, directionalTex, packedLight, pm.head,
                                     targetProps, headOutwardLayerP
                             );
                         }
-                        poseStack.popPose();
                     }
                 } else {
                     if (ClientMorphState.resolveTargetSkinTexture() instanceof ClientMobTextureCache.TextureLookup.Resolved(Identifier liveMobTex)) {
                         if (!wipingArms && !swapPlan.hidePlayerArms()) {
-                            poseStack.pushPose();
-                            if (Math.abs(avatarBodyDy) > 0.001f) {
-                                poseStack.translate(0.0f, avatarBodyDy, 0.0f);
-                            }
                             if (!hideLeftArmAvatar) {
                                 submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftArm, limbsPaintP, 1.06f, 0.0625f, 0.3125f);
                             }
                             if (!hideRightArmAvatar) {
                                 submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightArm, limbsPaintP, 1.06f, -0.0625f, 0.3125f);
                             }
-                            poseStack.popPose();
                         }
                         if (!wipingLegs && !swapPlan.hidePlayerLegs()) {
                             if (!hideLeftLegAvatar) {
-                                poseStack.pushPose();
-                                if (Math.abs(leftLegDx) > 0.001f || Math.abs(leftLegDy) > 0.001f || Math.abs(leftLegDz) > 0.001f) {
-                                    poseStack.translate(leftLegDx, leftLegDy, leftLegDz);
-                                }
                                 submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.leftLeg, limbsPaintP, 1.06f, 0.0f, 0.375f);
-                                poseStack.popPose();
                             }
                             if (!hideRightLegAvatar) {
-                                poseStack.pushPose();
-                                if (Math.abs(rightLegDx) > 0.001f || Math.abs(rightLegDy) > 0.001f || Math.abs(rightLegDz) > 0.001f) {
-                                    poseStack.translate(rightLegDx, rightLegDy, rightLegDz);
-                                }
                                 submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.rightLeg, limbsPaintP, 1.06f, 0.0f, 0.375f);
-                                poseStack.popPose();
                             }
                         }
                         if (!wipingTorso && !swapPlan.hidePlayerTorso() && !hideTorsoAvatar) {
-                            poseStack.pushPose();
-                            if (Math.abs(bodyShiftX) > 0.001f || Math.abs(bodyShiftY) > 0.001f || Math.abs(bodyShiftZ) > 0.001f) {
-                                poseStack.translate(bodyShiftX, bodyShiftY, bodyShiftZ);
-                            }
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.body, torsoSkinP, 1.06f, 0.0f, 0.375f);
-                            poseStack.popPose();
                         }
                         if (!wipingHead && !swapPlan.hidePlayerHead() && !hideHeadAvatar) {
-                            poseStack.pushPose();
-                            if (Math.abs(headShiftX) > 0.001f || Math.abs(headShiftY) > 0.001f || Math.abs(headShiftZ) > 0.001f) {
-                                poseStack.translate(headShiftX, headShiftY, headShiftZ);
-                            }
                             submitWavePart(collector, poseStack, liveMobTex, packedLight, pm.head, headSkinP, 1.06f, 0.0f, -0.25f);
-                            poseStack.popPose();
                         }
                     }
                 }
@@ -801,14 +751,33 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float halfExtentY,
             float halfExtentZ
     ) {
+        submitDirectionalPart(collector, poseStack, tex, packedLight, part, inflate, centerOffsetX, centerOffsetY, halfExtentX, halfExtentY, halfExtentZ, 0.0f, 0.0f, 0.0f);
+    }
+
+    static void submitDirectionalPart(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            Identifier tex,
+            int packedLight,
+            net.minecraft.client.model.geom.ModelPart part,
+            float inflate,
+            float centerOffsetX,
+            float centerOffsetY,
+            float halfExtentX,
+            float halfExtentY,
+            float halfExtentZ,
+            float pivotShiftX,
+            float pivotShiftY,
+            float pivotShiftZ
+    ) {
         if (!part.visible) {
             return;
         }
         Vector3f localCenter = SCRATCH_LOCAL_CENTER.set(centerOffsetX * part.xScale, centerOffsetY * part.yScale, 0.0f);
         localCenter.rotate(SCRATCH_PART_ROT.rotationZYX(part.zRot, part.yRot, part.xRot));
-        float cx = part.x / 16.0f + localCenter.x;
-        float cy = part.y / 16.0f + localCenter.y;
-        float cz = part.z / 16.0f + localCenter.z;
+        float cx = part.x / 16.0f + pivotShiftX + localCenter.x;
+        float cy = part.y / 16.0f + pivotShiftY + localCenter.y;
+        float cz = part.z / 16.0f + pivotShiftZ + localCenter.z;
         float ix = Math.max(inflate, 1.0f + MIN_DIRECTIONAL_SHELL_OFFSET / Math.max(0.02f, halfExtentX * Math.abs(part.xScale)));
         float iy = Math.max(inflate, 1.0f + MIN_DIRECTIONAL_SHELL_OFFSET / Math.max(0.02f, halfExtentY * Math.abs(part.yScale)));
         float iz = Math.max(inflate, 1.0f + MIN_DIRECTIONAL_SHELL_OFFSET / Math.max(0.02f, halfExtentZ * Math.abs(part.zScale)));
