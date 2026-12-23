@@ -338,16 +338,16 @@ class FiguraStagedAnimationTest {
         assertTrue(geom.legs().startingMorphScale() > 1.0f);
         assertTrue(geom.head().startingMorphScale() < 1.0f);
 
-        StageProgresses limbsAdapting = StageProgresses.ofClamped(1.0f, 0.42f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f);
-        FiguraStagedAnimationPlan.RegionMorphSubPhase limbAdapt = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
-                BodyRegion.LEFT_LEG, limbsAdapting, geom, true, true
+        StageProgresses limbsResizing = StageProgresses.ofClamped(1.0f, 0.52f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase limbResize = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG, limbsResizing, geom, true, true
         );
-        FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope adaptState =
-                assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class, limbAdapt);
-        assertTrue(adaptState.junctionAlign().value() > 0.5f);
-        assertFalse(adaptState.hidesVanillaRegion());
+        FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds resizeState =
+                assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds.class, limbResize);
+        assertTrue(resizeState.junctionAlign().value() > 0.5f);
+        assertFalse(resizeState.hidesVanillaRegion());
 
-        StageProgresses limbsCarving = StageProgresses.ofClamped(1.0f, 0.76f, 0.0f, 0.0f, 0.0f, 0.0f, 0.28f);
+        StageProgresses limbsCarving = StageProgresses.ofClamped(1.0f, 0.78f, 0.0f, 0.0f, 0.0f, 0.0f, 0.28f);
         FiguraStagedAnimationPlan.RegionMorphSubPhase limbCarve = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                 BodyRegion.LEFT_LEG, limbsCarving, geom, true, true
         );
@@ -357,10 +357,10 @@ class FiguraStagedAnimationTest {
         assertTrue(carveState.hidesVanillaRegion());
         assertTrue(carveState.revealsTargetMesh());
 
-        StageProgresses headAdapting = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.42f, 0.0f, 0.72f);
+        StageProgresses headResizing = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.50f, 0.0f, 0.72f);
         assertInstanceOf(
-                FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class,
-                FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headAdapting, geom, true, true)
+                FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds.class,
+                FiguraStagedAnimationPlan.evaluateCoreSubPhase(BodyRegion.HEAD, headResizing, geom, true, true)
         );
         StageProgresses headCarving = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.78f, 0.0f, 0.78f);
         FiguraStagedAnimationPlan.RegionMorphSubPhase.CarvingToMesh headCarve = assertInstanceOf(
@@ -450,20 +450,30 @@ class FiguraStagedAnimationTest {
 
     @Test
     void envelopePaintAndScaleCompleteBeforeCarvingStarts() {
-        StageProgresses justBeforeLimbCarve = StageProgresses.ofClamped(1.0f, 0.57f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
+        StageProgresses paintingLimbs = StageProgresses.ofClamped(1.0f, 0.20f, 0.0f, 0.0f, 0.0f, 0.0f, 0.16f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase legPainting = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG, paintingLimbs, FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED, true, true
+        );
+        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.PaintingOrigin.class, legPainting);
+        assertTrue(legPainting.envelopePaintProgress() > 0.2f && legPainting.envelopePaintProgress() < 0.9f);
+        assertEquals(0.0f, legPainting.envelopeScaleProgress(), 1e-4f);
+        assertEquals(0.0f, legPainting.junctionAlignProgress(), 1e-4f);
+        assertFalse(legPainting.hidesVanillaRegion());
+
+        StageProgresses justBeforeLimbCarve = StageProgresses.ofClamped(1.0f, 0.63f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
         FiguraStagedAnimationPlan.RegionMorphSubPhase legBeforeCarve = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                 BodyRegion.LEFT_LEG, justBeforeLimbCarve, FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED, true, true
         );
-        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class, legBeforeCarve);
+        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds.class, legBeforeCarve);
         assertEquals(1.0f, legBeforeCarve.envelopePaintProgress(), 1e-4f);
         assertEquals(1.0f, legBeforeCarve.envelopeScaleProgress(), 1e-4f);
         assertFalse(legBeforeCarve.hidesVanillaRegion());
 
-        StageProgresses justBeforeHeadCarve = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.57f, 0.0f, 0.74f);
+        StageProgresses justBeforeHeadCarve = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.63f, 0.0f, 0.74f);
         FiguraStagedAnimationPlan.RegionMorphSubPhase headBeforeCarve = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
                 BodyRegion.HEAD, justBeforeHeadCarve, FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED, true, true
         );
-        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class, headBeforeCarve);
+        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.ResizingToBounds.class, headBeforeCarve);
         assertEquals(1.0f, headBeforeCarve.envelopePaintProgress(), 1e-4f);
         assertEquals(1.0f, headBeforeCarve.envelopeScaleProgress(), 1e-4f);
         assertFalse(headBeforeCarve.hidesVanillaRegion());
@@ -521,23 +531,80 @@ class FiguraStagedAnimationTest {
     @Test
     void scanlineSweepClipsQuadsTopDownAndTracksRemainingBox() {
         MorphProportionMath.PartBounds headAabb = new MorphProportionMath.PartBounds(-0.25f, 0.00f, -0.25f, 0.25f, 0.80f, 0.25f);
-        List<RegionVoxelCarveGrid.SamplePoint> samples = List.of(
+        List<RegionVoxelCarveGrid.SamplePoint> headSamples = List.of(
                 new RegionVoxelCarveGrid.SamplePoint(-0.15f, 0.10f, 0.0f, 0xFFFFFFFF),
                 new RegionVoxelCarveGrid.SamplePoint(0.15f, 0.60f, 0.0f, 0xFFFFFFFF)
         );
-        RegionVoxelCarveGrid.RegionCarveVolume vol =
-                RegionVoxelCarveGrid.build(headAabb, samples, 0xFFEAB308, RegionVoxelCarveGrid.DEFAULT_GRID_RES);
+        RegionVoxelCarveGrid.RegionCarveVolume headVol =
+                RegionVoxelCarveGrid.build(headAabb, headSamples, 0xFFFFFFFF, RegionVoxelCarveGrid.DEFAULT_GRID_RES);
 
-        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning mid = assertInstanceOf(
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning headMid = assertInstanceOf(
                 dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
-                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(vol, dev.biosplice.type.UnitInterval.ofClamped(0.5f))
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.HEAD,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        headVol,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.5f),
+                        0.008f
+                )
         );
-        assertTrue(mid.hasRemainingBox());
-        assertEquals(mid.minY() + (mid.maxY() - mid.minY()) * 0.5f, mid.sweepY(), 1e-4f);
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.TOP_TO_BOTTOM, headMid.direction());
+        assertTrue(headMid.hasRemainingBox());
+        assertEquals(headMid.fullBounds().minY() + (headMid.fullBounds().maxY() - headMid.fullBounds().minY()) * 0.5f, headMid.sweepCoord(), 1e-4f);
+        assertEquals(0x00FFFFFF, headMid.proxyArgb() & 0x00FFFFFF);
+        assertEquals(1, headMid.scanBands().size());
         assertInstanceOf(
                 dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Inactive.class,
-                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(vol, dev.biosplice.type.UnitInterval.ONE)
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.HEAD,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        headVol,
+                        dev.biosplice.type.UnitInterval.ONE,
+                        0.008f
+                )
         );
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning quadHead = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.HEAD,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.HORIZONTAL_FORWARD,
+                        headVol,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.5f),
+                        0.008f
+                )
+        );
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.FRONT_TO_BACK, quadHead.direction());
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning legMid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.LEFT_LEG,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        headVol,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.25f),
+                        0.008f
+                )
+        );
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.BOTTOM_TO_TOP, legMid.direction());
+        assertEquals(headMid.fullBounds().maxY() - (headMid.fullBounds().maxY() - headMid.fullBounds().minY()) * 0.25f, legMid.sweepCoord(), 1e-4f);
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning torsoMid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.TORSO,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        headVol,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.5f),
+                        0.008f
+                )
+        );
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.ALL_FOUR_INWARD, torsoMid.direction());
+        assertEquals(4, torsoMid.scanBands().size());
+        assertTrue(torsoMid.remainingBox().minX() > torsoMid.fullBounds().minX());
+        assertTrue(torsoMid.remainingBox().maxX() < torsoMid.fullBounds().maxX());
+        assertTrue(torsoMid.remainingBox().minY() > torsoMid.fullBounds().minY());
+        assertTrue(torsoMid.remainingBox().maxY() < torsoMid.fullBounds().maxY());
 
         dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v0 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample v1 = new dev.biosplice.domain.rig.RegionScanlineSweep.VertexSample(1.0f, 0.0f, 0.0f, 1.0f, 0.0f);

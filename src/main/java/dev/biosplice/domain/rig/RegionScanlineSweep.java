@@ -1,36 +1,86 @@
 package dev.biosplice.domain.rig;
 
+import dev.biosplice.domain.avatar.BodyRegion;
 import dev.biosplice.type.UnitInterval;
+import org.jspecify.annotations.NullMarked;
 
+import java.util.List;
+
+@NullMarked
 public final class RegionScanlineSweep {
-    public static final float MIN_REMAINING_HEIGHT = 0.002f;
-    public static final float SCAN_BAND_HALF_THICKNESS = 0.012f;
+    public static final float MIN_REMAINING_EXTENT = 0.002f;
+    public static final float SCAN_BAND_HALF_THICKNESS = 0.010f;
+    private static final int DEFAULT_PROXY_ARGB = 0xF0EAB308;
 
     private RegionScanlineSweep() {}
+
+    public enum SpineOrientation {
+        VERTICAL_STANDING,
+        HORIZONTAL_FORWARD;
+
+        public static SpineOrientation inferFromVolumes(RegionVoxelCarveGrid.AvatarCarveVolumes volumes) {
+            if (volumes.head() instanceof RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid head
+                    && volumes.torso() instanceof RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid torso) {
+                float headCy = (head.minY() + head.maxY()) * 0.5f;
+                float torsoCy = (torso.minY() + torso.maxY()) * 0.5f;
+                float headCz = (head.minZ() + head.maxZ()) * 0.5f;
+                float torsoCz = (torso.minZ() + torso.maxZ()) * 0.5f;
+                float verticalGap = torsoCy - headCy;
+                float forwardGap = torsoCz - headCz;
+                if (forwardGap > Math.max(0.18f, verticalGap * 1.15f)) {
+                    return HORIZONTAL_FORWARD;
+                }
+            }
+            return VERTICAL_STANDING;
+        }
+    }
+
+    public enum CarveDirection {
+        TOP_TO_BOTTOM,
+        BOTTOM_TO_TOP,
+        FRONT_TO_BACK,
+        ALL_FOUR_INWARD;
+
+        public static CarveDirection resolveFor(BodyRegion region, SpineOrientation spine) {
+            return switch (region) {
+                case HEAD -> spine == SpineOrientation.HORIZONTAL_FORWARD
+                        ? FRONT_TO_BACK
+                        : TOP_TO_BOTTOM;
+                case LEFT_LEG, RIGHT_LEG, LEFT_ARM, RIGHT_ARM -> BOTTOM_TO_TOP;
+                case TORSO, CAPE, ELYTRA -> ALL_FOUR_INWARD;
+            };
+        }
+    }
+
+    public record BoxBounds(
+            float minX,
+            float minY,
+            float minZ,
+            float maxX,
+            float maxY,
+            float maxZ
+    ) {
+        public boolean isVisible() {
+            return (maxX - minX) > MIN_REMAINING_EXTENT
+                    && (maxY - minY) > MIN_REMAINING_EXTENT
+                    && (maxZ - minZ) > MIN_REMAINING_EXTENT;
+        }
+    }
 
     public sealed interface SweepState permits SweepState.Inactive, SweepState.Scanning {
         enum Inactive implements SweepState { INSTANCE }
 
         record Scanning(
-                float minX,
-                float minY,
-                float minZ,
-                float maxX,
-                float maxY,
-                float maxZ,
-                float sweepY,
+                CarveDirection direction,
+                BoxBounds fullBounds,
+                BoxBounds remainingBox,
+                List<BoxBounds> scanBands,
+                float sweepCoord,
+                int proxyArgb,
                 UnitInterval progress
         ) implements SweepState {
             public boolean hasRemainingBox() {
-                return (maxY - sweepY) > MIN_REMAINING_HEIGHT;
-            }
-
-            public float scanBandMinY() {
-                return Math.max(minY, sweepY - SCAN_BAND_HALF_THICKNESS);
-            }
-
-            public float scanBandMaxY() {
-                return Math.min(maxY, sweepY + SCAN_BAND_HALF_THICKNESS);
+                return remainingBox.isVisible();
             }
         }
     }
@@ -52,8 +102,11 @@ public final class RegionScanlineSweep {
     }
 
     public static SweepState evaluate(
+            BodyRegion region,
+            SpineOrientation spine,
             RegionVoxelCarveGrid.RegionCarveVolume volume,
-            UnitInterval carveProgress
+            UnitInterval carveProgress,
+            float bandPad
     ) {
         if (!(volume instanceof RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid)) {
             return SweepState.Inactive.INSTANCE;
@@ -62,21 +115,119 @@ public final class RegionScanlineSweep {
         if (p >= 0.999f) {
             return SweepState.Inactive.INSTANCE;
         }
-        float height = grid.maxY() - grid.minY();
-        if (!Float.isFinite(height) || height <= MIN_REMAINING_HEIGHT) {
+        float sizeX = grid.maxX() - grid.minX();
+        float sizeY = grid.maxY() - grid.minY();
+        float sizeZ = grid.maxZ() - grid.minZ();
+        if (!Float.isFinite(sizeX) || !Float.isFinite(sizeY) || !Float.isFinite(sizeZ)
+                || sizeX <= MIN_REMAINING_EXTENT
+                || sizeY <= MIN_REMAINING_EXTENT
+                || sizeZ <= MIN_REMAINING_EXTENT) {
             return SweepState.Inactive.INSTANCE;
         }
-        float sweepY = grid.minY() + height * p;
-        return new SweepState.Scanning(
-                grid.minX(),
-                grid.minY(),
-                grid.minZ(),
-                grid.maxX(),
-                grid.maxY(),
-                grid.maxZ(),
-                sweepY,
-                carveProgress
-        );
+        CarveDirection dir = CarveDirection.resolveFor(region, spine);
+        BoxBounds full = new BoxBounds(grid.minX(), grid.minY(), grid.minZ(), grid.maxX(), grid.maxY(), grid.maxZ());
+        int proxyArgb = resolveDominantArgb(grid);
+        return switch (dir) {
+            case TOP_TO_BOTTOM -> {
+                float sweepY = grid.minY() + sizeY * p;
+                BoxBounds rem = new BoxBounds(grid.minX(), sweepY, grid.minZ(), grid.maxX(), grid.maxY(), grid.maxZ());
+                BoxBounds band = new BoxBounds(
+                        grid.minX() - bandPad,
+                        Math.max(grid.minY(), sweepY - SCAN_BAND_HALF_THICKNESS),
+                        grid.minZ() - bandPad,
+                        grid.maxX() + bandPad,
+                        Math.min(grid.maxY(), sweepY + SCAN_BAND_HALF_THICKNESS),
+                        grid.maxZ() + bandPad
+                );
+                yield new SweepState.Scanning(dir, full, rem, List.of(band), sweepY, proxyArgb, carveProgress);
+            }
+            case BOTTOM_TO_TOP -> {
+                float sweepY = grid.maxY() - sizeY * p;
+                BoxBounds rem = new BoxBounds(grid.minX(), grid.minY(), grid.minZ(), grid.maxX(), sweepY, grid.maxZ());
+                BoxBounds band = new BoxBounds(
+                        grid.minX() - bandPad,
+                        Math.max(grid.minY(), sweepY - SCAN_BAND_HALF_THICKNESS),
+                        grid.minZ() - bandPad,
+                        grid.maxX() + bandPad,
+                        Math.min(grid.maxY(), sweepY + SCAN_BAND_HALF_THICKNESS),
+                        grid.maxZ() + bandPad
+                );
+                yield new SweepState.Scanning(dir, full, rem, List.of(band), sweepY, proxyArgb, carveProgress);
+            }
+            case FRONT_TO_BACK -> {
+                float sweepZ = grid.minZ() + sizeZ * p;
+                BoxBounds rem = new BoxBounds(grid.minX(), grid.minY(), sweepZ, grid.maxX(), grid.maxY(), grid.maxZ());
+                BoxBounds band = new BoxBounds(
+                        grid.minX() - bandPad,
+                        grid.minY() - bandPad,
+                        Math.max(grid.minZ(), sweepZ - SCAN_BAND_HALF_THICKNESS),
+                        grid.maxX() + bandPad,
+                        grid.maxY() + bandPad,
+                        Math.min(grid.maxZ(), sweepZ + SCAN_BAND_HALF_THICKNESS)
+                );
+                yield new SweepState.Scanning(dir, full, rem, List.of(band), sweepZ, proxyArgb, carveProgress);
+            }
+            case ALL_FOUR_INWARD -> {
+                float dx = sizeX * 0.5f * p;
+                float dy = sizeY * 0.5f * p;
+                float rx0 = grid.minX() + dx;
+                float rx1 = grid.maxX() - dx;
+                float ry0 = grid.minY() + dy;
+                float ry1 = grid.maxY() - dy;
+                BoxBounds rem = new BoxBounds(rx0, ry0, grid.minZ(), rx1, ry1, grid.maxZ());
+                float t = SCAN_BAND_HALF_THICKNESS;
+                float bz0 = grid.minZ() - bandPad;
+                float bz1 = grid.maxZ() + bandPad;
+                List<BoxBounds> bands = rem.isVisible()
+                        ? List.of(
+                                new BoxBounds(rx0 - bandPad, ry0 - t, bz0, rx1 + bandPad, ry0 + t, bz1),
+                                new BoxBounds(rx0 - bandPad, ry1 - t, bz0, rx1 + bandPad, ry1 + t, bz1),
+                                new BoxBounds(rx0 - t, ry0, bz0, rx0 + t, ry1, bz1),
+                                new BoxBounds(rx1 - t, ry0, bz0, rx1 + t, ry1, bz1)
+                        )
+                        : List.of();
+                yield new SweepState.Scanning(dir, full, rem, bands, p, proxyArgb, carveProgress);
+            }
+        };
+    }
+
+    public static int resolveDominantArgb(RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid) {
+        long rSum = 0L;
+        long gSum = 0L;
+        long bSum = 0L;
+        int count = 0;
+        for (RegionVoxelCarveGrid.CarveCell cell : grid.cells()) {
+            if (!cell.surfaceCover()) {
+                continue;
+            }
+            int argb = cell.argb();
+            if (((argb >>> 24) & 0xFF) < 24) {
+                continue;
+            }
+            rSum += (argb >>> 16) & 0xFF;
+            gSum += (argb >>> 8) & 0xFF;
+            bSum += argb & 0xFF;
+            count++;
+        }
+        if (count == 0) {
+            for (RegionVoxelCarveGrid.CarveCell cell : grid.cells()) {
+                int argb = cell.argb();
+                if (((argb >>> 24) & 0xFF) < 24) {
+                    continue;
+                }
+                rSum += (argb >>> 16) & 0xFF;
+                gSum += (argb >>> 8) & 0xFF;
+                bSum += argb & 0xFF;
+                count++;
+            }
+        }
+        if (count == 0) {
+            return DEFAULT_PROXY_ARGB;
+        }
+        int r = (int) Math.min(255L, rSum / count);
+        int g = (int) Math.min(255L, gSum / count);
+        int b = (int) Math.min(255L, bSum / count);
+        return 0xF2000000 | (r << 16) | (g << 8) | b;
     }
 
     public static ClipResult clipQuadAbovePlane(

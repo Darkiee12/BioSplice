@@ -15,10 +15,15 @@ import org.jspecify.annotations.NullMarked;
 public final class FiguraStagedAnimationPlan {
     private static final float FEATURE_MIN_SCALE = 0.06f;
     private static final float FEATURE_MIN_ALPHA = 0.18f;
-    private static final float LIMB_ADAPT_END = 0.56f;
-    private static final float LIMB_CARVE_START = 0.58f;
-    private static final float HEAD_ADAPT_END = 0.56f;
-    private static final float HEAD_CARVE_START = 0.58f;
+    private static final float LIMB_PAINT_END = 0.34f;
+    private static final float LIMB_RESIZE_END = 0.62f;
+    private static final float LIMB_CARVE_START = 0.64f;
+    private static final float TORSO_PAINT_END = 0.34f;
+    private static final float TORSO_RESIZE_END = 0.62f;
+    private static final float TORSO_CARVE_START = 0.64f;
+    private static final float HEAD_PAINT_END = 0.34f;
+    private static final float HEAD_RESIZE_END = 0.62f;
+    private static final float HEAD_CARVE_START = 0.64f;
     private static final float COMPLETE_THRESHOLD = 0.94f;
     private static final float MIN_MORPH_START_SCALE = 0.72f;
     private static final float MAX_MORPH_START_SCALE = 1.32f;
@@ -229,13 +234,16 @@ public final class FiguraStagedAnimationPlan {
 
     public sealed interface RegionMorphSubPhase permits
             RegionMorphSubPhase.Awaiting,
-            RegionMorphSubPhase.AdaptingEnvelope,
+            RegionMorphSubPhase.PaintingOrigin,
+            RegionMorphSubPhase.ResizingToBounds,
             RegionMorphSubPhase.CarvingToMesh,
             RegionMorphSubPhase.Completed {
         enum Awaiting implements RegionMorphSubPhase { INSTANCE }
 
-        record AdaptingEnvelope(
-                UnitInterval progress,
+        record PaintingOrigin(UnitInterval paintProgress) implements RegionMorphSubPhase {}
+
+        record ResizingToBounds(
+                UnitInterval resizeProgress,
                 UnitInterval junctionAlign
         ) implements RegionMorphSubPhase {}
 
@@ -245,22 +253,22 @@ public final class FiguraStagedAnimationPlan {
 
         default boolean hidesVanillaRegion() {
             return switch (this) {
-                case Awaiting _, AdaptingEnvelope _ -> false;
+                case Awaiting _, PaintingOrigin _, ResizingToBounds _ -> false;
                 case CarvingToMesh _, Completed _ -> true;
             };
         }
 
         default boolean revealsTargetMesh() {
             return switch (this) {
-                case Awaiting _, AdaptingEnvelope _ -> false;
+                case Awaiting _, PaintingOrigin _, ResizingToBounds _ -> false;
                 case CarvingToMesh _, Completed _ -> true;
             };
         }
 
         default float junctionAlignProgress() {
             return switch (this) {
-                case Awaiting _ -> 0.0f;
-                case AdaptingEnvelope(_, UnitInterval align) -> align.value();
+                case Awaiting _, PaintingOrigin _ -> 0.0f;
+                case ResizingToBounds(_, UnitInterval align) -> align.value();
                 case CarvingToMesh _, Completed _ -> 1.0f;
             };
         }
@@ -268,15 +276,15 @@ public final class FiguraStagedAnimationPlan {
         default float envelopePaintProgress() {
             return switch (this) {
                 case Awaiting _ -> 0.0f;
-                case AdaptingEnvelope(UnitInterval progress, _) -> progress.value();
-                case CarvingToMesh _, Completed _ -> 1.0f;
+                case PaintingOrigin(UnitInterval paint) -> paint.value();
+                case ResizingToBounds _, CarvingToMesh _, Completed _ -> 1.0f;
             };
         }
 
         default float envelopeScaleProgress() {
             return switch (this) {
-                case Awaiting _ -> 0.0f;
-                case AdaptingEnvelope(UnitInterval progress, _) -> progress.value();
+                case Awaiting _, PaintingOrigin _ -> 0.0f;
+                case ResizingToBounds(UnitInterval resize, _) -> resize.value();
                 case CarvingToMesh _, Completed _ -> 1.0f;
             };
         }
@@ -410,7 +418,7 @@ public final class FiguraStagedAnimationPlan {
                     hasCoreTorso
             );
             if (!ancestorPhase.revealsTargetMesh() && raw.revealsTargetMesh()) {
-                return new RegionMorphSubPhase.AdaptingEnvelope(UnitInterval.ONE, UnitInterval.ONE);
+                return new RegionMorphSubPhase.ResizingToBounds(UnitInterval.ONE, UnitInterval.ONE);
             }
             if (ancestorPhase instanceof RegionMorphSubPhase.CarvingToMesh(UnitInterval ancestorCarve)
                     && raw instanceof RegionMorphSubPhase.Completed) {
@@ -429,14 +437,14 @@ public final class FiguraStagedAnimationPlan {
     ) {
         return switch (region) {
             case LEFT_ARM, RIGHT_ARM, LEFT_LEG, RIGHT_LEG ->
-                    evaluateRegionSubPhase(progresses.limbs().value(), LIMB_ADAPT_END, LIMB_CARVE_START);
+                    evaluateRegionSubPhase(progresses.limbs().value(), LIMB_PAINT_END, LIMB_RESIZE_END, LIMB_CARVE_START);
             case TORSO, CAPE, ELYTRA -> evaluateTorsoSubPhase(
                     progresses.torso().value(),
                     hasSwappableTorso,
                     hasCoreTorso
             );
             case HEAD ->
-                    evaluateRegionSubPhase(progresses.head().value(), HEAD_ADAPT_END, HEAD_CARVE_START);
+                    evaluateRegionSubPhase(progresses.head().value(), HEAD_PAINT_END, HEAD_RESIZE_END, HEAD_CARVE_START);
         };
     }
 
@@ -487,17 +495,12 @@ public final class FiguraStagedAnimationPlan {
         float torsoP = progresses.torso().value();
         float headP = progresses.head().value();
         if (targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {
-            TorsoEnvelopePlan.InfusionPhase torsoPhase = TorsoEnvelopePlan.evaluate(
-                    torsoP,
-                    true,
-                    true,
-                    allowsPreHeadTorsoBlend
-            );
-            float torsoAlign = torsoPhase.playerAlignProgress();
+            RegionMorphSubPhase torsoPhase = evaluateTorsoSubPhase(torsoP, true, true);
+            float torsoAlign = torsoPhase.junctionAlignProgress();
             if (torsoAlign > 0.005f) {
                 float unshrunkBodyScaleY = MorphProportionMath.lerpScale(
                         targetProps.torsoY(),
-                        torsoPhase.playerScaleProgress()
+                        torsoPhase.envelopeScaleProgress()
                 );
                 float desiredBodyTopY = targetProps.torsoCenterY() - 0.375f * unshrunkBodyScaleY;
                 bodyDy += (desiredBodyTopY - bodyDy) * torsoAlign;
@@ -505,14 +508,13 @@ public final class FiguraStagedAnimationPlan {
             }
         }
         if (targetProps.hasSwappableHead()) {
-            float headAlign = MorphProportionMath.headSocketAlignProgress(
-                    torsoP,
-                    headP,
-                    targetProps.hasSwappableTorso()
-            );
+            RegionMorphSubPhase headPhase = evaluateRegionSubPhase(headP, HEAD_PAINT_END, HEAD_RESIZE_END, HEAD_CARVE_START);
+            float headAlign = headPhase.junctionAlignProgress();
             if (headAlign > 0.005f) {
-                float headScaleP = MorphProportionMath.smoothRange(headP, 0.0f, HEAD_ADAPT_END);
-                float unshrunkHeadScaleY = MorphProportionMath.lerpScale(targetProps.headY(), headScaleP);
+                float unshrunkHeadScaleY = MorphProportionMath.lerpScale(
+                        targetProps.headY(),
+                        headPhase.envelopeScaleProgress()
+                );
                 float desiredHeadPivotY = targetProps.headCenterY() + 0.25f * unshrunkHeadScaleY;
                 headDy += (desiredHeadPivotY - headDy) * headAlign;
             }
@@ -522,7 +524,8 @@ public final class FiguraStagedAnimationPlan {
 
     private static RegionMorphSubPhase evaluateRegionSubPhase(
             float stageProgress,
-            float adaptEnd,
+            float paintEnd,
+            float resizeEnd,
             float carveStart
     ) {
         if (!Float.isFinite(stageProgress) || stageProgress <= 0.01f) {
@@ -531,11 +534,15 @@ public final class FiguraStagedAnimationPlan {
         if (stageProgress >= COMPLETE_THRESHOLD) {
             return RegionMorphSubPhase.Completed.INSTANCE;
         }
+        if (stageProgress < paintEnd) {
+            float paintP = MorphProportionMath.smoothRange(stageProgress, 0.01f, paintEnd);
+            return new RegionMorphSubPhase.PaintingOrigin(UnitInterval.ofClamped(paintP));
+        }
         if (stageProgress < carveStart) {
-            float adaptP = MorphProportionMath.smoothRange(stageProgress, 0.0f, adaptEnd);
-            float alignP = MorphProportionMath.smoothRange(stageProgress, 0.04f, adaptEnd);
-            return new RegionMorphSubPhase.AdaptingEnvelope(
-                    UnitInterval.ofClamped(adaptP),
+            float resizeP = MorphProportionMath.smoothRange(stageProgress, paintEnd, resizeEnd);
+            float alignP = MorphProportionMath.smoothRange(stageProgress, paintEnd, resizeEnd);
+            return new RegionMorphSubPhase.ResizingToBounds(
+                    UnitInterval.ofClamped(resizeP),
                     UnitInterval.ofClamped(alignP)
             );
         }
@@ -548,26 +555,10 @@ public final class FiguraStagedAnimationPlan {
             boolean hasSwappableTorso,
             boolean hasCoreTorso
     ) {
-        TorsoEnvelopePlan.InfusionPhase torsoPhase = TorsoEnvelopePlan.evaluate(
-                torsoProgress,
-                hasSwappableTorso,
-                hasCoreTorso,
-                true
-        );
-        return switch (torsoPhase) {
-            case TorsoEnvelopePlan.InfusionPhase.Intact _ -> RegionMorphSubPhase.Awaiting.INSTANCE;
-            case TorsoEnvelopePlan.InfusionPhase.GrowingOutward(UnitInterval scaleP, UnitInterval alignP) ->
-                    new RegionMorphSubPhase.AdaptingEnvelope(scaleP, alignP);
-            case TorsoEnvelopePlan.InfusionPhase.CrossfadingMatched _ -> {
-                float carveP = MorphProportionMath.smoothRange(
-                        torsoProgress,
-                        TorsoEnvelopePlan.CROSSFADE_START,
-                        TorsoEnvelopePlan.REPLACED_THRESHOLD
-                );
-                yield new RegionMorphSubPhase.CarvingToMesh(UnitInterval.ofClamped(carveP));
-            }
-            case TorsoEnvelopePlan.InfusionPhase.Replaced _ -> RegionMorphSubPhase.Completed.INSTANCE;
-        };
+        if (!hasSwappableTorso || !hasCoreTorso) {
+            return RegionMorphSubPhase.Awaiting.INSTANCE;
+        }
+        return evaluateRegionSubPhase(torsoProgress, TORSO_PAINT_END, TORSO_RESIZE_END, TORSO_CARVE_START);
     }
 
     public static PartVisualState evaluatePart(
@@ -719,7 +710,8 @@ public final class FiguraStagedAnimationPlan {
         );
         return switch (subPhase) {
             case RegionMorphSubPhase.Awaiting _,
-                 RegionMorphSubPhase.AdaptingEnvelope _ -> PartVisualState.Hidden.INSTANCE;
+                 RegionMorphSubPhase.PaintingOrigin _,
+                 RegionMorphSubPhase.ResizingToBounds _ -> PartVisualState.Hidden.INSTANCE;
             case RegionMorphSubPhase.CarvingToMesh _,
                  RegionMorphSubPhase.Completed _ -> PartVisualState.FullVisible.INSTANCE;
         };
