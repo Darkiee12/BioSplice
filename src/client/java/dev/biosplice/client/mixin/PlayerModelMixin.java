@@ -224,7 +224,142 @@ public abstract class PlayerModelMixin {
                         ? ClientAvatarMorphController.activeTargetProportions()
                         : ClientMobModelMorpher.getProportions(ClientMorphState.mobId(), ClientMorphState.targetBaby(), ClientMorphState.targetVariant()))
                 : MorphProportionMath.TargetProportions.IDENTITY;
-        if (targetProps.valid()) {
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset avatarAlignOffset =
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset.ZERO;
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarLeftLegFit =
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarRightLegFit =
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarTorsoFit =
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+        dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit avatarHeadFit =
+                dev.biosplice.domain.rig.FiguraStagedAnimationPlan.PartEnvelopeFit.IDENTITY;
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes avatarCarveVolumes =
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY;
+        if (targetProps.valid() && isCustomAvatar) {
+            dev.biosplice.morph.StageProgresses stageProgresses = ClientMorphState.stageProgresses();
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
+                    ClientAvatarMorphController.activeVisualGeometry();
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionHierarchyGates avatarGates =
+                    ClientAvatarMorphController.activeRegionHierarchyGates();
+            avatarCarveVolumes = ClientAvatarMorphController.activeCarveVolumes();
+            avatarAlignOffset = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeAvatarAlignmentOffset(
+                    stageProgresses,
+                    avatarGeom,
+                    targetProps,
+                    swapPlan.allowsPreHeadTorsoBlend()
+            );
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase leftLegPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            BodyRegion.LEFT_LEG,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates
+                    );
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase rightLegPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            BodyRegion.RIGHT_LEG,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates
+                    );
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase torsoSubPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            BodyRegion.TORSO,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates
+                    );
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.RegionMorphSubPhase headSubPhase =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                            BodyRegion.HEAD,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates
+                    );
+            avatarLeftLegFit = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
+                    BodyRegion.LEFT_LEG,
+                    leftLegPhase,
+                    avatarCarveVolumes.leftLeg(),
+                    self.leftLeg.x / 16.0f,
+                    self.leftLeg.y / 16.0f,
+                    self.leftLeg.z / 16.0f,
+                    targetProps.legX(),
+                    targetProps.legY(),
+                    targetProps.legZ()
+            );
+            avatarRightLegFit = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
+                    BodyRegion.RIGHT_LEG,
+                    rightLegPhase,
+                    avatarCarveVolumes.rightLeg(),
+                    self.rightLeg.x / 16.0f,
+                    self.rightLeg.y / 16.0f,
+                    self.rightLeg.z / 16.0f,
+                    targetProps.legX(),
+                    targetProps.legY(),
+                    targetProps.legZ()
+            );
+            avatarTorsoFit = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
+                    BodyRegion.TORSO,
+                    torsoSubPhase,
+                    avatarCarveVolumes.torso(),
+                    self.body.x / 16.0f,
+                    self.body.y / 16.0f + avatarAlignOffset.bodyDyBlocks(),
+                    self.body.z / 16.0f,
+                    targetProps.torsoX(),
+                    targetProps.torsoY(),
+                    targetProps.torsoZ()
+            );
+            avatarHeadFit = dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
+                    BodyRegion.HEAD,
+                    headSubPhase,
+                    avatarCarveVolumes.head(),
+                    self.head.x / 16.0f,
+                    self.head.y / 16.0f + avatarAlignOffset.headDyBlocks(),
+                    self.head.z / 16.0f,
+                    targetProps.headX(),
+                    targetProps.headY(),
+                    targetProps.headZ()
+            );
+            float armScaleP = leftLegPhase.envelopeScaleProgress();
+            if (armScaleP > 0.005f && targetProps.hasArmOrWingParts()) {
+                float ax = MorphProportionMath.lerpScale(targetProps.armX(), armScaleP);
+                float ay = MorphProportionMath.lerpScale(targetProps.armY(), armScaleP);
+                float az = MorphProportionMath.lerpScale(targetProps.armZ(), armScaleP);
+                self.rightArm.xScale = ax;
+                self.rightArm.yScale = ay;
+                self.rightArm.zScale = az;
+                self.leftArm.xScale = ax;
+                self.leftArm.yScale = ay;
+                self.leftArm.zScale = az;
+            }
+            if (targetProps.hasLegParts()) {
+                self.leftLeg.xScale = avatarLeftLegFit.xScale();
+                self.leftLeg.yScale = avatarLeftLegFit.yScale();
+                self.leftLeg.zScale = avatarLeftLegFit.zScale();
+                self.rightLeg.xScale = avatarRightLegFit.xScale();
+                self.rightLeg.yScale = avatarRightLegFit.yScale();
+                self.rightLeg.zScale = avatarRightLegFit.zScale();
+            }
+            if (torsoSubPhase.envelopeScaleProgress() > 0.005f) {
+                self.body.xScale = avatarTorsoFit.xScale();
+                self.body.yScale = avatarTorsoFit.yScale();
+                self.body.zScale = avatarTorsoFit.zScale();
+            }
+            if (headSubPhase.envelopeScaleProgress() > 0.005f && targetProps.hasHeadParts()) {
+                self.head.xScale = avatarHeadFit.xScale();
+                self.head.yScale = avatarHeadFit.yScale();
+                self.head.zScale = avatarHeadFit.zScale();
+            }
+        } else if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
             float torsoP = ClientMorphState.torsoProgress();
             float limbGeomP = MorphProportionMath.limbGeometryProgress(limbsP, torsoP, targetProps.hasSwappableTorso());
@@ -580,10 +715,12 @@ public abstract class PlayerModelMixin {
                 self.leftArm.yRot = 0.0f;
             }
 
-            self.rightLeg.zRot = 0.18f * r;
-            self.leftLeg.zRot = -0.18f * r;
-            self.rightLeg.xRot = 0.12f * r - tremor * 0.5f;
-            self.leftLeg.xRot = 0.12f * r + tremor * 0.5f;
+            float rightLegKeep = 1.0f - avatarRightLegFit.rotStraighten();
+            float leftLegKeep = 1.0f - avatarLeftLegFit.rotStraighten();
+            self.rightLeg.zRot = 0.18f * r * rightLegKeep;
+            self.leftLeg.zRot = -0.18f * r * leftLegKeep;
+            self.rightLeg.xRot = (0.12f * r - tremor * 0.5f) * rightLegKeep;
+            self.leftLeg.xRot = (0.12f * r + tremor * 0.5f) * leftLegKeep;
         }
 
         if (shakeAmp > 0.0f) {
@@ -614,32 +751,57 @@ public abstract class PlayerModelMixin {
 
         boolean deferAvatarPass1 = isCustomAvatar && ClientAvatarMorphController.isInLayerAndAvatarSetup();
         if (!deferAvatarPass1 && isCustomAvatar && targetProps.valid()) {
-            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarVisualGeometry avatarGeom =
-                    ClientAvatarMorphController.activeVisualGeometry();
-            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.AvatarAlignmentOffset alignOffset =
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.computeAvatarAlignmentOffset(
-                            ClientMorphState.stageProgresses(),
-                            avatarGeom,
-                            targetProps,
-                            swapPlan.allowsPreHeadTorsoBlend()
-                    );
-            float bodyDyPx = alignOffset.bodyDyBlocks() * 16.0f;
-            float headDyPx = alignOffset.headDyBlocks() * 16.0f;
-            if (Math.abs(bodyDyPx) > 0.01f) {
-                self.body.y += bodyDyPx;
+            float bodyDyPx = avatarAlignOffset.bodyDyBlocks() * 16.0f;
+            float headDyPx = avatarAlignOffset.headDyBlocks() * 16.0f;
+            float bodyShiftX = avatarTorsoFit.dxBlocks() * 16.0f;
+            float bodyShiftY = bodyDyPx + avatarTorsoFit.dyBlocks() * 16.0f;
+            float bodyShiftZ = avatarTorsoFit.dzBlocks() * 16.0f;
+            if (Math.abs(bodyShiftX) > 0.01f || Math.abs(bodyShiftY) > 0.01f || Math.abs(bodyShiftZ) > 0.01f) {
+                self.body.x += bodyShiftX;
+                self.body.y += bodyShiftY;
+                self.body.z += bodyShiftZ;
+                self.jacket.x = self.body.x;
                 self.jacket.y = self.body.y;
+                self.jacket.z = self.body.z;
+            }
+            if (Math.abs(bodyDyPx) > 0.01f) {
                 self.rightArm.y += bodyDyPx;
                 self.leftArm.y += bodyDyPx;
                 self.rightSleeve.y = self.rightArm.y;
                 self.leftSleeve.y = self.leftArm.y;
-                self.rightLeg.y += bodyDyPx;
-                self.leftLeg.y += bodyDyPx;
-                self.rightPants.y = self.rightLeg.y;
-                self.leftPants.y = self.leftLeg.y;
             }
-            if (Math.abs(headDyPx) > 0.01f) {
-                self.head.y += headDyPx;
+            boolean hasLeftLegGrid = avatarCarveVolumes.leftLeg() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid;
+            boolean hasRightLegGrid = avatarCarveVolumes.rightLeg() instanceof dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid;
+            if (hasLeftLegGrid) {
+                self.leftLeg.x += avatarLeftLegFit.dxBlocks() * 16.0f;
+                self.leftLeg.y += avatarLeftLegFit.dyBlocks() * 16.0f;
+                self.leftLeg.z += avatarLeftLegFit.dzBlocks() * 16.0f;
+            } else if (Math.abs(bodyDyPx) > 0.01f) {
+                self.leftLeg.y += bodyDyPx;
+            }
+            self.leftPants.x = self.leftLeg.x;
+            self.leftPants.y = self.leftLeg.y;
+            self.leftPants.z = self.leftLeg.z;
+            if (hasRightLegGrid) {
+                self.rightLeg.x += avatarRightLegFit.dxBlocks() * 16.0f;
+                self.rightLeg.y += avatarRightLegFit.dyBlocks() * 16.0f;
+                self.rightLeg.z += avatarRightLegFit.dzBlocks() * 16.0f;
+            } else if (Math.abs(bodyDyPx) > 0.01f) {
+                self.rightLeg.y += bodyDyPx;
+            }
+            self.rightPants.x = self.rightLeg.x;
+            self.rightPants.y = self.rightLeg.y;
+            self.rightPants.z = self.rightLeg.z;
+            float headShiftX = avatarHeadFit.dxBlocks() * 16.0f;
+            float headShiftY = headDyPx + avatarHeadFit.dyBlocks() * 16.0f;
+            float headShiftZ = avatarHeadFit.dzBlocks() * 16.0f;
+            if (Math.abs(headShiftX) > 0.01f || Math.abs(headShiftY) > 0.01f || Math.abs(headShiftZ) > 0.01f) {
+                self.head.x += headShiftX;
+                self.head.y += headShiftY;
+                self.head.z += headShiftZ;
+                self.hat.x = self.head.x;
                 self.hat.y = self.head.y;
+                self.hat.z = self.head.z;
             }
         }
         if (!deferAvatarPass1 && !isCustomAvatar && targetProps.hasSwappableTorso() && targetProps.hasCoreTorso()) {

@@ -449,6 +449,53 @@ class FiguraStagedAnimationTest {
     }
 
     @Test
+    void envelopePaintAndScaleCompleteBeforeCarvingStarts() {
+        StageProgresses justBeforeLimbCarve = StageProgresses.ofClamped(1.0f, 0.57f, 0.0f, 0.0f, 0.0f, 0.0f, 0.25f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase legBeforeCarve = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.LEFT_LEG, justBeforeLimbCarve, FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED, true, true
+        );
+        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class, legBeforeCarve);
+        assertEquals(1.0f, legBeforeCarve.envelopePaintProgress(), 1e-4f);
+        assertEquals(1.0f, legBeforeCarve.envelopeScaleProgress(), 1e-4f);
+        assertFalse(legBeforeCarve.hidesVanillaRegion());
+
+        StageProgresses justBeforeHeadCarve = StageProgresses.ofClamped(1.0f, 1.0f, 1.0f, 1.0f, 0.57f, 0.0f, 0.74f);
+        FiguraStagedAnimationPlan.RegionMorphSubPhase headBeforeCarve = FiguraStagedAnimationPlan.evaluateCoreSubPhase(
+                BodyRegion.HEAD, justBeforeHeadCarve, FiguraStagedAnimationPlan.AvatarVisualGeometry.UNMEASURED, true, true
+        );
+        assertInstanceOf(FiguraStagedAnimationPlan.RegionMorphSubPhase.AdaptingEnvelope.class, headBeforeCarve);
+        assertEquals(1.0f, headBeforeCarve.envelopePaintProgress(), 1e-4f);
+        assertEquals(1.0f, headBeforeCarve.envelopeScaleProgress(), 1e-4f);
+        assertFalse(headBeforeCarve.hidesVanillaRegion());
+
+        MorphProportionMath.PartBounds sonicLeftLeg = new MorphProportionMath.PartBounds(0.01f, 1.05f, -0.10f, 0.17f, 1.50f, 0.14f);
+        RegionVoxelCarveGrid.RegionCarveVolume legVol = RegionVoxelCarveGrid.build(
+                sonicLeftLeg,
+                List.of(new RegionVoxelCarveGrid.SamplePoint(0.09f, 1.25f, 0.02f, 0xFF1D4ED8)),
+                0xFF1D4ED8,
+                RegionVoxelCarveGrid.DEFAULT_GRID_RES
+        );
+        FiguraStagedAnimationPlan.PartEnvelopeFit legFit = FiguraStagedAnimationPlan.computeRegionEnvelopeFit(
+                BodyRegion.LEFT_LEG,
+                legBeforeCarve,
+                legVol,
+                0.11875f,
+                0.75f,
+                0.0f,
+                1.0f,
+                1.0f,
+                1.0f
+        );
+        assertEquals(0.09f, 0.11875f + legFit.dxBlocks(), 1e-4f);
+        assertEquals(1.05f, 0.75f + legFit.dyBlocks(), 1e-4f);
+        assertEquals(0.02f, legFit.dzBlocks(), 1e-4f);
+        assertEquals(1.0f, legFit.rotStraighten(), 1e-4f);
+        assertEquals((0.17f - 0.01f) / MorphProportionMath.PLAYER_LIMB_W, legFit.xScale(), 1e-4f);
+        assertEquals((1.50f - 1.05f) / MorphProportionMath.PLAYER_LIMB_H, legFit.yScale(), 1e-4f);
+        assertEquals((0.14f - (-0.10f)) / MorphProportionMath.PLAYER_LIMB_D, legFit.zScale(), 1e-4f);
+    }
+
+    @Test
     void figuraVisualLimbBoundsMeasureHandAndAnkleRestraintAnchors() {
         MorphProportionMath.PartBounds rightArm = new MorphProportionMath.PartBounds(-0.34f, 0.65f, -0.09f, -0.18f, 1.10f, 0.09f);
         MorphProportionMath.PartBounds leftArm = new MorphProportionMath.PartBounds(0.18f, 0.65f, -0.09f, 0.34f, 1.10f, 0.09f);

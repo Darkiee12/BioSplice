@@ -264,6 +264,94 @@ public final class FiguraStagedAnimationPlan {
                 case CarvingToMesh _, Completed _ -> 1.0f;
             };
         }
+
+        default float envelopePaintProgress() {
+            return switch (this) {
+                case Awaiting _ -> 0.0f;
+                case AdaptingEnvelope(UnitInterval progress, _) -> progress.value();
+                case CarvingToMesh _, Completed _ -> 1.0f;
+            };
+        }
+
+        default float envelopeScaleProgress() {
+            return switch (this) {
+                case Awaiting _ -> 0.0f;
+                case AdaptingEnvelope(UnitInterval progress, _) -> progress.value();
+                case CarvingToMesh _, Completed _ -> 1.0f;
+            };
+        }
+    }
+
+    public record PartEnvelopeFit(
+            float dxBlocks,
+            float dyBlocks,
+            float dzBlocks,
+            float xScale,
+            float yScale,
+            float zScale,
+            float rotStraighten
+    ) {
+        public static final PartEnvelopeFit IDENTITY = new PartEnvelopeFit(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f);
+    }
+
+    public static PartEnvelopeFit computeRegionEnvelopeFit(
+            BodyRegion region,
+            RegionMorphSubPhase subPhase,
+            RegionVoxelCarveGrid.RegionCarveVolume volume,
+            float basePivotXBlocks,
+            float basePivotYBlocks,
+            float basePivotZBlocks,
+            float fallbackScaleX,
+            float fallbackScaleY,
+            float fallbackScaleZ
+    ) {
+        float scaleP = subPhase.envelopeScaleProgress();
+        float alignP = subPhase.junctionAlignProgress();
+        if (scaleP <= 0.005f && alignP <= 0.005f) {
+            return PartEnvelopeFit.IDENTITY;
+        }
+        float refW = switch (region) {
+            case LEFT_LEG, RIGHT_LEG, LEFT_ARM, RIGHT_ARM -> MorphProportionMath.PLAYER_LIMB_W;
+            case TORSO, CAPE, ELYTRA -> MorphProportionMath.PLAYER_TORSO_W;
+            case HEAD -> MorphProportionMath.PLAYER_HEAD_W;
+        };
+        float refH = switch (region) {
+            case LEFT_LEG, RIGHT_LEG, LEFT_ARM, RIGHT_ARM -> MorphProportionMath.PLAYER_LIMB_H;
+            case TORSO, CAPE, ELYTRA -> MorphProportionMath.PLAYER_TORSO_H;
+            case HEAD -> MorphProportionMath.PLAYER_HEAD_H;
+        };
+        float refD = switch (region) {
+            case LEFT_LEG, RIGHT_LEG, LEFT_ARM, RIGHT_ARM -> MorphProportionMath.PLAYER_LIMB_D;
+            case TORSO, CAPE, ELYTRA -> MorphProportionMath.PLAYER_TORSO_D;
+            case HEAD -> MorphProportionMath.PLAYER_HEAD_D;
+        };
+        if (volume instanceof RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid) {
+            float targetSX = clampFitScale((grid.maxX() - grid.minX()) / refW);
+            float targetSY = clampFitScale((grid.maxY() - grid.minY()) / refH);
+            float targetSZ = clampFitScale((grid.maxZ() - grid.minZ()) / refD);
+            float sx = MorphProportionMath.lerpScale(targetSX, scaleP);
+            float sy = MorphProportionMath.lerpScale(targetSY, scaleP);
+            float sz = MorphProportionMath.lerpScale(targetSZ, scaleP);
+            float targetPivotX = (grid.minX() + grid.maxX()) * 0.5f;
+            float targetPivotY = (region == BodyRegion.HEAD) ? grid.maxY() : grid.minY();
+            float targetPivotZ = (grid.minZ() + grid.maxZ()) * 0.5f;
+            float dx = (targetPivotX - basePivotXBlocks) * alignP;
+            float dy = (targetPivotY - basePivotYBlocks) * alignP;
+            float dz = (targetPivotZ - basePivotZBlocks) * alignP;
+            float rotStraighten = (region == BodyRegion.LEFT_LEG || region == BodyRegion.RIGHT_LEG) ? alignP : 0.0f;
+            return new PartEnvelopeFit(dx, dy, dz, sx, sy, sz, rotStraighten);
+        }
+        float sx = MorphProportionMath.lerpScale(fallbackScaleX, scaleP);
+        float sy = MorphProportionMath.lerpScale(fallbackScaleY, scaleP);
+        float sz = MorphProportionMath.lerpScale(fallbackScaleZ, scaleP);
+        return new PartEnvelopeFit(0.0f, 0.0f, 0.0f, sx, sy, sz, 0.0f);
+    }
+
+    private static float clampFitScale(float value) {
+        if (!Float.isFinite(value) || value <= 0.0f) {
+            return 1.0f;
+        }
+        return Math.max(0.22f, Math.min(3.20f, value));
     }
 
     public sealed interface PartVisualState permits
