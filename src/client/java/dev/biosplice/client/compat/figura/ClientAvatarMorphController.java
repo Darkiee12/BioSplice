@@ -394,7 +394,8 @@ public final class ClientAvatarMorphController {
                     profile.mappedCoreRegions(),
                     ClientMorphState.stageProgresses(),
                     state.isAtomicRevealed(),
-                    profile.hierarchyGates()
+                    profile.hierarchyGates(),
+                    profile.carveVolumes()
             );
         }
         return state.hiddenVanillaMask();

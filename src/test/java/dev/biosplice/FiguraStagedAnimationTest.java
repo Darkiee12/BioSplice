@@ -1018,4 +1018,55 @@ class FiguraStagedAnimationTest {
         assertEquals(owners.torso(), owners.forRegion(BodyRegion.TORSO));
         assertEquals(owners.head(), owners.forRegion(BodyRegion.HEAD));
     }
+
+    @Test
+    void evaluateVanillaHiddenMaskHidesMappedRegionsDuringResizeProxy() {
+        MorphProportionMath.PartBounds bounds = new MorphProportionMath.PartBounds(
+                -0.25f, 0.0f, -0.125f,
+                0.25f, 0.75f, 0.125f
+        );
+        List<RegionVoxelCarveGrid.SamplePoint> samples = List.of(
+                new RegionVoxelCarveGrid.SamplePoint(-0.20f, 0.10f, -0.10f, 0xFF884466),
+                new RegionVoxelCarveGrid.SamplePoint(0.20f, 0.70f, 0.10f, 0xFF884466)
+        );
+        RegionVoxelCarveGrid.RegionCarveVolume grid =
+                RegionVoxelCarveGrid.build(bounds, samples, 0xFF884466, 4);
+        RegionVoxelCarveGrid.AvatarCarveVolumes volumes = new RegionVoxelCarveGrid.AvatarCarveVolumes(
+                grid,
+                grid,
+                RegionVoxelCarveGrid.RegionCarveVolume.Unavailable.INSTANCE,
+                RegionVoxelCarveGrid.RegionCarveVolume.Unavailable.INSTANCE,
+                grid,
+                grid
+        );
+        StageProgresses resizeStage = StageProgresses.ofClamped(1.0f, 0.55f, 0.55f, 0.55f, 0.55f);
+        PartRegionMask hiddenWithVolumes = FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                MorphPhase.PARTIAL_MORPH,
+                RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                PartRegionMask.ALL_CORE,
+                resizeStage,
+                false,
+                FiguraStagedAnimationPlan.RegionHierarchyGates.ALL_INDEPENDENT,
+                volumes
+        );
+        assertTrue(hiddenWithVolumes.contains(BodyRegion.LEFT_LEG));
+        assertTrue(hiddenWithVolumes.contains(BodyRegion.RIGHT_LEG));
+        assertTrue(hiddenWithVolumes.contains(BodyRegion.TORSO));
+        assertTrue(hiddenWithVolumes.contains(BodyRegion.HEAD));
+        assertFalse(hiddenWithVolumes.contains(BodyRegion.LEFT_ARM));
+        assertFalse(hiddenWithVolumes.contains(BodyRegion.RIGHT_ARM));
+
+        PartRegionMask hiddenWithoutVolumes = FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                MorphPhase.PARTIAL_MORPH,
+                RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                PartRegionMask.ALL_CORE,
+                resizeStage,
+                false,
+                FiguraStagedAnimationPlan.RegionHierarchyGates.ALL_INDEPENDENT,
+                RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY
+        );
+        assertFalse(hiddenWithoutVolumes.contains(BodyRegion.LEFT_LEG));
+        assertFalse(hiddenWithoutVolumes.contains(BodyRegion.TORSO));
+        assertFalse(hiddenWithoutVolumes.contains(BodyRegion.HEAD));
+    }
 }

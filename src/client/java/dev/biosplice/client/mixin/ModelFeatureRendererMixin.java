@@ -106,28 +106,28 @@ public abstract class ModelFeatureRendererMixin {
             return;
         }
         boolean headVisible = !hiddenCoreMask.contains(BodyRegion.HEAD);
-        playerModel.head.visible = headVisible;
-        playerModel.hat.visible = headVisible && !stripOuterLayers && avatarState.showHat;
+        playerModel.head.visible &= headVisible;
+        playerModel.hat.visible &= headVisible && !stripOuterLayers && avatarState.showHat;
 
         boolean torsoVisible = !hiddenCoreMask.contains(BodyRegion.TORSO);
-        playerModel.body.visible = torsoVisible;
-        playerModel.jacket.visible = torsoVisible && !stripOuterLayers && avatarState.showJacket;
+        playerModel.body.visible &= torsoVisible;
+        playerModel.jacket.visible &= torsoVisible && !stripOuterLayers && avatarState.showJacket;
 
         boolean leftArmVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_ARM);
-        playerModel.leftArm.visible = leftArmVisible;
-        playerModel.leftSleeve.visible = leftArmVisible && !stripOuterLayers && avatarState.showLeftSleeve;
+        playerModel.leftArm.visible &= leftArmVisible;
+        playerModel.leftSleeve.visible &= leftArmVisible && !stripOuterLayers && avatarState.showLeftSleeve;
 
         boolean rightArmVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_ARM);
-        playerModel.rightArm.visible = rightArmVisible;
-        playerModel.rightSleeve.visible = rightArmVisible && !stripOuterLayers && avatarState.showRightSleeve;
+        playerModel.rightArm.visible &= rightArmVisible;
+        playerModel.rightSleeve.visible &= rightArmVisible && !stripOuterLayers && avatarState.showRightSleeve;
 
         boolean leftLegVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_LEG);
-        playerModel.leftLeg.visible = leftLegVisible;
-        playerModel.leftPants.visible = leftLegVisible && !stripOuterLayers && avatarState.showLeftPants;
+        playerModel.leftLeg.visible &= leftLegVisible;
+        playerModel.leftPants.visible &= leftLegVisible && !stripOuterLayers && avatarState.showLeftPants;
 
         boolean rightLegVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_LEG);
-        playerModel.rightLeg.visible = rightLegVisible;
-        playerModel.rightPants.visible = rightLegVisible && !stripOuterLayers && avatarState.showRightPants;
+        playerModel.rightLeg.visible &= rightLegVisible;
+        playerModel.rightPants.visible &= rightLegVisible && !stripOuterLayers && avatarState.showRightPants;
     }
 
     @Inject(

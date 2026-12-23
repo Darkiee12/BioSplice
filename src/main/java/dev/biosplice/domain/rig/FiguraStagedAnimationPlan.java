@@ -842,6 +842,26 @@ public final class FiguraStagedAnimationPlan {
             boolean atomicRevealed,
             RegionHierarchyGates gates
     ) {
+        return evaluateVanillaHiddenMask(
+                phase,
+                handoffMode,
+                mappedRegions,
+                progresses,
+                atomicRevealed,
+                gates,
+                RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY
+        );
+    }
+
+    public static PartRegionMask evaluateVanillaHiddenMask(
+            MorphPhase phase,
+            RigExecutionPolicy.RenderHandoffMode handoffMode,
+            PartRegionMask mappedRegions,
+            StageProgresses progresses,
+            boolean atomicRevealed,
+            RegionHierarchyGates gates,
+            RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes
+    ) {
         if (phase == MorphPhase.MORPHED || atomicRevealed) {
             return PartRegionMask.ALL_CORE;
         }
@@ -851,27 +871,53 @@ public final class FiguraStagedAnimationPlan {
             return PartRegionMask.EMPTY;
         }
         PartRegionMask hidden = PartRegionMask.EMPTY;
-        if (evaluateCoreSubPhase(BodyRegion.LEFT_ARM, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+        if (shouldHideVanillaCoreRegion(BodyRegion.LEFT_ARM, mappedRegions, progresses, gates, carveVolumes)) {
             hidden = hidden.with(BodyRegion.LEFT_ARM);
         }
-        if (evaluateCoreSubPhase(BodyRegion.RIGHT_ARM, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+        if (shouldHideVanillaCoreRegion(BodyRegion.RIGHT_ARM, mappedRegions, progresses, gates, carveVolumes)) {
             hidden = hidden.with(BodyRegion.RIGHT_ARM);
         }
-        if (evaluateCoreSubPhase(BodyRegion.LEFT_LEG, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+        if (shouldHideVanillaCoreRegion(BodyRegion.LEFT_LEG, mappedRegions, progresses, gates, carveVolumes)) {
             hidden = hidden.with(BodyRegion.LEFT_LEG);
         }
-        if (evaluateCoreSubPhase(BodyRegion.RIGHT_LEG, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+        if (shouldHideVanillaCoreRegion(BodyRegion.RIGHT_LEG, mappedRegions, progresses, gates, carveVolumes)) {
             hidden = hidden.with(BodyRegion.RIGHT_LEG);
         }
-        if (evaluateCoreSubPhase(BodyRegion.TORSO, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+        if (shouldHideVanillaCoreRegion(BodyRegion.TORSO, mappedRegions, progresses, gates, carveVolumes)) {
             hidden = hidden.with(BodyRegion.TORSO)
                     .with(BodyRegion.CAPE)
                     .with(BodyRegion.ELYTRA);
         }
-        if (evaluateCoreSubPhase(BodyRegion.HEAD, progresses, AvatarVisualGeometry.UNMEASURED, true, true, gates).hidesVanillaRegion()) {
+        if (shouldHideVanillaCoreRegion(BodyRegion.HEAD, mappedRegions, progresses, gates, carveVolumes)) {
             hidden = hidden.with(BodyRegion.HEAD);
         }
         return hidden;
+    }
+
+    private static boolean shouldHideVanillaCoreRegion(
+            BodyRegion region,
+            PartRegionMask mappedRegions,
+            StageProgresses progresses,
+            RegionHierarchyGates gates,
+            RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes
+    ) {
+        RegionMorphSubPhase subPhase = evaluateCoreSubPhase(
+                region,
+                progresses,
+                AvatarVisualGeometry.UNMEASURED,
+                true,
+                true,
+                gates
+        );
+        if (subPhase.hidesVanillaRegion()) {
+            return true;
+        }
+        RegionRenderOwner owner = evaluateRegionRenderOwner(
+                mappedRegions.contains(region),
+                subPhase,
+                carveVolumes.forRegion(region)
+        );
+        return !owner.showsVanillaInner();
     }
 
     public static boolean requiresOutwardTorsoGrowth(BodySwapPlan swapPlan, float torsoProgress) {
