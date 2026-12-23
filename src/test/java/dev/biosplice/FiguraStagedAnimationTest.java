@@ -635,4 +635,37 @@ class FiguraStagedAnimationTest {
                 dev.biosplice.domain.rig.RegionScanlineSweep.clipQuadAbovePlane(d0, d1, d2, d3, 0.75f)
         );
     }
+
+    @Test
+    void planarZeroThicknessLimbProducesPaddedVoxelGridAndSmoothSweep() {
+        MorphProportionMath.PartBounds planarLegBounds = new MorphProportionMath.PartBounds(
+                0.125f, 0.70f, -0.0625f,
+                0.125f, 1.64f, 0.0625f
+        );
+        List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint> samples = List.of(
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.125f, 0.75f, 0.0f, 0xFF1A1822),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.125f, 1.20f, 0.0f, 0xFF1A1822),
+                new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(0.125f, 1.60f, 0.0f, 0xFF1A1822)
+        );
+        dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid.class,
+                dev.biosplice.domain.rig.RegionVoxelCarveGrid.build(planarLegBounds, samples, 0xFF1A1822, 4)
+        );
+        assertEquals(0.04f, grid.maxX() - grid.minX(), 1e-4f);
+        assertEquals(0.125f, (grid.minX() + grid.maxX()) * 0.5f, 1e-4f);
+        assertEquals(0.70f, grid.minY(), 1e-4f);
+        assertEquals(1.64f, grid.maxY(), 1e-4f);
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning legScan = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.LEFT_LEG,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        grid,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.5f),
+                        0.008f
+                )
+        );
+        assertEquals(0.04f, legScan.remainingBox().maxX() - legScan.remainingBox().minX(), 1e-4f);
+    }
 }

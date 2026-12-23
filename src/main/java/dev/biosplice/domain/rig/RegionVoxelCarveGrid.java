@@ -136,6 +136,8 @@ public final class RegionVoxelCarveGrid {
         }
     }
 
+    private static final float MIN_PLANAR_AXIS_EXTENT = 0.04f;
+
     public static RegionCarveVolume build(
             MorphProportionMath.PartBounds bounds,
             List<SamplePoint> samples,
@@ -145,12 +147,36 @@ public final class RegionVoxelCarveGrid {
         if (!bounds.isValid() || gridRes < 2) {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
-        float sizeX = bounds.sizeX();
-        float sizeY = bounds.sizeY();
-        float sizeZ = bounds.sizeZ();
-        if (sizeX < 0.01f || sizeY < 0.01f || sizeZ < 0.01f) {
+        float rawSizeX = bounds.sizeX();
+        float rawSizeY = bounds.sizeY();
+        float rawSizeZ = bounds.sizeZ();
+        if (Math.max(rawSizeX, Math.max(rawSizeY, rawSizeZ)) < 0.01f) {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
+        float minX = bounds.minX();
+        float maxX = bounds.maxX();
+        float minY = bounds.minY();
+        float maxY = bounds.maxY();
+        float minZ = bounds.minZ();
+        float maxZ = bounds.maxZ();
+        if (rawSizeX < MIN_PLANAR_AXIS_EXTENT) {
+            float mid = (minX + maxX) * 0.5f;
+            minX = mid - MIN_PLANAR_AXIS_EXTENT * 0.5f;
+            maxX = mid + MIN_PLANAR_AXIS_EXTENT * 0.5f;
+        }
+        if (rawSizeY < MIN_PLANAR_AXIS_EXTENT) {
+            float mid = (minY + maxY) * 0.5f;
+            minY = mid - MIN_PLANAR_AXIS_EXTENT * 0.5f;
+            maxY = mid + MIN_PLANAR_AXIS_EXTENT * 0.5f;
+        }
+        if (rawSizeZ < MIN_PLANAR_AXIS_EXTENT) {
+            float mid = (minZ + maxZ) * 0.5f;
+            minZ = mid - MIN_PLANAR_AXIS_EXTENT * 0.5f;
+            maxZ = mid + MIN_PLANAR_AXIS_EXTENT * 0.5f;
+        }
+        float sizeX = maxX - minX;
+        float sizeY = maxY - minY;
+        float sizeZ = maxZ - minZ;
         int res = Math.min(6, gridRes);
         int total = res * res * res;
         boolean[] occupied = new boolean[total];
@@ -161,9 +187,9 @@ public final class RegionVoxelCarveGrid {
         int opaqueFallback = (fallbackArgb & 0x00FFFFFF) | 0xFF000000;
 
         for (SamplePoint s : samples) {
-            int ix = clampCell((s.x() - bounds.minX()) / sizeX, res);
-            int iy = clampCell((s.y() - bounds.minY()) / sizeY, res);
-            int iz = clampCell((s.z() - bounds.minZ()) / sizeZ, res);
+            int ix = clampCell((s.x() - minX) / sizeX, res);
+            int iy = clampCell((s.y() - minY) / sizeY, res);
+            int iz = clampCell((s.z() - minZ) / sizeZ, res);
             int idx = cellIndex(ix, iy, iz, res);
             occupied[idx] = true;
             int a = (s.argb() >>> 24) & 0xFF;
@@ -242,22 +268,22 @@ public final class RegionVoxelCarveGrid {
                     if (isOccupied && !onOuterWall) {
                         continue;
                     }
-                    float cx = bounds.minX() + (ix + 0.5f) * stepX;
-                    float cy = bounds.minY() + (iy + 0.5f) * stepY;
-                    float cz = bounds.minZ() + (iz + 0.5f) * stepZ;
+                    float cx = minX + (ix + 0.5f) * stepX;
+                    float cy = minY + (iy + 0.5f) * stepY;
+                    float cz = minZ + (iz + 0.5f) * stepZ;
 
-                    float targetX = bounds.centerX();
-                    float targetY = bounds.centerY();
-                    float targetZ = bounds.centerZ();
+                    float targetX = (minX + maxX) * 0.5f;
+                    float targetY = (minY + maxY) * 0.5f;
+                    float targetZ = (minZ + maxZ) * 0.5f;
                     int nearIdx = nearestOccupied[idx];
                     if (nearIdx >= 0) {
                         int nz = nearIdx / (res * res);
                         int nRem = nearIdx % (res * res);
                         int ny = nRem / res;
                         int nx = nRem % res;
-                        targetX = bounds.minX() + (nx + 0.5f) * stepX;
-                        targetY = bounds.minY() + (ny + 0.5f) * stepY;
-                        targetZ = bounds.minZ() + (nz + 0.5f) * stepZ;
+                        targetX = minX + (nx + 0.5f) * stepX;
+                        targetY = minY + (ny + 0.5f) * stepY;
+                        targetZ = minZ + (nz + 0.5f) * stepZ;
                     }
 
                     int distFromWall = Math.min(
@@ -281,8 +307,8 @@ public final class RegionVoxelCarveGrid {
             return RegionCarveVolume.Unavailable.INSTANCE;
         }
         return new RegionCarveVolume.VoxelGrid(
-                bounds.minX(), bounds.minY(), bounds.minZ(),
-                bounds.maxX(), bounds.maxY(), bounds.maxZ(),
+                minX, minY, minZ,
+                maxX, maxY, maxZ,
                 res, res, res,
                 cells
         );
