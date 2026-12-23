@@ -1547,6 +1547,29 @@ public final class MorphProportionMath {
         return new OutwardDirection.Resolved(localOutZ >= 0.0f ? ClipDirection.POS_Z : ClipDirection.NEG_Z);
     }
 
+    public static boolean isDorsalTorsoFeaturePath(String partPath) {
+        String low = partPath.toLowerCase(Locale.ROOT);
+        return containsAny(low, "mane", "hump", "crest", "ridge", "sail", "dorsal", "spine");
+    }
+
+    public static OutwardDirection pickTorsoFeatureOutwardDirection(
+            String partPath,
+            float localOutX,
+            float localOutY,
+            float localOutZ,
+            float spanX,
+            float spanY,
+            float spanZ
+    ) {
+        if (isDorsalTorsoFeaturePath(partPath)
+                && Float.isFinite(localOutY)
+                && Math.abs(localOutY) > 1e-4f
+                && spanY > 1e-3f) {
+            return new OutwardDirection.Resolved(localOutY < 0.0f ? ClipDirection.NEG_Y : ClipDirection.POS_Y);
+        }
+        return pickLocalOutwardDirection(localOutX, localOutY, localOutZ, spanX, spanY, spanZ);
+    }
+
     public static ClipDirection pickTailClipDirection(
             float minX,
             float minY,

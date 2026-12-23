@@ -85,8 +85,20 @@ public final class AvatarProbeStateMachine {
 
         record EnforceMask(
                 PartRegionMask hiddenCoreMask,
-                boolean stripOuterLayers
-        ) implements VanillaVisibilityPlan {}
+                PartRegionMask hiddenOuterMask
+        ) implements VanillaVisibilityPlan {
+            public boolean hidesCore(dev.biosplice.domain.avatar.BodyRegion region) {
+                return hiddenCoreMask.contains(region);
+            }
+
+            public boolean hidesOuter(dev.biosplice.domain.avatar.BodyRegion region) {
+                return hiddenCoreMask.contains(region) || hiddenOuterMask.contains(region);
+            }
+
+            public boolean stripOuterLayers() {
+                return hiddenOuterMask.isFullCore();
+            }
+        }
 
         static VanillaVisibilityPlan evaluate(
                 boolean awaitingProbe,
@@ -94,20 +106,22 @@ public final class AvatarProbeStateMachine {
                 boolean avatarHealthyForRender,
                 RigExecutionPolicy.RenderHandoffMode handoffMode,
                 PartRegionMask hiddenVanillaMask,
+                PartRegionMask hiddenOuterMask,
                 boolean atomicRevealed,
                 boolean stripOuterLayers
         ) {
+            PartRegionMask baseOuter = stripOuterLayers ? PartRegionMask.ALL_CORE : PartRegionMask.EMPTY;
             if (awaitingProbe) {
-                return new EnforceMask(PartRegionMask.EMPTY, stripOuterLayers);
+                return new EnforceMask(PartRegionMask.EMPTY, baseOuter);
             }
             if (!hasActiveAvatar) {
                 return Passthrough.INSTANCE;
             }
             if (handoffMode == RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK) {
-                return new EnforceMask(PartRegionMask.EMPTY, stripOuterLayers);
+                return new EnforceMask(PartRegionMask.EMPTY, baseOuter);
             }
             if (!avatarHealthyForRender) {
-                return new EnforceMask(PartRegionMask.EMPTY, stripOuterLayers);
+                return new EnforceMask(PartRegionMask.EMPTY, baseOuter);
             }
             PartRegionMask effectiveHidden = switch (handoffMode) {
                 case ATOMIC_WHOLE_BODY_DISSOLVE -> atomicRevealed ? PartRegionMask.ALL_CORE : PartRegionMask.EMPTY;
@@ -115,8 +129,10 @@ public final class AvatarProbeStateMachine {
                         atomicRevealed ? PartRegionMask.ALL_CORE : hiddenVanillaMask;
                 case VANILLA_ONLY_FALLBACK -> PartRegionMask.EMPTY;
             };
-            boolean effectiveStripOuter = stripOuterLayers || atomicRevealed || !effectiveHidden.isEmpty();
-            return new EnforceMask(effectiveHidden, effectiveStripOuter);
+            PartRegionMask effectiveHiddenOuter = (stripOuterLayers || atomicRevealed)
+                    ? PartRegionMask.ALL_CORE
+                    : effectiveHidden.union(hiddenOuterMask);
+            return new EnforceMask(effectiveHidden, effectiveHiddenOuter);
         }
     }
 

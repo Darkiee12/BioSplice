@@ -288,6 +288,7 @@ class FiguraAvatarDomainTest {
                         false,
                         RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK,
                         PartRegionMask.EMPTY,
+                        PartRegionMask.EMPTY,
                         false,
                         false
                 );
@@ -300,10 +301,14 @@ class FiguraAvatarDomainTest {
                         false,
                         RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE,
                         PartRegionMask.ALL_CORE,
+                        PartRegionMask.ALL_CORE,
                         false,
                         true
                 );
-        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, true), awaitingProbe);
+        assertEquals(
+                new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, PartRegionMask.ALL_CORE),
+                awaitingProbe
+        );
 
         AvatarProbeStateMachine.VanillaVisibilityPlan atomicEarly =
                 AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
@@ -312,10 +317,14 @@ class FiguraAvatarDomainTest {
                         true,
                         RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE,
                         PartRegionMask.EMPTY,
+                        PartRegionMask.EMPTY,
                         false,
                         true
                 );
-        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, true), atomicEarly);
+        assertEquals(
+                new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, PartRegionMask.ALL_CORE),
+                atomicEarly
+        );
 
         PartRegionMask limbsOnly = PartRegionMask.of(BodyRegion.LEFT_ARM, BodyRegion.RIGHT_ARM, BodyRegion.LEFT_LEG, BodyRegion.RIGHT_LEG);
         AvatarProbeStateMachine.VanillaVisibilityPlan partialLimbs =
@@ -325,10 +334,31 @@ class FiguraAvatarDomainTest {
                         true,
                         RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
                         limbsOnly,
+                        limbsOnly,
                         false,
                         true
                 );
-        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(limbsOnly, true), partialLimbs);
+        assertEquals(
+                new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(limbsOnly, PartRegionMask.ALL_CORE),
+                partialLimbs
+        );
+
+        PartRegionMask legOuterOnly = PartRegionMask.of(BodyRegion.LEFT_LEG);
+        AvatarProbeStateMachine.VanillaVisibilityPlan paintingLegOnly =
+                AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
+                        false,
+                        true,
+                        true,
+                        RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
+                        PartRegionMask.EMPTY,
+                        legOuterOnly,
+                        false,
+                        false
+                );
+        assertEquals(
+                new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, legOuterOnly),
+                paintingLegOnly
+        );
 
         AvatarProbeStateMachine.VanillaVisibilityPlan complete =
                 AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
@@ -337,10 +367,14 @@ class FiguraAvatarDomainTest {
                         true,
                         RigExecutionPolicy.RenderHandoffMode.HYBRID_MAPPED_THEN_ATOMIC_CORE,
                         PartRegionMask.of(BodyRegion.HEAD),
+                        PartRegionMask.of(BodyRegion.HEAD),
                         true,
                         false
                 );
-        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.ALL_CORE, true), complete);
+        assertEquals(
+                new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.ALL_CORE, PartRegionMask.ALL_CORE),
+                complete
+        );
 
         AvatarProbeStateMachine.VanillaVisibilityPlan unhealthy =
                 AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
@@ -349,9 +383,13 @@ class FiguraAvatarDomainTest {
                         false,
                         RigExecutionPolicy.RenderHandoffMode.PER_REGION_MIMIC_SWAP,
                         PartRegionMask.ALL_CORE,
+                        PartRegionMask.ALL_CORE,
                         true,
                         false
                 );
-        assertEquals(new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, false), unhealthy);
+        assertEquals(
+                new AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(PartRegionMask.EMPTY, PartRegionMask.EMPTY),
+                unhealthy
+        );
     }
 }

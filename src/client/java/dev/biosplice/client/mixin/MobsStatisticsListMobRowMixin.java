@@ -1,5 +1,6 @@
 package dev.biosplice.client.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,7 +23,7 @@ public abstract class MobsStatisticsListMobRowMixin extends ObjectSelectionList.
     private boolean biosplice$hasTransformed;
 
     @Inject(method = "<init>", at = @At("TAIL"))
-    private void biosplice$captureTransformStat(Object parentList, EntityType<?> entityType, CallbackInfo ci) {
+    private void biosplice$captureTransformStat(CallbackInfo ci, @Local(argsOnly = true) EntityType<?> entityType) {
         int count = 0;
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui.screen() instanceof StatsScreenAccessor accessor) {

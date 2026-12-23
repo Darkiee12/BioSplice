@@ -91,33 +91,33 @@ public abstract class PlayerModelMixin {
                 ClientAvatarMorphController.resolveVanillaVisibilityPlan(state.id, uuid, stripOuter);
         if (!(plan instanceof AvatarProbeStateMachine.VanillaVisibilityPlan.EnforceMask(
                 PartRegionMask hiddenCoreMask,
-                boolean stripOuterLayers
+                PartRegionMask hiddenOuterMask
         ))) {
             return;
         }
         boolean headVisible = !hiddenCoreMask.contains(BodyRegion.HEAD);
         self.head.visible &= headVisible;
-        self.hat.visible &= headVisible && !stripOuterLayers && state.showHat;
+        self.hat.visible &= headVisible && !hiddenOuterMask.contains(BodyRegion.HEAD) && state.showHat;
 
         boolean torsoVisible = !hiddenCoreMask.contains(BodyRegion.TORSO);
         self.body.visible &= torsoVisible;
-        self.jacket.visible &= torsoVisible && !stripOuterLayers && state.showJacket;
+        self.jacket.visible &= torsoVisible && !hiddenOuterMask.contains(BodyRegion.TORSO) && state.showJacket;
 
         boolean leftArmVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_ARM);
         self.leftArm.visible &= leftArmVisible;
-        self.leftSleeve.visible &= leftArmVisible && !stripOuterLayers && state.showLeftSleeve;
+        self.leftSleeve.visible &= leftArmVisible && !hiddenOuterMask.contains(BodyRegion.LEFT_ARM) && state.showLeftSleeve;
 
         boolean rightArmVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_ARM);
         self.rightArm.visible &= rightArmVisible;
-        self.rightSleeve.visible &= rightArmVisible && !stripOuterLayers && state.showRightSleeve;
+        self.rightSleeve.visible &= rightArmVisible && !hiddenOuterMask.contains(BodyRegion.RIGHT_ARM) && state.showRightSleeve;
 
         boolean leftLegVisible = !hiddenCoreMask.contains(BodyRegion.LEFT_LEG);
         self.leftLeg.visible &= leftLegVisible;
-        self.leftPants.visible &= leftLegVisible && !stripOuterLayers && state.showLeftPants;
+        self.leftPants.visible &= leftLegVisible && !hiddenOuterMask.contains(BodyRegion.LEFT_LEG) && state.showLeftPants;
 
         boolean rightLegVisible = !hiddenCoreMask.contains(BodyRegion.RIGHT_LEG);
         self.rightLeg.visible &= rightLegVisible;
-        self.rightPants.visible &= rightLegVisible && !stripOuterLayers && state.showRightPants;
+        self.rightPants.visible &= rightLegVisible && !hiddenOuterMask.contains(BodyRegion.RIGHT_LEG) && state.showRightPants;
     }
 
     @Unique
@@ -369,24 +369,18 @@ public abstract class PlayerModelMixin {
             }
             dev.biosplice.domain.avatar.PartRegionMask avatarMapped =
                     ClientAvatarMorphController.activeMappedCoreRegions();
-            applyRegionOwnerVisibility(
-                    self.leftArm,
-                    self.leftSleeve,
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.LEFT_ARM),
-                            leftArmPhase,
-                            avatarCarveVolumes.leftArm()
-                    )
-            );
-            applyRegionOwnerVisibility(
-                    self.rightArm,
-                    self.rightSleeve,
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.RIGHT_ARM),
-                            rightArmPhase,
-                            avatarCarveVolumes.rightArm()
-                    )
-            );
+            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners coreOwners =
+                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners.resolve(
+                            avatarMapped,
+                            stageProgresses,
+                            avatarGeom,
+                            targetProps.hasSwappableTorso(),
+                            targetProps.hasCoreTorso(),
+                            avatarGates,
+                            avatarCarveVolumes
+                    );
+            applyRegionOwnerVisibility(self.leftArm, self.leftSleeve, coreOwners.leftArm());
+            applyRegionOwnerVisibility(self.rightArm, self.rightSleeve, coreOwners.rightArm());
             if (targetProps.hasLegParts()) {
                 self.leftLeg.xScale = avatarLeftLegFit.xScale();
                 self.leftLeg.yScale = avatarLeftLegFit.yScale();
@@ -395,52 +389,20 @@ public abstract class PlayerModelMixin {
                 self.rightLeg.yScale = avatarRightLegFit.yScale();
                 self.rightLeg.zScale = avatarRightLegFit.zScale();
             }
-            applyRegionOwnerVisibility(
-                    self.leftLeg,
-                    self.leftPants,
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.LEFT_LEG),
-                            leftLegPhase,
-                            avatarCarveVolumes.leftLeg()
-                    )
-            );
-            applyRegionOwnerVisibility(
-                    self.rightLeg,
-                    self.rightPants,
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.RIGHT_LEG),
-                            rightLegPhase,
-                            avatarCarveVolumes.rightLeg()
-                    )
-            );
+            applyRegionOwnerVisibility(self.leftLeg, self.leftPants, coreOwners.leftLeg());
+            applyRegionOwnerVisibility(self.rightLeg, self.rightPants, coreOwners.rightLeg());
             if (torsoSubPhase.envelopeScaleProgress() > 0.005f) {
                 self.body.xScale = avatarTorsoFit.xScale();
                 self.body.yScale = avatarTorsoFit.yScale();
                 self.body.zScale = avatarTorsoFit.zScale();
             }
-            applyRegionOwnerVisibility(
-                    self.body,
-                    self.jacket,
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.TORSO),
-                            torsoSubPhase,
-                            avatarCarveVolumes.torso()
-                    )
-            );
+            applyRegionOwnerVisibility(self.body, self.jacket, coreOwners.torso());
             if (headSubPhase.envelopeScaleProgress() > 0.005f && targetProps.hasHeadParts()) {
                 self.head.xScale = avatarHeadFit.xScale();
                 self.head.yScale = avatarHeadFit.yScale();
                 self.head.zScale = avatarHeadFit.zScale();
             }
-            applyRegionOwnerVisibility(
-                    self.head,
-                    self.hat,
-                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                            avatarMapped.contains(dev.biosplice.domain.avatar.BodyRegion.HEAD),
-                            headSubPhase,
-                            avatarCarveVolumes.head()
-                    )
-            );
+            applyRegionOwnerVisibility(self.head, self.hat, coreOwners.head());
         } else if (targetProps.valid()) {
             float limbsP = ClientMorphState.limbsProgress();
             float torsoP = ClientMorphState.torsoProgress();
@@ -702,6 +664,14 @@ public abstract class PlayerModelMixin {
         self.hat.yScale = self.head.yScale;
         self.hat.zScale = self.head.zScale;
 
+        float targetHeadPitch = (!isCustomAvatar && targetProps.valid())
+                ? ClientMobModelMorpher.getHeadProfile(
+                        ClientMorphState.mobId(),
+                        ClientMorphState.targetBaby(),
+                        ClientMorphState.targetVariant()
+                ).blendedPitchRad(ClientMorphState.headProgress())
+                : 0.0f;
+
         if ("dolphin".equals(mob) && spineP > 0.02f) {
             float swimWave = (float) Math.sin(ticks * 0.32f) * 0.24f * spineP;
             self.body.xRot = 0.22f * spineP;
@@ -741,7 +711,7 @@ public abstract class PlayerModelMixin {
             float spinePitch = ("spider".equals(mob) || "cave_spider".equals(mob)) ? 0.35f * quad : 0.22f * quad;
             self.body.xRot = spinePitch;
             self.jacket.xRot = spinePitch;
-            self.head.xRot = -(float) Math.toRadians(76.0) * quad;
+            self.head.xRot = -(float) Math.toRadians(76.0) * quad + targetHeadPitch;
             self.head.yRot = 0.0f;
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = 0.0f;
@@ -764,9 +734,9 @@ public abstract class PlayerModelMixin {
             float horizontalHeadPitch = (ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f)
                     ? -(float) Math.toRadians(76.0) * spineP
                     : 0.0f;
-            self.head.xRot = horizontalHeadPitch;
+            self.head.xRot = horizontalHeadPitch + targetHeadPitch;
             self.head.yRot = 0.0f;
-            self.hat.xRot = horizontalHeadPitch;
+            self.hat.xRot = self.head.xRot;
             self.hat.yRot = 0.0f;
 
             float baseRightZ = 1.48f * r * (1.0f - (ClientMorphState.isWingedTarget() ? g * 0.85f : 0.0f));

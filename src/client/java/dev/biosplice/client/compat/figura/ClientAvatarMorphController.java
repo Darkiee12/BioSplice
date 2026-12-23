@@ -357,6 +357,7 @@ public final class ClientAvatarMorphController {
                     false,
                     RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK,
                     PartRegionMask.EMPTY,
+                    PartRegionMask.EMPTY,
                     false,
                     stripOuterLayers
             );
@@ -364,41 +365,48 @@ public final class ClientAvatarMorphController {
         ActiveAvatarState state = stateOpt.get();
         Optional<FiguraAvatarRuntimePort> portOpt = FiguraCompatBootstrap.livePort();
         boolean healthy = portOpt.isPresent() && portOpt.get().isAvatarHealthyForRender(playerUuid);
-        PartRegionMask effectiveHiddenMask = resolveEffectiveHiddenMask(entityId, state, portOpt);
+        PartRegionMask effectiveHiddenMask = state.hiddenVanillaMask();
+        PartRegionMask effectiveOuterMask = state.hiddenVanillaMask();
+        if (state.phase() == MorphPhase.MORPHED || state.isAtomicRevealed()) {
+            effectiveHiddenMask = PartRegionMask.ALL_CORE;
+            effectiveOuterMask = PartRegionMask.ALL_CORE;
+        } else if (state.phase().isActivelyMorphing()
+                && isLocalPlayerEntity(entityId)
+                && portOpt.isPresent()
+                && portOpt.get().activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)) {
+            MorphProportionMath.TargetProportions targetProps = activeTargetProportions();
+            FiguraStagedAnimationPlan.CoreRegionOwners owners = FiguraStagedAnimationPlan.CoreRegionOwners.resolve(
+                    profile.mappedCoreRegions(),
+                    ClientMorphState.stageProgresses(),
+                    profile.visualGeometry(),
+                    targetProps.hasSwappableTorso(),
+                    targetProps.hasCoreTorso(),
+                    profile.hierarchyGates(),
+                    profile.carveVolumes()
+            );
+            effectiveHiddenMask = FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
+                    state.phase(),
+                    state.handoffMode(),
+                    state.isAtomicRevealed(),
+                    owners
+            );
+            effectiveOuterMask = FiguraStagedAnimationPlan.evaluateVanillaOuterHiddenMask(
+                    state.phase(),
+                    state.handoffMode(),
+                    state.isAtomicRevealed(),
+                    owners
+            );
+        }
         return AvatarProbeStateMachine.VanillaVisibilityPlan.evaluate(
                 awaitingProbe,
                 true,
                 healthy,
                 state.handoffMode(),
                 effectiveHiddenMask,
+                effectiveOuterMask,
                 state.isAtomicRevealed(),
                 stripOuterLayers
         );
-    }
-
-    private static PartRegionMask resolveEffectiveHiddenMask(
-            int entityId,
-            ActiveAvatarState state,
-            Optional<FiguraAvatarRuntimePort> portOpt
-    ) {
-        if (state.phase() == MorphPhase.MORPHED || state.isAtomicRevealed()) {
-            return PartRegionMask.ALL_CORE;
-        }
-        if (state.phase().isActivelyMorphing()
-                && isLocalPlayerEntity(entityId)
-                && portOpt.isPresent()
-                && portOpt.get().activeProfile() instanceof FiguraAvatarRuntimePort.ProfileLookup.Ready(FiguraRigProfileExtractor.FiguraRigProfile profile)) {
-            return FiguraStagedAnimationPlan.evaluateVanillaHiddenMask(
-                    state.phase(),
-                    state.handoffMode(),
-                    profile.mappedCoreRegions(),
-                    ClientMorphState.stageProgresses(),
-                    state.isAtomicRevealed(),
-                    profile.hierarchyGates(),
-                    profile.carveVolumes()
-            );
-        }
-        return state.hiddenVanillaMask();
     }
 
     public static boolean isVanillaRegionHidden(int entityId, UUID playerUuid, BodyRegion region) {

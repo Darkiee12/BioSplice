@@ -39,6 +39,7 @@ import java.util.Set;
 public final class ClientMobModelMorpher {
     private static final Map<String, MorphProportionMath.TargetProportions> PROPORTION_CACHE = new HashMap<>();
     private static final Map<String, dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout> LIMB_LAYOUT_CACHE = new HashMap<>();
+    private static final Map<String, dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile> HEAD_PROFILE_CACHE = new HashMap<>();
     private static final Map<String, MorphProportionMath.PartRegion> PART_REGION_CACHE = new HashMap<>();
 
     private ClientMobModelMorpher() {}
@@ -46,7 +47,24 @@ public final class ClientMobModelMorpher {
     public static void reset() {
         PROPORTION_CACHE.clear();
         LIMB_LAYOUT_CACHE.clear();
+        HEAD_PROFILE_CACHE.clear();
         PART_REGION_CACHE.clear();
+    }
+
+    public static dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile getHeadProfile(
+            String mobIdStr,
+            boolean isBaby,
+            String variant
+    ) {
+        if (mobIdStr.isEmpty()) {
+            return dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile.Neutral.INSTANCE;
+        }
+        getProportions(mobIdStr, isBaby, variant);
+        String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
+        return HEAD_PROFILE_CACHE.getOrDefault(
+                key,
+                dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile.Neutral.INSTANCE
+        );
     }
 
     private static MorphProportionMath.PartRegion cachedRegion(String partPath) {
@@ -371,6 +389,11 @@ public final class ClientMobModelMorpher {
             final Map<String, MorphProportionMath.PartBounds> legParts = new HashMap<>();
             final Map<String, SkullCubeBounds> headSkullByPath = new HashMap<>();
             final java.util.List<HeadCubeSample> headCubes = new java.util.ArrayList<>();
+            final java.util.List<dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint> headSamples = new java.util.ArrayList<>();
+            final float[] dominantHeadVol = {-1.0f};
+            final Matrix4f dominantHeadMat = new Matrix4f();
+            final float[] dominantHeadHalf = {0.0f, 0.0f, 0.0f};
+            final float[] dominantHeadCenter = {0.0f, 0.0f, 0.0f};
 
             Set<String> promotedHeadPaths = collectPromotedHeadPaths(root);
             PoseStack measureStack = new PoseStack();
@@ -391,6 +414,41 @@ public final class ClientMobModelMorpher {
                         head[0] = head[0].union(headBounds);
                         recordLargestCube(headSkullByPath, partPath, cube);
                         headCubes.add(new HeadCubeSample(partPath, cube, headBounds));
+                        if (!MorphProportionMath.isNeckPartPath(partPath)) {
+                            Matrix4f mat = pose.pose();
+                            float sx = (float) Math.sqrt(mat.m00() * mat.m00() + mat.m01() * mat.m01() + mat.m02() * mat.m02());
+                            float sy = (float) Math.sqrt(mat.m10() * mat.m10() + mat.m11() * mat.m11() + mat.m12() * mat.m12());
+                            float sz = (float) Math.sqrt(mat.m20() * mat.m20() + mat.m21() * mat.m21() + mat.m22() * mat.m22());
+                            float hx = Math.abs(cube.maxX - cube.minX) * 0.5f / 16.0f * sx;
+                            float hy = Math.abs(cube.maxY - cube.minY) * 0.5f / 16.0f * sy;
+                            float hz = Math.abs(cube.maxZ - cube.minZ) * 0.5f / 16.0f * sz;
+                            float vol = hx * hy * hz;
+                            if (vol > dominantHeadVol[0]) {
+                                dominantHeadVol[0] = vol;
+                                dominantHeadMat.set(mat);
+                                dominantHeadHalf[0] = hx;
+                                dominantHeadHalf[1] = hy;
+                                dominantHeadHalf[2] = hz;
+                                dominantHeadCenter[0] = cb.centerX();
+                                dominantHeadCenter[1] = cb.centerY();
+                                dominantHeadCenter[2] = cb.centerZ();
+                            }
+                            Vector4f corner = new Vector4f();
+                            float[] xs = {cube.minX / 16.0f, cube.maxX / 16.0f};
+                            float[] ys = {cube.minY / 16.0f, cube.maxY / 16.0f};
+                            float[] zs = {cube.minZ / 16.0f, cube.maxZ / 16.0f};
+                            for (float x : xs) {
+                                for (float y : ys) {
+                                    for (float z : zs) {
+                                        corner.set(x, y, z, 1.0f);
+                                        mat.transform(corner);
+                                        headSamples.add(new dev.biosplice.domain.rig.RegionVoxelCarveGrid.SamplePoint(
+                                                corner.x, corner.y, corner.z, 0xFFFFFFFF
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                     }
                     case HEAD_APPENDAGE -> headAppendages[0] = headAppendages[0].union(cb);
                     case TORSO -> {
@@ -427,6 +485,40 @@ public final class ClientMobModelMorpher {
             }
 
             MorphProportionMath.PartBounds repHead = skull[0].isValid() ? skull[0] : head[0];
+            dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile headProfile =
+                    dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile.Neutral.INSTANCE;
+            if (dominantHeadVol[0] > 0.0f) {
+                dev.biosplice.domain.rig.OrientedHeadVolume.HeadOrientation headOrientation =
+                        dev.biosplice.domain.rig.OrientedHeadVolume.HeadOrientation.fromRotationColumns(
+                                dominantHeadMat.m00(), dominantHeadMat.m01(), dominantHeadMat.m02(),
+                                dominantHeadMat.m10(), dominantHeadMat.m11(), dominantHeadMat.m12(),
+                                dominantHeadMat.m20(), dominantHeadMat.m21(), dominantHeadMat.m22()
+                        );
+                if (headOrientation instanceof dev.biosplice.domain.rig.OrientedHeadVolume.HeadOrientation.Pitched) {
+                    dev.biosplice.domain.rig.OrientedHeadVolume.OrientedHeadBox headBox =
+                            new dev.biosplice.domain.rig.OrientedHeadVolume.OrientedHeadBox(
+                                    dominantHeadCenter[0],
+                                    dominantHeadCenter[1],
+                                    dominantHeadCenter[2],
+                                    dominantHeadHalf[0],
+                                    dominantHeadHalf[1],
+                                    dominantHeadHalf[2],
+                                    dominantHeadMat.m30(),
+                                    dominantHeadMat.m31(),
+                                    dominantHeadMat.m32(),
+                                    headOrientation
+                            );
+                    dev.biosplice.domain.rig.RegionVoxelCarveGrid.RegionCarveVolume headCarve =
+                            dev.biosplice.domain.rig.RegionVoxelCarveGrid.build(
+                                    headBox.toAxisAlignedBounds(),
+                                    headSamples,
+                                    0xFFFFFFFF,
+                                    dev.biosplice.domain.rig.RegionVoxelCarveGrid.DEFAULT_GRID_RES
+                            );
+                    headProfile = new dev.biosplice.domain.rig.OrientedHeadVolume.HeadProfile.Oriented(headBox, headCarve);
+                }
+            }
+            HEAD_PROFILE_CACHE.put(cacheKey, headProfile);
             MorphProportionMath.PartBounds repArm = pickLargestPart(armParts);
             MorphProportionMath.PartBounds repLeg = pickLargestPart(legParts);
             dev.biosplice.morph.ArmPoseArchetype armPose = dev.biosplice.morph.ArmPoseArchetype.classify(armParts);
@@ -872,10 +964,13 @@ public final class ClientMobModelMorpher {
                     && RenderOpacity.DrawBucket.classify(wingAlpha) == pass)
                     ? collectWingSegmentWindows(root)
                     : Map.of();
-            Map<String, MorphProportionMath.ChainSegmentWindow> tailSegmentWindows = (tailGrowth > RenderOpacity.HIDDEN_THRESHOLD
-                    && tailGrowth < 0.995f
-                    && RenderOpacity.DrawBucket.classify(tailAlpha) == pass)
-                    ? collectTailSegmentWindows(root)
+            boolean tailActive = tailGrowth > RenderOpacity.HIDDEN_THRESHOLD
+                    && RenderOpacity.DrawBucket.classify(tailAlpha) == pass;
+            ModelPoint torsoPivotModel = (torsoScale < 0.999f || tailActive)
+                    ? computeTorsoPivotModelSpace(root)
+                    : ModelPoint.Absent.INSTANCE;
+            Map<String, MorphProportionMath.ChainSegmentWindow> tailSegmentWindows = (tailActive && tailGrowth < 0.995f)
+                    ? collectTailSegmentWindows(root, torsoPivotModel)
                     : Map.of();
             OrbitRodState rodState = (orbitingOnly
                     && orbitRodProgress > RenderOpacity.HIDDEN_THRESHOLD
@@ -891,14 +986,16 @@ public final class ClientMobModelMorpher {
             Map<String, MorphProportionMath.ChainSegmentWindow> headAppSegmentWindows = (headAppendagesActive && headAppendageGrowth < 0.995f)
                     ? collectHeadAppendageSegmentWindows(root, headCenterModel, promotedHeadPaths)
                     : Map.of();
-            InversePose basePoseInv = (rodState instanceof OrbitRodState.Active || headCenterModel instanceof ModelPoint.At)
+            InversePose basePoseInv = (rodState instanceof OrbitRodState.Active
+                    || headCenterModel instanceof ModelPoint.At
+                    || (tailActive && torsoPivotModel instanceof ModelPoint.At))
                     ? InversePose.invert(basePose.pose())
                     : InversePose.Singular.INSTANCE;
             WorldPivot neckPivotWorld = (headAppendagesActive && headAppendageGrowth < 0.995f)
                     ? computeNeckPivotModelSpace(root).toWorld(basePose.pose())
                     : WorldPivot.None.INSTANCE;
             WorldPivot torsoPivotWorld = torsoScale < 0.999f
-                    ? computeTorsoPivotModelSpace(root).toWorld(basePose.pose())
+                    ? torsoPivotModel.toWorld(basePose.pose())
                     : WorldPivot.None.INSTANCE;
             WorldPivot headPivotWorld = (headAlpha > RenderOpacity.HIDDEN_THRESHOLD && headAlpha < 0.99f)
                     ? computeHeadCenterModelSpace(root, promotedHeadPaths).toWorld(basePose.pose())
@@ -969,8 +1066,8 @@ public final class ClientMobModelMorpher {
                     }
                     int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(tailAlpha * 255.0f)));
                     int color = (a << 24) | 0xFFFFFF;
-                    MorphProportionMath.ClipDirection dir = MorphProportionMath.pickTailClipDirection(
-                            cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
+                    MorphProportionMath.ClipDirection dir = resolveTailClipDirection(
+                            basePoseInv, partPose, partPath, cube, torsoPivotModel
                     );
                     compileClippedCube(effectivePose, vc, cube, segGrowth, dir, packedLight, color);
                     return;
@@ -1278,6 +1375,52 @@ public final class ClientMobModelMorpher {
         );
     }
 
+    private static MorphProportionMath.ClipDirection resolveTailClipDirection(
+            InversePose basePoseInv,
+            PoseStack.Pose partPose,
+            String partPath,
+            ModelPart.Cube cube,
+            ModelPoint torsoCenterModel
+    ) {
+        if (basePoseInv instanceof InversePose.Ready(Matrix4f invMat)
+                && torsoCenterModel instanceof ModelPoint.At(float tx, float ty, float tz)) {
+            Matrix4f modelMat = new Matrix4f(invMat).mul(partPose.pose());
+            Vector3f cubeCenter = modelMat.transformPosition(
+                    (cube.minX + cube.maxX) * 0.5f / 16.0f,
+                    (cube.minY + cube.maxY) * 0.5f / 16.0f,
+                    (cube.minZ + cube.maxZ) * 0.5f / 16.0f,
+                    new Vector3f()
+            );
+            Vector3f outModel = cubeCenter.sub(tx, ty, tz);
+            Vector3f axX = new Vector3f(modelMat.m00(), modelMat.m01(), modelMat.m02());
+            Vector3f axY = new Vector3f(modelMat.m10(), modelMat.m11(), modelMat.m12());
+            Vector3f axZ = new Vector3f(modelMat.m20(), modelMat.m21(), modelMat.m22());
+            if (axX.lengthSquared() > 1e-8f) {
+                axX.normalize();
+            }
+            if (axY.lengthSquared() > 1e-8f) {
+                axY.normalize();
+            }
+            if (axZ.lengthSquared() > 1e-8f) {
+                axZ.normalize();
+            }
+            if (MorphProportionMath.pickTorsoFeatureOutwardDirection(
+                    partPath,
+                    outModel.dot(axX),
+                    outModel.dot(axY),
+                    outModel.dot(axZ),
+                    cube.maxX - cube.minX,
+                    cube.maxY - cube.minY,
+                    cube.maxZ - cube.minZ
+            ) instanceof MorphProportionMath.OutwardDirection.Resolved(MorphProportionMath.ClipDirection geomDir)) {
+                return geomDir;
+            }
+        }
+        return MorphProportionMath.pickTailClipDirection(
+                cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
+        );
+    }
+
     private static PoseStack.Pose scalePoseAroundWorldPivot(PoseStack.Pose partPose, Vector4f pivotWorld, float torsoScale) {
         PoseStack scaled = new PoseStack();
         Matrix4f pivotMat = new Matrix4f()
@@ -1543,17 +1686,20 @@ public final class ClientMobModelMorpher {
                 ModelPoint headCenterModel = target == BudTarget.HEAD_APPENDAGES
                         ? computeHeadCenterModelSpace(root, promotedHeadPaths)
                         : ModelPoint.Absent.INSTANCE;
+                ModelPoint torsoCenterModel = target == BudTarget.TAIL
+                        ? computeTorsoPivotModelSpace(root)
+                        : ModelPoint.Absent.INSTANCE;
                 Map<String, MorphProportionMath.ChainSegmentWindow> headAppSegmentWindows = (target == BudTarget.HEAD_APPENDAGES && visibleFrac < 0.995f)
                         ? collectHeadAppendageSegmentWindows(root, headCenterModel, promotedHeadPaths)
                         : Map.of();
-                InversePose basePoseInv = headCenterModel instanceof ModelPoint.At
+                InversePose basePoseInv = (headCenterModel instanceof ModelPoint.At || torsoCenterModel instanceof ModelPoint.At)
                         ? InversePose.invert(basePose.pose())
                         : InversePose.Singular.INSTANCE;
                 WorldPivot neckPivotWorld = (target == BudTarget.HEAD_APPENDAGES && visibleFrac < 0.995f)
                         ? computeNeckPivotModelSpace(root).toWorld(basePose.pose())
                         : WorldPivot.None.INSTANCE;
                 Map<String, MorphProportionMath.ChainSegmentWindow> tailSegmentWindows = (target == BudTarget.TAIL && visibleFrac < 0.995f)
-                        ? collectTailSegmentWindows(root)
+                        ? collectTailSegmentWindows(root, torsoCenterModel)
                         : Map.of();
                 int color = 0xFFFFFFFF;
                 root.visit(visitStack, (partPose, partPath, idx, cube) -> {
@@ -1567,8 +1713,8 @@ public final class ClientMobModelMorpher {
                         if (segGrowth <= RenderOpacity.HIDDEN_THRESHOLD) {
                             return;
                         }
-                        MorphProportionMath.ClipDirection dir = MorphProportionMath.pickTailClipDirection(
-                                cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
+                        MorphProportionMath.ClipDirection dir = resolveTailClipDirection(
+                                basePoseInv, partPose, partPath, cube, torsoCenterModel
                         );
                         compileClippedCube(partPose, vc, cube, segGrowth, dir, packedLight, color);
                         return;
@@ -1698,18 +1844,22 @@ public final class ClientMobModelMorpher {
         }
     }
 
-    private static Map<String, MorphProportionMath.ChainSegmentWindow> collectTailSegmentWindows(ModelPart root) {
+    private static Map<String, MorphProportionMath.ChainSegmentWindow> collectTailSegmentWindows(
+            ModelPart root,
+            ModelPoint torsoCenterModel
+    ) {
         Map<String, TailBoneAnchor> boneAnchors = new HashMap<>();
         Map<String, float[]> partBoundsByPath = new LinkedHashMap<>();
         Map<String, float[]> chainBoundsByRoot = new HashMap<>();
         Map<String, String> chainRootByPath = new HashMap<>();
+        InversePose identityInv = new InversePose.Ready(new Matrix4f());
         root.visit(new PoseStack(), (pose, partPath, idx, cube) -> {
             if (cachedRegion(partPath) != MorphProportionMath.PartRegion.TAIL) {
                 return;
             }
             String chainRoot = MorphProportionMath.tailChainRootPath(partPath);
-            MorphProportionMath.ClipDirection dir = MorphProportionMath.pickTailClipDirection(
-                    cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
+            MorphProportionMath.ClipDirection dir = resolveTailClipDirection(
+                    identityInv, pose, partPath, cube, torsoCenterModel
             );
             Vector3f bonePivot = pose.pose().transformPosition(new Vector3f(0.0f, 0.0f, 0.0f));
             Vector3f worldDir = pose.pose().transformDirection(clipDirectionUnitVector(dir));

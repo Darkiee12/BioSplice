@@ -193,25 +193,14 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                                     BodyRegion.HEAD, stageProgresses, avatarGeom, targetProps.hasSwappableTorso(), targetProps.hasCoreTorso(), avatarGates
                             );
                     avatarFrameOwners = new AvatarFrameOwners.Active(
-                            new dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners(
-                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                            avatarMapped.contains(BodyRegion.LEFT_LEG), leftLegPhase, avatarCarveVolumes.leftLeg()
-                                    ),
-                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                            avatarMapped.contains(BodyRegion.RIGHT_LEG), rightLegPhase, avatarCarveVolumes.rightLeg()
-                                    ),
-                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                            avatarMapped.contains(BodyRegion.LEFT_ARM), leftArmPhase, avatarCarveVolumes.leftArm()
-                                    ),
-                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                            avatarMapped.contains(BodyRegion.RIGHT_ARM), rightArmPhase, avatarCarveVolumes.rightArm()
-                                    ),
-                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                            avatarMapped.contains(BodyRegion.TORSO), torsoSubPhase, avatarCarveVolumes.torso()
-                                    ),
-                                    dev.biosplice.domain.rig.FiguraStagedAnimationPlan.evaluateRegionRenderOwner(
-                                            avatarMapped.contains(BodyRegion.HEAD), headSubPhase, avatarCarveVolumes.head()
-                                    )
+                            dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners.resolve(
+                                    avatarMapped,
+                                    stageProgresses,
+                                    avatarGeom,
+                                    targetProps.hasSwappableTorso(),
+                                    targetProps.hasCoreTorso(),
+                                    avatarGates,
+                                    avatarCarveVolumes
                             )
                     );
                     limbsPaintP = leftLegPhase.envelopePaintProgress();

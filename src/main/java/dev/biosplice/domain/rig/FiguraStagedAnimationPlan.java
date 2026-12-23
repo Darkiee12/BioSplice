@@ -71,12 +71,19 @@ public final class FiguraStagedAnimationPlan {
         }
     }
 
+    public enum VanillaLayerVisibility {
+        INNER_AND_OUTER,
+        INNER_ONLY,
+        NONE
+    }
+
     public sealed interface RegionRenderOwner permits
             RegionRenderOwner.VanillaUnpainted,
             RegionRenderOwner.VanillaWithOverlay,
             RegionRenderOwner.ResizeProxy,
             RegionRenderOwner.CarveProxyAndMesh,
-            RegionRenderOwner.AvatarMeshOnly {
+            RegionRenderOwner.AvatarMeshOnly,
+            RegionRenderOwner.Absorbed {
         enum VanillaUnpainted implements RegionRenderOwner { INSTANCE }
 
         enum VanillaWithOverlay implements RegionRenderOwner { INSTANCE }
@@ -93,12 +100,22 @@ public final class FiguraStagedAnimationPlan {
 
         enum AvatarMeshOnly implements RegionRenderOwner { INSTANCE }
 
+        enum Absorbed implements RegionRenderOwner { INSTANCE }
+
+        default VanillaLayerVisibility vanillaLayerVisibility() {
+            return switch (this) {
+                case VanillaUnpainted _ -> VanillaLayerVisibility.INNER_AND_OUTER;
+                case VanillaWithOverlay _ -> VanillaLayerVisibility.INNER_ONLY;
+                case ResizeProxy _, CarveProxyAndMesh _, AvatarMeshOnly _, Absorbed _ -> VanillaLayerVisibility.NONE;
+            };
+        }
+
         default boolean showsVanillaInner() {
-            return this instanceof VanillaUnpainted || this instanceof VanillaWithOverlay;
+            return vanillaLayerVisibility() != VanillaLayerVisibility.NONE;
         }
 
         default boolean showsVanillaOuterLayer() {
-            return this instanceof VanillaUnpainted;
+            return vanillaLayerVisibility() == VanillaLayerVisibility.INNER_AND_OUTER;
         }
 
         default boolean showsDirectionalOverlay() {
@@ -116,7 +133,13 @@ public final class FiguraStagedAnimationPlan {
             RegionVoxelCarveGrid.RegionCarveVolume volume
     ) {
         if (!mapped) {
-            return RegionRenderOwner.VanillaUnpainted.INSTANCE;
+            return switch (subPhase) {
+                case RegionMorphSubPhase.Awaiting _,
+                        RegionMorphSubPhase.PaintingOrigin _,
+                        RegionMorphSubPhase.ResizingToBounds _ -> RegionRenderOwner.VanillaUnpainted.INSTANCE;
+                case RegionMorphSubPhase.CarvingToMesh _,
+                        RegionMorphSubPhase.Completed _ -> RegionRenderOwner.Absorbed.INSTANCE;
+            };
         }
         return switch (subPhase) {
             case RegionMorphSubPhase.Awaiting _ -> RegionRenderOwner.VanillaUnpainted.INSTANCE;
@@ -141,16 +164,106 @@ public final class FiguraStagedAnimationPlan {
             RegionRenderOwner torso,
             RegionRenderOwner head
     ) {
+        public static CoreRegionOwners resolve(
+                PartRegionMask mappedRegions,
+                StageProgresses progresses,
+                AvatarVisualGeometry geometry,
+                boolean hasSwappableTorso,
+                boolean hasCoreTorso,
+                RegionHierarchyGates gates,
+                RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes
+        ) {
+            RegionMorphSubPhase leftLegPhase = evaluateCoreSubPhase(
+                    BodyRegion.LEFT_LEG, progresses, geometry, hasSwappableTorso, hasCoreTorso, gates
+            );
+            RegionMorphSubPhase rightLegPhase = evaluateCoreSubPhase(
+                    BodyRegion.RIGHT_LEG, progresses, geometry, hasSwappableTorso, hasCoreTorso, gates
+            );
+            RegionMorphSubPhase leftArmPhase = evaluateCoreSubPhase(
+                    BodyRegion.LEFT_ARM, progresses, geometry, hasSwappableTorso, hasCoreTorso, gates
+            );
+            RegionMorphSubPhase rightArmPhase = evaluateCoreSubPhase(
+                    BodyRegion.RIGHT_ARM, progresses, geometry, hasSwappableTorso, hasCoreTorso, gates
+            );
+            RegionMorphSubPhase torsoPhase = evaluateCoreSubPhase(
+                    BodyRegion.TORSO, progresses, geometry, hasSwappableTorso, hasCoreTorso, gates
+            );
+            RegionMorphSubPhase headPhase = evaluateCoreSubPhase(
+                    BodyRegion.HEAD, progresses, geometry, hasSwappableTorso, hasCoreTorso, gates
+            );
+            return new CoreRegionOwners(
+                    evaluateRegionRenderOwner(mappedRegions.contains(BodyRegion.LEFT_LEG), leftLegPhase, carveVolumes.leftLeg()),
+                    evaluateRegionRenderOwner(mappedRegions.contains(BodyRegion.RIGHT_LEG), rightLegPhase, carveVolumes.rightLeg()),
+                    evaluateRegionRenderOwner(mappedRegions.contains(BodyRegion.LEFT_ARM), leftArmPhase, carveVolumes.leftArm()),
+                    evaluateRegionRenderOwner(mappedRegions.contains(BodyRegion.RIGHT_ARM), rightArmPhase, carveVolumes.rightArm()),
+                    evaluateRegionRenderOwner(mappedRegions.contains(BodyRegion.TORSO), torsoPhase, carveVolumes.torso()),
+                    evaluateRegionRenderOwner(mappedRegions.contains(BodyRegion.HEAD), headPhase, carveVolumes.head())
+            );
+        }
+
         public RegionRenderOwner forRegion(BodyRegion region) {
             return switch (region) {
                 case LEFT_LEG -> leftLeg;
                 case RIGHT_LEG -> rightLeg;
                 case LEFT_ARM -> leftArm;
                 case RIGHT_ARM -> rightArm;
-                case TORSO -> torso;
+                case TORSO, CAPE, ELYTRA -> torso;
                 case HEAD -> head;
-                default -> RegionRenderOwner.VanillaUnpainted.INSTANCE;
             };
+        }
+
+        public VanillaLayerVisibility layerVisibility(BodyRegion region) {
+            return forRegion(region).vanillaLayerVisibility();
+        }
+
+        public PartRegionMask vanillaHiddenMask() {
+            PartRegionMask hidden = PartRegionMask.EMPTY;
+            if (!leftArm.showsVanillaInner()) {
+                hidden = hidden.with(BodyRegion.LEFT_ARM);
+            }
+            if (!rightArm.showsVanillaInner()) {
+                hidden = hidden.with(BodyRegion.RIGHT_ARM);
+            }
+            if (!leftLeg.showsVanillaInner()) {
+                hidden = hidden.with(BodyRegion.LEFT_LEG);
+            }
+            if (!rightLeg.showsVanillaInner()) {
+                hidden = hidden.with(BodyRegion.RIGHT_LEG);
+            }
+            if (!torso.showsVanillaInner()) {
+                hidden = hidden.with(BodyRegion.TORSO)
+                        .with(BodyRegion.CAPE)
+                        .with(BodyRegion.ELYTRA);
+            }
+            if (!head.showsVanillaInner()) {
+                hidden = hidden.with(BodyRegion.HEAD);
+            }
+            return hidden;
+        }
+
+        public PartRegionMask vanillaOuterHiddenMask() {
+            PartRegionMask hidden = PartRegionMask.EMPTY;
+            if (!leftArm.showsVanillaOuterLayer()) {
+                hidden = hidden.with(BodyRegion.LEFT_ARM);
+            }
+            if (!rightArm.showsVanillaOuterLayer()) {
+                hidden = hidden.with(BodyRegion.RIGHT_ARM);
+            }
+            if (!leftLeg.showsVanillaOuterLayer()) {
+                hidden = hidden.with(BodyRegion.LEFT_LEG);
+            }
+            if (!rightLeg.showsVanillaOuterLayer()) {
+                hidden = hidden.with(BodyRegion.RIGHT_LEG);
+            }
+            if (!torso.showsVanillaOuterLayer()) {
+                hidden = hidden.with(BodyRegion.TORSO)
+                        .with(BodyRegion.CAPE)
+                        .with(BodyRegion.ELYTRA);
+            }
+            if (!head.showsVanillaOuterLayer()) {
+                hidden = hidden.with(BodyRegion.HEAD);
+            }
+            return hidden;
         }
     }
 
@@ -333,13 +446,6 @@ public final class FiguraStagedAnimationPlan {
         record CarvingToMesh(UnitInterval carveProgress) implements RegionMorphSubPhase {}
 
         enum Completed implements RegionMorphSubPhase { INSTANCE }
-
-        default boolean hidesVanillaRegion() {
-            return switch (this) {
-                case Awaiting _, PaintingOrigin _, ResizingToBounds _ -> false;
-                case CarvingToMesh _, Completed _ -> true;
-            };
-        }
 
         default boolean revealsTargetMesh() {
             return switch (this) {
@@ -820,47 +926,8 @@ public final class FiguraStagedAnimationPlan {
     public static PartRegionMask evaluateVanillaHiddenMask(
             MorphPhase phase,
             RigExecutionPolicy.RenderHandoffMode handoffMode,
-            PartRegionMask mappedRegions,
-            StageProgresses progresses,
-            boolean atomicRevealed
-    ) {
-        return evaluateVanillaHiddenMask(
-                phase,
-                handoffMode,
-                mappedRegions,
-                progresses,
-                atomicRevealed,
-                RegionHierarchyGates.ALL_INDEPENDENT
-        );
-    }
-
-    public static PartRegionMask evaluateVanillaHiddenMask(
-            MorphPhase phase,
-            RigExecutionPolicy.RenderHandoffMode handoffMode,
-            PartRegionMask mappedRegions,
-            StageProgresses progresses,
             boolean atomicRevealed,
-            RegionHierarchyGates gates
-    ) {
-        return evaluateVanillaHiddenMask(
-                phase,
-                handoffMode,
-                mappedRegions,
-                progresses,
-                atomicRevealed,
-                gates,
-                RegionVoxelCarveGrid.AvatarCarveVolumes.EMPTY
-        );
-    }
-
-    public static PartRegionMask evaluateVanillaHiddenMask(
-            MorphPhase phase,
-            RigExecutionPolicy.RenderHandoffMode handoffMode,
-            PartRegionMask mappedRegions,
-            StageProgresses progresses,
-            boolean atomicRevealed,
-            RegionHierarchyGates gates,
-            RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes
+            CoreRegionOwners owners
     ) {
         if (phase == MorphPhase.MORPHED || atomicRevealed) {
             return PartRegionMask.ALL_CORE;
@@ -870,54 +937,24 @@ public final class FiguraStagedAnimationPlan {
                 || !phase.isActivelyMorphing()) {
             return PartRegionMask.EMPTY;
         }
-        PartRegionMask hidden = PartRegionMask.EMPTY;
-        if (shouldHideVanillaCoreRegion(BodyRegion.LEFT_ARM, mappedRegions, progresses, gates, carveVolumes)) {
-            hidden = hidden.with(BodyRegion.LEFT_ARM);
-        }
-        if (shouldHideVanillaCoreRegion(BodyRegion.RIGHT_ARM, mappedRegions, progresses, gates, carveVolumes)) {
-            hidden = hidden.with(BodyRegion.RIGHT_ARM);
-        }
-        if (shouldHideVanillaCoreRegion(BodyRegion.LEFT_LEG, mappedRegions, progresses, gates, carveVolumes)) {
-            hidden = hidden.with(BodyRegion.LEFT_LEG);
-        }
-        if (shouldHideVanillaCoreRegion(BodyRegion.RIGHT_LEG, mappedRegions, progresses, gates, carveVolumes)) {
-            hidden = hidden.with(BodyRegion.RIGHT_LEG);
-        }
-        if (shouldHideVanillaCoreRegion(BodyRegion.TORSO, mappedRegions, progresses, gates, carveVolumes)) {
-            hidden = hidden.with(BodyRegion.TORSO)
-                    .with(BodyRegion.CAPE)
-                    .with(BodyRegion.ELYTRA);
-        }
-        if (shouldHideVanillaCoreRegion(BodyRegion.HEAD, mappedRegions, progresses, gates, carveVolumes)) {
-            hidden = hidden.with(BodyRegion.HEAD);
-        }
-        return hidden;
+        return owners.vanillaHiddenMask();
     }
 
-    private static boolean shouldHideVanillaCoreRegion(
-            BodyRegion region,
-            PartRegionMask mappedRegions,
-            StageProgresses progresses,
-            RegionHierarchyGates gates,
-            RegionVoxelCarveGrid.AvatarCarveVolumes carveVolumes
+    public static PartRegionMask evaluateVanillaOuterHiddenMask(
+            MorphPhase phase,
+            RigExecutionPolicy.RenderHandoffMode handoffMode,
+            boolean atomicRevealed,
+            CoreRegionOwners owners
     ) {
-        RegionMorphSubPhase subPhase = evaluateCoreSubPhase(
-                region,
-                progresses,
-                AvatarVisualGeometry.UNMEASURED,
-                true,
-                true,
-                gates
-        );
-        if (subPhase.hidesVanillaRegion()) {
-            return true;
+        if (phase == MorphPhase.MORPHED || atomicRevealed) {
+            return PartRegionMask.ALL_CORE;
         }
-        RegionRenderOwner owner = evaluateRegionRenderOwner(
-                mappedRegions.contains(region),
-                subPhase,
-                carveVolumes.forRegion(region)
-        );
-        return !owner.showsVanillaInner();
+        if (handoffMode == RigExecutionPolicy.RenderHandoffMode.ATOMIC_WHOLE_BODY_DISSOLVE
+                || handoffMode == RigExecutionPolicy.RenderHandoffMode.VANILLA_ONLY_FALLBACK
+                || !phase.isActivelyMorphing()) {
+            return PartRegionMask.EMPTY;
+        }
+        return owners.vanillaOuterHiddenMask();
     }
 
     public static boolean requiresOutwardTorsoGrowth(BodySwapPlan swapPlan, float torsoProgress) {
