@@ -117,6 +117,8 @@
   "effect.biosplice.stasis_paralyze": "Stasis Paralysis",
   "block.biosplice.gene_sculptor": "Trait Controller",
   "item.biosplice.gene_sculptor": "Trait Controller",
+  "block.biosplice.creative_trait_controller": "Sandbox Trait Controller",
+  "item.biosplice.creative_trait_controller": "Sandbox Trait Controller",
   "block.biosplice.bio_incubator": "Thermal Nest Pad",
   "item.biosplice.bio_incubator": "Thermal Nest Pad",
   "key.category.biosplice.biosplice": "BioSplice",

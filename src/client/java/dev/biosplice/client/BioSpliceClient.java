@@ -14,6 +14,7 @@ import dev.biosplice.client.screen.GlobalBioLinkScreen;
 import dev.biosplice.client.screen.LabManualScreen;
 import dev.biosplice.client.screen.LabMonitorScreen;
 import dev.biosplice.client.screen.CreativePodControllerScreen;
+import dev.biosplice.client.screen.CreativeTraitControllerScreen;
 import dev.biosplice.client.screen.PodControllerScreen;
 import dev.biosplice.client.screen.TraitSplicerScreen;
 import dev.biosplice.network.EggCrackExertionPayload;
@@ -186,6 +187,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.POD_CONTROLLER_MENU, PodControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.TRAIT_SPLICER_MENU, TraitSplicerScreen::new);
         MenuScreens.register(BioSpliceRegistries.CREATIVE_POD_CONTROLLER_MENU, CreativePodControllerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.CREATIVE_TRAIT_CONTROLLER_MENU, CreativeTraitControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_RECONFIGURATOR_MENU, GlobalBioLinkScreen::new);
         MenuScreens.register(BioSpliceRegistries.CLONE_VAT_MENU, CloneVatScreen::new);

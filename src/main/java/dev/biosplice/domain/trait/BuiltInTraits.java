@@ -21,6 +21,7 @@ public final class BuiltInTraits {
     public static final Identifier SLOT_SCALE = id("body_scale");
 
     public static final Identifier HORIZONTAL_SPINE = id("horizontal_spine");
+    public static final Identifier LATERAL_SPINE = id("lateral_spine");
     public static final Identifier UPRIGHT_SPINE = id("upright_spine");
     public static final Identifier CREEPER_VISION = id("creeper_vision");
     public static final Identifier SPIDER_VISION = id("spider_vision");
@@ -100,7 +101,20 @@ public final class BuiltInTraits {
     public static final Identifier IRON_GOLEM_HOSTILITY = id("iron_golem_hostility");
     public static final Identifier VILLAGER_FEAR = id("villager_fear");
     public static final Identifier ARMADILLO_SPOOK = id("armadillo_spook");
-    public static final Identifier CAT_WOLF_FEAR = id("cat_wolf_fear");
+    public static final Identifier SPIDER_REPELLENT = id("spider_repellent");
+    public static final Identifier WOLF_PHOBIA = id("wolf_phobia");
+    public static final Identifier FELINE_PHOBIA = id("feline_phobia");
+    public static final Identifier ARMADILLO_PHOBIA = id("armadillo_phobia");
+    public static final Identifier ZOMBIFIED_PIGLIN_PHOBIA = id("zombified_piglin_phobia");
+    public static final Identifier FOX_PREDATOR = id("fox_predator");
+    public static final Identifier WOLF_PREDATOR = id("wolf_predator");
+    public static final Identifier PIGLIN_RIVALRY = id("piglin_rivalry");
+    public static final Identifier WITHER_RIVALRY = id("wither_rivalry");
+    public static final Identifier ENDERMAN_HOSTILITY = id("enderman_hostility");
+    public static final Identifier HOSTILE_NEUTRALITY = id("hostile_neutrality");
+    public static final Identifier WOOL_GROWTH = id("wool_growth");
+    public static final Identifier MILK_PRODUCTION = id("milk_production");
+    public static final Identifier EGG_LAYING = id("egg_laying");
     public static final Identifier HERBIVORE_DIET = id("herbivore_diet");
     public static final Identifier CARNIVORE_DIET = id("carnivore_diet");
 
@@ -133,6 +147,15 @@ public final class BuiltInTraits {
                 new TraitIcon.GlyphShape(TraitIcon.Shape.SPINE, 0xFFFB923C),
                 1.35f, Set.of(SET_SPINE_POSTURE), List.of(), Optional.of(SLOT_SPINE),
                 List.of(new TraitBehavior.SpinePostureBehavior(SpinePosture.HORIZONTAL)),
+                true, false, true
+        ));
+        put(map, new TraitDefinition(
+                LATERAL_SPINE, "Lateral Spine",
+                "Fish-like axial posture: sleek horizontal swim in water, rolling sideways and flopping on dry land.",
+                TraitCategory.PHYSICAL, TraitPolarity.NEUTRAL,
+                new TraitIcon.GlyphShape(TraitIcon.Shape.SPINE, 0xFF22D3EE),
+                1.35f, Set.of(SET_SPINE_POSTURE), List.of(), Optional.of(SLOT_SPINE),
+                List.of(new TraitBehavior.SpinePostureBehavior(SpinePosture.LATERAL)),
                 true, false, true
         ));
         put(map, new TraitDefinition(
@@ -182,11 +205,14 @@ public final class BuiltInTraits {
         ));
         put(map, new TraitDefinition(
                 PACK_INVENTORY, "Pack Saddle Storage",
-                "Grants 15 extra pack-animal inventory slots, safely ejected if the trait is ever removed.",
+                "Grants 15 extra pack-animal inventory slots (open via Trait Wheel [V] or /biosplice pack), safely ejected if removed.",
                 TraitCategory.PHYSICAL, TraitPolarity.BUFF,
                 new TraitIcon.ItemStackIcon(mc("chest")),
                 1.3f, Set.of(), List.of(), Optional.empty(),
-                List.of(new TraitBehavior.PassiveTickBehavior("pack_inventory")),
+                List.of(
+                        new TraitBehavior.PassiveTickBehavior("pack_inventory"),
+                        new TraitBehavior.ActiveAbilityBehavior("pack_inventory", 10)
+                ),
                 true, true, true
         ));
 
@@ -823,12 +849,132 @@ public final class BuiltInTraits {
                 true, true, true
         ));
         put(map, new TraitDefinition(
-                CAT_WOLF_FEAR, "Predator Unease",
-                "Nearby cats and wolves make you flinch, briefly rattling your nerves.",
+                SPIDER_REPELLENT, "Arachnid Deterrent",
+                "Spiders and cave spiders instinctively shy away and back off when you approach.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("armadillo_scute")),
+                1.2f, Set.of(), List.of(ARMADILLO_PHOBIA), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("spider_repellent")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WOLF_PHOBIA, "Canine Dread",
+                "Nearby wolves magnetically repel you, forcing you away on sight.",
                 TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
-                new TraitIcon.ItemStackIcon(mc("salmon")),
-                0.75f, Set.of(), List.of(PACK_AGGRO_WOLF, CREEPER_REPELLENT), Optional.empty(),
-                List.of(new TraitBehavior.SocialReactionBehavior("cat_wolf_fear")),
+                new TraitIcon.ItemStackIcon(mc("bone")),
+                0.75f, Set.of(), List.of(PACK_AGGRO_WOLF, WOLF_PREDATOR), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("wolf_phobia")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                FELINE_PHOBIA, "Feline Dread",
+                "Nearby cats and ocelots magnetically repel you, forcing you away on sight.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("cod")),
+                0.75f, Set.of(), List.of(CREEPER_REPELLENT), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("feline_phobia")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ARMADILLO_PHOBIA, "Scute Dread",
+                "Nearby armadillos magnetically repel you, forcing you away on sight.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("spider_eye")),
+                0.75f, Set.of(), List.of(SPIDER_REPELLENT), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("armadillo_phobia")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ZOMBIFIED_PIGLIN_PHOBIA, "Nether Rot Dread",
+                "Nearby zombified piglins magnetically repel you, forcing you away on sight.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("rotten_flesh")),
+                0.75f, Set.of(), List.of(PACK_AGGRO_PIGLIN, UNDEAD_NEUTRALITY), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("zombified_piglin_phobia")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                FOX_PREDATOR, "Vulpine Stalk",
+                "Deal bonus melee damage and gain a speed burst when hunting chickens, rabbits, land baby turtles, and fish.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("sweet_berries")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("fox_predator")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WOLF_PREDATOR, "Lupine Hunt",
+                "Deal bonus melee damage when hunting sheep, rabbits, foxes, baby turtles, and skeleton variants.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("mutton")),
+                1.2f, Set.of(), List.of(WOLF_PHOBIA), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("wolf_predator")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PIGLIN_RIVALRY, "Bastion Enmity",
+                "Piglins and piglin brutes attack you on sight even in gold armor, while you deal bonus damage to them.",
+                TraitCategory.COMBAT, TraitPolarity.NEUTRAL,
+                new TraitIcon.ItemStackIcon(mc("wither_skeleton_skull")),
+                1.1f, Set.of(), List.of(GOLD_PACIFICATION, WITHER_RIVALRY), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("piglin_rivalry")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WITHER_RIVALRY, "Fortress Enmity",
+                "Wither skeletons sprint to attack you on sight, while you deal bonus damage to them.",
+                TraitCategory.COMBAT, TraitPolarity.NEUTRAL,
+                new TraitIcon.ItemStackIcon(mc("golden_sword")),
+                1.1f, Set.of(), List.of(PIGLIN_RIVALRY), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("wither_rivalry")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ENDERMAN_HOSTILITY, "Ender Antagonism",
+                "Nearby endermen sense your endermite scent and immediately aggro to attack you on sight.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("ender_pearl")),
+                0.75f, Set.of(), List.of(HOSTILE_NEUTRALITY), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("enderman_hostility")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                HOSTILE_NEUTRALITY, "Monster Kinship",
+                "Non-boss hostile monsters ignore you unless provoked, but village iron golems attack you and villagers flee.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NEUTRAL,
+                new TraitIcon.ItemStackIcon(mc("creeper_head")),
+                1.4f, Set.of(), List.of(VILLAGER_DISCOUNT), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("hostile_neutrality")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WOOL_GROWTH, "Wool Coat",
+                "Grow shearable wool. Use Shears to trim wool and graze on grass (Trait Wheel [V] or sneak-click grass) to regrow.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("white_wool")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(
+                        new TraitBehavior.SocialReactionBehavior("wool_growth"),
+                        new TraitBehavior.ActiveAbilityBehavior("wool_graze", 40)
+                ),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                MILK_PRODUCTION, "Milk Production",
+                "Produce fresh milk every 30s. Right-click with an empty Bucket (or let another player milk you) to fill a Milk Bucket.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("milk_bucket")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("milk_production")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                EGG_LAYING, "Egg Laying",
+                "Periodically lay a fresh egg at your feet while in survival.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("egg")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("egg_laying")),
                 true, true, true
         ));
         put(map, new TraitDefinition(

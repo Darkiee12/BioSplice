@@ -18,7 +18,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Player.class)
 public abstract class PlayerHorizontalSpineMixin {
     @Unique
-    private boolean biosplice$lastHorizontalSpine;
+    private SpinePosture biosplice$lastPosture = SpinePosture.UPRIGHT;
+
+    @Unique
+    private boolean biosplice$lastInWater;
 
     @Unique
     private float biosplice$lastScale = 1.0f;
@@ -29,11 +32,20 @@ public abstract class PlayerHorizontalSpineMixin {
         if (PlayerShape.getCurrentShape(self) instanceof LivingEntity) {
             return;
         }
-        if (TraitAttachments.get(self).sculpt().posture() != SpinePosture.HORIZONTAL) {
+        SpinePosture posture = TraitAttachments.get(self).sculpt().posture();
+        if (!posture.isHorizontalLike()) {
             return;
         }
         float scale = self.getScale();
         float safeScale = Math.max(0.25f, scale);
+        if (posture == SpinePosture.LATERAL) {
+            if (pose == Pose.STANDING || pose == Pose.CROUCHING) {
+                float h = self.isInWater() ? 0.72f : 0.55f;
+                float eye = SubjectAnchorMath.clampHorizontalEyeHeight(self.isInWater() ? 0.52f : 0.42f, scale);
+                cir.setReturnValue(EntityDimensions.scalable(0.85f, h).withEyeHeight(eye / safeScale));
+            }
+            return;
+        }
         if (pose == Pose.STANDING) {
             float eyeHeight = SubjectAnchorMath.clampHorizontalEyeHeight(0.82f, scale);
             cir.setReturnValue(EntityDimensions.scalable(0.88f, 1.02f).withEyeHeight(eyeHeight / safeScale));
@@ -46,11 +58,16 @@ public abstract class PlayerHorizontalSpineMixin {
     @Inject(method = "tick", at = @At("TAIL"))
     private void biosplice$syncHorizontalSpineDimensions(CallbackInfo ci) {
         Player self = (Player) (Object) this;
-        boolean horizontal = !(PlayerShape.getCurrentShape(self) instanceof LivingEntity)
-                && TraitAttachments.get(self).sculpt().posture() == SpinePosture.HORIZONTAL;
+        SpinePosture posture = (PlayerShape.getCurrentShape(self) instanceof LivingEntity)
+                ? SpinePosture.UPRIGHT
+                : TraitAttachments.get(self).sculpt().posture();
+        boolean inWater = self.isInWater();
         float scale = self.getScale();
-        if (horizontal != this.biosplice$lastHorizontalSpine || Math.abs(scale - this.biosplice$lastScale) > 0.005f) {
-            this.biosplice$lastHorizontalSpine = horizontal;
+        if (posture != this.biosplice$lastPosture
+                || (posture == SpinePosture.LATERAL && inWater != this.biosplice$lastInWater)
+                || Math.abs(scale - this.biosplice$lastScale) > 0.005f) {
+            this.biosplice$lastPosture = posture;
+            this.biosplice$lastInWater = inWater;
             this.biosplice$lastScale = scale;
             self.refreshDimensions();
         }

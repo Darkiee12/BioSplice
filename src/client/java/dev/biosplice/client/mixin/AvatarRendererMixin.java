@@ -155,14 +155,19 @@ public abstract class AvatarRendererMixin {
                 && !player.isFallFlying()
                 && !player.isSleeping()) {
             float traitSpineTilt = dev.biosplice.block.GeneSculptorBlockEntity.clientSpineTilt(level, player.getUUID());
+            dev.biosplice.domain.trait.SpinePosture posture = dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture();
             float effectiveTilt = traitSpineTilt >= 0.0f
                     ? traitSpineTilt
-                    : (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture()
-                            == dev.biosplice.domain.trait.SpinePosture.HORIZONTAL ? 1.0f : 0.0f);
+                    : (posture.isHorizontalLike() ? 1.0f : 0.0f);
             if (effectiveTilt > 0.005f) {
                 poseStack.translate(0.0, 0.72 * effectiveTilt, 0.0);
                 dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -84.0f * effectiveTilt);
                 poseStack.translate(0.0, -1.056 * effectiveTilt, 0.0);
+                if (posture == dev.biosplice.domain.trait.SpinePosture.LATERAL && !player.isInWater() && traitSpineTilt < 0.0f) {
+                    float wiggle = (float) Math.sin((player.tickCount + state.ageInTicks) * 0.45) * 10.0f;
+                    poseStack.translate(0.0, 0.18, 0.0);
+                    dev.biosplice.client.ClientRenderMath.rotateZDeg(poseStack, 90.0f + wiggle);
+                }
             }
         }
     }

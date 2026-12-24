@@ -24,6 +24,7 @@ import dev.biosplice.block.CloneVatIntakeBlockEntity;
 import dev.biosplice.block.ContainmentGlassBlock;
 import dev.biosplice.block.ContainmentGlassCubeBlock;
 import dev.biosplice.block.CreativePodControllerBlock;
+import dev.biosplice.block.CreativeTraitControllerBlock;
 import dev.biosplice.block.CryoFreezerBlock;
 import dev.biosplice.block.CryoFreezerBlockEntity;
 import dev.biosplice.block.DissolutionBoothCoreBlock;
@@ -82,6 +83,7 @@ import dev.biosplice.menu.DnaReconfiguratorMenu;
 import dev.biosplice.menu.DnaSplicerMenu;
 import dev.biosplice.menu.DroneInventoryMenu;
 import dev.biosplice.menu.CreativePodControllerMenu;
+import dev.biosplice.menu.CreativeTraitControllerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.menu.VialPurifierMenu;
 import dev.biosplice.identity.PlayerDisguiseManager;
@@ -107,6 +109,7 @@ import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.blueprint.LabBlueprintCatalog;
 import dev.biosplice.network.BlueprintInstantBuildPayload;
 import dev.biosplice.network.CreativePodSelectPayload;
+import dev.biosplice.network.CreativeTraitActionPayload;
 import dev.biosplice.block.GeneSculptorBlockEntity;
 import dev.biosplice.menu.TraitSplicerMenu;
 import dev.biosplice.morph.EggIncubationHandler;
@@ -271,6 +274,7 @@ public final class BioSpliceRegistries {
     public static final Block DRONE_STATION_CORE_BLOCK = registerBlock("drone_station_core", p -> new DroneStationCoreBlock(p.strength(4.0f)));
     public static final Block DRONE_SUPPLY_BAY_BLOCK = registerBlock("drone_supply_bay", p -> new DroneSupplyBayBlock(p.strength(3.5f)));
     public static final Block GENE_SCULPTOR_BLOCK = registerBlock("gene_sculptor", p -> new GeneSculptorBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block CREATIVE_TRAIT_CONTROLLER_BLOCK = registerBlock("creative_trait_controller", p -> new CreativeTraitControllerBlock(p.strength(3.5f).noOcclusion()));
     public static final Block BIO_INCUBATOR_BLOCK = registerBlock("bio_incubator", p -> new BioIncubatorBlock(p.strength(3.5f).noOcclusion()));
 
     public static final Holder<MobEffect> STASIS_PARALYZE_EFFECT = Registry.registerForHolder(
@@ -322,6 +326,7 @@ public final class BioSpliceRegistries {
     public static final MenuType<VialPurifierMenu> VIAL_PURIFIER_MENU = Registry.register(BuiltInRegistries.MENU, id("vial_purifier"), new MenuType<>(VialPurifierMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<PodControllerMenu> POD_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("pod_controller"), new MenuType<>(PodControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<CreativePodControllerMenu> CREATIVE_POD_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("creative_pod_controller"), new MenuType<>(CreativePodControllerMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<CreativeTraitControllerMenu> CREATIVE_TRAIT_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("creative_trait_controller"), new MenuType<>(CreativeTraitControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<BioConveyorControllerMenu> BIO_CONVEYOR_CONTROLLER_MENU = Registry.register(BuiltInRegistries.MENU, id("bio_conveyor_controller"), new MenuType<>(BioConveyorControllerMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DnaReconfiguratorMenu> DNA_RECONFIGURATOR_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_reconfigurator"), new MenuType<>(DnaReconfiguratorMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<CloneVatMenu> CLONE_VAT_MENU = Registry.register(BuiltInRegistries.MENU, id("clone_vat"), new MenuType<>(CloneVatMenu::new, FeatureFlags.VANILLA_SET));
@@ -368,6 +373,7 @@ public final class BioSpliceRegistries {
                         output.accept(DRONE_STATION_CORE_BLOCK);
                         output.accept(DRONE_SUPPLY_BAY_BLOCK);
                         output.accept(GENE_SCULPTOR_BLOCK);
+        output.accept(CREATIVE_TRAIT_CONTROLLER_BLOCK);
                         output.accept(BIO_INCUBATOR_BLOCK);
                         output.accept(LAB_ASSIST_DRONE_SPAWN_EGG);
                         output.accept(DISSOLUTION_BOOTH_CORE_BLOCK);
@@ -479,6 +485,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.serverboundPlay().register(ChamberAbortC2SPayload.TYPE, ChamberAbortC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(dev.biosplice.network.TriggerTraitActiveC2SPayload.TYPE, dev.biosplice.network.TriggerTraitActiveC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CreativeTraitActionPayload.TYPE, CreativeTraitActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(GlobalBioLinkSynthesizePayload.TYPE, GlobalBioLinkSynthesizePayload.STREAM_CODEC);
@@ -523,6 +530,10 @@ public final class BioSpliceRegistries {
                         );
                     }
                 })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(CreativeTraitActionPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> CreativeTraitControllerBlock.handleAction(context.player(), payload))
         );
 
         ServerPlayNetworking.registerGlobalReceiver(PlayerDisguiseRequestPayload.TYPE, (payload, context) ->

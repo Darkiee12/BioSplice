@@ -167,8 +167,7 @@ public abstract class PlayerModelMixin {
             float traitSpineTilt = dev.biosplice.block.GeneSculptorBlockEntity.clientSpineTilt(level, player.getUUID());
             float quad = traitSpineTilt >= 0.0f
                     ? traitSpineTilt
-                    : (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture()
-                            == dev.biosplice.domain.trait.SpinePosture.HORIZONTAL ? 1.0f : 0.0f);
+                    : (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture().isHorizontalLike() ? 1.0f : 0.0f);
             dev.biosplice.client.trait.HeadShakeController.ShakeOffsets shake =
                     dev.biosplice.client.trait.HeadShakeController.sampleThirdPersonRadians(level, player.getUUID(), 0.0f);
             self.head.xRot = -(float) Math.toRadians(80.0) * quad + shake.pitch();
@@ -202,8 +201,7 @@ public abstract class PlayerModelMixin {
         if (player.isVisuallySwimming() || player.isPassenger() || player.isFallFlying() || player.isSleeping()) {
             return;
         }
-        if (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture()
-                != dev.biosplice.domain.trait.SpinePosture.HORIZONTAL) {
+        if (!dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture().isHorizontalLike()) {
             return;
         }
         self.head.xRot -= (float) Math.toRadians(80.0);

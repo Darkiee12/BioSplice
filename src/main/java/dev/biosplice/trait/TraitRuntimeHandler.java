@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -99,6 +100,7 @@ public final class TraitRuntimeHandler {
             LAND_DRY_TICKS.clear();
             SCALE_TRANSITION_UNTIL_TICK.clear();
             TraitActiveAbilityHandler.clearAll();
+            TraitEcologyRuntime.clearAll();
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer player = handler.getPlayer();
@@ -110,6 +112,14 @@ public final class TraitRuntimeHandler {
             LAND_DRY_TICKS.remove(playerId);
             SCALE_TRANSITION_UNTIL_TICK.remove(playerId);
             TraitActiveAbilityHandler.clearPlayer(playerId);
+            TraitEcologyRuntime.clearPlayer(playerId);
+        });
+
+        UseItemCallback.EVENT.register((player, level, hand) -> {
+            if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
+                return InteractionResult.PASS;
+            }
+            return TraitEcologyRuntime.handleSelfItemUse(serverPlayer, hand);
         });
 
         UseEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
@@ -117,6 +127,12 @@ public final class TraitRuntimeHandler {
             if (entity instanceof ServerPlayer target) {
                 boolean targetMorphed = MorphManager.activeMorphDna(target.getUUID()).isPresent();
                 PlayerTraitProfile targetProfile = TraitAttachments.get(target);
+                if (!targetMorphed) {
+                    InteractionResult eco = TraitEcologyRuntime.handlePlayerEntityInteract(actor, target, hand);
+                    if (eco != InteractionResult.PASS) {
+                        return eco;
+                    }
+                }
                 if (!targetMorphed
                         && targetProfile.isSaddleMountable()
                         && actor.getItemInHand(hand).isEmpty()
@@ -143,6 +159,7 @@ public final class TraitRuntimeHandler {
             if (!target.isAlive() || target.isInvulnerable()) return InteractionResult.PASS;
             if (target instanceof Player tp && (tp.isCreative() || tp.isSpectator())) return InteractionResult.PASS;
             handleOnHit(attacker, target, level.getGameTime());
+            TraitEcologyRuntime.handlePredatorAndRivalryHit(attacker, target, activeSocialKinds(attacker), level.getGameTime());
             return InteractionResult.PASS;
         });
 
@@ -230,6 +247,10 @@ public final class TraitRuntimeHandler {
 
     public static boolean hasSocialBehaviorKind(Player player, String kind) {
         return activeSocialKinds(player).contains(kind);
+    }
+
+    static Set<String> activeSocialKindsFor(Player player) {
+        return activeSocialKinds(player);
     }
 
     public static void handleFoodConsumed(ServerPlayer player, ItemStack stack, FoodProperties food) {
@@ -491,6 +512,7 @@ public final class TraitRuntimeHandler {
                     }
                 }
             }
+            TraitEcologyRuntime.tickContinuous(player, profile, activeSocialKinds(player), morphed, tick);
 
             if (tick % 20L != 0L) {
                 continue;
@@ -769,13 +791,7 @@ public final class TraitRuntimeHandler {
                 armadillo.rollUp();
             }
         }
-        if (socialKinds.contains("cat_wolf_fear")) {
-            boolean scared = !player.level().getEntitiesOfClass(Cat.class, AABB.ofSize(player.position(), 8.0, 4.0, 8.0)).isEmpty()
-                    || !player.level().getEntitiesOfClass(Wolf.class, AABB.ofSize(player.position(), 8.0, 4.0, 8.0)).isEmpty();
-            if (scared) {
-                player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
-            }
-        }
+        TraitEcologyRuntime.tickPeriodic(player, passiveKinds, socialKinds);
         if (socialKinds.contains("undead_neutrality")) {
             for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0))) {
                 if (mob.isInvertedHealAndHarm() && mob.getTarget() == player && mob.getLastHurtByMob() != player) {

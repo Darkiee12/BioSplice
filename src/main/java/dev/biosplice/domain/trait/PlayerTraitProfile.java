@@ -71,23 +71,40 @@ public final class PlayerTraitProfile {
         Objects.requireNonNull(rawTraits, "rawTraits");
         Set<Identifier> normalized = new LinkedHashSet<>(rawTraits);
         boolean hasHorizontal = normalized.contains(BuiltInTraits.HORIZONTAL_SPINE);
+        boolean hasLateral = normalized.contains(BuiltInTraits.LATERAL_SPINE);
         boolean hasUpright = normalized.contains(BuiltInTraits.UPRIGHT_SPINE);
-        if (!hasHorizontal && !hasUpright) {
-            if (sculpt.posture() == SpinePosture.HORIZONTAL) {
+        int postureCount = (hasHorizontal ? 1 : 0) + (hasLateral ? 1 : 0) + (hasUpright ? 1 : 0);
+        if (postureCount == 0) {
+            if (sculpt.posture() == SpinePosture.LATERAL) {
+                normalized.add(BuiltInTraits.LATERAL_SPINE);
+                hasLateral = true;
+            } else if (sculpt.posture() == SpinePosture.HORIZONTAL) {
                 normalized.add(BuiltInTraits.HORIZONTAL_SPINE);
                 hasHorizontal = true;
             } else {
                 normalized.add(BuiltInTraits.UPRIGHT_SPINE);
             }
-        } else if (hasHorizontal && hasUpright) {
-            if (sculpt.posture() == SpinePosture.HORIZONTAL) {
-                normalized.remove(BuiltInTraits.UPRIGHT_SPINE);
-            } else {
-                normalized.remove(BuiltInTraits.HORIZONTAL_SPINE);
+        } else if (postureCount > 1) {
+            normalized.remove(BuiltInTraits.HORIZONTAL_SPINE);
+            normalized.remove(BuiltInTraits.LATERAL_SPINE);
+            normalized.remove(BuiltInTraits.UPRIGHT_SPINE);
+            if (sculpt.posture() == SpinePosture.LATERAL) {
+                normalized.add(BuiltInTraits.LATERAL_SPINE);
+                hasLateral = true;
                 hasHorizontal = false;
+            } else if (sculpt.posture() == SpinePosture.HORIZONTAL) {
+                normalized.add(BuiltInTraits.HORIZONTAL_SPINE);
+                hasHorizontal = true;
+                hasLateral = false;
+            } else {
+                normalized.add(BuiltInTraits.UPRIGHT_SPINE);
+                hasHorizontal = false;
+                hasLateral = false;
             }
         }
-        SpinePosture resolvedPosture = hasHorizontal ? SpinePosture.HORIZONTAL : SpinePosture.UPRIGHT;
+        SpinePosture resolvedPosture = hasLateral
+                ? SpinePosture.LATERAL
+                : (hasHorizontal ? SpinePosture.HORIZONTAL : SpinePosture.UPRIGHT);
         this.sculpt = sculpt.posture() == resolvedPosture
                 ? sculpt
                 : new AnatomySculpt(sculpt.headScale(), sculpt.torsoScale(), sculpt.armScale(), sculpt.legScale(), sculpt.spineScale(), resolvedPosture);
@@ -182,7 +199,9 @@ public final class PlayerTraitProfile {
     }
 
     public ValidationResult validate() {
-        if (!hasTrait(BuiltInTraits.HORIZONTAL_SPINE) && !hasTrait(BuiltInTraits.UPRIGHT_SPINE)) {
+        if (!hasTrait(BuiltInTraits.HORIZONTAL_SPINE)
+                && !hasTrait(BuiltInTraits.LATERAL_SPINE)
+                && !hasTrait(BuiltInTraits.UPRIGHT_SPINE)) {
             return new ValidationResult.Invalid("A spine posture trait is required.");
         }
         if (hasTrait(BuiltInTraits.SADDLEABLE_BACK) && !isHorizontalSpine()) {
@@ -195,9 +214,11 @@ public final class PlayerTraitProfile {
         TraitConflictEngine.TrainingResolution resolution =
                 TraitConflictEngine.resolveTrainingOutcome(candidateId, traits, registry);
         Set<Identifier> next = new LinkedHashSet<>(resolution.resultingTraits());
-        SpinePosture nextPosture = next.contains(BuiltInTraits.HORIZONTAL_SPINE)
+        SpinePosture nextPosture = next.contains(BuiltInTraits.LATERAL_SPINE)
+                ? SpinePosture.LATERAL
+                : (next.contains(BuiltInTraits.HORIZONTAL_SPINE)
                 ? SpinePosture.HORIZONTAL
-                : SpinePosture.UPRIGHT;
+                : SpinePosture.UPRIGHT);
         AnatomySculpt nextSculpt = new AnatomySculpt(
                 sculpt.headScale(), sculpt.torsoScale(), sculpt.armScale(),
                 sculpt.legScale(), sculpt.spineScale(), nextPosture

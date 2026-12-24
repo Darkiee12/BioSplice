@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "biosplice:block/gene_sculptor" },
+    "facing=east": { "model": "biosplice:block/gene_sculptor", "y": 90 },
+    "facing=south": { "model": "biosplice:block/gene_sculptor", "y": 180 },
+    "facing=west": { "model": "biosplice:block/gene_sculptor", "y": 270 }
+  }
+}

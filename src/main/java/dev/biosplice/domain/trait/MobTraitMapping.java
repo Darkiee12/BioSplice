@@ -24,7 +24,9 @@ public final class MobTraitMapping {
     public static Optional<Identifier> primaryTraitForMob(String mobId) {
         List<Identifier> all = traitsForMob(mobId, false);
         for (Identifier id : all) {
-            if (!id.equals(BuiltInTraits.HORIZONTAL_SPINE) && !id.equals(BuiltInTraits.UPRIGHT_SPINE)) {
+            if (!id.equals(BuiltInTraits.HORIZONTAL_SPINE)
+                    && !id.equals(BuiltInTraits.LATERAL_SPINE)
+                    && !id.equals(BuiltInTraits.UPRIGHT_SPINE)) {
                 return Optional.of(id);
             }
         }
@@ -34,13 +36,15 @@ public final class MobTraitMapping {
     public static SpinePosture spinePostureForMob(String mobId) {
         String normalized = normalize(mobId);
         return switch (normalized) {
+            case "minecraft:cod",
+                 "minecraft:salmon",
+                 "minecraft:tropical_fish" -> SpinePosture.LATERAL;
             case "minecraft:armadillo",
                  "minecraft:axolotl",
                  "minecraft:bee",
                  "minecraft:camel",
                  "minecraft:cat",
                  "minecraft:cave_spider",
-                 "minecraft:cod",
                  "minecraft:cow",
                  "minecraft:dolphin",
                  "minecraft:donkey",
@@ -62,7 +66,6 @@ public final class MobTraitMapping {
                  "minecraft:pufferfish",
                  "minecraft:rabbit",
                  "minecraft:ravager",
-                 "minecraft:salmon",
                  "minecraft:sheep",
                  "minecraft:silverfish",
                  "minecraft:skeleton_horse",
@@ -71,7 +74,6 @@ public final class MobTraitMapping {
                  "minecraft:strider",
                  "minecraft:tadpole",
                  "minecraft:trader_llama",
-                 "minecraft:tropical_fish",
                  "minecraft:turtle",
                  "minecraft:wolf",
                  "minecraft:zoglin",
@@ -95,10 +97,11 @@ public final class MobTraitMapping {
     public static Map<Identifier, MobTraitProfile> createBuiltInProfiles() {
         Map<Identifier, MobTraitProfile> map = new LinkedHashMap<>();
 
-        add(map, "creeper", 0x3FBF4F, List.of(BuiltInTraits.CREEPER_DETONATE, BuiltInTraits.CREEPER_VISION, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "spider", 0x4A3A3A, List.of(BuiltInTraits.WALL_CLIMB, BuiltInTraits.SPIDER_VISION, BuiltInTraits.COBWEB_IMMUNITY, BuiltInTraits.PERM_NIGHT_VISION, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "cave_spider", 0x1E5159, List.of(BuiltInTraits.POISON_STRIKE, BuiltInTraits.SPIDER_VISION, BuiltInTraits.WALL_CLIMB, BuiltInTraits.POISON_IMMUNITY, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "enderman", 0x9B30FF, List.of(BuiltInTraits.SHORT_BLINK, BuiltInTraits.ENDER_VISION, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.PERM_NIGHT_VISION, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "creeper", 0x3FBF4F, List.of(BuiltInTraits.CREEPER_DETONATE, BuiltInTraits.CREEPER_VISION, BuiltInTraits.FELINE_PHOBIA, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "spider", 0x4A3A3A, List.of(BuiltInTraits.WALL_CLIMB, BuiltInTraits.SPIDER_VISION, BuiltInTraits.COBWEB_IMMUNITY, BuiltInTraits.PERM_NIGHT_VISION, BuiltInTraits.ARMADILLO_PHOBIA, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "cave_spider", 0x1E5159, List.of(BuiltInTraits.POISON_STRIKE, BuiltInTraits.SPIDER_VISION, BuiltInTraits.WALL_CLIMB, BuiltInTraits.POISON_IMMUNITY, BuiltInTraits.ARMADILLO_PHOBIA, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "enderman", 0x9B30FF, List.of(BuiltInTraits.SHORT_BLINK, BuiltInTraits.ENDER_VISION, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.PERM_NIGHT_VISION, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "endermite", 0x5B21B6, List.of(BuiltInTraits.ENDERMAN_HOSTILITY, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "warden", 0x0E7490, List.of(BuiltInTraits.SONIC_BOOM, BuiltInTraits.VIBRATION_SENSE, BuiltInTraits.WARDEN_VISION, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.PERM_BLINDNESS, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "donkey", 0x7A6855, List.of(BuiltInTraits.PACK_INVENTORY, BuiltInTraits.HORSE_JUMP, BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "mule", 0x5E4A3A, List.of(BuiltInTraits.PACK_INVENTORY, BuiltInTraits.HORSE_JUMP, BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
@@ -112,51 +115,53 @@ public final class MobTraitMapping {
         add(map, "ravager", 0x5C5B5A, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "axolotl", 0xF48FB1, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.PASSIVE_REGEN, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "allay", 0x67E8F9, List.of(BuiltInTraits.PASSIVE_REGEN, BuiltInTraits.ITEM_MAGNET, BuiltInTraits.GLOW_AURA, BuiltInTraits.LEASHABLE, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "armadillo", 0x9E7B66, List.of(BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.ARMADILLO_SPOOK, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "armadillo", 0x9E7B66, List.of(BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.SPIDER_REPELLENT, BuiltInTraits.ARMADILLO_SPOOK, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "turtle", 0x3D9970, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "shulker", 0x9467A6, List.of(BuiltInTraits.LEVITATION_SHOT, BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.SHORT_BLINK, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "iron_golem", 0xC9C6BE, List.of(BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.PERM_SLOWNESS, BuiltInTraits.HEAVY_SINK, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "witch", 0x4B2E6B, List.of(BuiltInTraits.MAGIC_RESISTANCE, BuiltInTraits.POISON_IMMUNITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "witch", 0x4B2E6B, List.of(BuiltInTraits.MAGIC_RESISTANCE, BuiltInTraits.POISON_IMMUNITY, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "guardian", 0x4F8A8B, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.THORNS_SPINES, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "elder_guardian", 0xA8B5B2, List.of(BuiltInTraits.MINING_FATIGUE_PULSE, BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.THORNS_SPINES, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "pufferfish", 0xF5C542, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.THORNS_SPINES, BuiltInTraits.POISON_STRIKE, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "dolphin", 0x7FA8C9, List.of(BuiltInTraits.DOLPHINS_GRACE_AURA, BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "squid", 0x243B55, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.INK_CLOUD, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "glow_squid", 0x2DD4BF, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.GLOW_AURA, BuiltInTraits.INK_CLOUD, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "cod", 0xB89F7D, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "salmon", 0xC85A4B, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "tropical_fish", 0xFB923C, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "blaze", 0xF59E0B, List.of(BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.FIREBALL_SPIT, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.SNOWBALL_VULNERABILITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "cod", 0xB89F7D, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.LATERAL_SPINE));
+        add(map, "salmon", 0xC85A4B, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.LATERAL_SPINE));
+        add(map, "tropical_fish", 0xFB923C, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.LATERAL_SPINE));
+        add(map, "blaze", 0xF59E0B, List.of(BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.FIREBALL_SPIT, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.SNOWBALL_VULNERABILITY, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "ghast", 0xE5E7EB, List.of(BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.FIREBALL_SPIT, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "happy_ghast", 0xF3F4F6, List.of(BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "magma_cube", 0xD9480F, List.of(BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "strider", 0xB94A48, List.of(BuiltInTraits.LAVA_WALKER, BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "piglin", 0xE2A878, List.of(BuiltInTraits.GOLD_PACIFICATION, BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "piglin", 0xE2A878, List.of(BuiltInTraits.GOLD_PACIFICATION, BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.ZOMBIFIED_PIGLIN_PHOBIA, BuiltInTraits.WITHER_RIVALRY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "piglin_brute", 0x8C5A3C, List.of(BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.WITHER_RIVALRY, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "zombified_piglin", 0x7A9A5B, List.of(BuiltInTraits.PACK_AGGRO_PIGLIN, BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "wither", 0x2D2D34, List.of(BuiltInTraits.WITHER_IMMUNITY, BuiltInTraits.WITHER_STRIKE, BuiltInTraits.UNDEAD_HEALING_INVERSION, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "wither_skeleton", 0x3B3B42, List.of(BuiltInTraits.WITHER_STRIKE, BuiltInTraits.WITHER_IMMUNITY, BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "wither_skeleton", 0x3B3B42, List.of(BuiltInTraits.WITHER_STRIKE, BuiltInTraits.WITHER_IMMUNITY, BuiltInTraits.NETHER_THERMAL_IMMUNITY, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.PIGLIN_RIVALRY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "zombie", 0x4E8046, List.of(BuiltInTraits.VILLAGER_INFECTION, BuiltInTraits.UNDEAD_HEALING_INVERSION, BuiltInTraits.SUNBURN, BuiltInTraits.IRON_GOLEM_HOSTILITY, BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "zombie_villager", 0x527948, List.of(BuiltInTraits.VILLAGER_INFECTION, BuiltInTraits.UNDEAD_HEALING_INVERSION, BuiltInTraits.SUNBURN, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "husk", 0xA8956A, List.of(BuiltInTraits.HUNGER_STRIKE, BuiltInTraits.VILLAGER_INFECTION, BuiltInTraits.UNDEAD_HEALING_INVERSION, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "drowned", 0x3D9991, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.VILLAGER_INFECTION, BuiltInTraits.UNDEAD_HEALING_INVERSION, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "skeleton", 0xD4D4D4, List.of(BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.SUNBURN, BuiltInTraits.CAT_WOLF_FEAR, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "stray", 0x7CA3B8, List.of(BuiltInTraits.FROSTBITE_STRIKE, BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.SUNBURN, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "skeleton", 0xD4D4D4, List.of(BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.SUNBURN, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "stray", 0x7CA3B8, List.of(BuiltInTraits.FROSTBITE_STRIKE, BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.SUNBURN, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "bogged", 0x6B8E5E, List.of(BuiltInTraits.POISON_STRIKE, BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.SUNBURN, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "cat", 0xE6B17E, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.CREEPER_REPELLENT, BuiltInTraits.CARNIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "ocelot", 0xF2C94C, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.CREEPER_REPELLENT, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "fox", 0xE67E22, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.SWEET_BERRY_IMMUNITY, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "fox", 0xE67E22, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.SWEET_BERRY_IMMUNITY, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.FOX_PREDATOR, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "rabbit", 0xC8A98B, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.HORSE_JUMP, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "wolf", 0xBDBDBD, List.of(BuiltInTraits.PACK_AGGRO_WOLF, BuiltInTraits.CARNIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "wolf", 0xBDBDBD, List.of(BuiltInTraits.PACK_AGGRO_WOLF, BuiltInTraits.WOLF_PREDATOR, BuiltInTraits.CARNIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "bee", 0xFACC15, List.of(BuiltInTraits.PACK_AGGRO_BEE, BuiltInTraits.STINGER_BACKLASH, BuiltInTraits.SLOW_FALL, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "chicken", 0xF8FAFC, List.of(BuiltInTraits.SLOW_FALL, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "chicken", 0xF8FAFC, List.of(BuiltInTraits.SLOW_FALL, BuiltInTraits.EGG_LAYING, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "parrot", 0xEF4444, List.of(BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "breeze", 0x93C5FD, List.of(BuiltInTraits.WIND_BURST_LEAP, BuiltInTraits.PROJECTILE_DEFLECTION, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "snow_golem", 0xE0F2FE, List.of(BuiltInTraits.SNOW_TRAIL, BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.HEAT_MELT, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "polar_bear", 0xF1F5F9, List.of(BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "goat", 0xE2E8F0, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.HORSE_JUMP, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "goat", 0xE2E8F0, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.HORSE_JUMP, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.MILK_PRODUCTION, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "hoglin", 0xB86B52, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "sheep", 0xF5F5F4, List.of(BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "cow", 0x6B4C35, List.of(BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "mooshroom", 0xB91C1C, List.of(BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "sheep", 0xF5F5F4, List.of(BuiltInTraits.WOOL_GROWTH, BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "cow", 0x6B4C35, List.of(BuiltInTraits.MILK_PRODUCTION, BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "mooshroom", 0xB91C1C, List.of(BuiltInTraits.MILK_PRODUCTION, BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "panda", 0xE5E7EB, List.of(BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "frog", 0xD97706, List.of(BuiltInTraits.HORSE_JUMP, BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "bat", 0x4B443E, List.of(BuiltInTraits.PERM_NIGHT_VISION, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
@@ -164,7 +169,7 @@ public final class MobTraitMapping {
         add(map, "sniffer", 0xA83232, List.of(BuiltInTraits.PERM_SLOWNESS, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "slime", 0x65C466, List.of(BuiltInTraits.PERM_SLOWNESS, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "villager", 0x8B5A2B, List.of(BuiltInTraits.VILLAGER_DISCOUNT, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "evoker", 0x6B7280, List.of(BuiltInTraits.EVOKER_WOLOLO, BuiltInTraits.EVOKER_VEX_SUMMON, BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "evoker", 0x6B7280, List.of(BuiltInTraits.EVOKER_WOLOLO, BuiltInTraits.EVOKER_VEX_SUMMON, BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "vex", 0x7DD3FC, List.of(BuiltInTraits.EVOKER_VEX_SUMMON, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "creaking", 0x6B5B4A, List.of(BuiltInTraits.DAYLIGHT_CRUMBLE, BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.UPRIGHT_SPINE));
 

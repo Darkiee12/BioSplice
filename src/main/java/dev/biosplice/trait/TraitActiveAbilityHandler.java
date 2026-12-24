@@ -116,6 +116,8 @@ public final class TraitActiveAbilityHandler {
             case "ram_charge" -> triggerRamCharge(player, level);
             case "ink_cloud" -> triggerInkCloud(player, level);
             case "mining_fatigue_pulse" -> triggerMiningFatiguePulse(player, level);
+            case "pack_inventory" -> PackInventoryHandler.openPack(player);
+            case "wool_graze" -> TraitEcologyRuntime.handleWoolGraze(player);
             default -> false;
         };
         if (triggered) {
