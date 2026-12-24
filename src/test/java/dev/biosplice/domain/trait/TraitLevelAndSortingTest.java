@@ -145,6 +145,16 @@ class TraitLevelAndSortingTest {
         assertTrue(MobTraitMapping.traitsForMob("minecraft:vindicator", false).contains(BuiltInTraits.VILLAGER_FEAR));
         assertTrue(MobTraitMapping.traitsForMob("minecraft:vindicator", false).contains(BuiltInTraits.HOSTILE_NEUTRALITY));
         assertTrue(MobTraitMapping.traitsForMob("minecraft:pillager", false).contains(BuiltInTraits.VILLAGER_FEAR));
+        assertTrue(registry.getTrait(BuiltInTraits.WEAKNESS_STRIKE).isPresent());
+        assertTrue(MobTraitMapping.traitsForMob("minecraft:parched", false).contains(BuiltInTraits.WEAKNESS_STRIKE));
+        assertFalse(MobTraitMapping.traitsForMob("minecraft:parched", false).contains(BuiltInTraits.SUNBURN));
+
+        assertTrue(TraitEcologyRules.isArrowInfusableStrike("poison_strike"));
+        assertTrue(TraitEcologyRules.isArrowInfusableStrike("frostbite_strike"));
+        assertTrue(TraitEcologyRules.isArrowInfusableStrike("wither_strike"));
+        assertTrue(TraitEcologyRules.isArrowInfusableStrike("weakness_strike"));
+        assertFalse(TraitEcologyRules.isArrowInfusableStrike("hunger_strike"));
+        assertFalse(TraitEcologyRules.isArrowInfusableStrike("stinger_backlash"));
 
         TraitDefinition copperDef = registry.getTrait(BuiltInTraits.COPPER_INVENTORY_SORT).orElseThrow();
         assertTrue(copperDef.behaviors().stream().anyMatch(

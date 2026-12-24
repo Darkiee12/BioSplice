@@ -146,6 +146,7 @@ public final class MobTraitMapping {
         add(map, "skeleton", 0xD4D4D4, List.of(BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.SUNBURN, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "stray", 0x7CA3B8, List.of(BuiltInTraits.FROSTBITE_STRIKE, BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.SUNBURN, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "bogged", 0x6B8E5E, List.of(BuiltInTraits.POISON_STRIKE, BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.SUNBURN, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "parched", 0xC2B280, List.of(BuiltInTraits.WEAKNESS_STRIKE, BuiltInTraits.UNDEAD_NEUTRALITY, BuiltInTraits.WOLF_PHOBIA, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "cat", 0xE6B17E, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.CREEPER_REPELLENT, BuiltInTraits.CARNIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "ocelot", 0xF2C94C, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.CREEPER_REPELLENT, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "fox", 0xE67E22, List.of(BuiltInTraits.PERM_SPEED, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.SWEET_BERRY_IMMUNITY, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.FOX_PREDATOR, BuiltInTraits.HORIZONTAL_SPINE));

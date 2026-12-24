@@ -78,6 +78,7 @@ public final class BuiltInTraits {
     public static final Identifier POISON_STRIKE = id("poison_strike");
     public static final Identifier FROSTBITE_STRIKE = id("frostbite_strike");
     public static final Identifier HUNGER_STRIKE = id("hunger_strike");
+    public static final Identifier WEAKNESS_STRIKE = id("weakness_strike");
     public static final Identifier LEVITATION_SHOT = id("levitation_shot");
     public static final Identifier FIREBALL_SPIT = id("fireball_spit");
     public static final Identifier SONIC_BOOM = id("sonic_boom");
@@ -591,7 +592,7 @@ public final class BuiltInTraits {
         ));
         put(map, new TraitDefinition(
                 WITHER_STRIKE, "Wither Strike",
-                "Your melee hits inflict Wither on whatever you strike.",
+                "Your melee hits and bow/crossbow arrows inflict Wither on whatever you strike.",
                 TraitCategory.COMBAT, TraitPolarity.BUFF,
                 new TraitIcon.ItemStackIcon(mc("wither_rose")),
                 1.5f, Set.of(), List.of(), Optional.empty(),
@@ -627,7 +628,7 @@ public final class BuiltInTraits {
         ));
         put(map, new TraitDefinition(
                 POISON_STRIKE, "Venomous Strike",
-                "Melee hits inject venom that poisons your target.",
+                "Melee hits and bow/crossbow arrows inject venom that poisons your target.",
                 TraitCategory.COMBAT, TraitPolarity.BUFF,
                 new TraitIcon.ItemStackIcon(mc("fermented_spider_eye")),
                 1.2f, Set.of(), List.of(), Optional.empty(),
@@ -636,7 +637,7 @@ public final class BuiltInTraits {
         ));
         put(map, new TraitDefinition(
                 FROSTBITE_STRIKE, "Frostbite Strike",
-                "Chilling blows slow and frostbite enemies on contact.",
+                "Chilling melee blows and bow/crossbow arrows slow and frostbite enemies on contact.",
                 TraitCategory.COMBAT, TraitPolarity.BUFF,
                 new TraitIcon.ItemStackIcon(mc("blue_ice")),
                 1.2f, Set.of(), List.of(), Optional.empty(),
@@ -650,6 +651,15 @@ public final class BuiltInTraits {
                 new TraitIcon.ItemStackIcon(mc("sand")),
                 1.1f, Set.of(), List.of(), Optional.empty(),
                 List.of(new TraitBehavior.OnHitBehavior("hunger_strike", 140, 0, 80)),
+                true, true, false
+        ));
+        put(map, new TraitDefinition(
+                WEAKNESS_STRIKE, "Parched Weakness",
+                "Melee strikes and bow/crossbow arrows sap enemy strength, inflicting Weakness.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("dead_bush")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.OnHitBehavior("weakness_strike", 160, 0, 80)),
                 true, true, false
         ));
         put(map, new TraitDefinition(
@@ -1037,6 +1047,8 @@ public final class BuiltInTraits {
         setCap(map, MINING_FATIGUE_PULSE, 3);
         setCap(map, POISON_STRIKE, 3);
         setCap(map, WITHER_STRIKE, 3);
+        setCap(map, FROSTBITE_STRIKE, 3);
+        setCap(map, WEAKNESS_STRIKE, 3);
         setCap(map, THORNS_SPINES, 3);
 
         return map;

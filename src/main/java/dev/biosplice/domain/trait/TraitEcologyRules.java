@@ -114,4 +114,11 @@ public final class TraitEcologyRules {
             default -> 27;
         };
     }
+
+    public static boolean isArrowInfusableStrike(String kind) {
+        return switch (kind) {
+            case "poison_strike", "frostbite_strike", "wither_strike", "weakness_strike" -> true;
+            default -> false;
+        };
+    }
 }

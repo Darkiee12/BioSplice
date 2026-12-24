@@ -6,6 +6,7 @@ import dev.biosplice.domain.trait.MilkFilterRules;
 import dev.biosplice.domain.trait.PlayerTraitProfile;
 import dev.biosplice.domain.trait.TraitBehavior;
 import dev.biosplice.domain.trait.TraitDefinition;
+import dev.biosplice.domain.trait.TraitEcologyRules;
 import dev.biosplice.domain.trait.TraitRegistry;
 import dev.biosplice.morph.MorphManager;
 import dev.tocraft.walkers.api.PlayerShape;
@@ -158,7 +159,7 @@ public final class TraitRuntimeHandler {
             }
             if (!target.isAlive() || target.isInvulnerable()) return InteractionResult.PASS;
             if (target instanceof Player tp && (tp.isCreative() || tp.isSpectator())) return InteractionResult.PASS;
-            handleOnHit(attacker, target, level.getGameTime());
+            handleOnHit(attacker, target, level.getGameTime(), false);
             TraitEcologyRuntime.handlePredatorAndRivalryHit(attacker, target, activeSocialKinds(attacker), level.getGameTime());
             return InteractionResult.PASS;
         });
@@ -187,6 +188,16 @@ public final class TraitRuntimeHandler {
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
             if (blocked) return;
+            if (damageTaken > 0.0f
+                    && source.is(DamageTypes.ARROW)
+                    && entity instanceof LivingEntity target
+                    && target.isAlive()
+                    && !target.isInvulnerable()
+                    && !(target instanceof Player tp && (tp.isCreative() || tp.isSpectator()))
+                    && source.getEntity() instanceof ServerPlayer shooter
+                    && !target.equals(shooter)) {
+                handleOnHit(shooter, target, target.level().getGameTime(), true);
+            }
             if (!(entity instanceof ServerPlayer victim)) return;
             ServerLevel level = (ServerLevel) victim.level();
             List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
@@ -346,7 +357,7 @@ public final class TraitRuntimeHandler {
         return false;
     }
 
-    private static void handleOnHit(ServerPlayer attacker, LivingEntity target, long now) {
+    private static void handleOnHit(ServerPlayer attacker, LivingEntity target, long now, boolean arrowHit) {
         PlayerTraitProfile profile = TraitAttachments.get(attacker);
         Set<Identifier> active = activeTraitsFor(attacker);
         TraitRegistry registry = TraitRegistry.instance();
@@ -355,6 +366,7 @@ public final class TraitRuntimeHandler {
             if (defOpt.isEmpty()) continue;
             for (TraitBehavior behavior : defOpt.get().behaviors()) {
                 if (!(behavior instanceof TraitBehavior.OnHitBehavior onHit)) continue;
+                if (arrowHit && !TraitEcologyRules.isArrowInfusableStrike(onHit.kind())) continue;
                 PlayerTraitKey key = new PlayerTraitKey(attacker.getUUID(), traitId);
                 long readyAt = ON_HIT_COOLDOWNS.getOrDefault(key, 0L);
                 if (now < readyAt && now >= readyAt - onHit.cooldownTicks()) continue;
@@ -365,8 +377,9 @@ public final class TraitRuntimeHandler {
                     case "poison_strike" -> target.addEffect(new MobEffectInstance(MobEffects.POISON, onHit.durationTicks(), onHit.amplifier() + bonusAmp));
                     case "frostbite_strike" -> {
                         target.setTicksFrozen(Math.min(target.getTicksRequiredToFreeze() + 80, target.getTicksFrozen() + 100));
-                        yield target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, onHit.durationTicks(), onHit.amplifier()));
+                        yield target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, onHit.durationTicks(), onHit.amplifier() + bonusAmp));
                     }
+                    case "weakness_strike" -> target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, onHit.durationTicks(), onHit.amplifier() + bonusAmp));
                     case "hunger_strike" -> target.addEffect(new MobEffectInstance(MobEffects.HUNGER, onHit.durationTicks(), onHit.amplifier()));
                     case "stinger_backlash" -> {
                         target.addEffect(new MobEffectInstance(MobEffects.POISON, onHit.durationTicks(), onHit.amplifier()));
