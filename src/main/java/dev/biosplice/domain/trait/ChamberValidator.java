@@ -93,6 +93,7 @@ public final class ChamberValidator {
             Optional<UUID> presentSubjectUuid,
             Identifier traitId,
             Set<Identifier> subjectCurrentTraits,
+            boolean hasMilkBucket,
             TraitRegistryView registry
     ) {
         if (actorDistSqr > MAX_INTERACTION_DIST_SQR) {
@@ -111,6 +112,9 @@ public final class ChamberValidator {
         }
         if (!TraitConflictEngine.canRemove(traitId, registry)) {
             return new ValidationOutcome.Denied("Essential structural traits cannot be removed; swap via vial instead.");
+        }
+        if (!hasMilkBucket) {
+            return new ValidationOutcome.Denied("Insert a Milk Bucket to purge a trait.");
         }
         return ValidationOutcome.Allowed.INSTANCE;
     }

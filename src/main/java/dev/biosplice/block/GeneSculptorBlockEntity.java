@@ -181,9 +181,9 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         super(BioSpliceRegistries.GENE_SCULPTOR_BE, pos, state);
     }
 
-    public static boolean isValidTraitVial(ItemStack stack) {
-        return extractMobIdFromStack(stack).map(mobId -> !MobTraitMapping.traitsForMob(mobId, isBabyVial(stack)).isEmpty()).orElse(false);
-    }
+    public static boolean isMilkPurgeAgent(ItemStack stack) { return !stack.isEmpty() && stack.is(net.minecraft.world.item.Items.MILK_BUCKET); }
+    public static boolean isValidChamberInput(ItemStack stack) { return isValidTraitVial(stack) || isMilkPurgeAgent(stack); }
+    public static boolean isValidTraitVial(ItemStack stack) { return extractMobIdFromStack(stack).map(mobId -> !MobTraitMapping.traitsForMob(mobId, isBabyVial(stack)).isEmpty()).orElse(false); }
 
     public static Optional<String> extractMobIdFromStack(ItemStack stack) {
         if (stack.isEmpty()) return Optional.empty();
@@ -385,22 +385,25 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         TraitRegistry registry = TraitRegistry.instance();
 
         ChamberValidator.ValidationOutcome outcome = ChamberValidator.validateRemoveTrait(
-                distSqr, chamberState, payload.subjectUuid(),
-                present.map(ServerPlayer::getUUID), payload.traitId(), currentTraits, registry
+                distSqr, chamberState, payload.subjectUuid(), present.map(ServerPlayer::getUUID),
+                payload.traitId(), currentTraits, isMilkPurgeAgent(slots.get(0)), registry
         );
         if (outcome instanceof ChamberValidator.ValidationOutcome.Denied denied) {
             actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
             appendLog(sl, ChamberLogBuffer.EventType.ERROR, "Remove rejected: " + denied.reason());
             return;
         }
-
         ServerPlayer subject = present.get();
-        PlayerTraitProfile current = TraitAttachments.get(subject);
-        PlayerTraitProfile next = current.withRemovedTrait(payload.traitId(), registry);
-        TraitAttachments.set(subject, next);
+        slots.set(0, new ItemStack(net.minecraft.world.item.Items.BUCKET));
+        TraitAttachments.set(subject, TraitAttachments.get(subject).withRemovedTrait(payload.traitId(), registry));
+        dev.biosplice.trait.TraitRuntimeHandler.syncTrainingScale(subject, payload.traitId(), 1.0f, true);
+        syncedFluidColorRgb = 0xF2EFE6;
+        syncedElapsedTicks = 0;
+        syncedTotalTicks = 40;
+        chamberState = new TraitChamberState.Purging(subject.getUUID(), activeSubjectName, 0xF2EFE6, 0, 40);
         String name = registry.getTrait(payload.traitId()).map(TraitDefinition::displayNameText).orElse(payload.traitId().getPath());
-        appendLog(sl, ChamberLogBuffer.EventType.TRAIT_PURGED, "Removed trait " + name + " from " + subject.getGameProfile().name() + ".");
-        sl.playSound(null, worldPosition, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.7f, 1.2f);
+        appendLog(sl, ChamberLogBuffer.EventType.TRAIT_PURGED, "Purged trait " + name + " from " + subject.getGameProfile().name() + " using Milk Bucket.");
+        sl.playSound(null, worldPosition, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.9f, 1.05f);
         markDirtyAndSync(sl);
     }
 
@@ -940,7 +943,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     }
 
     @Override public int[] getSlotsForFace(Direction side) { return VIAL_SLOTS; }
-    @Override public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction dir) { return !chamberState.phase().locksVialSlot() && slot == 0 && isValidTraitVial(stack); }
+    @Override public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction dir) { return !chamberState.phase().locksVialSlot() && slot == 0 && isValidChamberInput(stack); }
     @Override public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction dir) { return !chamberState.phase().locksVialSlot(); }
     @Override public int getContainerSize() { return slots.size(); }
     @Override public boolean isEmpty() { return slots.get(0).isEmpty(); }

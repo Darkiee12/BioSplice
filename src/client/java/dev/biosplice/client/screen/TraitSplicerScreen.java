@@ -84,7 +84,7 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
         } else {
             boolean handled = switch (state.phase()) {
                 case IDLE -> PreAnalyzePanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, state, mx, my);
-                case ANALYZED_READY -> postAnalyzePanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, state, mx, my);
+                case ANALYZED_READY -> postAnalyzePanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, state, menu.vialStack().is(net.minecraft.world.item.Items.MILK_BUCKET), mx, my);
                 case ANALYZING, TRAINING, PURGING, ABORTING -> TelemetryPanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, mx, my);
             };
             if (handled) {
@@ -144,7 +144,7 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
         } else {
             switch (state.phase()) {
                 case IDLE -> PreAnalyzePanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, mouseX, mouseY);
-                case ANALYZED_READY -> hoverTip = postAnalyzePanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, mouseX, mouseY);
+                case ANALYZED_READY -> hoverTip = postAnalyzePanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, menu.vialStack().is(net.minecraft.world.item.Items.MILK_BUCKET), mouseX, mouseY);
                 case ANALYZING, TRAINING, PURGING, ABORTING -> TelemetryPanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, logBuffer, mouseX, mouseY);
             }
         }

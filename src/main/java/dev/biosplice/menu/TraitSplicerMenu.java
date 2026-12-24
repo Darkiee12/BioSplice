@@ -35,7 +35,7 @@ public final class TraitSplicerMenu extends AbstractContainerMenu {
             public boolean mayPlace(ItemStack stack) {
                 return phase().allowsVialSlot()
                         && !isSlotLocked()
-                        && GeneSculptorBlockEntity.isValidTraitVial(stack);
+                        && GeneSculptorBlockEntity.isValidChamberInput(stack);
             }
 
             @Override
@@ -109,7 +109,7 @@ public final class TraitSplicerMenu extends AbstractContainerMenu {
             copy = stack.copy();
             if (index == 0) {
                 if (!moveItemStackTo(stack, 1, slots.size(), true)) return ItemStack.EMPTY;
-            } else if (GeneSculptorBlockEntity.isValidTraitVial(stack)) {
+            } else if (GeneSculptorBlockEntity.isValidChamberInput(stack)) {
                 if (!moveItemStackTo(stack, 0, 1, false)) return ItemStack.EMPTY;
             } else {
                 return ItemStack.EMPTY;

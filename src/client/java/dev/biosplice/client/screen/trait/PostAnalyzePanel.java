@@ -44,6 +44,7 @@ public final class PostAnalyzePanel {
             int w,
             int h,
             ChamberStateSyncS2CPayload state,
+            boolean hasMilkBucket,
             int mouseX,
             int mouseY
     ) {
@@ -100,14 +101,20 @@ public final class PostAnalyzePanel {
         }
         drawScrollbar(g, exX + exW - 7, exListTop, maxRows * rowH, ownedList.size(), maxRows, ownedScroll);
 
-        boolean canRemove = selectedOwnedId != null && ownedSet.contains(selectedOwnedId) && TraitConflictEngine.canRemove(selectedOwnedId, registry);
+        boolean removable = selectedOwnedId != null && ownedSet.contains(selectedOwnedId) && TraitConflictEngine.canRemove(selectedOwnedId, registry);
+        boolean canRemove = removable && hasMilkBucket;
         int remY = y + h - 21;
         String remLabel = confirmRemove && canRemove ? "Confirm Remove" : "Remove Trait";
-        drawButton(g, font, exX + 6, remY, exW - 12, 13, remLabel, canRemove, confirmRemove, mouseX, mouseY);
+        drawButton(g, font, exX + 6, remY, exW - 12, 13, remLabel, canRemove, confirmRemove && canRemove, mouseX, mouseY);
         if (hit(mouseX, mouseY, exX + 6, remY, exW - 12, 13) && selectedOwnedId != null && !canRemove) {
             List<Component> lockTip = new ArrayList<>();
-            lockTip.add(Component.literal("Essential Structural Trait").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
-            addWrapped(lockTip, font, "Spine traits cannot be deleted. Train the opposite spine via a mob vial instead.", 190, ChatFormatting.GRAY);
+            if (!removable) {
+                lockTip.add(Component.literal("Essential Structural Trait").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
+                addWrapped(lockTip, font, "Spine traits cannot be deleted. Train the opposite spine via a mob vial instead.", 190, ChatFormatting.GRAY);
+            } else {
+                lockTip.add(Component.literal("Milk Bucket Required").withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
+                addWrapped(lockTip, font, "Insert a Milk Bucket in the input slot to flush and remove this trait.", 190, ChatFormatting.GRAY);
+            }
             tooltip = lockTip;
         }
 
@@ -118,15 +125,20 @@ public final class PostAnalyzePanel {
         g.text(font, "Vial & Mob Traits", vx + 5, y + 7, 0xFF67E8F9);
 
         g.fill(vx + 24, y + 18, vx + 42, y + 36, 0xFF0A101B);
-        g.outline(vx + 24, y + 18, 18, 18, state.slotLocked() ? 0xFFF87171 : 0xFF38BDF8);
+        g.outline(vx + 24, y + 18, 18, 18, state.slotLocked() ? 0xFFF87171 : (hasMilkBucket ? 0xFFF2EFE6 : 0xFF38BDF8));
 
         if (state.activeMobId().isPresent()) {
             SubjectViewportWidget.renderMobPreview(
                     g, font, vx + 48, y + 16, vw - 53, 36,
                     state.activeMobId(), state.activeMobBaby(), mouseX, mouseY
             );
+        } else if (hasMilkBucket) {
+            String title = "Milk Purge Ready";
+            String hint = "Select trait to purge";
+            g.text(font, title, vx + 48, y + 20, 0xFFF8FAFC);
+            g.text(font, font.plainSubstrByWidth(hint, vw - 53), vx + 48, y + 31, 0xFF94A3B8);
         } else {
-            String emptyMsg = "Insert Vial";
+            String emptyMsg = "Insert Vial or Milk";
             g.text(font, emptyMsg, vx + (vw - font.width(emptyMsg)) / 2, y + (h - 10) / 2, 0xFF64748B);
         }
 
@@ -237,6 +249,7 @@ public final class PostAnalyzePanel {
             int h,
             BlockPos pos,
             ChamberStateSyncS2CPayload state,
+            boolean hasMilkBucket,
             double mx,
             double my
     ) {
@@ -273,6 +286,7 @@ public final class PostAnalyzePanel {
             confirmRemove = false;
         }
         if (hit(mx, my, exX + 6, remY, exW - 12, 13)
+                && hasMilkBucket
                 && selectedOwnedId != null
                 && ownedSet.contains(selectedOwnedId)
                 && TraitConflictEngine.canRemove(selectedOwnedId, registry)) {

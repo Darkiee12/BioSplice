@@ -69,7 +69,17 @@ class ChamberValidatorTest {
         assertInstanceOf(ChamberValidator.ValidationOutcome.Denied.class,
                 ChamberValidator.validateRemoveTrait(
                         4.0, ready, subj, Optional.of(subj),
-                        BuiltInTraits.UPRIGHT_SPINE, Set.of(BuiltInTraits.UPRIGHT_SPINE), reg
+                        BuiltInTraits.UPRIGHT_SPINE, Set.of(BuiltInTraits.UPRIGHT_SPINE), true, reg
+                ));
+        assertInstanceOf(ChamberValidator.ValidationOutcome.Denied.class,
+                ChamberValidator.validateRemoveTrait(
+                        4.0, ready, subj, Optional.of(subj),
+                        BuiltInTraits.PERM_SPEED, Set.of(BuiltInTraits.PERM_SPEED), false, reg
+                ));
+        assertInstanceOf(ChamberValidator.ValidationOutcome.Allowed.class,
+                ChamberValidator.validateRemoveTrait(
+                        4.0, ready, subj, Optional.of(subj),
+                        BuiltInTraits.PERM_SPEED, Set.of(BuiltInTraits.PERM_SPEED), true, reg
                 ));
 
         TraitChamberState.Analyzing analyzing = new TraitChamberState.Analyzing(subj, "Alex", 20, 120);
