@@ -4,11 +4,13 @@ import org.jspecify.annotations.Nullable;
 import dev.biosplice.config.BioSpliceConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -82,6 +84,14 @@ public class BioSpliceConfigScreen extends Screen {
     private MountedWidget<CycleButton<BioSpliceConfig.FiguraRevealMode>> figuraRevealModeToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<BioSpliceConfig.VisionShaderMode>> visionShaderModeToggle = MountedWidget.unmounted();
     private final List<NumericControlBinding> numericBindings = new ArrayList<>();
+    private final List<ScrollableEntry> scrollableEntries = new ArrayList<>();
+    private int scrollOffset = 0;
+    private int maxScroll = 0;
+    private int contentTop = 0;
+    private int contentBottom = 0;
+    private int scrollbarX = 0;
+
+    private record ScrollableEntry(AbstractWidget widget, int baseY) {}
 
     private boolean syncingWidgets = false;
 
@@ -97,12 +107,14 @@ public class BioSpliceConfigScreen extends Screen {
         }
         commitAllNumericInputs();
         activeTab = tab;
+        scrollOffset = 0;
         rebuildWidgets();
     }
 
     @Override
     protected void init() {
         numericBindings.clear();
+        scrollableEntries.clear();
         presetButton = MountedWidget.unmounted();
         hudLabelToggle = MountedWidget.unmounted();
         liquidPulseToggle = MountedWidget.unmounted();
@@ -170,6 +182,11 @@ public class BioSpliceConfigScreen extends Screen {
         }
 
         y += rowH + sectionGap;
+        int footerY = this.height - footerH - 8;
+        contentTop = y;
+        contentBottom = Math.max(contentTop + 20, footerY - 6);
+        scrollbarX = Math.min(this.width - 8, leftX + fullW + 4);
+
         switch (activeTab) {
             case STAGES -> {
                 addDoubleControl(
@@ -320,7 +337,7 @@ public class BioSpliceConfigScreen extends Screen {
                                 })))
                                 .create(leftX, y, fullW, widgetH, Component.literal("Avatar Sweep"), (btn, val) -> working.figuraRevealMode = val);
                 figuraRevealModeToggle = new MountedWidget.Mounted<>(figuraRevealModeWidget);
-                addRenderableWidget(figuraRevealModeWidget);
+                addBodyWidget(figuraRevealModeWidget);
             }
             case VISUALS -> {
                 addIntControl(
@@ -355,46 +372,46 @@ public class BioSpliceConfigScreen extends Screen {
                         .withTooltip(v -> Tooltip.create(Component.literal("Show the active transformation stage label on the visor HUD.")))
                         .create(leftX, y, colW, widgetH, Component.literal("HUD Stage Label"), (btn, val) -> working.showStageLabelInHud = val);
                 hudLabelToggle = new MountedWidget.Mounted<>(hudLabelToggleWidget);
-                addRenderableWidget(hudLabelToggleWidget);
+                addBodyWidget(hudLabelToggleWidget);
 
                 CycleButton<Boolean> liquidPulseToggleWidget = CycleButton.onOffBuilder(working.enableLiquidPulses)
                         .withTooltip(v -> Tooltip.create(Component.literal("Animate target-colored liquid pulses through restraint arms and helmet pipe.")))
                         .create(rightX, y, colW, widgetH, Component.literal("Liquid Pulses"), (btn, val) -> working.enableLiquidPulses = val);
                 liquidPulseToggle = new MountedWidget.Mounted<>(liquidPulseToggleWidget);
-                addRenderableWidget(liquidPulseToggleWidget);
+                addBodyWidget(liquidPulseToggleWidget);
 
                 y += rowH;
                 CycleButton<Boolean> podCommentaryToggleWidget = CycleButton.onOffBuilder(working.enablePodCommentary)
                         .withTooltip(v -> Tooltip.create(Component.literal("Emit [Pod] transformation commentary in chat for the subject and CCTV viewers.")))
                         .create(leftX, y, colW, widgetH, Component.literal("Pod Chat Log"), (btn, val) -> working.enablePodCommentary = val);
                 podCommentaryToggle = new MountedWidget.Mounted<>(podCommentaryToggleWidget);
-                addRenderableWidget(podCommentaryToggleWidget);
+                addBodyWidget(podCommentaryToggleWidget);
 
                 CycleButton<Boolean> visionTransitionsToggleWidget = CycleButton.onOffBuilder(working.enableVisionTransitions)
                         .withTooltip(v -> Tooltip.create(Component.literal("Show peripheral visor vignette transitions during head remapping.")))
                         .create(rightX, y, colW, widgetH, Component.literal("Vision Transitions"), (btn, val) -> working.enableVisionTransitions = val);
                 visionTransitionsToggle = new MountedWidget.Mounted<>(visionTransitionsToggleWidget);
-                addRenderableWidget(visionTransitionsToggleWidget);
+                addBodyWidget(visionTransitionsToggleWidget);
 
                 y += rowH;
                 CycleButton<Boolean> podAcousticsToggleWidget = CycleButton.onOffBuilder(working.enablePodAcoustics)
                         .withTooltip(v -> Tooltip.create(Component.literal("Play subject-only ramping heartbeat acoustics inside the transformation pod.")))
                         .create(leftX, y, colW, widgetH, Component.literal("Pod Acoustics"), (btn, val) -> working.enablePodAcoustics = val);
                 podAcousticsToggle = new MountedWidget.Mounted<>(podAcousticsToggleWidget);
-                addRenderableWidget(podAcousticsToggleWidget);
+                addBodyWidget(podAcousticsToggleWidget);
 
                 CycleButton<Boolean> acclimationEffectToggleWidget = CycleButton.onOffBuilder(working.enableAcclimationEffect)
                         .withTooltip(v -> Tooltip.create(Component.literal("Enable cosmetic post-morph calibration HUD and brief camera settle.")))
                         .create(rightX, y, colW, widgetH, Component.literal("Acclimation"), (btn, val) -> working.enableAcclimationEffect = val);
                 acclimationEffectToggle = new MountedWidget.Mounted<>(acclimationEffectToggleWidget);
-                addRenderableWidget(acclimationEffectToggleWidget);
+                addBodyWidget(acclimationEffectToggleWidget);
 
                 y += rowH;
                 CycleButton<Boolean> autoThirdPersonWidget = CycleButton.onOffBuilder(working.autoThirdPersonInPod)
                         .withTooltip(v -> Tooltip.create(Component.literal("Automatically switch to third-person camera while inside a transformation pod.")))
                         .create(leftX, y, colW, widgetH, Component.literal("Auto 3rd Person"), (btn, val) -> working.autoThirdPersonInPod = val);
                 autoThirdPersonToggle = new MountedWidget.Mounted<>(autoThirdPersonWidget);
-                addRenderableWidget(autoThirdPersonWidget);
+                addBodyWidget(autoThirdPersonWidget);
 
                 CycleButton<BioSpliceConfig.VisionShaderMode> visionShaderWidget = CycleButton.<BioSpliceConfig.VisionShaderMode>builder(
                                 m -> Component.literal(m.name().replace('_', ' ')),
@@ -404,7 +421,7 @@ public class BioSpliceConfigScreen extends Screen {
                         .withTooltip(v -> Tooltip.create(Component.literal("Eye Vision trait overlay mode (FULL SHADER, HUD OVERLAY ONLY, or OFF).")))
                         .create(rightX, y, colW, widgetH, Component.literal("Vision Mode"), (btn, val) -> working.visionShaderMode = val);
                 visionShaderModeToggle = new MountedWidget.Mounted<>(visionShaderWidget);
-                addRenderableWidget(visionShaderWidget);
+                addBodyWidget(visionShaderWidget);
 
                 y += rowH;
                 addDoubleControl(
@@ -426,7 +443,10 @@ public class BioSpliceConfigScreen extends Screen {
             }
         }
 
-        int footerY = this.height - footerH - 8;
+        int contentEndY = y + widgetH + 4;
+        maxScroll = Math.max(0, contentEndY - contentBottom);
+        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
+        applyScroll();
         int btnW = Math.min(108, Math.max(76, (fullW - 16) / 3));
         int btnGap = 8;
         int startX = this.width / 2 - (btnW * 3 + btnGap * 2) / 2;
@@ -446,6 +466,20 @@ public class BioSpliceConfigScreen extends Screen {
             BioSpliceConfig.save();
             onClose();
         }).bounds(startX + (btnW + btnGap) * 2, footerY, btnW, footerH).build());
+    }
+
+    private <W extends AbstractWidget> void addBodyWidget(W widget) {
+        addWidget(widget);
+        scrollableEntries.add(new ScrollableEntry(widget, widget.getY()));
+    }
+
+    private void applyScroll() {
+        for (ScrollableEntry entry : scrollableEntries) {
+            int wy = entry.baseY() - scrollOffset;
+            entry.widget().setY(wy);
+            boolean visible = (wy + entry.widget().getHeight() > contentTop) && (wy < contentBottom);
+            entry.widget().visible = visible;
+        }
     }
 
     private void cyclePreset(boolean forward) {
@@ -514,8 +548,8 @@ public class BioSpliceConfigScreen extends Screen {
             refreshDetectedPreset();
         });
 
-        addRenderableWidget(slider);
-        addRenderableWidget(box);
+        addBodyWidget(slider);
+        addBodyWidget(box);
         numericBindings.add(new NumericControlBinding() {
             @Override
             public void syncFromConfig() {
@@ -587,8 +621,8 @@ public class BioSpliceConfigScreen extends Screen {
             refreshDetectedPreset();
         });
 
-        addRenderableWidget(slider);
-        addRenderableWidget(box);
+        addBodyWidget(slider);
+        addBodyWidget(box);
         numericBindings.add(new NumericControlBinding() {
             @Override
             public void syncFromConfig() {
@@ -679,6 +713,46 @@ public class BioSpliceConfigScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (maxScroll > 0) {
+            int delta = (int) Math.round(scrollY * 18.0);
+            int next = Math.max(0, Math.min(maxScroll, scrollOffset - delta));
+            if (next != scrollOffset) {
+                scrollOffset = next;
+                applyScroll();
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mx = event.x();
+        double my = event.y();
+        if (maxScroll > 0 && mx >= scrollbarX - 2 && mx <= scrollbarX + 6 && my >= contentTop && my <= contentBottom) {
+            int trackH = Math.max(1, contentBottom - contentTop);
+            double ratio = Math.max(0.0, Math.min(1.0, (my - contentTop) / trackH));
+            scrollOffset = (int) Math.round(ratio * maxScroll);
+            applyScroll();
+            return true;
+        }
+        if (my < contentTop || my >= contentBottom) {
+            for (ScrollableEntry entry : scrollableEntries) {
+                entry.widget().active = false;
+            }
+            try {
+                return super.mouseClicked(event, doubleClick);
+            } finally {
+                for (ScrollableEntry entry : scrollableEntries) {
+                    entry.widget().active = true;
+                }
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
     public void onClose() {
         Minecraft.getInstance().setScreenAndShow(parent);
     }
@@ -687,6 +761,22 @@ public class BioSpliceConfigScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, this.width, this.height, 0xCC060C18);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
+        int bodyMouseY = (mouseY >= contentTop && mouseY < contentBottom) ? mouseY : -10000;
+        g.enableScissor(0, contentTop, this.width, contentBottom);
+        for (ScrollableEntry entry : scrollableEntries) {
+            if (entry.widget().visible) {
+                entry.widget().extractRenderState(g, mouseX, bodyMouseY, partialTick);
+            }
+        }
+        g.disableScissor();
+        if (maxScroll > 0) {
+            int trackH = Math.max(12, contentBottom - contentTop);
+            int contentH = trackH + maxScroll;
+            int thumbH = Math.max(16, (trackH * trackH) / contentH);
+            int thumbY = contentTop + ((trackH - thumbH) * scrollOffset) / maxScroll;
+            g.fill(scrollbarX, contentTop, scrollbarX + 4, contentBottom, 0x881E293B);
+            g.fill(scrollbarX, thumbY, scrollbarX + 4, thumbY + thumbH, 0xFF38BDF8);
+        }
         g.centeredText(this.font, this.title, this.width / 2, 12, 0xFF67E8F9);
     }
 

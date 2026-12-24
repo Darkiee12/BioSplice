@@ -151,6 +151,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     private @Nullable Identifier syncedTraitId = null;
     private int syncedElapsedTicks = 0;
     private int syncedTotalTicks = 200;
+    private dev.biosplice.domain.trait.ReagentDockState syncedDockState = dev.biosplice.domain.trait.ReagentDockState.Empty.INSTANCE;
+    private List<BlockPos> syncedFeedPipes = List.of();
 
     private final ContainerData dataAccess = new ContainerData() {
         @Override
@@ -273,6 +275,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         activeAirlocks = scan.airlockDoors();
         activeInteriorBounds = scan.interiorBounds();
         activeHelmetY = scan.interiorBounds().maxY - 0.1;
+        syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
+        syncedDockState = GeneSculptorReagentCodec.resolveDockState(slots.get(0), TraitChamberState.Phase.ANALYZING, "", false, ChamberColorPalette.BLOOD_CRIMSON_PRIMARY);
         activeSubjectId = subject.getUUID();
         activeSubjectName = subject.getGameProfile().name();
         activeSpineTransition = 0;
@@ -355,6 +359,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         syncedTraitId = def.id();
         syncedElapsedTicks = 0;
         syncedTotalTicks = totalTicks;
+        syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
+        syncedDockState = new dev.biosplice.domain.trait.ReagentDockState.DnaVial(mobId, babyVial, primaryRgb);
 
         chamberState = new TraitChamberState.Training(
                 subject.getUUID(), activeSubjectName, def.id(), replaced,
@@ -400,6 +406,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         syncedFluidColorRgb = 0xF2EFE6;
         syncedElapsedTicks = 0;
         syncedTotalTicks = 40;
+        syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
+        syncedDockState = dev.biosplice.domain.trait.ReagentDockState.MilkBucket.INSTANCE;
         chamberState = new TraitChamberState.Purging(subject.getUUID(), activeSubjectName, 0xF2EFE6, 0, 40);
         String name = registry.getTrait(payload.traitId()).map(TraitDefinition::displayNameText).orElse(payload.traitId().getPath());
         appendLog(sl, ChamberLogBuffer.EventType.TRAIT_PURGED, "Purged trait " + name + " from " + subject.getGameProfile().name() + " using Milk Bucket.");
@@ -574,8 +582,10 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                 be.activeSpineTransition = 0;
                 be.syncedElapsedTicks = 0;
                 be.clearSyncedVialState();
+                be.syncedDockState = GeneSculptorReagentCodec.resolveDockState(be.slots.get(0), TraitChamberState.Phase.ANALYZED_READY, "", false, ChamberColorPalette.SCAN_CYAN);
                 be.chamberState = new TraitChamberState.AnalyzedReady(purging.subjectUuid(), purging.subjectName(), 0, 0);
                 sl.playSound(null, pos, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.9f, 1.2f);
+                be.appendLog(sl, ChamberLogBuffer.EventType.TRAIT_PURGED, "Purge complete; subject ready for next splice.");
                 be.markDirtyAndSync(sl);
             } else if (be.syncTicker % 5 == 0) {
                 be.markDirtyAndSync(sl);
@@ -754,6 +764,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     public float helmetDropProgress01() { return TraitChamberTimelineMath.helmetDropProgress01(chamberState.phase(), normalizedProgress01()); }
     public float injectionShakeProgress01() { return TraitChamberTimelineMath.injectionShakeProgress01(chamberState.phase(), normalizedProgress01()); }
     public float physicalVialFluidLevel01() { return TraitChamberTimelineMath.physicalVialFluidLevel01(chamberState.phase(), normalizedProgress01()); }
+    public float milkPurgeFluidLevel01() { return TraitChamberTimelineMath.milkPurgeFluidLevel01(chamberState.phase(), normalizedProgress01()); }
     public float fluidFillLevel() { return TraitChamberTimelineMath.fluidFillLevel(chamberState.phase(), normalizedProgress01()); }
     public float spineTiltProgress() { return TraitChamberTimelineMath.spineTiltProgress(activeSpineTransition, normalizedProgress01()); }
     public int fluidColorRgb() { return syncedFluidColorRgb; }
@@ -763,17 +774,11 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     public @Nullable UUID activeSubjectId() { return activeSubjectId; }
     public @Nullable AABB activeInteriorBounds() { return activeInteriorBounds; }
     public double activeHelmetY() { return activeHelmetY; }
+    public dev.biosplice.domain.trait.ReagentDockState dockState() { return syncedDockState; }
+    public List<BlockPos> feedPipes() { return syncedFeedPipes; }
 
-    @Override
-    public AssemblyKind assemblyKind() {
-        return AssemblyKind.GENE_SCULPTOR;
-    }
-
-    @Override
-    public BlockPos structureControllerPos() {
-        return worldPosition;
-    }
-
+    @Override public AssemblyKind assemblyKind() { return AssemblyKind.GENE_SCULPTOR; }
+    @Override public BlockPos structureControllerPos() { return worldPosition; }
     @Override
     public LockValidation validateForLock(ServerLevel level) {
         TraitChamberStructureScanner.ChamberScan scan = scanChamber(level);
@@ -781,7 +786,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         if (verdict instanceof TraitBayValidator.Verdict.Invalid invalid) {
             return new LockValidation.Invalid(invalid.reason());
         }
-        return new LockValidation.Ready(Set.of(worldPosition.immutable()), scan.shellBlocks());
+        syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
+        return new LockValidation.Ready(Set.of(worldPosition.immutable()), GeneSculptorReagentCodec.mergeLockMembers(scan.shellBlocks(), scan.feedPipeBlocks()));
     }
 
     @Override
@@ -839,18 +845,9 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         output.putString("SubjectUuid", activeSubjectId != null ? activeSubjectId.toString() : "");
         output.putString("SubjectName", activeSubjectName);
         output.putDouble("HelmetY", activeHelmetY);
-        if (activeInteriorBounds != null) {
-            output.putBoolean("HasBounds", true);
-            output.putDouble("BoundsMinX", activeInteriorBounds.minX);
-            output.putDouble("BoundsMinY", activeInteriorBounds.minY);
-            output.putDouble("BoundsMinZ", activeInteriorBounds.minZ);
-            output.putDouble("BoundsMaxX", activeInteriorBounds.maxX);
-            output.putDouble("BoundsMaxY", activeInteriorBounds.maxY);
-            output.putDouble("BoundsMaxZ", activeInteriorBounds.maxZ);
-        } else {
-            output.putBoolean("HasBounds", false);
-        }
+        GeneSculptorReagentCodec.writeBounds(output, activeInteriorBounds);
         output.store("ChamberLog", CompoundTag.CODEC, logBuffer.toNbt());
+        GeneSculptorReagentCodec.writeDockAndPipes(output, syncedDockState, syncedFeedPipes);
     }
 
     @Override
@@ -864,31 +861,13 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         syncedFluidColorRgb = input.getIntOr("FluidRgb", ChamberColorPalette.SCAN_CYAN);
         syncedMobId = input.getStringOr("MobId", "");
         syncedBabyVial = input.getBooleanOr("BabyVial", false);
-        String rawUuid = input.getStringOr("SubjectUuid", "");
+        activeSubjectId = GeneSculptorReagentCodec.parseUuid(input.getStringOr("SubjectUuid", ""));
         activeSubjectName = input.getStringOr("SubjectName", "");
-        if (!rawUuid.isEmpty()) {
-            try {
-                activeSubjectId = UUID.fromString(rawUuid);
-            } catch (IllegalArgumentException ignored) {
-                activeSubjectId = null;
-            }
-        } else {
-            activeSubjectId = null;
-        }
         activeHelmetY = input.getDoubleOr("HelmetY", 0.0);
-        if (input.getBooleanOr("HasBounds", false)) {
-            activeInteriorBounds = new AABB(
-                    input.getDoubleOr("BoundsMinX", 0.0),
-                    input.getDoubleOr("BoundsMinY", 0.0),
-                    input.getDoubleOr("BoundsMinZ", 0.0),
-                    input.getDoubleOr("BoundsMaxX", 0.0),
-                    input.getDoubleOr("BoundsMaxY", 0.0),
-                    input.getDoubleOr("BoundsMaxZ", 0.0)
-            );
-        } else {
-            activeInteriorBounds = null;
-        }
+        activeInteriorBounds = GeneSculptorReagentCodec.readBounds(input);
         input.read("ChamberLog", CompoundTag.CODEC).ifPresent(logBuffer::fromNbt);
+        syncedDockState = GeneSculptorReagentCodec.readDock(input);
+        syncedFeedPipes = GeneSculptorReagentCodec.readFeedPipes(input);
 
         if (loadedPhase == TraitChamberState.Phase.ANALYZING || loadedPhase == TraitChamberState.Phase.TRAINING) {
             if (level == null || !level.isClientSide()) {
@@ -956,9 +935,11 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         }
         ItemStack res = ContainerHelper.removeItem(slots, slot, amount);
         if (!res.isEmpty()) {
+            syncedDockState = GeneSculptorReagentCodec.resolveDockState(slots.get(0), chamberState.phase(), syncedMobId, syncedBabyVial, syncedFluidColorRgb);
             setChanged();
             if (level instanceof ServerLevel sl) {
                 broadcastState(sl);
+                sl.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
             }
         }
         return res;
@@ -981,12 +962,14 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         if (stack.getCount() > getMaxStackSize()) {
             stack.setCount(getMaxStackSize());
         }
+        syncedDockState = GeneSculptorReagentCodec.resolveDockState(slots.get(0), chamberState.phase(), syncedMobId, syncedBabyVial, syncedFluidColorRgb);
         setChanged();
         if (level instanceof ServerLevel sl) {
             extractMobIdFromStack(stack).ifPresent(mobId ->
                     appendLog(sl, ChamberLogBuffer.EventType.VIAL_INSERTED, "Vial loaded: " + mobId + (isBabyVial(stack) ? " (Baby)" : "") + ".")
             );
             broadcastState(sl);
+            sl.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
         }
     }
 

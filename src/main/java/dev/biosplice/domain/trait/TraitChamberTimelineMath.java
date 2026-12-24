@@ -32,13 +32,44 @@ public final class TraitChamberTimelineMath {
     }
 
     public static float physicalVialFluidLevel01(TraitChamberState.Phase phase, float u) {
+        float c = clamp01(u);
+        if (phase == TraitChamberState.Phase.ANALYZED_READY) {
+            return 1.0f;
+        }
         if (phase != TraitChamberState.Phase.TRAINING) {
             return 0.0f;
         }
-        if (u < 0.26f) return 1.0f;
-        if (u < 0.42f) return 1.0f - ((u - 0.26f) / 0.16f) * 0.25f;
-        if (u < 0.84f) return 0.75f * (1.0f - ((u - 0.42f) / 0.42f));
+        if (c < 0.26f) return 1.0f;
+        if (c < 0.42f) return 1.0f - ((c - 0.26f) / 0.16f) * 0.25f;
+        if (c < 0.84f) return 0.75f * (1.0f - ((c - 0.42f) / 0.42f));
         return 0.0f;
+    }
+
+    public static float milkPurgeFluidLevel01(TraitChamberState.Phase phase, float u) {
+        float c = clamp01(u);
+        if (phase == TraitChamberState.Phase.ANALYZED_READY) {
+            return 1.0f;
+        }
+        if (phase == TraitChamberState.Phase.PURGING) {
+            return Math.max(0.0f, 1.0f - c);
+        }
+        return 0.0f;
+    }
+
+    public static float conduitFlowSpeed(TraitChamberState.Phase phase, boolean hasReagent, boolean traitSelected) {
+        return switch (phase) {
+            case TRAINING -> 1.0f;
+            case PURGING -> -1.4f;
+            case ANALYZED_READY -> (hasReagent && traitSelected) ? 0.35f : (hasReagent ? 0.12f : 0.0f);
+            default -> 0.0f;
+        };
+    }
+
+    private static float clamp01(float u) {
+        if (!Float.isFinite(u)) {
+            return 0.0f;
+        }
+        return Math.max(0.0f, Math.min(1.0f, u));
     }
 
     public static float fluidFillLevel(TraitChamberState.Phase phase, float u) {

@@ -630,7 +630,9 @@ public final class LabBlueprintCatalog {
                         sb.append('y');
                     } else if (y == 1 && (borderR || borderC)) {
                         sb.append('C');
-                    } else if (y == 2 && r == 0 && c == mid) {
+                    } else if (y >= 2 && y <= size - 2 && r == 0 && c == mid) {
+                        sb.append('P');
+                    } else if (y == helmetY && r == 0 && c == mid - 1) {
                         sb.append('M');
                     } else if (borderR || borderC) {
                         sb.append('G');
@@ -657,31 +659,31 @@ public final class LabBlueprintCatalog {
                 title = "Layer 2 — Core, Port & Door (Y+1)";
                 notes = new String[]{
                         "Trait Ctrl (g), Intake (k), Supply Bay (y).",
-                        "Wire Fluid Conduit + Intake Pump to (k)."
+                        "Conduit (P) rises above (g) for reagent feed."
                 };
             } else if (y == armY) {
                 title = "Layer " + (y + 1) + " — Arms & Glass (Y+" + y + ")";
                 notes = new String[]{
                         "4 Articulated Arms (A) at inner corners.",
-                        "Telemetry Monitor (M) tracks splice state."
+                        "Conduit (P) links reagent dock to rig."
                 };
             } else if (y == helmetY) {
                 title = "Layer " + (y + 1) + " — Upper Glass & Rig (Y+" + y + ")";
                 notes = new String[]{
                         "Overhead Stasis Rig (H) centers over pad.",
-                        "Optional Optical Camera fits any corner."
+                        "Telemetry Monitor (M) sits beside Conduit (P)."
                 };
             } else if (y == size - 1) {
                 title = "Layer " + (y + 1) + " — Sealed Roof (Y+" + y + ")";
                 notes = new String[]{
-                        "Hammer Trait Ctrl (g) to lock the chamber.",
+                        "Hammer (g) to lock shell & feed pipes.",
                         "Open GUI to stage traits & press Start."
                 };
             } else {
                 title = "Layer " + (y + 1) + " — Containment Walls (Y+" + y + ")";
                 notes = new String[]{
                         "Continue Casing (C) corners & Glass (G).",
-                        "Monitor (M) sits above Trait Ctrl (g)."
+                        "Conduit (P) rises above Trait Ctrl (g)."
                 };
             }
             layers.add(new BlueprintLayer(title, rows, notes));

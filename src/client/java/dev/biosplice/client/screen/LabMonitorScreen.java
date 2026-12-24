@@ -296,7 +296,7 @@ public class LabMonitorScreen extends Screen {
             }
             dev.biosplice.network.ChamberStateSyncS2CPayload cached = dev.biosplice.client.trait.ClientChamberCache.getState(pos);
             if (cached != null) {
-                dev.biosplice.client.screen.trait.TelemetryPanel.render(g, font, bodyX, bodyY, bodyW, bodyH, cached, log, mouseX, mouseY);
+                dev.biosplice.client.screen.trait.TelemetryPanel.renderInBounds(g, font, bodyX, bodyY, bodyW, bodyH, cached, log, mouseX, mouseY);
                 return;
             }
         }
@@ -339,7 +339,7 @@ public class LabMonitorScreen extends Screen {
                 return true;
             }
             if (!traitLogTab && monitor.linkedTraitPos().isPresent()
-                    && dev.biosplice.client.screen.trait.TelemetryPanel.mouseClicked(bodyX, bodyY, bodyW, bodyH, monitor.linkedTraitPos().get(), mx, my)) {
+                    && dev.biosplice.client.screen.trait.TelemetryPanel.mouseClickedInBounds(bodyX, bodyY, bodyW, bodyH, monitor.linkedTraitPos().get(), mx, my)) {
                 return true;
             }
         }

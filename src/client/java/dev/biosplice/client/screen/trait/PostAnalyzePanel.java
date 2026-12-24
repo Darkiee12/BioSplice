@@ -1,6 +1,7 @@
 package dev.biosplice.client.screen.trait;
 
 import dev.biosplice.domain.trait.MobTraitMapping;
+import dev.biosplice.domain.trait.TraitChamberUiLayout;
 import dev.biosplice.domain.trait.TraitConflictEngine;
 import dev.biosplice.domain.trait.TraitDefinition;
 import dev.biosplice.domain.trait.TraitRegistry;
@@ -21,7 +22,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -41,8 +41,6 @@ public final class PostAnalyzePanel {
             Font font,
             int x,
             int y,
-            int w,
-            int h,
             ChamberStateSyncS2CPayload state,
             boolean hasMilkBucket,
             int mouseX,
@@ -56,28 +54,63 @@ public final class PostAnalyzePanel {
             vialScroll = 0;
         }
 
+        TraitChamberUiLayout.Rect subjBox = TraitChamberUiLayout.LEFT_SUBJECT_BOX;
         SubjectViewportWidget.renderSubjectAndBrain(
-                g, font, x + 6, y + 4, 108, h - 27,
+                g, font, x + subjBox.x(), y + subjBox.y(), subjBox.w(), subjBox.h(),
                 state.subjectUuid(), state.subjectName(), state.subjectSpineHorizontal(),
                 state.phase(), state.fluidColorRgb(), mouseX, mouseY
         );
-        int ejectY = y + h - 20;
-        drawButton(g, font, x + 8, ejectY, 104, 13, "Eject", true, true, mouseX, mouseY);
+
+        boolean hasVial = state.activeMobId().isPresent();
+        TransferConduitWidget.render(
+                g, x, y, state.phase(), state.fluidColorRgb(),
+                hasVial, hasMilkBucket, selectedVialTraitId != null || (hasMilkBucket && selectedOwnedId != null),
+                0.0f
+        );
+
+        TraitChamberUiLayout.Rect mobBox = TraitChamberUiLayout.LEFT_MOB_REAGENT_BOX;
+        g.fill(x + mobBox.x(), y + mobBox.y(), x + mobBox.right(), y + mobBox.bottom(), 0xFF0E1726);
+        g.outline(x + mobBox.x(), y + mobBox.y(), mobBox.w(), mobBox.h(), 0xFF1E3A5F);
+        g.text(font, "Reagent & Mob", x + mobBox.x() + 5, y + mobBox.y() + 3, 0xFF67E8F9);
+
+        TraitChamberUiLayout.Rect slotFrame = TraitChamberUiLayout.SLOT0_FRAME;
+        g.fill(x + slotFrame.x(), y + slotFrame.y(), x + slotFrame.right(), y + slotFrame.bottom(), 0xFF0A101B);
+        g.outline(x + slotFrame.x(), y + slotFrame.y(), slotFrame.w(), slotFrame.h(),
+                state.slotLocked() ? 0xFFF87171 : (hasMilkBucket ? 0xFFF2EFE6 : 0xFF38BDF8));
+
+        TraitChamberUiLayout.Rect previewBox = TraitChamberUiLayout.MOB_PREVIEW_BOX;
+        if (hasVial) {
+            SubjectViewportWidget.renderMobPreview(
+                    g, font, x + previewBox.x(), y + previewBox.y(), previewBox.w(), previewBox.h(),
+                    state.activeMobId(), state.activeMobBaby(), mouseX, mouseY
+            );
+        } else if (hasMilkBucket) {
+            g.text(font, "Milk Purge", x + previewBox.x() + 2, y + previewBox.y() + 8, 0xFFF8FAFC);
+            g.text(font, font.plainSubstrByWidth("Select trait", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 20, 0xFF94A3B8);
+        } else {
+            g.text(font, font.plainSubstrByWidth("Insert Vial", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 10, 0xFF64748B);
+            g.text(font, font.plainSubstrByWidth("or Milk", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 21, 0xFF64748B);
+        }
+
+        TraitChamberUiLayout.Rect ejectBtn = TraitChamberUiLayout.EJECT_BUTTON;
+        drawButton(g, font, x + ejectBtn.x(), y + ejectBtn.y(), ejectBtn.w(), ejectBtn.h(), "Eject", true, true, mouseX, mouseY);
 
         TraitRegistry registry = TraitRegistry.instance();
         Set<Identifier> ownedSet = new LinkedHashSet<>(state.subjectTraits());
         List<Component> tooltip = null;
 
-        int exX = x + 120;
-        int exW = 142;
-        g.fill(exX, y + 4, exX + exW, y + h - 4, 0xFF0E1726);
-        g.outline(exX, y + 4, exW, h - 8, 0xFF1E3A5F);
-        g.text(font, "Existing Traits (" + ownedSet.size() + ")", exX + 5, y + 7, 0xFF34D399);
+        TraitChamberUiLayout.Rect exPanel = TraitChamberUiLayout.EXISTING_TRAITS_PANEL;
+        int exX = x + exPanel.x();
+        int exY = y + exPanel.y();
+        int exW = exPanel.w();
+        g.fill(exX, exY, exX + exW, exY + exPanel.h(), 0xFF0E1726);
+        g.outline(exX, exY, exW, exPanel.h(), 0xFF1E3A5F);
+        g.text(font, "Existing Traits (" + ownedSet.size() + ")", exX + 5, exY + 3, 0xFF34D399);
 
         List<Identifier> ownedList = new ArrayList<>(ownedSet);
         int rowH = 13;
-        int exListTop = y + 18;
-        int maxRows = Math.max(1, (h - 42) / rowH);
+        int exListTop = exY + 14;
+        int maxRows = Math.max(1, (exPanel.h() - 36) / rowH);
         ownedScroll = Math.max(0, Math.min(Math.max(0, ownedList.size() - maxRows), ownedScroll));
         int exRowW = ownedList.size() > maxRows ? exW - 14 : exW - 8;
         for (int i = 0; i < maxRows && (i + ownedScroll) < ownedList.size(); i++) {
@@ -103,10 +136,10 @@ public final class PostAnalyzePanel {
 
         boolean removable = selectedOwnedId != null && ownedSet.contains(selectedOwnedId) && TraitConflictEngine.canRemove(selectedOwnedId, registry);
         boolean canRemove = removable && hasMilkBucket;
-        int remY = y + h - 21;
+        TraitChamberUiLayout.Rect remBtn = TraitChamberUiLayout.REMOVE_BUTTON;
         String remLabel = confirmRemove && canRemove ? "Confirm Remove" : "Remove Trait";
-        drawButton(g, font, exX + 6, remY, exW - 12, 13, remLabel, canRemove, confirmRemove && canRemove, mouseX, mouseY);
-        if (hit(mouseX, mouseY, exX + 6, remY, exW - 12, 13) && selectedOwnedId != null && !canRemove) {
+        drawButton(g, font, x + remBtn.x(), y + remBtn.y(), remBtn.w(), remBtn.h(), remLabel, canRemove, confirmRemove && canRemove, mouseX, mouseY);
+        if (hit(mouseX, mouseY, x + remBtn.x(), y + remBtn.y(), remBtn.w(), remBtn.h()) && selectedOwnedId != null && !canRemove) {
             List<Component> lockTip = new ArrayList<>();
             if (!removable) {
                 lockTip.add(Component.literal("Essential Structural Trait").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
@@ -118,33 +151,21 @@ public final class PostAnalyzePanel {
             tooltip = lockTip;
         }
 
-        int vx = x + 268;
-        int vw = w - 274;
-        g.fill(vx, y + 4, vx + vw, y + h - 4, 0xFF0E1726);
-        g.outline(vx, y + 4, vw, h - 8, 0xFF1E3A5F);
-        g.text(font, "Vial & Mob Traits", vx + 5, y + 7, 0xFF67E8F9);
-
-        g.fill(vx + 24, y + 18, vx + 42, y + 36, 0xFF0A101B);
-        g.outline(vx + 24, y + 18, 18, 18, state.slotLocked() ? 0xFFF87171 : (hasMilkBucket ? 0xFFF2EFE6 : 0xFF38BDF8));
-
-        if (state.activeMobId().isPresent()) {
-            SubjectViewportWidget.renderMobPreview(
-                    g, font, vx + 48, y + 16, vw - 53, 36,
-                    state.activeMobId(), state.activeMobBaby(), mouseX, mouseY
-            );
-        } else if (hasMilkBucket) {
-            String title = "Milk Purge Ready";
-            String hint = "Select trait to purge";
-            g.text(font, title, vx + 48, y + 20, 0xFFF8FAFC);
-            g.text(font, font.plainSubstrByWidth(hint, vw - 53), vx + 48, y + 31, 0xFF94A3B8);
-        } else {
-            String emptyMsg = "Insert Vial or Milk";
-            g.text(font, emptyMsg, vx + (vw - font.width(emptyMsg)) / 2, y + (h - 10) / 2, 0xFF64748B);
-        }
+        TraitChamberUiLayout.Rect mobPanel = TraitChamberUiLayout.MOB_TRAITS_PANEL;
+        int vx = x + mobPanel.x();
+        int vy = y + mobPanel.y();
+        int vw = mobPanel.w();
+        g.fill(vx, vy, vx + vw, vy + mobPanel.h(), 0xFF0E1726);
+        g.outline(vx, vy, vw, mobPanel.h(), 0xFF1E3A5F);
+        g.text(font, "Mob Traits", vx + 5, vy + 3, 0xFF67E8F9);
 
         List<Identifier> vialTraits = orderedVialTraits(state, ownedSet);
-        int listTop = y + 54;
-        int vMaxRows = Math.max(1, (h - 86) / rowH);
+        int listTop = vy + 14;
+        int vMaxRows = Math.max(1, (mobPanel.h() - 42) / rowH);
+        if (vialTraits.isEmpty()) {
+            String emptyMsg = hasMilkBucket ? "Milk purge armed" : "No vial loaded";
+            g.text(font, emptyMsg, vx + (vw - font.width(emptyMsg)) / 2, vy + mobPanel.h() / 2 - 4, 0xFF64748B);
+        }
         vialScroll = Math.max(0, Math.min(Math.max(0, vialTraits.size() - vMaxRows), vialScroll));
         int vRowW = vialTraits.size() > vMaxRows ? vw - 14 : vw - 8;
 
@@ -180,55 +201,20 @@ public final class PostAnalyzePanel {
                     .map(id -> registry.getTrait(id).map(TraitDefinition::displayNameText).orElse(id.getPath()))
                     .collect(Collectors.joining(", "));
             String warn = "Replaces: " + repNames;
-            g.text(font, font.plainSubstrByWidth(warn, vw - 10), vx + 5, y + h - 30, 0xFFFBBF24);
+            g.text(font, font.plainSubstrByWidth(warn, vw - 10), vx + 5, y + TraitChamberUiLayout.TRAIN_BUTTON.y() - 10, 0xFFFBBF24);
         }
 
         boolean canTrain = selectedVialTraitId != null && vialTraits.contains(selectedVialTraitId) && !ownedSet.contains(selectedVialTraitId);
-        int trainY = y + h - 21;
+        TraitChamberUiLayout.Rect trainBtn = TraitChamberUiLayout.TRAIN_BUTTON;
         if (confirmConflict && canTrain && !conflicts.isEmpty()) {
-            int half = (vw - 16) / 2;
-            drawButton(g, font, vx + 6, trainY, half, 13, "Confirm & Train", true, true, mouseX, mouseY);
-            drawButton(g, font, vx + 10 + half, trainY, half, 13, "Cancel", true, false, mouseX, mouseY);
+            int half = (trainBtn.w() - 4) / 2;
+            drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), half, trainBtn.h(), "Confirm & Train", true, true, mouseX, mouseY);
+            drawButton(g, font, x + trainBtn.x() + half + 4, y + trainBtn.y(), half, trainBtn.h(), "Cancel", true, false, mouseX, mouseY);
         } else {
-            drawButton(g, font, vx + 6, trainY, vw - 12, 13, "Train", canTrain, false, mouseX, mouseY);
-        }
-
-        if (state.activeMobId().isPresent()) {
-            int srcY = y + 34;
-            if (selectedVialTraitId != null) {
-                int selIdx = vialTraits.indexOf(selectedVialTraitId) - vialScroll;
-                if (selIdx >= 0 && selIdx < vMaxRows) {
-                    srcY = listTop + selIdx * rowH + 6;
-                }
-            }
-            drawNeuralLinkConduit(g, vx + 2, srcY, x + 106, y + 31, y + h - 26, canTrain);
+            drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), trainBtn.w(), trainBtn.h(), "Train", canTrain, false, mouseX, mouseY);
         }
 
         return tooltip;
-    }
-
-    private static void drawNeuralLinkConduit(GuiGraphicsExtractor g, int fromX, int fromY, int toX, int toY, int channelY, boolean active) {
-        int lineCol = active ? 0xAA22D3EE : 0x55155E75;
-        int glowCol = active ? 0xFF34D399 : 0x8838BDF8;
-        int midRightX = fromX - 5;
-        int midLeftX = toX + 8;
-        g.fill(midRightX, fromY, fromX, fromY + 1, lineCol);
-        int vy0 = Math.min(fromY, channelY);
-        int vy1 = Math.max(fromY, channelY);
-        g.fill(midRightX, vy0, midRightX + 1, vy1 + 1, lineCol);
-        g.fill(midLeftX, channelY, midRightX + 1, channelY + 1, lineCol);
-        int ly0 = Math.min(toY, channelY);
-        int ly1 = Math.max(toY, channelY);
-        g.fill(midLeftX, ly0, midLeftX + 1, ly1 + 1, lineCol);
-        g.fill(toX, toY, midLeftX + 1, toY + 1, lineCol);
-        if (active) {
-            int span = Math.max(1, midRightX - midLeftX);
-            int step = (int) ((System.currentTimeMillis() / 30L) % span);
-            int px = midRightX - step;
-            g.fill(px - 2, channelY - 1, px + 2, channelY + 2, glowCol);
-            int px2 = midRightX - ((step + span / 2) % span);
-            g.fill(px2 - 1, channelY - 1, px2 + 2, channelY + 2, 0xFF67E8F9);
-        }
     }
 
     private static void drawScrollbar(GuiGraphicsExtractor g, int x, int y, int trackH, int total, int visible, int scroll) {
@@ -245,8 +231,6 @@ public final class PostAnalyzePanel {
     public boolean mouseClicked(
             int x,
             int y,
-            int w,
-            int h,
             BlockPos pos,
             ChamberStateSyncS2CPayload state,
             boolean hasMilkBucket,
@@ -259,7 +243,8 @@ public final class PostAnalyzePanel {
         TraitRegistry registry = TraitRegistry.instance();
         Set<Identifier> ownedSet = new LinkedHashSet<>(state.subjectTraits());
         List<Identifier> ownedList = new ArrayList<>(ownedSet);
-        if (hit(mx, my, x + 8, y + h - 20, 104, 13)) {
+        TraitChamberUiLayout.Rect ejectBtn = TraitChamberUiLayout.EJECT_BUTTON;
+        if (hit(mx, my, x + ejectBtn.x(), y + ejectBtn.y(), ejectBtn.w(), ejectBtn.h())) {
             ClientPlayNetworking.send(new dev.biosplice.network.ChamberAbortC2SPayload(pos, false));
             confirmRemove = false;
             confirmConflict = false;
@@ -267,11 +252,13 @@ public final class PostAnalyzePanel {
             selectedVialTraitId = null;
             return true;
         }
-        int exX = x + 120;
-        int exW = 142;
+        TraitChamberUiLayout.Rect exPanel = TraitChamberUiLayout.EXISTING_TRAITS_PANEL;
+        int exX = x + exPanel.x();
+        int exY = y + exPanel.y();
+        int exW = exPanel.w();
         int rowH = 13;
-        int exListTop = y + 18;
-        int maxRows = Math.max(1, (h - 42) / rowH);
+        int exListTop = exY + 14;
+        int maxRows = Math.max(1, (exPanel.h() - 36) / rowH);
         for (int i = 0; i < maxRows && (i + ownedScroll) < ownedList.size(); i++) {
             int ry = exListTop + i * rowH;
             if (hit(mx, my, exX + 4, ry, exW - 8, rowH - 1)) {
@@ -280,12 +267,12 @@ public final class PostAnalyzePanel {
                 return true;
             }
         }
-        int remY = y + h - 21;
+        TraitChamberUiLayout.Rect remBtn = TraitChamberUiLayout.REMOVE_BUTTON;
         if (selectedOwnedId != null && !ownedSet.contains(selectedOwnedId)) {
             selectedOwnedId = null;
             confirmRemove = false;
         }
-        if (hit(mx, my, exX + 6, remY, exW - 12, 13)
+        if (hit(mx, my, x + remBtn.x(), y + remBtn.y(), remBtn.w(), remBtn.h())
                 && hasMilkBucket
                 && selectedOwnedId != null
                 && ownedSet.contains(selectedOwnedId)
@@ -300,11 +287,13 @@ public final class PostAnalyzePanel {
             return true;
         }
 
-        int vx = x + 268;
-        int vw = w - 274;
+        TraitChamberUiLayout.Rect mobPanel = TraitChamberUiLayout.MOB_TRAITS_PANEL;
+        int vx = x + mobPanel.x();
+        int vy = y + mobPanel.y();
+        int vw = mobPanel.w();
         List<Identifier> vialTraits = orderedVialTraits(state, ownedSet);
-        int listTop = y + 54;
-        int vMaxRows = Math.max(1, (h - 86) / rowH);
+        int listTop = vy + 14;
+        int vMaxRows = Math.max(1, (mobPanel.h() - 42) / rowH);
         for (int i = 0; i < vMaxRows && (i + vialScroll) < vialTraits.size(); i++) {
             int ry = listTop + i * rowH;
             if (hit(mx, my, vx + 4, ry, vw - 8, rowH - 1)) {
@@ -321,21 +310,21 @@ public final class PostAnalyzePanel {
                 ? TraitConflictEngine.conflictsFor(selectedVialTraitId, ownedSet, registry)
                 : List.of();
         Identifier chosen = selectedVialTraitId;
-        int trainY = y + h - 21;
+        TraitChamberUiLayout.Rect trainBtn = TraitChamberUiLayout.TRAIN_BUTTON;
         if (chosen != null && vialTraits.contains(chosen) && !ownedSet.contains(chosen)) {
             if (confirmConflict && !conflicts.isEmpty()) {
-                int half = (vw - 16) / 2;
-                if (hit(mx, my, vx + 6, trainY, half, 13)) {
+                int half = (trainBtn.w() - 4) / 2;
+                if (hit(mx, my, x + trainBtn.x(), y + trainBtn.y(), half, trainBtn.h())) {
                     ClientPlayNetworking.send(new ChamberStartTrainC2SPayload(pos, state.subjectUuid().get(), chosen, conflicts));
                     confirmConflict = false;
                     selectedVialTraitId = null;
                     return true;
                 }
-                if (hit(mx, my, vx + 10 + half, trainY, half, 13)) {
+                if (hit(mx, my, x + trainBtn.x() + half + 4, y + trainBtn.y(), half, trainBtn.h())) {
                     confirmConflict = false;
                     return true;
                 }
-            } else if (hit(mx, my, vx + 6, trainY, vw - 12, 13)) {
+            } else if (hit(mx, my, x + trainBtn.x(), y + trainBtn.y(), trainBtn.w(), trainBtn.h())) {
                 if (!conflicts.isEmpty()) {
                     confirmConflict = true;
                 } else {
@@ -348,13 +337,15 @@ public final class PostAnalyzePanel {
         return false;
     }
 
-    public boolean mouseScrolled(int x, int y, int w, int h, double mx, double my, double deltaY) {
+    public boolean mouseScrolled(int x, int y, double mx, double my, double deltaY) {
         int dir = deltaY > 0 ? -1 : 1;
-        if (hit(mx, my, x + 120, y + 4, 142, h - 8)) {
+        TraitChamberUiLayout.Rect exPanel = TraitChamberUiLayout.EXISTING_TRAITS_PANEL;
+        if (hit(mx, my, x + exPanel.x(), y + exPanel.y(), exPanel.w(), exPanel.h())) {
             ownedScroll = Math.max(0, ownedScroll + dir);
             return true;
         }
-        if (hit(mx, my, x + 268, y + 4, w - 274, h - 8)) {
+        TraitChamberUiLayout.Rect mobPanel = TraitChamberUiLayout.MOB_TRAITS_PANEL;
+        if (hit(mx, my, x + mobPanel.x(), y + mobPanel.y(), mobPanel.w(), mobPanel.h())) {
             vialScroll = Math.max(0, vialScroll + dir);
             return true;
         }

@@ -1,6 +1,7 @@
 package dev.biosplice.block;
 
 import dev.biosplice.domain.trait.TraitBayValidator;
+import dev.biosplice.domain.trait.TraitChamberPipeGraph;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -26,7 +27,9 @@ public final class TraitChamberStructureScanner {
             int helmetRigs,
             boolean hasFluidPortToPump,
             boolean sealedWall,
-            String gapHint
+            String gapHint,
+            Set<BlockPos> feedPipeBlocks,
+            List<List<BlockPos>> reagentPulsePaths
     ) {}
 
     private TraitChamberStructureScanner() {}
@@ -66,7 +69,7 @@ public final class TraitChamberStructureScanner {
             }
         }
 
-        ChamberScan best = new ChamberScan(Set.of(), Set.of(), List.of(), new AABB(controllerPos), 0, 0, false, false, "");
+        ChamberScan best = new ChamberScan(Set.of(), Set.of(), List.of(), new AABB(controllerPos), 0, 0, false, false, "", Set.of(), List.of());
         int bestScore = -1;
         Set<BlockPos> triedSeeds = new HashSet<>();
         for (BlockPos seed : candidates) {
@@ -157,7 +160,21 @@ public final class TraitChamberStructureScanner {
         shell.add(controllerPos.immutable());
         boolean hasPump = hasExternalPumpThroughPort(sl, shell);
         AABB bounds = new AABB(minX, minY, minZ, maxX + 1.0, maxY + 1.0, maxZ + 1.0);
-        return new ChamberScan(air, shell, airlocks, bounds, arms, helmets, hasPump, sealed, gapHint);
+        TraitChamberPipeGraph.PipeGraphResult pipeGraph = TraitChamberPipeGraph.resolveFeedPipes(
+                controllerPos,
+                bounds,
+                p -> sl.isLoaded(p) && isReagentFeedPipe(sl.getBlockState(p).getBlock()),
+                p -> sl.isLoaded(p) && isReagentFeedEndpoint(sl.getBlockState(p).getBlock())
+        );
+        return new ChamberScan(air, shell, airlocks, bounds, arms, helmets, hasPump, sealed, gapHint, pipeGraph.lockedPipes(), pipeGraph.pulsePaths());
+    }
+
+    public static boolean isReagentFeedPipe(Block b) {
+        return b instanceof BioPipeBlock || b instanceof PerfusionTubingBlock;
+    }
+
+    public static boolean isReagentFeedEndpoint(Block b) {
+        return b instanceof StasisHelmetRigBlock || b instanceof RestraintArmBlock || b instanceof BioIntakePortBlock || b instanceof BioFluidPumpBlock;
     }
 
     public static boolean isChamberShellBlock(Block b) {

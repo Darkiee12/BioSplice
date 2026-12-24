@@ -8,6 +8,7 @@ import dev.biosplice.client.trait.ClientChamberCache;
 import dev.biosplice.domain.trait.ChamberColorPalette;
 import dev.biosplice.domain.trait.ChamberLogBuffer;
 import dev.biosplice.domain.trait.TraitChamberState;
+import dev.biosplice.domain.trait.TraitChamberUiLayout;
 import dev.biosplice.menu.TraitSplicerMenu;
 import dev.biosplice.network.ChamberStateSyncS2CPayload;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -16,16 +17,17 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Optional;
 
 public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplicerMenu> {
-    private static final int PANEL_W = 420;
-    private static final int PANEL_H = 236;
-    private static final int HEADER_H = 20;
-    private static final int BODY_H = 134;
+    private static final int PANEL_W = TraitChamberUiLayout.PANEL_W;
+    private static final int PANEL_H = TraitChamberUiLayout.PANEL_H;
+    private static final int HEADER_H = TraitChamberUiLayout.HEADER_H;
+    private static final int BODY_H = TraitChamberUiLayout.BODY_H;
 
     private boolean logTabActive = false;
     private final PostAnalyzePanel postAnalyzePanel = new PostAnalyzePanel();
@@ -84,8 +86,8 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
         } else {
             boolean handled = switch (state.phase()) {
                 case IDLE -> PreAnalyzePanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, state, mx, my);
-                case ANALYZED_READY -> postAnalyzePanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, state, menu.vialStack().is(net.minecraft.world.item.Items.MILK_BUCKET), mx, my);
-                case ANALYZING, TRAINING, PURGING, ABORTING -> TelemetryPanel.mouseClicked(x, bodyY, PANEL_W, BODY_H, pos, mx, my);
+                case ANALYZED_READY -> postAnalyzePanel.mouseClicked(x, y, pos, state, menu.vialStack().is(Items.MILK_BUCKET), mx, my);
+                case ANALYZING, TRAINING, PURGING, ABORTING -> TelemetryPanel.mouseClicked(x, y, pos, mx, my);
             };
             if (handled) {
                 return true;
@@ -97,12 +99,11 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
     @Override
     public boolean mouseScrolled(double mx, double my, double deltaX, double deltaY) {
         int x = leftPos;
-        int bodyY = topPos + HEADER_H;
         if (logTabActive) {
             return logTerminalPanel.mouseScrolled(deltaY);
         }
         if (resolveState().phase() == TraitChamberState.Phase.ANALYZED_READY
-                && postAnalyzePanel.mouseScrolled(x, bodyY, PANEL_W, BODY_H, mx, my, deltaY)) {
+                && postAnalyzePanel.mouseScrolled(x, topPos, mx, my, deltaY)) {
             return true;
         }
         return super.mouseScrolled(mx, my, deltaX, deltaY);
@@ -144,13 +145,14 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
         } else {
             switch (state.phase()) {
                 case IDLE -> PreAnalyzePanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, mouseX, mouseY);
-                case ANALYZED_READY -> hoverTip = postAnalyzePanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, menu.vialStack().is(net.minecraft.world.item.Items.MILK_BUCKET), mouseX, mouseY);
-                case ANALYZING, TRAINING, PURGING, ABORTING -> TelemetryPanel.render(g, font, x, bodyY, PANEL_W, BODY_H, state, logBuffer, mouseX, mouseY);
+                case ANALYZED_READY -> hoverTip = postAnalyzePanel.render(g, font, x, y, state, menu.vialStack().is(Items.MILK_BUCKET), mouseX, mouseY);
+                case ANALYZING, TRAINING, PURGING, ABORTING -> TelemetryPanel.render(g, font, x, y, state, logBuffer, menu.vialStack().is(Items.MILK_BUCKET), mouseX, mouseY);
             }
         }
 
-        g.fill(x + 127, y + 156, x + 291, y + 234, 0x660F172A);
-        g.outline(x + 127, y + 156, 164, 78, 0xFF1E293B);
+        TraitChamberUiLayout.Rect inv = TraitChamberUiLayout.PLAYER_INVENTORY_BOX;
+        g.fill(x + inv.x(), y + inv.y(), x + inv.right(), y + inv.bottom(), 0x660F172A);
+        g.outline(x + inv.x(), y + inv.y(), inv.w(), inv.h(), 0xFF1E293B);
 
         if (hoverTip != null && !hoverTip.isEmpty()) {
             g.setComponentTooltipForNextFrame(this.font, hoverTip, mouseX, mouseY);

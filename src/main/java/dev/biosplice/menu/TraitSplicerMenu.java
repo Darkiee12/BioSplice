@@ -2,6 +2,7 @@ package dev.biosplice.menu;
 
 import dev.biosplice.block.GeneSculptorBlockEntity;
 import dev.biosplice.domain.trait.TraitChamberState;
+import dev.biosplice.domain.trait.TraitChamberUiLayout;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Container;
@@ -30,7 +31,7 @@ public final class TraitSplicerMenu extends AbstractContainerMenu {
         this.container = container;
         this.data = data;
 
-        addSlot(new Slot(container, 0, 293, 39) {
+        addSlot(new Slot(container, 0, TraitChamberUiLayout.SLOT0_MENU_X, TraitChamberUiLayout.SLOT0_MENU_Y) {
             @Override
             public boolean mayPlace(ItemStack stack) {
                 return phase().allowsVialSlot()
@@ -54,7 +55,7 @@ public final class TraitSplicerMenu extends AbstractContainerMenu {
             }
         });
 
-        addStandardInventorySlots(playerInventory, 129, 158);
+        addStandardInventorySlots(playerInventory, TraitChamberUiLayout.INV_MENU_X, TraitChamberUiLayout.INV_MENU_Y);
         addDataSlots(data);
     }
 
