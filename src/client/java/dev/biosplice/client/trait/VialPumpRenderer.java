@@ -7,9 +7,7 @@ import dev.biosplice.domain.trait.ChamberColorPalette;
 import dev.biosplice.domain.trait.TraitChamberState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -27,7 +25,7 @@ public final class VialPumpRenderer {
         if (phase == TraitChamberState.Phase.ANALYZING) {
             renderAnalyzeBloodAndBrainScan(bay, state, cam, poseStack, collector);
         } else if (phase == TraitChamberState.Phase.TRAINING || phase == TraitChamberState.Phase.PURGING) {
-            renderPhysicalVialAndFluidPipes(bay, state, cam, poseStack, collector);
+            renderOverheadInjectionFeed(bay, state, cam, poseStack, collector);
         }
     }
 
@@ -77,78 +75,57 @@ public final class VialPumpRenderer {
         poseStack.popPose();
     }
 
-    private static void renderPhysicalVialAndFluidPipes(
+    private static void renderOverheadInjectionFeed(
             GeneSculptorBlockEntity bay,
             TraitChamberRenderState state,
             Vec3 cam,
             PoseStack poseStack,
             SubmitNodeCollector collector
     ) {
-        AABB bounds = state.bounds();
-        double dockX = bounds.minX + 0.32;
-        double dockY = bounds.minY + 0.12;
-        double dockZ = bounds.minZ + 0.32;
-        double topY = state.ceilingY() - 0.12;
+        double topY = state.ceilingY() - 0.08;
         double hx = state.headAnchor().x();
         double hy = state.headAnchor().y();
         double hz = state.headAnchor().z();
+        double bottomY = hy + 0.18;
+        if (topY <= bottomY + 0.05) {
+            return;
+        }
 
-        float fluidLevel = bay.physicalVialFluidLevel01();
         float pipeFill = bay.fluidFillLevel();
         int rgb = bay.fluidColorRgb() & 0xFFFFFF;
-        int fluidCol = 0xEB000000 | rgb;
-        int manifoldCol = 0xE0000000 | rgb;
+        int fluidCol = 0xE6000000 | rgb;
+        int pulseCol = 0xFF000000 | rgb;
+        float tSec = (System.currentTimeMillis() % 100000L) / 1000.0f;
 
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
         collector.submitCustomGeometry(poseStack, RenderTypes.debugQuads(), (pose, vc) -> {
             BlueprintHologramRenderer.drawBox(pose, vc,
-                    (float) (dockX - 0.12), (float) dockY, (float) (dockZ - 0.12),
-                    (float) (dockX + 0.12), (float) (dockY + 0.06), (float) (dockZ + 0.12),
+                    (float) (hx - 0.06), (float) (topY - 0.06), (float) (hz - 0.06),
+                    (float) (hx + 0.06), (float) (topY + 0.04), (float) (hz + 0.06),
                     0xF22E3847);
 
             BlueprintHologramRenderer.drawBox(pose, vc,
-                    (float) (dockX - 0.075), (float) (dockY + 0.06), (float) (dockZ - 0.075),
-                    (float) (dockX + 0.075), (float) (dockY + 0.44), (float) (dockZ + 0.075),
-                    0x59BFE0F5);
-
-            if (fluidLevel > 0.01f) {
-                float fluidTop = (float) (dockY + 0.07 + 0.34 * fluidLevel);
-                BlueprintHologramRenderer.drawBox(pose, vc,
-                        (float) (dockX - 0.058), (float) (dockY + 0.07), (float) (dockZ - 0.058),
-                        (float) (dockX + 0.058), fluidTop, (float) (dockZ + 0.058),
-                        fluidCol);
-            }
-
-            BlueprintHologramRenderer.drawBox(pose, vc,
-                    (float) (dockX - 0.036), (float) (dockY + 0.44), (float) (dockZ - 0.036),
-                    (float) (dockX + 0.036), (float) topY, (float) (dockZ + 0.036),
-                    0x8C384757);
+                    (float) (hx - 0.036), (float) bottomY, (float) (hz - 0.036),
+                    (float) (hx + 0.036), (float) topY, (float) (hz + 0.036),
+                    0x7A475569);
 
             if (pipeFill > 0.01f) {
-                float fillTop = (float) (dockY + 0.44 + (topY - (dockY + 0.44)) * pipeFill);
+                double span = topY - bottomY;
+                double reachBottom = topY - span * Math.max(0.05f, Math.min(1.0f, pipeFill));
                 BlueprintHologramRenderer.drawBox(pose, vc,
-                        (float) (dockX - 0.025), (float) (dockY + 0.44), (float) (dockZ - 0.025),
-                        (float) (dockX + 0.025), fillTop, (float) (dockZ + 0.025),
+                        (float) (hx - 0.022), (float) reachBottom, (float) (hz - 0.022),
+                        (float) (hx + 0.022), (float) topY, (float) (hz + 0.022),
                         fluidCol);
 
-                if (pipeFill > 0.65f) {
-                    float minX = (float) Math.min(dockX, hx);
-                    float maxX = (float) Math.max(dockX, hx);
-                    float minZ = (float) Math.min(dockZ, hz);
-                    float maxZ = (float) Math.max(dockZ, hz);
+                double pulseCenter = topY - ((tSec * 1.6f) % 1.0f) * span;
+                float p0 = (float) Math.max(reachBottom, pulseCenter - 0.09);
+                float p1 = (float) Math.min(topY, pulseCenter + 0.09);
+                if (p1 > p0 + 0.01f) {
                     BlueprintHologramRenderer.drawBox(pose, vc,
-                            minX - 0.024f, (float) (topY - 0.024), (float) (dockZ - 0.024),
-                            maxX + 0.024f, (float) (topY + 0.024), (float) (dockZ + 0.024),
-                            manifoldCol);
-                    BlueprintHologramRenderer.drawBox(pose, vc,
-                            (float) (hx - 0.024), (float) (topY - 0.024), minZ - 0.024f,
-                            (float) (hx + 0.024), (float) (topY + 0.024), maxZ + 0.024f,
-                            manifoldCol);
-                    BlueprintHologramRenderer.drawBox(pose, vc,
-                            (float) (hx - 0.026), (float) (hy + 0.18), (float) (hz - 0.026),
-                            (float) (hx + 0.026), (float) topY, (float) (hz + 0.026),
-                            manifoldCol);
+                            (float) (hx - 0.030), p0, (float) (hz - 0.030),
+                            (float) (hx + 0.030), p1, (float) (hz + 0.030),
+                            pulseCol);
                 }
             }
         });

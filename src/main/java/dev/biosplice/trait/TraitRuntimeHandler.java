@@ -689,6 +689,7 @@ public final class TraitRuntimeHandler {
     ) {
         Set<String> damageKinds = new HashSet<>();
         Set<String> socialKinds = new HashSet<>();
+        Map<Holder<MobEffect>, Integer> desiredEffects = new HashMap<>();
 
         for (Identifier traitId : active) {
             Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
@@ -698,7 +699,7 @@ public final class TraitRuntimeHandler {
             for (TraitBehavior behavior : def.behaviors()) {
                 if (behavior instanceof TraitBehavior.MobEffectBehavior eff) {
                     BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(holder ->
-                            ensureInfiniteEffect(player, holder, eff.amplifier() + bonusAmp)
+                            desiredEffects.merge(holder, eff.amplifier() + bonusAmp, Math::max)
                     );
                 } else if (behavior instanceof TraitBehavior.DamageModifierBehavior mod) {
                     damageKinds.add(mod.kind());
@@ -707,6 +708,11 @@ public final class TraitRuntimeHandler {
                 }
             }
         }
+
+        for (Map.Entry<Holder<MobEffect>, Integer> entry : desiredEffects.entrySet()) {
+            ensureInfiniteEffect(player, entry.getKey(), entry.getValue());
+        }
+        reconcileRemovedTraitEffects(player, desiredEffects, registry);
 
         if (damageKinds.contains("fire_immune") && player.isOnFire()) {
             player.clearFire();
@@ -838,9 +844,43 @@ public final class TraitRuntimeHandler {
         }
     }
 
+    private static void reconcileRemovedTraitEffects(
+            ServerPlayer player,
+            Map<Holder<MobEffect>, Integer> desiredEffects,
+            TraitRegistry registry
+    ) {
+        if (player.getActiveEffects().isEmpty()) {
+            return;
+        }
+        Set<Holder<MobEffect>> managedEffects = new HashSet<>();
+        for (TraitDefinition def : registry.allTraits()) {
+            for (TraitBehavior behavior : def.behaviors()) {
+                if (behavior instanceof TraitBehavior.MobEffectBehavior eff) {
+                    BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(managedEffects::add);
+                }
+            }
+        }
+        for (MobEffectInstance inst : List.copyOf(player.getActiveEffects())) {
+            Holder<MobEffect> holder = inst.getEffect();
+            if (inst.isInfiniteDuration()
+                    && inst.isAmbient()
+                    && managedEffects.contains(holder)
+                    && !desiredEffects.containsKey(holder)) {
+                player.removeEffect(holder);
+            }
+        }
+    }
+
     private static void ensureInfiniteEffect(ServerPlayer player, Holder<MobEffect> effect, int amplifier) {
         MobEffectInstance existing = player.getEffect(effect);
-        if (!(existing instanceof MobEffectInstance inst) || (!inst.isInfiniteDuration() && inst.getAmplifier() <= amplifier)) {
+        if (!(existing instanceof MobEffectInstance inst)) {
+            player.addEffect(new MobEffectInstance(effect, INFINITE_DURATION, amplifier, true, false, true));
+            return;
+        }
+        if (inst.isInfiniteDuration() && inst.isAmbient() && inst.getAmplifier() != amplifier) {
+            player.removeEffect(effect);
+            player.addEffect(new MobEffectInstance(effect, INFINITE_DURATION, amplifier, true, false, true));
+        } else if (!inst.isInfiniteDuration() && inst.getAmplifier() <= amplifier) {
             player.addEffect(new MobEffectInstance(effect, INFINITE_DURATION, amplifier, true, false, true));
         }
     }
