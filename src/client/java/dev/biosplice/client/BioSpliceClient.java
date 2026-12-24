@@ -107,6 +107,8 @@ public final class BioSpliceClient implements ClientModInitializer {
                 context.client().execute(() -> dev.biosplice.client.trait.ClientChamberCache.appendLog(payload.pos(), payload.entry())));
         ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.TraitRegistrySyncS2CPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> dev.biosplice.domain.trait.TraitRegistry.instance().applySyncedSnapshot(payload.traits(), payload.profiles())));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.TraitAbilityCooldownS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> dev.biosplice.client.trait.ClientTraitAbilityWheel.onCooldownSync(payload)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
                     ClientMorphState.reset(client);
@@ -115,6 +117,7 @@ public final class BioSpliceClient implements ClientModInitializer {
                     ClientCctvController.exitFeed(client);
                     ClientMountSteering.reset();
                     dev.biosplice.client.trait.ClientChamberCache.clearAll();
+                    dev.biosplice.client.trait.ClientTraitAbilityWheel.reset();
                     BlueprintHologramRenderer.resetCaches();
                     BioSpliceMorphLayer.resetCaches();
                     MobMorphRigLayer.reset();
@@ -155,9 +158,12 @@ public final class BioSpliceClient implements ClientModInitializer {
             ClientCctvController.clientTick(client);
             ClientMountSteering.clientTick(client);
             ClientDroneCarryController.clientTick(client);
+            dev.biosplice.client.trait.ClientTraitAbilityWheel.clientTick(client);
         });
 
+        dev.biosplice.client.trait.ClientTraitAbilityWheel.init();
         HudElementRegistry.addLast(BioSpliceRegistries.id("morph_visor"), new BioSpliceHudOverlay());
+        HudElementRegistry.addLast(BioSpliceRegistries.id("trait_ability_hud"), dev.biosplice.client.trait.ClientTraitAbilityWheel::renderHud);
         LevelRenderEvents.COLLECT_SUBMITS.register(BlueprintHologramRenderer::collectSubmits);
         BlockEntityRenderers.register(BioSpliceRegistries.LAB_MONITOR_BE, LabMonitorRenderer::new);
         BlockEntityRenderers.register(BioSpliceRegistries.DNA_ANALYZER_BE, DnaAnalyzerRenderer::new);

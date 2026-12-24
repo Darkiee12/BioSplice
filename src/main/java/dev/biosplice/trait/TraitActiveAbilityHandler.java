@@ -1,10 +1,13 @@
 package dev.biosplice.trait;
 
 import dev.biosplice.domain.trait.PlayerTraitProfile;
+import dev.biosplice.domain.trait.RadialWheelMath;
 import dev.biosplice.domain.trait.TraitBehavior;
 import dev.biosplice.domain.trait.TraitDefinition;
 import dev.biosplice.domain.trait.TraitRegistry;
 import dev.biosplice.morph.MorphManager;
+import dev.biosplice.network.TraitAbilityCooldownS2CPayload;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -54,11 +57,37 @@ public final class TraitActiveAbilityHandler {
             Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
             if (defOpt.isEmpty()) continue;
             for (TraitBehavior behavior : defOpt.get().behaviors()) {
-                if (behavior instanceof TraitBehavior.ActiveAbilityBehavior act) {
+                if (behavior instanceof TraitBehavior.ActiveAbilityBehavior act
+                        && RadialWheelMath.isCastableActiveKind(act.kind())) {
                     if (execute(player, act.kind(), act.cooldownTicks())) {
+                        ServerPlayNetworking.send(player, new TraitAbilityCooldownS2CPayload(traitId, Math.max(10, act.cooldownTicks())));
                         return true;
                     }
                 }
+            }
+        }
+        return false;
+    }
+
+    public static boolean triggerTraitActive(ServerPlayer player, Identifier traitId) {
+        PlayerTraitProfile profile = TraitAttachments.get(player);
+        boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
+        Set<Identifier> active = profile.activeTraitsDuringMorph(morphed);
+        if (!active.contains(traitId)) {
+            return false;
+        }
+        Optional<TraitDefinition> defOpt = TraitRegistry.instance().getTrait(traitId);
+        if (defOpt.isEmpty()) {
+            return false;
+        }
+        for (TraitBehavior behavior : defOpt.get().behaviors()) {
+            if (behavior instanceof TraitBehavior.ActiveAbilityBehavior act
+                    && RadialWheelMath.isCastableActiveKind(act.kind())) {
+                if (execute(player, act.kind(), act.cooldownTicks())) {
+                    ServerPlayNetworking.send(player, new TraitAbilityCooldownS2CPayload(traitId, Math.max(10, act.cooldownTicks())));
+                    return true;
+                }
+                return false;
             }
         }
         return false;

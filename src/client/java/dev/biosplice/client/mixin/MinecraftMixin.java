@@ -86,6 +86,8 @@ public abstract class MinecraftMixin {
         }
         if (shape instanceof LivingEntity && AbilityRegistry.has(shape) && PlayerAbilities.canUseAbility(this.player)) {
             ClientPlayNetworking.send(new UseMobAbilityPayload());
+        } else if (this.player.isShiftKeyDown()) {
+            dev.biosplice.client.trait.ClientTraitAbilityWheel.tryCastSelected((Minecraft) (Object) this);
         }
     }
 }

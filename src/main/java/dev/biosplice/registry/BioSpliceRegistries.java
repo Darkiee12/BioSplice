@@ -471,11 +471,13 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(ChamberLogSnapshotS2CPayload.TYPE, ChamberLogSnapshotS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ChamberLogAppendS2CPayload.TYPE, ChamberLogAppendS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(TraitRegistrySyncS2CPayload.TYPE, TraitRegistrySyncS2CPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(dev.biosplice.network.TraitAbilityCooldownS2CPayload.TYPE, dev.biosplice.network.TraitAbilityCooldownS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(TraitSplicerActionPayload.TYPE, TraitSplicerActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ChamberStartAnalyzeC2SPayload.TYPE, ChamberStartAnalyzeC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ChamberStartTrainC2SPayload.TYPE, ChamberStartTrainC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ChamberRemoveTraitC2SPayload.TYPE, ChamberRemoveTraitC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ChamberAbortC2SPayload.TYPE, ChamberAbortC2SPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(dev.biosplice.network.TriggerTraitActiveC2SPayload.TYPE, dev.biosplice.network.TriggerTraitActiveC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
@@ -702,6 +704,19 @@ public final class BioSpliceRegistries {
                         return;
                     }
                     dev.biosplice.trait.TraitActiveAbilityHandler.triggerPrimaryActive(player);
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(dev.biosplice.network.TriggerTraitActiveC2SPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    if (dev.biosplice.morph.MorphManager.isSubjectActive(player.getUUID())) {
+                        return;
+                    }
+                    dev.biosplice.trait.TraitActiveAbilityHandler.triggerTraitActive(player, payload.traitId());
                 })
         );
 

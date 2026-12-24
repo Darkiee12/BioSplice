@@ -118,5 +118,7 @@
   "block.biosplice.gene_sculptor": "Trait Controller",
   "item.biosplice.gene_sculptor": "Trait Controller",
   "block.biosplice.bio_incubator": "Thermal Nest Pad",
-  "item.biosplice.bio_incubator": "Thermal Nest Pad"
+  "item.biosplice.bio_incubator": "Thermal Nest Pad",
+  "key.category.biosplice.biosplice": "BioSplice",
+  "key.biosplice.trait_ability": "Trait Ability / Wheel"
 }
