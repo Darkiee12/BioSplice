@@ -347,7 +347,25 @@ public final class ClientMobTextureCache {
             return TextureLookup.Unavailable.INSTANCE;
         }
         Minecraft mc = Minecraft.getInstance();
-        Optional<Resource> resOpt = mc.getResourceManager().getResource(rawTex);
+        Identifier sourceTex = rawTex;
+        int sourceTintRgb = 0xFFFFFF;
+        boolean useModelUvMask = true;
+        if (getPreviewEntity(mobId, isBaby, variant) instanceof PreviewEntityResult.Ready(LivingEntity previewLiving)
+                && previewLiving instanceof net.minecraft.world.entity.animal.sheep.Sheep sheep
+                && !sheep.isSheared()) {
+            sourceTex = Identifier.withDefaultNamespace(
+                    isBaby ? "textures/entity/sheep/sheep_wool_baby.png" : "textures/entity/sheep/sheep_wool.png"
+            );
+            sourceTintRgb = sheep.getColor().getTextureDiffuseColor() & 0xFFFFFF;
+            useModelUvMask = false;
+        }
+        Optional<Resource> resOpt = mc.getResourceManager().getResource(sourceTex);
+        if (resOpt.isEmpty() && !sourceTex.equals(rawTex)) {
+            sourceTex = rawTex;
+            sourceTintRgb = 0xFFFFFF;
+            useModelUvMask = true;
+            resOpt = mc.getResourceManager().getResource(rawTex);
+        }
         if (resOpt.isEmpty()) {
             FILLED_SKIN_CACHE.put(key, rawTex);
             return new TextureLookup.Resolved(rawTex);
@@ -355,14 +373,16 @@ public final class ClientMobTextureCache {
         try (InputStream in = resOpt.get().open(); NativeImage src = NativeImage.read(in)) {
             int sw = src.getWidth();
             int sh = src.getHeight();
-            UvMaskResult uvMaskResult = buildModelUvMask(mobId, isBaby, variant, sw, sh);
+            UvMaskResult uvMaskResult = useModelUvMask
+                    ? buildModelUvMask(mobId, isBaby, variant, sw, sh)
+                    : UvMaskResult.Unmasked.INSTANCE;
             int[] rawArgb = new int[sw * sh];
             List<int[]> patches = new ArrayList<>();
             List<Integer> opaquePixels = new ArrayList<>();
             for (int y = 0; y < sh; y++) {
                 for (int x = 0; x < sw; x++) {
                     int idx = y * sw + x;
-                    int px = src.getPixel(x, y);
+                    int px = tintArgb(src.getPixel(x, y), sourceTintRgb);
                     rawArgb[idx] = px;
                     if (((px >>> 24) & 0xFF) >= 160 && isUvPixelIncluded(uvMaskResult, idx)) {
                         opaquePixels.add(px | 0xFF000000);
@@ -377,7 +397,7 @@ public final class ClientMobTextureCache {
             if (opaquePixels.isEmpty()) {
                 for (int y = 0; y < sh; y++) {
                     for (int x = 0; x < sw; x++) {
-                        int px = src.getPixel(x, y);
+                        int px = tintArgb(src.getPixel(x, y), sourceTintRgb);
                         if (((px >>> 24) & 0xFF) >= 160) {
                             opaquePixels.add(px | 0xFF000000);
                         }
@@ -443,7 +463,7 @@ public final class ClientMobTextureCache {
                         int[] patch = patches.get(h % patches.size());
                         for (int dy = 0; dy < patchSize; dy++) {
                             for (int dx = 0; dx < patchSize; dx++) {
-                                int argb = src.getPixel(patch[0] + dx, patch[1] + dy) | 0xFF000000;
+                                int argb = tintArgb(src.getPixel(patch[0] + dx, patch[1] + dy), sourceTintRgb) | 0xFF000000;
                                 int fx = bx * patchSize + dx;
                                 int fy = by * patchSize + dy;
                                 filled.setPixel(fx, fy, argb);
@@ -482,6 +502,17 @@ public final class ClientMobTextureCache {
         };
     }
 
+    private static int tintArgb(int argb, int tintRgb) {
+        if ((tintRgb & 0xFFFFFF) == 0xFFFFFF) {
+            return argb;
+        }
+        int a = argb & 0xFF000000;
+        int r = (((argb >>> 16) & 0xFF) * ((tintRgb >>> 16) & 0xFF)) / 255;
+        int g = (((argb >>> 8) & 0xFF) * ((tintRgb >>> 8) & 0xFF)) / 255;
+        int b = ((argb & 0xFF) * (tintRgb & 0xFF)) / 255;
+        return a | (r << 16) | (g << 8) | b;
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static UvMaskResult buildModelUvMask(Identifier mobId, boolean isBaby, String variant, int sw, int sh) {
         if (sw <= 0 || sh <= 0) {
@@ -496,7 +527,10 @@ public final class ClientMobTextureCache {
             if (!(renderer instanceof LivingEntityRenderer livingRenderer)) {
                 return UvMaskResult.Unmasked.INSTANCE;
             }
-            if (!(livingRenderer.getModel() instanceof EntityModel model)
+            EntityModel<?> resolvedRawModel = livingRenderer instanceof dev.biosplice.client.mixin.AgeableMobRendererAccessor ageable
+                    ? (living.isBaby() ? ageable.biosplice$babyModel() : ageable.biosplice$adultModel())
+                    : livingRenderer.getModel();
+            if (!(resolvedRawModel instanceof EntityModel model)
                     || !(model.root() instanceof ModelPart rootPart)) {
                 return UvMaskResult.Unmasked.INSTANCE;
             }

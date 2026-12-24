@@ -65,12 +65,12 @@ public final class SubjectAnchorMath {
 
     public static LimbAnchors resolveLimbAnchors(float spineTilt) {
         float q = clamp01(spineTilt);
-        float uX = 0.88f * (1.0f - q) + 0.36f * q;
-        float uY = 0.18f * (1.0f - q) + 0.19f * q;
-        float uZ = -0.10f * (1.0f - q) + (-0.52f) * q;
-        float lX = 0.26f * (1.0f - q) + 0.24f * q;
-        float lY = 1.32f * (1.0f - q) + 0.81f * q;
-        float lZ = 0.08f * (1.0f - q) + (-0.52f) * q;
+        float uX = 0.80f * (1.0f - q) + 0.36f * q;
+        float uY = 0.12f * (1.0f - q) + 0.19f * q;
+        float uZ = -0.11f * (1.0f - q) + (-0.52f) * q;
+        float lX = 0.22f * (1.0f - q) + 0.24f * q;
+        float lY = 1.30f * (1.0f - q) + 0.81f * q;
+        float lZ = 0.07f * (1.0f - q) + (-0.52f) * q;
         return new LimbAnchors(uX, uY, uZ, lX, lY, lZ, q < 0.5f);
     }
 

@@ -36,7 +36,8 @@ class SubjectAnchorMathTest {
     void limbAnchorsInterpolateSmoothlyAndBuildFourTargets() {
         SubjectAnchorMath.LimbAnchors upright = SubjectAnchorMath.resolveLimbAnchors(0.0f);
         SubjectAnchorMath.LimbAnchors horizontal = SubjectAnchorMath.resolveLimbAnchors(1.0f);
-        assertEquals(0.88f, upright.upperX(), 1e-4f);
+        assertEquals(0.80f, upright.upperX(), 1e-4f);
+        assertEquals(0.12f, upright.upperY(), 1e-4f);
         assertEquals(0.36f, horizontal.upperX(), 1e-4f);
         assertEquals(0.24f, horizontal.lowerX(), 1e-4f);
         float[][] matrix = horizontal.toTargetMatrix(0.75f);

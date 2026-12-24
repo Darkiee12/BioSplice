@@ -7,6 +7,7 @@
     "EntityRendererMixin",
     "LivingEntityRendererMixin",
     "LivingEntityRendererAccessor",
+    "AgeableMobRendererAccessor",
     "LivingEntityRenderStateMixin",
     "HumanoidModelMixin",
     "ModelFeatureRendererMixin",

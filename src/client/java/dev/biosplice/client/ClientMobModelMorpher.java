@@ -353,7 +353,10 @@ public final class ClientMobModelMorpher {
                 if (!(state instanceof LivingEntityRenderState livingState)) {
                     return ModelResolution.Unavailable.INSTANCE;
                 }
-                if (!(livingRenderer.getModel() instanceof EntityModel model)
+                EntityModel<?> resolvedRawModel = livingRenderer instanceof dev.biosplice.client.mixin.AgeableMobRendererAccessor ageable
+                        ? (livingState.isBaby ? ageable.biosplice$babyModel() : ageable.biosplice$adultModel())
+                        : livingRenderer.getModel();
+                if (!(resolvedRawModel instanceof EntityModel model)
                         || !(model.root() instanceof ModelPart)) {
                     return ModelResolution.Unavailable.INSTANCE;
                 }
@@ -776,13 +779,23 @@ public final class ClientMobModelMorpher {
         poseStack.scale(effectiveNormScale, effectiveNormScale, effectiveNormScale);
         poseStack.translate(0.0f, -bottomY, 0.0f);
 
+        java.util.List<TintedOverlayPass> overlayPasses = resolveTintedOverlayPasses(resolvedModel);
+
         if (hasCutout) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT));
+                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT, 0xFFFFFF));
+            for (TintedOverlayPass overlay : overlayPasses) {
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(overlay.texture()), (basePose, vc) ->
+                        emitSwappedMobPass(basePose, vc, overlay.model(), packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT, overlay.tintRgb()));
+            }
         }
         if (hasTranslucent) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
-                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT));
+                    emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT, 0xFFFFFF));
+            for (TintedOverlayPass overlay : overlayPasses) {
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(overlay.texture()), (basePose, vc) ->
+                        emitSwappedMobPass(basePose, vc, overlay.model(), packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT, overlay.tintRgb()));
+            }
         }
         if (bfsWingPass instanceof BfsTexturePass.Masked(Identifier bfsWingTex)) {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(bfsWingTex), (basePose, vc) ->
@@ -929,6 +942,88 @@ public final class ClientMobModelMorpher {
         }
     }
 
+    private record TintedOverlayPass(
+            ModelResolution.Resolved model,
+            Identifier texture,
+            int tintRgb
+    ) {
+    }
+
+    private sealed interface SheepWoolModels {
+        enum Empty implements SheepWoolModels {
+            INSTANCE
+        }
+
+        record Loaded(
+                net.minecraft.client.model.geom.EntityModelSet modelSet,
+                net.minecraft.client.model.animal.sheep.SheepFurModel adultWool,
+                net.minecraft.client.model.animal.sheep.SheepFurModel babyWool,
+                net.minecraft.client.model.animal.sheep.SheepFurModel undercoat
+        ) implements SheepWoolModels {
+        }
+    }
+
+    private static final Identifier SHEEP_WOOL_TEXTURE =
+            Identifier.withDefaultNamespace("textures/entity/sheep/sheep_wool.png");
+    private static final Identifier SHEEP_BABY_WOOL_TEXTURE =
+            Identifier.withDefaultNamespace("textures/entity/sheep/sheep_wool_baby.png");
+    private static final Identifier SHEEP_WOOL_UNDERCOAT_TEXTURE =
+            Identifier.withDefaultNamespace("textures/entity/sheep/sheep_wool_undercoat.png");
+    private static SheepWoolModels cachedSheepWoolModels = SheepWoolModels.Empty.INSTANCE;
+
+    private static SheepWoolModels.Loaded resolveSheepWoolModels(net.minecraft.client.model.geom.EntityModelSet modelSet) {
+        if (cachedSheepWoolModels instanceof SheepWoolModels.Loaded loaded && loaded.modelSet() == modelSet) {
+            return loaded;
+        }
+        SheepWoolModels.Loaded built = new SheepWoolModels.Loaded(
+                modelSet,
+                new net.minecraft.client.model.animal.sheep.SheepFurModel(
+                        modelSet.bakeLayer(net.minecraft.client.model.geom.ModelLayers.SHEEP_WOOL)
+                ),
+                new net.minecraft.client.model.animal.sheep.SheepFurModel(
+                        modelSet.bakeLayer(net.minecraft.client.model.geom.ModelLayers.SHEEP_BABY_WOOL)
+                ),
+                new net.minecraft.client.model.animal.sheep.SheepFurModel(
+                        modelSet.bakeLayer(net.minecraft.client.model.geom.ModelLayers.SHEEP_WOOL_UNDERCOAT)
+                )
+        );
+        cachedSheepWoolModels = built;
+        return built;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static java.util.List<TintedOverlayPass> resolveTintedOverlayPasses(ModelResolution.Resolved resolvedModel) {
+        if (!(resolvedModel instanceof ModelResolution.Resolved.Vanilla vanilla)
+                || !(vanilla.state() instanceof net.minecraft.client.renderer.entity.state.SheepRenderState sheepState)) {
+            return java.util.List.of();
+        }
+        try {
+            SheepWoolModels.Loaded woolModels = resolveSheepWoolModels(Minecraft.getInstance().getEntityModels());
+            int woolRgb = sheepState.getWoolColor() & 0xFFFFFF;
+            java.util.List<TintedOverlayPass> overlays = new java.util.ArrayList<>(2);
+            if (!sheepState.isBaby && (sheepState.isJebSheep || sheepState.woolColor != net.minecraft.world.item.DyeColor.WHITE)) {
+                overlays.add(new TintedOverlayPass(
+                        new ModelResolution.Resolved.Vanilla(vanilla.renderer(), woolModels.undercoat(), sheepState),
+                        SHEEP_WOOL_UNDERCOAT_TEXTURE,
+                        woolRgb
+                ));
+            }
+            if (!sheepState.isSheared) {
+                net.minecraft.client.model.animal.sheep.SheepFurModel woolModel =
+                        sheepState.isBaby ? woolModels.babyWool() : woolModels.adultWool();
+                Identifier woolTex = sheepState.isBaby ? SHEEP_BABY_WOOL_TEXTURE : SHEEP_WOOL_TEXTURE;
+                overlays.add(new TintedOverlayPass(
+                        new ModelResolution.Resolved.Vanilla(vanilla.renderer(), woolModel, sheepState),
+                        woolTex,
+                        woolRgb
+                ));
+            }
+            return overlays;
+        } catch (Throwable ignored) {
+            return java.util.List.of();
+        }
+    }
+
     private static void emitSwappedMobPass(
             PoseStack.Pose basePose,
             VertexConsumer vc,
@@ -951,8 +1046,11 @@ public final class ClientMobModelMorpher {
             float tailAlpha,
             float headAppendageGrowth,
             float headAppAlpha,
-            RenderOpacity.DrawBucket pass
+            RenderOpacity.DrawBucket pass,
+            int tintRgb
     ) {
+        int safeTint = tintRgb & 0xFFFFFF;
+        int opaqueTint = 0xFF000000 | safeTint;
         try {
             if (!(resolvedModel.resetAndPose() instanceof PosedRoot.Ready(ModelPart root))) {
                 return;
@@ -1032,7 +1130,7 @@ public final class ClientMobModelMorpher {
                     PoseStack rodPose = new PoseStack();
                     rodPose.last().pose().set(radialMat);
                     rodPose.last().normal().set(partPose.normal());
-                    compileClippedCube(rodPose.last(), vc, cube, rodGrowth, MorphProportionMath.ClipDirection.POS_Y, packedLight, 0xFFFFFFFF);
+                    compileClippedCube(rodPose.last(), vc, cube, rodGrowth, MorphProportionMath.ClipDirection.POS_Y, packedLight, opaqueTint);
                     return;
                 }
                 if (region == MorphProportionMath.PartRegion.WINGS) {
@@ -1047,7 +1145,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(wingAlpha * 255.0f)));
-                    int color = (a << 24) | 0xFFFFFF;
+                    int color = (a << 24) | safeTint;
                     MorphProportionMath.ClipDirection dir = MorphProportionMath.pickWingClipDirection(
                             partPath,
                             cube.maxX - cube.minX,
@@ -1068,7 +1166,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(tailAlpha * 255.0f)));
-                    int color = (a << 24) | 0xFFFFFF;
+                    int color = (a << 24) | safeTint;
                     MorphProportionMath.ClipDirection dir = resolveTailClipDirection(
                             basePoseInv, partPose, partPath, cube, torsoPivotModel
                     );
@@ -1085,7 +1183,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
-                    int color = (a << 24) | 0xFFFFFF;
+                    int color = (a << 24) | safeTint;
                     MorphProportionMath.ClipDirection dir = resolveHeadAppendageDirection(
                             basePoseInv, partPose, partPath, cube, headCenterModel
                     );
@@ -1097,7 +1195,7 @@ public final class ClientMobModelMorpher {
                         return;
                     }
                     int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
-                    int color = (a << 24) | 0xFFFFFF;
+                    int color = (a << 24) | safeTint;
                     float collarScale = MorphProportionMath.neckCollarScale(headAppendageGrowth);
                     PoseStack.Pose collarPose = neckPivotWorld.scalePoseIfNeeded(effectivePose, collarScale);
                     cube.compile(collarPose, vc, packedLight, OverlayTexture.NO_OVERLAY, color);
@@ -1113,7 +1211,7 @@ public final class ClientMobModelMorpher {
                             return;
                         }
                         int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(48, Math.min(254, Math.round(headAppAlpha * 255.0f)));
-                        int color = (a << 24) | 0xFFFFFF;
+                        int color = (a << 24) | safeTint;
                         compileClippedCube(partPose, vc, cube, headAppendageGrowth, bakedDir, packedLight, color);
                         return;
                     }
@@ -1138,14 +1236,14 @@ public final class ClientMobModelMorpher {
                                     MorphProportionMath.ClipDirection dir = dev.biosplice.morph.ExtraLimbGrowthPlan.pickOutwardLegDirection(
                                             partPath, cube.minX, cube.minY, cube.minZ, cube.maxX, cube.maxY, cube.maxZ
                                     );
-                                    compileClippedCube(effectivePose, vc, cube, localP, dir, packedLight, 0xFFFFFFFF);
+                                    compileClippedCube(effectivePose, vc, cube, localP, dir, packedLight, opaqueTint);
                                     return;
                                 }
                                 case dev.biosplice.morph.ExtraLimbGrowthPlan.GrowthStage.Complete _ -> {
                                     if (pass != RenderOpacity.DrawBucket.CUTOUT) {
                                         return;
                                     }
-                                    cube.compile(effectivePose, vc, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+                                    cube.compile(effectivePose, vc, packedLight, OverlayTexture.NO_OVERLAY, opaqueTint);
                                     return;
                                 }
                             }
@@ -1155,7 +1253,7 @@ public final class ClientMobModelMorpher {
                                 return;
                             }
                             int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(12, Math.min(254, Math.round(limbsAlpha * 255.0f)));
-                            int color = (a << 24) | 0xFFFFFF;
+                            int color = (a << 24) | safeTint;
                             dev.biosplice.morph.ExtraLimbGrowthPlan.PrimaryLimbReveal reveal =
                                     dev.biosplice.morph.ExtraLimbGrowthPlan.evaluatePrimaryLimbReveal(
                                             partPath, totalLegCount, limbsSwap,
@@ -1181,7 +1279,7 @@ public final class ClientMobModelMorpher {
                     return;
                 }
                 int a = pass == RenderOpacity.DrawBucket.CUTOUT ? 255 : Math.max(12, Math.min(254, Math.round(alpha * 255.0f)));
-                int color = (a << 24) | 0xFFFFFF;
+                int color = (a << 24) | safeTint;
                 PoseStack.Pose finalPose = effectivePose;
                 if (region == MorphProportionMath.PartRegion.HEAD && headAlpha > RenderOpacity.HIDDEN_THRESHOLD && headAlpha < 0.99f) {
                     float headShellScale = 0.90f + 0.10f * headAlpha;
