@@ -135,9 +135,17 @@ public final class TraitRegistry implements TraitRegistryView {
     }
 
     public void applySyncedSnapshot(List<TraitDefinition> traits, List<MobTraitProfile> profiles) {
+        Map<Identifier, TraitDefinition> previous = this.activeTraits;
         Map<Identifier, TraitDefinition> nextTraits = new LinkedHashMap<>();
         for (TraitDefinition def : traits) {
-            nextTraits.put(def.id(), def);
+            TraitDefinition resolved = def;
+            if (resolved.behaviors().isEmpty()) {
+                TraitDefinition fallback = previous.getOrDefault(def.id(), codeTraits.get(def.id()));
+                if (fallback != null && !fallback.behaviors().isEmpty()) {
+                    resolved = resolved.withBehaviors(fallback.behaviors());
+                }
+            }
+            nextTraits.put(resolved.id(), resolved);
         }
         Map<Identifier, MobTraitProfile> nextProfiles = new LinkedHashMap<>();
         for (MobTraitProfile profile : profiles) {

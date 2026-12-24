@@ -82,6 +82,9 @@ public record TraitDefinition(
             new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, behaviors, selectable, removable, preserve)
     ));
 
+    private static final StreamCodec<ByteBuf, List<TraitBehavior>> BEHAVIORS_STREAM_CODEC =
+            ByteBufCodecs.fromCodec(TraitBehavior.CODEC).apply(ByteBufCodecs.list());
+
     public static final StreamCodec<ByteBuf, TraitDefinition> STREAM_CODEC = StreamCodec.of(
             (buf, def) -> {
                 Identifier.STREAM_CODEC.encode(buf, def.id());
@@ -95,6 +98,7 @@ public record TraitDefinition(
                 Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, def.conflictsWith());
                 buf.writeBoolean(def.slot().isPresent());
                 def.slot().ifPresent(s -> Identifier.STREAM_CODEC.encode(buf, s));
+                BEHAVIORS_STREAM_CODEC.encode(buf, def.behaviors());
                 buf.writeBoolean(def.selectableFromVial());
                 buf.writeBoolean(def.removable());
                 buf.writeBoolean(def.preserveWhenMorphed());
@@ -110,12 +114,21 @@ public record TraitDefinition(
                 List<Identifier> exSets = Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
                 List<Identifier> conflicts = Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
                 Optional<Identifier> slot = buf.readBoolean() ? Optional.of(Identifier.STREAM_CODEC.decode(buf)) : Optional.empty();
+                List<TraitBehavior> behaviors = BEHAVIORS_STREAM_CODEC.decode(buf);
                 boolean selectable = buf.readBoolean();
                 boolean removable = buf.readBoolean();
                 boolean preserve = buf.readBoolean();
-                return new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, List.of(), selectable, removable, preserve);
+                return new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, behaviors, selectable, removable, preserve);
             }
     );
+
+    public TraitDefinition withBehaviors(List<TraitBehavior> overrideBehaviors) {
+        return new TraitDefinition(
+                id, displayNameText, descriptionText, category, polarity, icon,
+                trainingTimeMultiplier, exclusiveSets, conflictsWith, slot, overrideBehaviors,
+                selectableFromVial, removable, preserveWhenMorphed
+        );
+    }
 
     public TraitDefinition withId(Identifier overrideId) {
         return new TraitDefinition(
