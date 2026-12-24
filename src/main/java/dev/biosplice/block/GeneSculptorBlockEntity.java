@@ -538,11 +538,11 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                 }
                 sl.playSound(null, pos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 1.0f, 1.15f);
             }
+            dev.biosplice.trait.TraitRuntimeHandler.syncTrainingScale(subject, training.traitId(), training.progress01(), training.committed() || commitNow);
             TraitChamberState.Training next = training.advance(commitNow);
             be.chamberState = next;
             be.syncedElapsedTicks = next.elapsedTicks();
             be.syncedTotalTicks = next.totalTicks();
-
             if (next.elapsedTicks() >= next.totalTicks()) {
                 be.chamberState = new TraitChamberState.Purging(
                         training.subjectUuid(), training.subjectName(),

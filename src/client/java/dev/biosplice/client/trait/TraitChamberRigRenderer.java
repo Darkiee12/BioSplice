@@ -190,10 +190,11 @@ public final class TraitChamberRigRenderer {
         if (state.helmetProgress() <= 0.01f) {
             return;
         }
-        float halfW = 0.30f;
-        float halfH = 0.28f;
-        float halfD = 0.30f;
         Player subject = state.subject();
+        float entityScale = Math.max(0.25f, Math.min(4.0f, subject.getScale()));
+        float halfW = 0.30f * entityScale;
+        float halfH = 0.28f * entityScale;
+        float halfD = 0.30f * entityScale;
         SubjectAnchorMath.HeadAnchor head = state.headAnchor();
         poseStack.pushPose();
         poseStack.translate(subject.getX() - cam.x, subject.getY() - cam.y, subject.getZ() - cam.z);
@@ -225,21 +226,23 @@ public final class TraitChamberRigRenderer {
             return;
         }
         Player subject = state.subject();
+        float entityScale = Math.max(0.25f, Math.min(4.0f, subject.getScale()));
+        float modelScale = 0.9375f * entityScale;
         poseStack.pushPose();
         poseStack.translate(subject.getX() - cam.x, subject.getY() - cam.y, subject.getZ() - cam.z);
         poseStack.mulPose(new Matrix4f().rotate(Axis.YP.rotationDegrees(180.0f - state.bodyRot())));
         if (state.spineTilt() > 0.005f) {
-            poseStack.translate(0.0, 0.72 * state.spineTilt(), 0.0);
+            poseStack.translate(0.0, 0.72 * entityScale * state.spineTilt(), 0.0);
             ClientRenderMath.rotateXDeg(poseStack, -84.0f * state.spineTilt());
-            poseStack.translate(0.0, -1.056 * state.spineTilt(), 0.0);
+            poseStack.translate(0.0, -1.056 * entityScale * state.spineTilt(), 0.0);
         }
-        poseStack.scale(-0.9375f, -0.9375f, 0.9375f);
+        poseStack.scale(-modelScale, -modelScale, modelScale);
         poseStack.translate(0.0f, -1.501f, 0.0f);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
             float[][] targets = state.limbAnchors().toTargetMatrix(state.armProgress());
             BioSpliceMorphLayer.renderConnectedArms(
                     mc, subject, state.bodyRot(), targets, state.armProgress(), state.injecting(), state.pulsePos(),
-                    0.9375f, state.fluidPalette(), state.pulseCycle(), state.rigState(), state.chamberArmPositions(), pose, vc
+                    modelScale, state.fluidPalette(), state.pulseCycle(), state.rigState(), state.chamberArmPositions(), pose, vc
             );
         });
         poseStack.popPose();

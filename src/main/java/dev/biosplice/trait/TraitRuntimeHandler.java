@@ -87,6 +87,7 @@ public final class TraitRuntimeHandler {
     private static final Map<PlayerTraitKey, Long> ON_HIT_COOLDOWNS = new HashMap<>();
     private static final Map<PlayerTraitKey, Long> PACK_AGGRO_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> LAND_DRY_TICKS = new HashMap<>();
+    private static final Map<UUID, Long> SCALE_TRANSITION_UNTIL_TICK = new HashMap<>();
 
     private TraitRuntimeHandler() {}
 
@@ -96,6 +97,7 @@ public final class TraitRuntimeHandler {
             ON_HIT_COOLDOWNS.clear();
             PACK_AGGRO_COOLDOWNS.clear();
             LAND_DRY_TICKS.clear();
+            SCALE_TRANSITION_UNTIL_TICK.clear();
             TraitActiveAbilityHandler.clearAll();
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
@@ -106,6 +108,7 @@ public final class TraitRuntimeHandler {
             ON_HIT_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
             PACK_AGGRO_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
             LAND_DRY_TICKS.remove(playerId);
+            SCALE_TRANSITION_UNTIL_TICK.remove(playerId);
             TraitActiveAbilityHandler.clearPlayer(playerId);
         });
 
@@ -499,6 +502,67 @@ public final class TraitRuntimeHandler {
         }
     }
 
+    public static void syncTrainingScale(ServerPlayer player, Identifier candidateTraitId, float progress01, boolean committed) {
+        if (MorphManager.activeMorphDna(player.getUUID()).isPresent()) {
+            return;
+        }
+        TraitRegistry registry = TraitRegistry.instance();
+        PlayerTraitProfile current = TraitAttachments.get(player);
+        if (committed) {
+            SCALE_TRANSITION_UNTIL_TICK.remove(player.getUUID());
+            double finalDelta = resolveBodyScaleDelta(current.activeTraitsDuringMorph(false), registry);
+            applyBodyScaleModifier(player, Math.abs(finalDelta) > 1.0e-6, finalDelta);
+            return;
+        }
+        PlayerTraitProfile target = current.withTrainedTrait(candidateTraitId, registry);
+        double startDelta = resolveBodyScaleDelta(current.activeTraitsDuringMorph(false), registry);
+        double targetDelta = resolveBodyScaleDelta(target.activeTraitsDuringMorph(false), registry);
+        if (Math.abs(targetDelta - startDelta) <= 1.0e-5) {
+            return;
+        }
+        float u = Math.clamp((progress01 - 0.18f) / 0.67f, 0.0f, 1.0f);
+        float smooth = u * u * (3.0f - 2.0f * u);
+        double currentDelta = startDelta + (targetDelta - startDelta) * smooth;
+        SCALE_TRANSITION_UNTIL_TICK.put(player.getUUID(), player.level().getGameTime() + 4L);
+        applyBodyScaleModifier(player, Math.abs(currentDelta) > 1.0e-6, currentDelta);
+    }
+
+    private static double resolveBodyScaleDelta(Set<Identifier> active, TraitRegistry registry) {
+        double delta = 0.0;
+        for (Identifier traitId : active) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.BodyScaleBehavior scale) {
+                    delta = scale.scaleDelta();
+                }
+            }
+        }
+        return delta;
+    }
+
+    private static void applyBodyScaleModifier(ServerPlayer player, boolean hasBodyScale, double desiredScaleDelta) {
+        AttributeInstance scaleInst = player.getAttribute(Attributes.SCALE);
+        if (scaleInst == null) {
+            return;
+        }
+        AttributeModifier existing = scaleInst.getModifier(BODY_SCALE_MODIFIER_ID);
+        if (hasBodyScale) {
+            if (existing == null || Math.abs(existing.amount() - desiredScaleDelta) > 1.0e-6) {
+                if (existing != null) {
+                    scaleInst.removeModifier(BODY_SCALE_MODIFIER_ID);
+                }
+                scaleInst.addTransientModifier(new AttributeModifier(
+                        BODY_SCALE_MODIFIER_ID, desiredScaleDelta, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
+                ));
+                player.refreshDimensions();
+            }
+        } else if (existing != null) {
+            scaleInst.removeModifier(BODY_SCALE_MODIFIER_ID);
+            player.refreshDimensions();
+        }
+    }
+
     private static void syncAttributes(ServerPlayer player, Set<Identifier> active, TraitRegistry registry) {
         Set<Identifier> desiredModifiers = new HashSet<>();
         double desiredScaleDelta = 0.0;
@@ -534,23 +598,13 @@ public final class TraitRuntimeHandler {
             }
         }
 
-        AttributeInstance scaleInst = player.getAttribute(Attributes.SCALE);
-        if (scaleInst != null) {
-            AttributeModifier existing = scaleInst.getModifier(BODY_SCALE_MODIFIER_ID);
-            if (hasBodyScale) {
-                if (existing == null || Math.abs(existing.amount() - desiredScaleDelta) > 1.0e-6) {
-                    if (existing != null) {
-                        scaleInst.removeModifier(BODY_SCALE_MODIFIER_ID);
-                    }
-                    scaleInst.addTransientModifier(new AttributeModifier(
-                            BODY_SCALE_MODIFIER_ID, desiredScaleDelta, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
-                    ));
-                    player.refreshDimensions();
-                }
-            } else if (existing != null) {
-                scaleInst.removeModifier(BODY_SCALE_MODIFIER_ID);
-                player.refreshDimensions();
+        Long transitionUntil = SCALE_TRANSITION_UNTIL_TICK.get(player.getUUID());
+        boolean animatingScale = transitionUntil != null && player.level().getGameTime() <= transitionUntil;
+        if (!animatingScale) {
+            if (transitionUntil != null) {
+                SCALE_TRANSITION_UNTIL_TICK.remove(player.getUUID());
             }
+            applyBodyScaleModifier(player, hasBodyScale, desiredScaleDelta);
         }
 
         for (TraitDefinition def : registry.allTraits()) {

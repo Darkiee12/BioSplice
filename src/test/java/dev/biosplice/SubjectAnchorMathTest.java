@@ -37,12 +37,15 @@ class SubjectAnchorMathTest {
         SubjectAnchorMath.LimbAnchors upright = SubjectAnchorMath.resolveLimbAnchors(0.0f);
         SubjectAnchorMath.LimbAnchors horizontal = SubjectAnchorMath.resolveLimbAnchors(1.0f);
         assertEquals(0.88f, upright.upperX(), 1e-4f);
-        assertEquals(0.34f, horizontal.upperX(), 1e-4f);
+        assertEquals(0.36f, horizontal.upperX(), 1e-4f);
+        assertEquals(0.24f, horizontal.lowerX(), 1e-4f);
         float[][] matrix = horizontal.toTargetMatrix(0.75f);
         assertEquals(4, matrix.length);
-        assertEquals(-0.34f, matrix[0][0], 1e-4f);
+        assertEquals(-0.36f, matrix[0][0], 1e-4f);
         assertEquals(0.75f, matrix[0][3], 1e-4f);
+        assertEquals(0.0f, matrix[0][4], 1e-4f);
         assertEquals(0.0f, matrix[2][4], 1e-4f);
+        assertEquals(1.0f, upright.toTargetMatrix(0.75f)[0][4], 1e-4f);
     }
 
     @Test

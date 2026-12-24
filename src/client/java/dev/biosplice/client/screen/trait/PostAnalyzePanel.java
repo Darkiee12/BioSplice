@@ -362,7 +362,6 @@ public final class PostAnalyzePanel {
         List<Component> lines = new ArrayList<>(7);
         lines.add(Component.literal(def.displayNameText()).withStyle(owned ? ChatFormatting.GREEN : ChatFormatting.AQUA, ChatFormatting.BOLD));
         addWrapped(lines, font, def.descriptionText(), 190, ChatFormatting.GRAY);
-        lines.add(Component.literal("Training speed multiplier: " + String.format("%.2fx", def.trainingTimeMultiplier())).withStyle(ChatFormatting.DARK_AQUA));
         if (owned) {
             lines.add(Component.literal("Already owned by subject.").withStyle(ChatFormatting.GREEN));
         } else if (!conflicts.isEmpty()) {

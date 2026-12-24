@@ -21,12 +21,18 @@ public final class SubjectAnchorMath {
             float upperZ,
             float lowerX,
             float lowerY,
-            float lowerZ
+            float lowerZ,
+            boolean upperHorizontal
     ) {
+        public LimbAnchors(float upperX, float upperY, float upperZ, float lowerX, float lowerY, float lowerZ) {
+            this(upperX, upperY, upperZ, lowerX, lowerY, lowerZ, true);
+        }
+
         public float[][] toTargetMatrix(float armProgress) {
+            float upperFlag = upperHorizontal ? 1.0f : 0.0f;
             return new float[][]{
-                    {-upperX, upperY, upperZ, armProgress, 1.0f},
-                    {upperX, upperY, upperZ, armProgress, 1.0f},
+                    {-upperX, upperY, upperZ, armProgress, upperFlag},
+                    {upperX, upperY, upperZ, armProgress, upperFlag},
                     {-lowerX, lowerY, lowerZ, armProgress, 0.0f},
                     {lowerX, lowerY, lowerZ, armProgress, 0.0f}
             };
@@ -59,13 +65,13 @@ public final class SubjectAnchorMath {
 
     public static LimbAnchors resolveLimbAnchors(float spineTilt) {
         float q = clamp01(spineTilt);
-        float uX = 0.88f * (1.0f - q) + 0.34f * q;
+        float uX = 0.88f * (1.0f - q) + 0.36f * q;
         float uY = 0.18f * (1.0f - q) + 0.19f * q;
         float uZ = -0.10f * (1.0f - q) + (-0.52f) * q;
-        float lX = 0.26f * (1.0f - q) + 0.14f * q;
+        float lX = 0.26f * (1.0f - q) + 0.24f * q;
         float lY = 1.32f * (1.0f - q) + 0.81f * q;
         float lZ = 0.08f * (1.0f - q) + (-0.52f) * q;
-        return new LimbAnchors(uX, uY, uZ, lX, lY, lZ);
+        return new LimbAnchors(uX, uY, uZ, lX, lY, lZ, q < 0.5f);
     }
 
     public static float resolveCeilingModelY(double helmetWorldY, double subjectY) {

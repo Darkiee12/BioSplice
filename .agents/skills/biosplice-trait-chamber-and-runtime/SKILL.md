@@ -37,7 +37,7 @@ For full architecture, catalog, and acceptance criteria, read `docs/trait-chambe
 - **Helmet & 4-cuff alignment** (`SubjectAnchorMath.java`, JUnit-tested in `SubjectAnchorMathTest.java`):
   - Horizontal spine uses `HORIZONTAL_TILT_DEG = -84.0f` and `HEAD_COUNTER_TILT_DEG = 80.0f` (net `-4°` head orientation).
   - First-person visor uses `resolveFirstPersonHeadAnchor(float eyeHeight)` (`MODEL_ORIGIN_Y - Math.max(0.25f, eyeHeight) / MODEL_SCALE`).
-  - Quadruped cuff targets (`resolveLimbAnchors(float spineTilt)`) interpolate upright `(0.88, 0.18, -0.10 / 0.26, 1.32, 0.08)` to horizontal `(0.34, 0.19, -0.52 / 0.14, 0.81, -0.52)`.
+  - Quadruped cuff targets (`resolveLimbAnchors(float spineTilt)`) interpolate upright `(0.88, 0.18, -0.10 / 0.26, 1.32, 0.08)` to horizontal `(0.36, 0.19, -0.52 / 0.24, 0.81, -0.52)` and set `upperHorizontal = (spineTilt < 0.5f)` so quadruped front injector pins aim into the limb center rather than sideways across the center gap.
 
 ## 3. Trait Controller UI Invariants (`TraitSplicerScreen` <= 250L)
 
