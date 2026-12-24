@@ -310,13 +310,15 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         Optional<String> mobIdOpt = extractMobIdFromStack(vial);
         boolean babyVial = isBabyVial(vial);
         List<Identifier> vialTraits = mobIdOpt.map(m -> MobTraitMapping.traitsForMob(m, babyVial)).orElse(List.of());
-        Set<Identifier> currentTraits = present.map(p -> TraitAttachments.get(p).traits()).orElse(Set.of());
+        java.util.Map<Identifier, dev.biosplice.domain.trait.TraitLevel> currentTraitLevels =
+                present.map(p -> TraitAttachments.get(p).traitLevels()).orElse(java.util.Map.of());
+        Set<Identifier> currentTraits = currentTraitLevels.keySet();
         TraitRegistry registry = TraitRegistry.instance();
 
         ChamberValidator.ValidationOutcome outcome = ChamberValidator.validateStartTrain(
                 distSqr, valid, chamberState, payload.subjectUuid(),
                 present.map(ServerPlayer::getUUID), payload.traitId(),
-                vialTraits, currentTraits, payload.confirmedReplaceIds(), registry
+                vialTraits, currentTraitLevels, payload.confirmedReplaceIds(), registry
         );
         if (outcome instanceof ChamberValidator.ValidationOutcome.Denied denied) {
             actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
@@ -692,6 +694,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     private ChamberStateSyncS2CPayload buildStatePayload(ServerLevel sl) {
         Optional<UUID> subjId = Optional.ofNullable(activeSubjectId);
         List<Identifier> subjTraits = List.of();
+        java.util.Map<Identifier, dev.biosplice.domain.trait.TraitLevel> subjLevels = java.util.Map.of();
         boolean spineHoriz = false;
         boolean allowSaddle = false;
         boolean allowLeash = false;
@@ -700,6 +703,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
             if (subj != null) {
                 PlayerTraitProfile prof = TraitAttachments.get(subj);
                 subjTraits = new ArrayList<>(prof.traits());
+                subjLevels = prof.traitLevels();
                 spineHoriz = prof.isHorizontalSpine();
                 allowSaddle = prof.allowSaddleRiding();
                 allowLeash = prof.allowLeashing();
@@ -723,6 +727,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                 baby,
                 syncedFluidColorRgb,
                 subjTraits,
+                subjLevels,
                 spineHoriz,
                 allowSaddle,
                 allowLeash,

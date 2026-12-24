@@ -15,7 +15,8 @@ public record CreativeTraitActionPayload(
     public enum Action {
         TOGGLE_TRAIT,
         CLEAR_ALL,
-        APPLY_MOB_PRESET;
+        APPLY_MOB_PRESET,
+        DECREMENT_TRAIT;
 
         public static Action fromOrdinal(int ordinal) {
             Action[] values = values();

@@ -117,6 +117,7 @@ public final class TraitActiveAbilityHandler {
             case "ink_cloud" -> triggerInkCloud(player, level);
             case "mining_fatigue_pulse" -> triggerMiningFatiguePulse(player, level);
             case "pack_inventory" -> PackInventoryHandler.openPack(player);
+            case "copper_inventory_sort" -> PackInventoryHandler.sortMainAndPackInventory(player);
             case "wool_graze" -> TraitEcologyRuntime.handleWoolGraze(player);
             default -> false;
         };
@@ -149,13 +150,19 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerVexSummon(ServerPlayer player, ServerLevel level) {
-        LivingEntity preferredTarget = player.getLastHurtMob();
+        LivingEntity preferredTarget = findLookTarget(player, level, 24.0);
+        if (preferredTarget == null) {
+            preferredTarget = player.getLastHurtMob();
+        }
+        if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player) {
+            preferredTarget = player.getLastHurtByMob();
+        }
         if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player) {
             preferredTarget = level.getEntitiesOfClass(
                     LivingEntity.class,
                     AABB.ofSize(player.position(), 16.0, 8.0, 16.0),
                     e -> e != player && e.isAlive() && e instanceof net.minecraft.world.entity.monster.Enemy
-            ).stream().findFirst().orElse(null);
+            ).stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
         }
         String summonTag = "biosplice_summon:" + player.getUUID();
         for (int i = 0; i < 2; i++) {
@@ -172,6 +179,30 @@ public final class TraitActiveAbilityHandler {
         }
         level.playSound(null, player.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 1.0f, 1.0f);
         return true;
+    }
+
+    private static @org.jspecify.annotations.Nullable LivingEntity findLookTarget(ServerPlayer player, ServerLevel level, double range) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().normalize();
+        double rangeSqr = range * range;
+        LivingEntity best = null;
+        double bestDot = 0.92;
+        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(eye.add(look.scale(range * 0.5)), range, range * 0.6, range))) {
+            if (candidate == player || !candidate.isAlive() || !player.hasLineOfSight(candidate)) {
+                continue;
+            }
+            Vec3 to = candidate.getEyePosition().subtract(eye);
+            double distSqr = to.lengthSqr();
+            if (distSqr < 0.25 || distSqr > rangeSqr) {
+                continue;
+            }
+            double dot = to.normalize().dot(look);
+            if (dot > bestDot) {
+                bestDot = dot;
+                best = candidate;
+            }
+        }
+        return best;
     }
 
     private static boolean triggerShortBlink(ServerPlayer player, ServerLevel level) {
@@ -246,6 +277,7 @@ public final class TraitActiveAbilityHandler {
             flat = flat.normalize();
             player.setDeltaMovement(flat.x * 1.35, Math.max(0.2, player.getDeltaMovement().y), flat.z * 1.35);
             player.needsSync = true;
+            TraitEcologyRuntime.markRamCharge(player.getUUID(), level.getGameTime() + 20L);
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(player.position().add(flat.scale(1.5)), 3.2, 2.5, 3.2))) {
                 if (target.equals(player) || !target.isAlive()) continue;
                 target.hurtServer(level, level.damageSources().playerAttack(player), 5.0f);
@@ -268,9 +300,10 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerMiningFatiguePulse(ServerPlayer player, ServerLevel level) {
+        int amp = 1 + TraitAttachments.get(player).levelOrOne(dev.biosplice.domain.trait.BuiltInTraits.MINING_FATIGUE_PULSE).amplifier();
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(player.position(), 12.0, 8.0, 12.0))) {
             if (target.equals(player) || !target.isAlive()) continue;
-            target.addEffect(new MobEffectInstance(MobEffects.MINING_FATIGUE, 200, 1));
+            target.addEffect(new MobEffectInstance(MobEffects.MINING_FATIGUE, 200, amp));
         }
         level.playSound(null, player.blockPosition(), SoundEvents.ELDER_GUARDIAN_CURSE, SoundSource.PLAYERS, 0.9f, 1.0f);
         return true;

@@ -217,7 +217,8 @@ public final class TraitRuntimeHandler {
                                 && !attacker.isInvulnerable()
                                 && !(attacker instanceof Player ap && (ap.isCreative() || ap.isSpectator()))) {
                             float dmg = mod.flatBonus() > 0.0f ? mod.flatBonus() : 2.0f;
-                            attacker.hurtServer(level, level.damageSources().thorns(victim), dmg);
+                            int levelScale = TraitAttachments.get(victim).levelOrOne(BuiltInTraits.THORNS_SPINES).value();
+                            attacker.hurtServer(level, level.damageSources().thorns(victim), dmg * levelScale);
                         }
                     }
                     default -> {}
@@ -346,6 +347,7 @@ public final class TraitRuntimeHandler {
     }
 
     private static void handleOnHit(ServerPlayer attacker, LivingEntity target, long now) {
+        PlayerTraitProfile profile = TraitAttachments.get(attacker);
         Set<Identifier> active = activeTraitsFor(attacker);
         TraitRegistry registry = TraitRegistry.instance();
         for (Identifier traitId : active) {
@@ -356,9 +358,11 @@ public final class TraitRuntimeHandler {
                 PlayerTraitKey key = new PlayerTraitKey(attacker.getUUID(), traitId);
                 long readyAt = ON_HIT_COOLDOWNS.getOrDefault(key, 0L);
                 if (now < readyAt && now >= readyAt - onHit.cooldownTicks()) continue;
+                TraitDefinition traitDef = defOpt.get();
+                int bonusAmp = traitDef.levelCap().isUpgradeable() ? profile.levelOrOne(traitId).amplifier() : 0;
                 boolean applied = switch (onHit.kind()) {
-                    case "wither_strike" -> target.addEffect(new MobEffectInstance(MobEffects.WITHER, onHit.durationTicks(), onHit.amplifier()));
-                    case "poison_strike" -> target.addEffect(new MobEffectInstance(MobEffects.POISON, onHit.durationTicks(), onHit.amplifier()));
+                    case "wither_strike" -> target.addEffect(new MobEffectInstance(MobEffects.WITHER, onHit.durationTicks(), onHit.amplifier() + bonusAmp));
+                    case "poison_strike" -> target.addEffect(new MobEffectInstance(MobEffects.POISON, onHit.durationTicks(), onHit.amplifier() + bonusAmp));
                     case "frostbite_strike" -> {
                         target.setTicksFrozen(Math.min(target.getTicksRequiredToFreeze() + 80, target.getTicksFrozen() + 100));
                         yield target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, onHit.durationTicks(), onHit.amplifier()));
@@ -518,7 +522,7 @@ public final class TraitRuntimeHandler {
                 continue;
             }
 
-            syncAttributes(player, active, registry);
+            syncAttributes(player, profile, active, registry);
             syncVisionPostEffect(player, profile, registry);
             applyPeriodicBehaviors(player, players, profile, active, passiveKinds, morphed, registry, tick);
         }
@@ -585,7 +589,7 @@ public final class TraitRuntimeHandler {
         }
     }
 
-    private static void syncAttributes(ServerPlayer player, Set<Identifier> active, TraitRegistry registry) {
+    private static void syncAttributes(ServerPlayer player, PlayerTraitProfile profile, Set<Identifier> active, TraitRegistry registry) {
         Set<Identifier> desiredModifiers = new HashSet<>();
         double desiredScaleDelta = 0.0;
         boolean hasBodyScale = false;
@@ -593,14 +597,20 @@ public final class TraitRuntimeHandler {
         for (Identifier traitId : active) {
             Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
             if (defOpt.isEmpty()) continue;
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+            TraitDefinition def = defOpt.get();
+            int levelScale = def.levelCap().isUpgradeable() ? profile.levelOrOne(traitId).value() : 1;
+            for (TraitBehavior behavior : def.behaviors()) {
                 if (behavior instanceof TraitBehavior.AttributeBehavior attr) {
                     desiredModifiers.add(attr.modifierId());
+                    double rawScaled = attr.amount() * levelScale;
+                    double scaledAmount = attr.attributeId().getPath().contains("knockback_resistance")
+                            ? Math.min(1.0, rawScaled)
+                            : rawScaled;
                     BuiltInRegistries.ATTRIBUTE.get(attr.attributeId()).ifPresent(holder -> {
                         AttributeInstance inst = player.getAttribute(holder);
                         if (inst != null) {
                             AttributeModifier existing = inst.getModifier(attr.modifierId());
-                            if (existing == null || Math.abs(existing.amount() - attr.amount()) > 1.0e-6) {
+                            if (existing == null || Math.abs(existing.amount() - scaledAmount) > 1.0e-6) {
                                 if (existing != null) {
                                     inst.removeModifier(attr.modifierId());
                                 }
@@ -609,7 +619,7 @@ public final class TraitRuntimeHandler {
                                     case "add_multiplied_total" -> AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL;
                                     default -> AttributeModifier.Operation.ADD_VALUE;
                                 };
-                                inst.addTransientModifier(new AttributeModifier(attr.modifierId(), attr.amount(), op));
+                                inst.addTransientModifier(new AttributeModifier(attr.modifierId(), scaledAmount, op));
                             }
                         }
                     });
@@ -670,10 +680,12 @@ public final class TraitRuntimeHandler {
         for (Identifier traitId : active) {
             Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
             if (defOpt.isEmpty()) continue;
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+            TraitDefinition def = defOpt.get();
+            int bonusAmp = def.levelCap().isUpgradeable() ? profile.levelOrOne(traitId).amplifier() : 0;
+            for (TraitBehavior behavior : def.behaviors()) {
                 if (behavior instanceof TraitBehavior.MobEffectBehavior eff) {
                     BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(holder ->
-                            ensureInfiniteEffect(player, holder, eff.amplifier())
+                            ensureInfiniteEffect(player, holder, eff.amplifier() + bonusAmp)
                     );
                 } else if (behavior instanceof TraitBehavior.DamageModifierBehavior mod) {
                     damageKinds.add(mod.kind());
@@ -696,15 +708,16 @@ public final class TraitRuntimeHandler {
             player.setTicksFrozen(0);
         }
         if (passiveKinds.contains("passive_regen") && tick % 60L == 0L && player.getHealth() < player.getMaxHealth()) {
-            player.heal(1.0f);
+            player.heal(profile.levelOrOne(BuiltInTraits.PASSIVE_REGEN).value());
         }
         if (passiveKinds.contains("dolphins_grace_aura") && tick % 40L == 0L && player.isUnderWater()) {
+            int dolphinAmp = profile.levelOrOne(BuiltInTraits.DOLPHINS_GRACE_AURA).amplifier();
             for (ServerPlayer ally : allPlayers) {
                 if (!ally.equals(player)
                         && ally.level() == player.level()
                         && ally.isUnderWater()
                         && ally.distanceToSqr(player) <= DOLPHIN_AURA_RANGE_SQR) {
-                    ally.addEffect(new MobEffectInstance(MobEffects.DOLPHINS_GRACE, 100, 0, true, false, true));
+                    ally.addEffect(new MobEffectInstance(MobEffects.DOLPHINS_GRACE, 100, dolphinAmp, true, false, true));
                 }
             }
         }

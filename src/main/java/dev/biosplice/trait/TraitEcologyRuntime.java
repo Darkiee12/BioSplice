@@ -1,5 +1,6 @@
 package dev.biosplice.trait;
 
+import dev.biosplice.domain.trait.BuiltInTraits;
 import dev.biosplice.domain.trait.PlayerTraitProfile;
 import dev.biosplice.domain.trait.TraitEcologyRules;
 import dev.biosplice.morph.MorphManager;
@@ -13,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.ItemStack;
@@ -43,6 +46,7 @@ public final class TraitEcologyRuntime {
     private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> EGG_TICKS = new HashMap<>();
     private static final Set<UUID> SHEARED_WOOL = new HashSet<>();
+    private static final Map<UUID, Long> RAM_CHARGE_UNTIL = new HashMap<>();
 
     private TraitEcologyRuntime() {}
 
@@ -51,6 +55,7 @@ public final class TraitEcologyRuntime {
         MILK_COOLDOWNS.clear();
         EGG_TICKS.clear();
         SHEARED_WOOL.clear();
+        RAM_CHARGE_UNTIL.clear();
     }
 
     public static void clearPlayer(UUID playerId) {
@@ -58,6 +63,11 @@ public final class TraitEcologyRuntime {
         MILK_COOLDOWNS.remove(playerId);
         EGG_TICKS.remove(playerId);
         SHEARED_WOOL.remove(playerId);
+        RAM_CHARGE_UNTIL.remove(playerId);
+    }
+
+    public static void markRamCharge(UUID playerId, long untilTick) {
+        RAM_CHARGE_UNTIL.put(playerId, untilTick);
     }
 
     public static void tickContinuous(
@@ -84,7 +94,55 @@ public final class TraitEcologyRuntime {
                     player.level().playSound(null, player.blockPosition(), SoundEvents.COD_FLOP, SoundSource.PLAYERS, 0.45f, 1.05f);
                 }
             }
+            Long ramUntil = RAM_CHARGE_UNTIL.get(player.getUUID());
+            boolean ramCharging = ramUntil != null && tick <= ramUntil;
+            if (tick % 2L == 0L && TraitEcologyRules.shouldTrampleFoliage(
+                    profile.hasTrait(BuiltInTraits.RAVAGER_TRAMPLE),
+                    player.isSprinting(),
+                    ramCharging
+            )) {
+                trampleCollidingFoliage(player);
+            }
         }
+    }
+
+    private static void trampleCollidingFoliage(ServerPlayer player) {
+        if (!(player.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        AABB box = player.getBoundingBox().inflate(0.35, 0.1, 0.35);
+        int minX = (int) Math.floor(box.minX);
+        int maxX = (int) Math.floor(box.maxX);
+        int minY = (int) Math.floor(box.minY);
+        int maxY = (int) Math.floor(box.maxY);
+        int minZ = (int) Math.floor(box.minZ);
+        int maxZ = (int) Math.floor(box.maxZ);
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    BlockState state = sl.getBlockState(pos);
+                    if (isTrampleableFoliage(state) && sl.mayInteract(player, pos)) {
+                        sl.destroyBlock(pos, true, player);
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isTrampleableFoliage(BlockState state) {
+        return state.is(BlockTags.LEAVES)
+                || state.is(BlockTags.CROPS)
+                || state.is(BlockTags.FLOWERS)
+                || state.is(BlockTags.SAPLINGS)
+                || state.is(Blocks.SHORT_GRASS)
+                || state.is(Blocks.TALL_GRASS)
+                || state.is(Blocks.FERN)
+                || state.is(Blocks.LARGE_FERN)
+                || state.is(Blocks.BAMBOO)
+                || state.is(Blocks.SUGAR_CANE)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.SNOW);
     }
 
     private static void applyMagneticPhobia(ServerPlayer player, PhobiaRule phobia) {
@@ -183,6 +241,18 @@ public final class TraitEcologyRuntime {
                 Vec3 away = villager.position().subtract(player.position());
                 Vec3 dir = away.lengthSqr() > 0.01 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
                 villager.setDeltaMovement(dir.x * 0.28, villager.getDeltaMovement().y, dir.z * 0.28);
+            }
+        }
+
+        if (socialKinds.contains("polar_bear_kinship")) {
+            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
+                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
+                if ("polar_bear".equals(path) && mob.getTarget() == player && mob.getLastHurtByMob() != player) {
+                    mob.setTarget(null);
+                    if (mob instanceof NeutralMob neutral) {
+                        neutral.stopBeingAngry();
+                    }
+                }
             }
         }
 

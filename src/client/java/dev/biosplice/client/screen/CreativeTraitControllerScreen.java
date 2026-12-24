@@ -85,7 +85,7 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
             }
             out.add(def);
         }
-        out.sort(Comparator.comparing(d -> d.displayName().getString(), String.CASE_INSENSITIVE_ORDER));
+        out.sort(dev.biosplice.domain.trait.TraitSorting.lockedThenAlphabetical());
         return out;
     }
 
@@ -170,9 +170,12 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
                 int cx = x + LIST_X + col * (CELL_W + COL_GAP);
                 int cy = y + LIST_Y + row * CELL_STEP - scrollOffset;
                 if (hit(mx, my, cx, cy, CELL_W, CELL_H)) {
+                    CreativeTraitActionPayload.Action act = event.button() == 1
+                            ? CreativeTraitActionPayload.Action.DECREMENT_TRAIT
+                            : CreativeTraitActionPayload.Action.TOGGLE_TRAIT;
                     ClientPlayNetworking.send(new CreativeTraitActionPayload(
                             menu.controllerPos(),
-                            CreativeTraitActionPayload.Action.TOGGLE_TRAIT,
+                            act,
                             list.get(i).id()
                     ));
                     return true;
@@ -241,12 +244,20 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
             g.fill(cx + 1, cy + 1, cx + 3, cy + CELL_H - 1, def.category().accentArgb());
 
             renderIcon(g, def.icon(), cx + 6, cy + 3);
-            String name = this.font.plainSubstrByWidth(def.displayName().getString(), CELL_W - 58);
+            String pill;
+            if (!active) {
+                pill = "OFF";
+            } else if (def.levelCap().isUpgradeable()) {
+                pill = "Lv." + profile.levelOrOne(def.id()).value() + "/" + def.levelCap().maxLevel().value();
+            } else {
+                pill = "ON";
+            }
+            int pillW = this.font.width(pill);
+            String name = this.font.plainSubstrByWidth(def.displayName().getString(), Math.max(24, CELL_W - 36 - pillW));
             g.text(this.font, name, cx + 26, cy + 7, active ? 0xFFECFDF5 : 0xFFE2E8F0, false);
 
-            String pill = active ? "ON" : "OFF";
-            int pillColor = active ? 0xFF34D399 : 0xFF64748B;
-            g.text(this.font, pill, cx + CELL_W - this.font.width(pill) - 6, cy + 7, pillColor, false);
+            int pillColor = active ? (def.levelCap().isUpgradeable() ? 0xFFFBBF24 : 0xFF34D399) : 0xFF64748B;
+            g.text(this.font, pill, cx + CELL_W - pillW - 6, cy + 7, pillColor, false);
         }
         g.disableScissor();
 

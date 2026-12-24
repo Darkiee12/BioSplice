@@ -111,6 +111,7 @@ public class CreativeTraitControllerBlock extends Block {
         PlayerTraitProfile updated = switch (payload.action()) {
             case CLEAR_ALL -> PlayerTraitProfile.EMPTY;
             case TOGGLE_TRAIT -> toggleTrait(current, payload.targetId(), registry);
+            case DECREMENT_TRAIT -> decrementTrait(current, payload.targetId(), registry);
             case APPLY_MOB_PRESET -> applyMobPreset(current, payload.targetId(), registry);
         };
         if (updated.equals(current)) {
@@ -132,12 +133,36 @@ public class CreativeTraitControllerBlock extends Block {
         }
         TraitDefinition def = defOpt.get();
         if (current.hasTrait(traitId)) {
+            dev.biosplice.domain.trait.TraitLevel lvl = current.levelOrOne(traitId);
+            if (def.levelCap().canUpgradeFrom(lvl)) {
+                return current.withTrainedTrait(traitId, registry);
+            }
             if (!def.removable()) {
                 return current;
             }
             return current.withRemovedTrait(traitId, registry);
         }
         return current.withTrainedTrait(traitId, registry);
+    }
+
+    private static PlayerTraitProfile decrementTrait(
+            PlayerTraitProfile current,
+            Identifier traitId,
+            TraitRegistry registry
+    ) {
+        Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+        if (defOpt.isEmpty() || !current.hasTrait(traitId)) {
+            return current;
+        }
+        TraitDefinition def = defOpt.get();
+        Optional<dev.biosplice.domain.trait.TraitLevel> lower = current.levelOrOne(traitId).decrement();
+        if (lower.isPresent()) {
+            return current.withTraitLevel(traitId, lower.get(), registry);
+        }
+        if (!def.removable()) {
+            return current;
+        }
+        return current.withRemovedTrait(traitId, registry);
     }
 
     private static PlayerTraitProfile applyMobPreset(

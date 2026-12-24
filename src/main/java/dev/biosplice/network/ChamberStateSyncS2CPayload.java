@@ -1,6 +1,7 @@
 package dev.biosplice.network;
 
 import dev.biosplice.domain.trait.TraitChamberState;
+import dev.biosplice.domain.trait.TraitLevel;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -9,7 +10,9 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,11 +30,51 @@ public record ChamberStateSyncS2CPayload(
         boolean activeMobBaby,
         int fluidColorRgb,
         List<Identifier> subjectTraits,
+        Map<Identifier, TraitLevel> subjectTraitLevels,
         boolean subjectSpineHorizontal,
         boolean allowSaddle,
         boolean allowLeash,
         int analyzedRemainingTicks
 ) implements CustomPacketPayload {
+    public ChamberStateSyncS2CPayload(
+            BlockPos pos,
+            TraitChamberState.Phase phase,
+            int elapsedTicks,
+            int totalTicks,
+            Optional<UUID> subjectUuid,
+            String subjectName,
+            boolean chamberValid,
+            boolean slotLocked,
+            Optional<Identifier> activeTraitId,
+            Optional<String> activeMobId,
+            boolean activeMobBaby,
+            int fluidColorRgb,
+            List<Identifier> subjectTraits,
+            boolean subjectSpineHorizontal,
+            boolean allowSaddle,
+            boolean allowLeash,
+            int analyzedRemainingTicks
+    ) {
+        this(
+                pos, phase, elapsedTicks, totalTicks, subjectUuid, subjectName,
+                chamberValid, slotLocked, activeTraitId, activeMobId, activeMobBaby,
+                fluidColorRgb, subjectTraits, defaultLevels(subjectTraits),
+                subjectSpineHorizontal, allowSaddle, allowLeash, analyzedRemainingTicks
+        );
+    }
+
+    private static Map<Identifier, TraitLevel> defaultLevels(List<Identifier> traits) {
+        Map<Identifier, TraitLevel> out = new LinkedHashMap<>(traits.size());
+        for (Identifier tid : traits) {
+            out.put(tid, TraitLevel.ONE);
+        }
+        return Map.copyOf(out);
+    }
+
+    public TraitLevel levelOrOne(Identifier traitId) {
+        return subjectTraitLevels.getOrDefault(traitId, TraitLevel.ONE);
+    }
+
     public static final Type<ChamberStateSyncS2CPayload> TYPE =
             new Type<>(BioSpliceRegistries.id("chamber_state_sync"));
 
@@ -54,6 +97,8 @@ public record ChamberStateSyncS2CPayload(
                         buf.writeBoolean(val.activeMobBaby);
                         buf.writeInt(val.fluidColorRgb);
                         Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, val.subjectTraits);
+                        ByteBufCodecs.map(LinkedHashMap::new, Identifier.STREAM_CODEC, TraitLevel.STREAM_CODEC)
+                                .encode(buf, new LinkedHashMap<>(val.subjectTraitLevels));
                         buf.writeBoolean(val.subjectSpineHorizontal);
                         buf.writeBoolean(val.allowSaddle);
                         buf.writeBoolean(val.allowLeash);
@@ -73,6 +118,7 @@ public record ChamberStateSyncS2CPayload(
                             buf.readBoolean(),
                             buf.readInt(),
                             Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf),
+                            ByteBufCodecs.map(LinkedHashMap::new, Identifier.STREAM_CODEC, TraitLevel.STREAM_CODEC).decode(buf),
                             buf.readBoolean(),
                             buf.readBoolean(),
                             buf.readBoolean(),

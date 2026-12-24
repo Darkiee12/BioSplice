@@ -115,6 +115,9 @@ public final class BuiltInTraits {
     public static final Identifier WOOL_GROWTH = id("wool_growth");
     public static final Identifier MILK_PRODUCTION = id("milk_production");
     public static final Identifier EGG_LAYING = id("egg_laying");
+    public static final Identifier RAVAGER_TRAMPLE = id("ravager_trample");
+    public static final Identifier POLAR_BEAR_KINSHIP = id("polar_bear_kinship");
+    public static final Identifier COPPER_INVENTORY_SORT = id("copper_inventory_sort");
     public static final Identifier HERBIVORE_DIET = id("herbivore_diet");
     public static final Identifier CARNIVORE_DIET = id("carnivore_diet");
 
@@ -978,6 +981,33 @@ public final class BuiltInTraits {
                 true, true, true
         ));
         put(map, new TraitDefinition(
+                RAVAGER_TRAMPLE, "Stampede Trample",
+                "Sprinting or using Ram Charge plows straight through leaves, crops, and soft foliage.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("oak_leaves")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("ravager_trample")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                POLAR_BEAR_KINSHIP, "Ursine Kinship",
+                "Adult polar bears remain neutral toward you even when you walk right up to their cubs, unless provoked.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("snowball")),
+                0.95f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("polar_bear_kinship")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                COPPER_INVENTORY_SORT, "Copper Sorter",
+                "Merges partial stacks and sorts your main inventory (leaving your hotbar untouched) plus Pack Saddle Storage via Trait Wheel [V].",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("copper_ingot")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("copper_inventory_sort", 20)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
                 HERBIVORE_DIET, "Herbivore Diet",
                 "Plant foods nourish you well, while meat upsets your stomach.",
                 TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
@@ -996,7 +1026,27 @@ public final class BuiltInTraits {
                 true, true, true
         ));
 
+        setCap(map, VILLAGER_DISCOUNT, 5);
+        setCap(map, NATURAL_ARMOR, 4);
+        setCap(map, PACK_INVENTORY, 3);
+        setCap(map, KNOCKBACK_RESISTANCE, 3);
+        setCap(map, HORSE_GALLOP, 3);
+        setCap(map, HORSE_JUMP, 3);
+        setCap(map, PASSIVE_REGEN, 3);
+        setCap(map, DOLPHINS_GRACE_AURA, 3);
+        setCap(map, MINING_FATIGUE_PULSE, 3);
+        setCap(map, POISON_STRIKE, 3);
+        setCap(map, WITHER_STRIKE, 3);
+        setCap(map, THORNS_SPINES, 3);
+
         return map;
+    }
+
+    private static void setCap(Map<Identifier, TraitDefinition> map, Identifier id, int maxLevel) {
+        TraitDefinition existing = map.get(id);
+        if (existing != null) {
+            map.put(id, existing.withLevelCap(LevelCap.ofMax(maxLevel)));
+        }
     }
 
     private static void put(Map<Identifier, TraitDefinition> map, TraitDefinition def) {

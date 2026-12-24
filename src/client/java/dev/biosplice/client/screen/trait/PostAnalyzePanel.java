@@ -4,7 +4,9 @@ import dev.biosplice.domain.trait.MobTraitMapping;
 import dev.biosplice.domain.trait.TraitChamberUiLayout;
 import dev.biosplice.domain.trait.TraitConflictEngine;
 import dev.biosplice.domain.trait.TraitDefinition;
+import dev.biosplice.domain.trait.TraitLevel;
 import dev.biosplice.domain.trait.TraitRegistry;
+import dev.biosplice.domain.trait.TraitSorting;
 import dev.biosplice.network.ChamberRemoveTraitC2SPayload;
 import dev.biosplice.network.ChamberStartTrainC2SPayload;
 import dev.biosplice.network.ChamberStateSyncS2CPayload;
@@ -107,7 +109,7 @@ public final class PostAnalyzePanel {
         g.outline(exX, exY, exW, exPanel.h(), 0xFF1E3A5F);
         g.text(font, "Existing Traits (" + ownedSet.size() + ")", exX + 5, exY + 3, 0xFF34D399);
 
-        List<Identifier> ownedList = new ArrayList<>(ownedSet);
+        List<Identifier> ownedList = TraitSorting.sortOwnedTraits(ownedSet, registry);
         int rowH = 13;
         int exListTop = exY + 14;
         int maxRows = Math.max(1, (exPanel.h() - 36) / rowH);
@@ -122,13 +124,15 @@ public final class PostAnalyzePanel {
             g.fill(exX + 4, ry, exX + 4 + exRowW, ry + rowH - 1, sel ? 0xFF1E3A5F : (hov ? 0xFF17253B : 0xFF101B2C));
             if (def != null) {
                 TraitIconRenderer.render(g, def.icon(), exX + 6, ry + 1, 10);
+                TraitLevel lvl = state.levelOrOne(tid);
+                String label = TraitSorting.formatTraitLabel(def, lvl);
                 int textW = def.removable() ? exRowW - 22 : exRowW - 34;
-                g.text(font, font.plainSubstrByWidth(def.displayNameText(), textW), exX + 19, ry + 2, def.removable() ? 0xFFE2E8F0 : 0xFF7DD3FC);
+                g.text(font, font.plainSubstrByWidth(label, textW), exX + 19, ry + 2, def.removable() ? 0xFFE2E8F0 : 0xFF7DD3FC);
                 if (!def.removable()) {
                     g.blit(RenderPipelines.GUI_TEXTURED, LOCK_ICON_TEX, exX + 4 + exRowW - 11, ry + 1, 0, 0, 9, 9, 9, 9);
                 }
                 if (hov) {
-                    tooltip = buildOwnedTooltip(font, def);
+                    tooltip = buildOwnedTooltip(font, def, lvl);
                 }
             }
         }
@@ -174,29 +178,39 @@ public final class PostAnalyzePanel {
             TraitDefinition def = registry.getTrait(tid).orElse(null);
             int ry = listTop + i * rowH;
             boolean owned = ownedSet.contains(tid);
+            TraitLevel curLvl = state.levelOrOne(tid);
+            boolean upgradeable = owned && def != null && def.levelCap().canUpgradeFrom(curLvl);
+            boolean maxed = owned && !upgradeable;
             boolean sel = tid.equals(selectedVialTraitId);
             boolean hov = hit(mouseX, mouseY, vx + 4, ry, vRowW, rowH - 1);
-            int bg = owned ? 0xFF10241A : (sel ? 0xFF0C4A6E : (hov ? 0xFF17253B : 0xFF101B2C));
+            int bg = maxed ? 0xFF10241A : (sel ? 0xFF0C4A6E : (hov ? 0xFF17253B : (upgradeable ? 0xFF122B22 : 0xFF101B2C)));
             g.fill(vx + 4, ry, vx + 4 + vRowW, ry + rowH - 1, bg);
             if (def != null) {
                 TraitIconRenderer.render(g, def.icon(), vx + 6, ry + 1, 10);
-                int textW = owned ? vRowW - 34 : vRowW - 22;
-                String name = font.plainSubstrByWidth(def.displayNameText(), textW);
-                g.text(font, name, vx + 19, ry + 2, owned ? 0xFF64748B : 0xFFE2E8F0);
-                if (owned) {
+                String upBadge = upgradeable ? "Lv." + (curLvl.value() + 1) : "";
+                int rightReserve = maxed ? 34 : (upgradeable ? 24 + font.width(upBadge) : 22);
+                String name = font.plainSubstrByWidth(def.displayNameText(), Math.max(24, vRowW - rightReserve));
+                g.text(font, name, vx + 19, ry + 2, maxed ? 0xFF64748B : 0xFFE2E8F0);
+                if (maxed) {
                     g.blit(RenderPipelines.GUI_TEXTURED, OWNED_ICON_TEX, vx + 4 + vRowW - 11, ry + 1, 0, 0, 9, 9, 9, 9);
+                } else if (upgradeable) {
+                    g.text(font, upBadge, vx + 4 + vRowW - font.width(upBadge) - 3, ry + 2, 0xFF34D399);
                 }
                 if (hov) {
-                    tooltip = buildVialTooltip(font, def, owned, TraitConflictEngine.conflictsFor(tid, ownedSet, registry), registry);
+                    tooltip = buildVialTooltip(font, def, owned, curLvl, upgradeable, owned ? List.of() : TraitConflictEngine.conflictsFor(tid, ownedSet, registry), registry);
                 }
             }
         }
         drawScrollbar(g, vx + vw - 7, listTop, vMaxRows * rowH, vialTraits.size(), vMaxRows, vialScroll);
 
-        List<Identifier> conflicts = selectedVialTraitId != null
-                ? TraitConflictEngine.conflictsFor(selectedVialTraitId, ownedSet, registry)
+        Identifier selId = selectedVialTraitId;
+        boolean selOwned = selId != null && ownedSet.contains(selId);
+        TraitDefinition selDef = selId != null ? registry.getTrait(selId).orElse(null) : null;
+        boolean selUpgradeable = selId != null && selOwned && selDef != null && selDef.levelCap().canUpgradeFrom(state.levelOrOne(selId));
+        List<Identifier> conflicts = (selId != null && !selOwned)
+                ? TraitConflictEngine.conflictsFor(selId, ownedSet, registry)
                 : List.of();
-        if (selectedVialTraitId != null && !conflicts.isEmpty()) {
+        if (selId != null && !conflicts.isEmpty()) {
             String repNames = conflicts.stream()
                     .map(id -> registry.getTrait(id).map(TraitDefinition::displayNameText).orElse(id.getPath()))
                     .collect(Collectors.joining(", "));
@@ -204,14 +218,17 @@ public final class PostAnalyzePanel {
             g.text(font, font.plainSubstrByWidth(warn, vw - 10), vx + 5, y + TraitChamberUiLayout.TRAIN_BUTTON.y() - 10, 0xFFFBBF24);
         }
 
-        boolean canTrain = selectedVialTraitId != null && vialTraits.contains(selectedVialTraitId) && !ownedSet.contains(selectedVialTraitId);
+        boolean canTrain = selId != null && vialTraits.contains(selId) && (!selOwned || selUpgradeable);
+        String trainLabel = selUpgradeable && selId != null
+                ? "Upgrade (Lv." + (state.levelOrOne(selId).value() + 1) + ")"
+                : "Train";
         TraitChamberUiLayout.Rect trainBtn = TraitChamberUiLayout.TRAIN_BUTTON;
         if (confirmConflict && canTrain && !conflicts.isEmpty()) {
             int half = (trainBtn.w() - 4) / 2;
             drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), half, trainBtn.h(), "Confirm & Train", true, true, mouseX, mouseY);
             drawButton(g, font, x + trainBtn.x() + half + 4, y + trainBtn.y(), half, trainBtn.h(), "Cancel", true, false, mouseX, mouseY);
         } else {
-            drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), trainBtn.w(), trainBtn.h(), "Train", canTrain, false, mouseX, mouseY);
+            drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), trainBtn.w(), trainBtn.h(), trainLabel, canTrain, false, mouseX, mouseY);
         }
 
         return tooltip;
@@ -242,7 +259,7 @@ public final class PostAnalyzePanel {
         }
         TraitRegistry registry = TraitRegistry.instance();
         Set<Identifier> ownedSet = new LinkedHashSet<>(state.subjectTraits());
-        List<Identifier> ownedList = new ArrayList<>(ownedSet);
+        List<Identifier> ownedList = TraitSorting.sortOwnedTraits(ownedSet, registry);
         TraitChamberUiLayout.Rect ejectBtn = TraitChamberUiLayout.EJECT_BUTTON;
         if (hit(mx, my, x + ejectBtn.x(), y + ejectBtn.y(), ejectBtn.w(), ejectBtn.h())) {
             ClientPlayNetworking.send(new dev.biosplice.network.ChamberAbortC2SPayload(pos, false));
@@ -298,7 +315,11 @@ public final class PostAnalyzePanel {
             int ry = listTop + i * rowH;
             if (hit(mx, my, vx + 4, ry, vw - 8, rowH - 1)) {
                 Identifier tid = vialTraits.get(i + vialScroll);
-                if (!ownedSet.contains(tid)) {
+                boolean owned = ownedSet.contains(tid);
+                boolean upgradeable = owned && registry.getTrait(tid)
+                        .map(d -> d.levelCap().canUpgradeFrom(state.levelOrOne(tid)))
+                        .orElse(false);
+                if (!owned || upgradeable) {
                     selectedVialTraitId = tid;
                     confirmConflict = false;
                 }
@@ -306,12 +327,16 @@ public final class PostAnalyzePanel {
             }
         }
 
-        List<Identifier> conflicts = selectedVialTraitId != null
-                ? TraitConflictEngine.conflictsFor(selectedVialTraitId, ownedSet, registry)
-                : List.of();
         Identifier chosen = selectedVialTraitId;
+        boolean chosenOwned = chosen != null && ownedSet.contains(chosen);
+        boolean chosenUpgradeable = chosen != null && chosenOwned && registry.getTrait(chosen)
+                .map(d -> d.levelCap().canUpgradeFrom(state.levelOrOne(chosen)))
+                .orElse(false);
+        List<Identifier> conflicts = (chosen != null && !chosenOwned)
+                ? TraitConflictEngine.conflictsFor(chosen, ownedSet, registry)
+                : List.of();
         TraitChamberUiLayout.Rect trainBtn = TraitChamberUiLayout.TRAIN_BUTTON;
-        if (chosen != null && vialTraits.contains(chosen) && !ownedSet.contains(chosen)) {
+        if (chosen != null && vialTraits.contains(chosen) && (!chosenOwned || chosenUpgradeable)) {
             if (confirmConflict && !conflicts.isEmpty()) {
                 int half = (trainBtn.w() - 4) / 2;
                 if (hit(mx, my, x + trainBtn.x(), y + trainBtn.y(), half, trainBtn.h())) {
@@ -352,23 +377,39 @@ public final class PostAnalyzePanel {
         return false;
     }
 
-    private static List<Component> buildOwnedTooltip(Font font, TraitDefinition def) {
+    private static List<Component> buildOwnedTooltip(Font font, TraitDefinition def, TraitLevel level) {
         List<Component> lines = new ArrayList<>(6);
-        lines.add(Component.literal(def.displayNameText()).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD));
+        lines.add(Component.literal(TraitSorting.formatTraitLabel(def, level)).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD));
         addWrapped(lines, font, def.descriptionText(), 190, ChatFormatting.GRAY);
         lines.add(Component.literal(def.category().displayName()).withStyle(ChatFormatting.AQUA));
+        if (def.levelCap().isUpgradeable()) {
+            lines.add(Component.literal("Level " + level.value() + " / " + def.levelCap().maxLevel().value()).withStyle(ChatFormatting.GOLD));
+        }
         if (!def.removable()) {
             addWrapped(lines, font, "Essential trait (cannot be deleted — swap via vial).", 190, ChatFormatting.YELLOW);
         }
         return lines;
     }
 
-    private static List<Component> buildVialTooltip(Font font, TraitDefinition def, boolean owned, List<Identifier> conflicts, TraitRegistry registry) {
+    private static List<Component> buildVialTooltip(
+            Font font,
+            TraitDefinition def,
+            boolean owned,
+            TraitLevel currentLevel,
+            boolean upgradeable,
+            List<Identifier> conflicts,
+            TraitRegistry registry
+    ) {
         List<Component> lines = new ArrayList<>(7);
         lines.add(Component.literal(def.displayNameText()).withStyle(owned ? ChatFormatting.GREEN : ChatFormatting.AQUA, ChatFormatting.BOLD));
         addWrapped(lines, font, def.descriptionText(), 190, ChatFormatting.GRAY);
-        if (owned) {
-            lines.add(Component.literal("Already owned by subject.").withStyle(ChatFormatting.GREEN));
+        if (upgradeable) {
+            lines.add(Component.literal("Owned Lv." + currentLevel.value() + " / " + def.levelCap().maxLevel().value() + " — Re-train to upgrade to Lv." + (currentLevel.value() + 1)).withStyle(ChatFormatting.GREEN));
+        } else if (owned) {
+            String msg = def.levelCap().isUpgradeable()
+                    ? "Max level reached (Lv." + def.levelCap().maxLevel().value() + ")."
+                    : "Already owned by subject.";
+            lines.add(Component.literal(msg).withStyle(ChatFormatting.GREEN));
         } else if (!conflicts.isEmpty()) {
             String names = conflicts.stream().map(id -> registry.getTrait(id).map(TraitDefinition::displayNameText).orElse(id.getPath())).collect(Collectors.joining(", "));
             addWrapped(lines, font, "Will replace: " + names, 190, ChatFormatting.GOLD);

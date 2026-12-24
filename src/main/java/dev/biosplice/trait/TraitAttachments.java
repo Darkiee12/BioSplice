@@ -2,6 +2,7 @@ package dev.biosplice.trait;
 
 import dev.biosplice.domain.trait.BuiltInTraits;
 import dev.biosplice.domain.trait.PlayerTraitProfile;
+import dev.biosplice.domain.trait.TraitEcologyRules;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
@@ -17,6 +18,7 @@ import java.util.Optional;
 
 public final class TraitAttachments {
     public static final int PACK_INVENTORY_SLOTS = 15;
+    public static final int MAX_PACK_INVENTORY_SLOTS = 27;
 
     public static final AttachmentType<PlayerTraitProfile> PLAYER_TRAIT_PROFILE = AttachmentRegistry.create(
             BioSpliceRegistries.id("player_trait_profile"),
@@ -55,17 +57,28 @@ public final class TraitAttachments {
         } else {
             entity.setAttached(PLAYER_TRAIT_PROFILE, profile);
         }
-        if (previous.hasTrait(BuiltInTraits.PACK_INVENTORY)
-                && !profile.hasTrait(BuiltInTraits.PACK_INVENTORY)
-                && entity instanceof ServerPlayer serverPlayer) {
-            ejectPackInventory(serverPlayer);
+        int prevSlots = packSlotsFor(previous);
+        int nextSlots = packSlotsFor(profile);
+        if (nextSlots < prevSlots && entity instanceof ServerPlayer serverPlayer) {
+            if (nextSlots == 0) {
+                ejectPackInventory(serverPlayer);
+            } else {
+                ejectPackInventoryOverflow(serverPlayer, nextSlots);
+            }
         }
+    }
+
+    public static int packSlotsFor(PlayerTraitProfile profile) {
+        if (!profile.hasTrait(BuiltInTraits.PACK_INVENTORY)) {
+            return 0;
+        }
+        return TraitEcologyRules.packSlotsForLevel(profile.levelOrOne(BuiltInTraits.PACK_INVENTORY));
     }
 
     public static List<ItemStack> getPackInventory(LivingEntity entity) {
         List<ItemStack> stored = entity.getAttached(PACK_INVENTORY);
-        List<ItemStack> result = new ArrayList<>(PACK_INVENTORY_SLOTS);
-        for (int i = 0; i < PACK_INVENTORY_SLOTS; i++) {
+        List<ItemStack> result = new ArrayList<>(MAX_PACK_INVENTORY_SLOTS);
+        for (int i = 0; i < MAX_PACK_INVENTORY_SLOTS; i++) {
             ItemStack stack = (stored != null && i < stored.size()) ? stored.get(i) : ItemStack.EMPTY;
             result.add(stack == null ? ItemStack.EMPTY : stack.copy());
         }
@@ -73,9 +86,9 @@ public final class TraitAttachments {
     }
 
     public static void setPackInventory(LivingEntity entity, List<ItemStack> items) {
-        List<ItemStack> normalized = new ArrayList<>(PACK_INVENTORY_SLOTS);
+        List<ItemStack> normalized = new ArrayList<>(MAX_PACK_INVENTORY_SLOTS);
         boolean anyNonEmpty = false;
-        for (int i = 0; i < PACK_INVENTORY_SLOTS; i++) {
+        for (int i = 0; i < MAX_PACK_INVENTORY_SLOTS; i++) {
             ItemStack stack = i < items.size() && items.get(i) != null ? items.get(i).copy() : ItemStack.EMPTY;
             if (!stack.isEmpty()) {
                 anyNonEmpty = true;
@@ -86,6 +99,27 @@ public final class TraitAttachments {
             entity.removeAttached(PACK_INVENTORY);
         } else {
             entity.setAttached(PACK_INVENTORY, normalized);
+        }
+    }
+
+    public static void ejectPackInventoryOverflow(ServerPlayer player, int keepSlots) {
+        List<ItemStack> items = getPackInventory(player);
+        boolean ejected = false;
+        for (int i = Math.max(0, keepSlots); i < items.size(); i++) {
+            ItemStack stack = items.get(i);
+            if (!stack.isEmpty()) {
+                if (!player.getInventory().add(stack)) {
+                    if (player.level() instanceof net.minecraft.server.level.ServerLevel sl) {
+                        player.spawnAtLocation(sl, stack);
+                    }
+                }
+                items.set(i, ItemStack.EMPTY);
+                ejected = true;
+            }
+        }
+        setPackInventory(player, items);
+        if (ejected) {
+            player.inventoryMenu.broadcastChanges();
         }
     }
 

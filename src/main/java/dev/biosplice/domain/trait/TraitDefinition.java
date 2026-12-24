@@ -29,10 +29,34 @@ public record TraitDefinition(
         List<TraitBehavior> behaviors,
         boolean selectableFromVial,
         boolean removable,
-        boolean preserveWhenMorphed
+        boolean preserveWhenMorphed,
+        LevelCap levelCap
 ) {
     public static final float MIN_MULTIPLIER = 0.05f;
     public static final float MAX_MULTIPLIER = 10.0f;
+
+    public TraitDefinition(
+            Identifier id,
+            String displayNameText,
+            String descriptionText,
+            TraitCategory category,
+            TraitPolarity polarity,
+            TraitIcon icon,
+            float trainingTimeMultiplier,
+            Set<Identifier> exclusiveSets,
+            List<Identifier> conflictsWith,
+            Optional<Identifier> slot,
+            List<TraitBehavior> behaviors,
+            boolean selectableFromVial,
+            boolean removable,
+            boolean preserveWhenMorphed
+    ) {
+        this(
+                id, displayNameText, descriptionText, category, polarity, icon,
+                trainingTimeMultiplier, exclusiveSets, conflictsWith, slot, behaviors,
+                selectableFromVial, removable, preserveWhenMorphed, LevelCap.Fixed.INSTANCE
+        );
+    }
 
     public TraitDefinition {
         Objects.requireNonNull(id, "id");
@@ -49,6 +73,7 @@ public record TraitDefinition(
         conflictsWith = List.copyOf(Objects.requireNonNull(conflictsWith, "conflictsWith"));
         slot = Objects.requireNonNull(slot, "slot");
         behaviors = List.copyOf(Objects.requireNonNull(behaviors, "behaviors"));
+        Objects.requireNonNull(levelCap, "levelCap");
     }
 
     public Component displayName() {
@@ -77,9 +102,10 @@ public record TraitDefinition(
             TraitBehavior.CODEC.listOf().optionalFieldOf("behaviors", List.of()).forGetter(TraitDefinition::behaviors),
             Codec.BOOL.optionalFieldOf("selectable_from_vial", true).forGetter(TraitDefinition::selectableFromVial),
             Codec.BOOL.optionalFieldOf("removable", true).forGetter(TraitDefinition::removable),
-            Codec.BOOL.optionalFieldOf("preserve_when_morphed", false).forGetter(TraitDefinition::preserveWhenMorphed)
-    ).apply(i, (id, name, desc, cat, pol, icon, mult, exSets, conflicts, slot, behaviors, selectable, removable, preserve) ->
-            new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, behaviors, selectable, removable, preserve)
+            Codec.BOOL.optionalFieldOf("preserve_when_morphed", false).forGetter(TraitDefinition::preserveWhenMorphed),
+            LevelCap.CODEC.optionalFieldOf("max_level", LevelCap.Fixed.INSTANCE).forGetter(TraitDefinition::levelCap)
+    ).apply(i, (id, name, desc, cat, pol, icon, mult, exSets, conflicts, slot, behaviors, selectable, removable, preserve, cap) ->
+            new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, behaviors, selectable, removable, preserve, cap)
     ));
 
     private static final StreamCodec<ByteBuf, List<TraitBehavior>> BEHAVIORS_STREAM_CODEC =
@@ -102,6 +128,7 @@ public record TraitDefinition(
                 buf.writeBoolean(def.selectableFromVial());
                 buf.writeBoolean(def.removable());
                 buf.writeBoolean(def.preserveWhenMorphed());
+                LevelCap.STREAM_CODEC.encode(buf, def.levelCap());
             },
             buf -> {
                 Identifier id = Identifier.STREAM_CODEC.decode(buf);
@@ -118,7 +145,8 @@ public record TraitDefinition(
                 boolean selectable = buf.readBoolean();
                 boolean removable = buf.readBoolean();
                 boolean preserve = buf.readBoolean();
-                return new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, behaviors, selectable, removable, preserve);
+                LevelCap cap = LevelCap.STREAM_CODEC.decode(buf);
+                return new TraitDefinition(id, name, desc, cat, pol, icon, mult, new LinkedHashSet<>(exSets), conflicts, slot, behaviors, selectable, removable, preserve, cap);
             }
     );
 
@@ -126,7 +154,7 @@ public record TraitDefinition(
         return new TraitDefinition(
                 id, displayNameText, descriptionText, category, polarity, icon,
                 trainingTimeMultiplier, exclusiveSets, conflictsWith, slot, overrideBehaviors,
-                selectableFromVial, removable, preserveWhenMorphed
+                selectableFromVial, removable, preserveWhenMorphed, levelCap
         );
     }
 
@@ -134,7 +162,15 @@ public record TraitDefinition(
         return new TraitDefinition(
                 overrideId, displayNameText, descriptionText, category, polarity, icon,
                 trainingTimeMultiplier, exclusiveSets, conflictsWith, slot, behaviors,
-                selectableFromVial, removable, preserveWhenMorphed
+                selectableFromVial, removable, preserveWhenMorphed, levelCap
+        );
+    }
+
+    public TraitDefinition withLevelCap(LevelCap overrideCap) {
+        return new TraitDefinition(
+                id, displayNameText, descriptionText, category, polarity, icon,
+                trainingTimeMultiplier, exclusiveSets, conflictsWith, slot, behaviors,
+                selectableFromVial, removable, preserveWhenMorphed, overrideCap
         );
     }
 

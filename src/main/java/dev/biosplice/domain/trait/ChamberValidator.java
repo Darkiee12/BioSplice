@@ -3,7 +3,9 @@ package dev.biosplice.domain.trait;
 import net.minecraft.resources.Identifier;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -51,6 +53,28 @@ public final class ChamberValidator {
             List<Identifier> confirmedReplaceIds,
             TraitRegistryView registry
     ) {
+        Map<Identifier, TraitLevel> levels = new LinkedHashMap<>(subjectCurrentTraits.size());
+        for (Identifier tid : subjectCurrentTraits) {
+            levels.put(tid, TraitLevel.ONE);
+        }
+        return validateStartTrain(
+                actorDistSqr, chamberValid, state, requestedSubjectUuid, presentSubjectUuid,
+                requestedTraitId, vialTraits, levels, confirmedReplaceIds, registry
+        );
+    }
+
+    public static ValidationOutcome validateStartTrain(
+            double actorDistSqr,
+            boolean chamberValid,
+            TraitChamberState state,
+            UUID requestedSubjectUuid,
+            Optional<UUID> presentSubjectUuid,
+            Identifier requestedTraitId,
+            List<Identifier> vialTraits,
+            Map<Identifier, TraitLevel> subjectTraitLevels,
+            List<Identifier> confirmedReplaceIds,
+            TraitRegistryView registry
+    ) {
         if (actorDistSqr > MAX_INTERACTION_DIST_SQR) {
             return new ValidationOutcome.Denied("Operator out of range.");
         }
@@ -71,13 +95,17 @@ public final class ChamberValidator {
         if (!vialTraits.contains(requestedTraitId)) {
             return new ValidationOutcome.Denied("Selected trait is not provided by the inserted vial.");
         }
-        if (registry.getTrait(requestedTraitId).isEmpty()) {
+        Optional<TraitDefinition> defOpt = registry.getTrait(requestedTraitId);
+        if (defOpt.isEmpty()) {
             return new ValidationOutcome.Denied("Unknown trait definition.");
         }
-        if (subjectCurrentTraits.contains(requestedTraitId)) {
-            return new ValidationOutcome.Denied("Subject already owns this trait.");
+        TraitLevel existingLevel = subjectTraitLevels.get(requestedTraitId);
+        if (existingLevel != null && !defOpt.get().levelCap().canUpgradeFrom(existingLevel)) {
+            return new ValidationOutcome.Denied("Subject already owns this trait at maximum level.");
         }
-        List<Identifier> actualConflicts = TraitConflictEngine.conflictsFor(requestedTraitId, subjectCurrentTraits, registry);
+        List<Identifier> actualConflicts = existingLevel != null
+                ? List.of()
+                : TraitConflictEngine.conflictsFor(requestedTraitId, subjectTraitLevels.keySet(), registry);
         Set<Identifier> expectedSet = new HashSet<>(actualConflicts);
         Set<Identifier> confirmedSet = new HashSet<>(confirmedReplaceIds);
         if (!expectedSet.equals(confirmedSet)) {

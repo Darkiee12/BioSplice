@@ -112,7 +112,7 @@ public final class MobTraitMapping {
         add(map, "zombie_horse", 0x4E7A45, List.of(BuiltInTraits.HORSE_GALLOP, BuiltInTraits.UNDEAD_HEALING_INVERSION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "camel", 0xD9B36C, List.of(BuiltInTraits.HORSE_JUMP, BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "pig", 0xF19CB5, List.of(BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
-        add(map, "ravager", 0x5C5B5A, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "ravager", 0x5C5B5A, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.RAVAGER_TRAMPLE, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.SADDLEABLE_BACK, BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "axolotl", 0xF48FB1, List.of(BuiltInTraits.AQUATIC_ADAPTATION, BuiltInTraits.PASSIVE_REGEN, BuiltInTraits.LAND_DEHYDRATION, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "allay", 0x67E8F9, List.of(BuiltInTraits.PASSIVE_REGEN, BuiltInTraits.ITEM_MAGNET, BuiltInTraits.GLOW_AURA, BuiltInTraits.LEASHABLE, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "armadillo", 0x9E7B66, List.of(BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.SPIDER_REPELLENT, BuiltInTraits.ARMADILLO_SPOOK, BuiltInTraits.HORIZONTAL_SPINE));
@@ -156,7 +156,8 @@ public final class MobTraitMapping {
         add(map, "parrot", 0xEF4444, List.of(BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "breeze", 0x93C5FD, List.of(BuiltInTraits.WIND_BURST_LEAP, BuiltInTraits.PROJECTILE_DEFLECTION, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "snow_golem", 0xE0F2FE, List.of(BuiltInTraits.SNOW_TRAIL, BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.HEAT_MELT, BuiltInTraits.WATER_SENSITIVITY, BuiltInTraits.UPRIGHT_SPINE));
-        add(map, "polar_bear", 0xF1F5F9, List.of(BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
+        add(map, "copper_golem", 0xC86D4B, List.of(BuiltInTraits.COPPER_INVENTORY_SORT, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "polar_bear", 0xF1F5F9, List.of(BuiltInTraits.POLAR_BEAR_KINSHIP, BuiltInTraits.FREEZE_IMMUNITY, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "goat", 0xE2E8F0, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.HORSE_JUMP, BuiltInTraits.POWDER_SNOW_STEP, BuiltInTraits.MILK_PRODUCTION, BuiltInTraits.LEASHABLE, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "hoglin", 0xB86B52, List.of(BuiltInTraits.RAM_CHARGE, BuiltInTraits.KNOCKBACK_RESISTANCE, BuiltInTraits.HORIZONTAL_SPINE));
         add(map, "sheep", 0xF5F5F4, List.of(BuiltInTraits.WOOL_GROWTH, BuiltInTraits.LEASHABLE, BuiltInTraits.HERBIVORE_DIET, BuiltInTraits.HORIZONTAL_SPINE));
@@ -170,6 +171,9 @@ public final class MobTraitMapping {
         add(map, "slime", 0x65C466, List.of(BuiltInTraits.PERM_SLOWNESS, BuiltInTraits.NO_FALL_DAMAGE, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "villager", 0x8B5A2B, List.of(BuiltInTraits.VILLAGER_DISCOUNT, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "evoker", 0x6B7280, List.of(BuiltInTraits.EVOKER_WOLOLO, BuiltInTraits.EVOKER_VEX_SUMMON, BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "vindicator", 0x52525B, List.of(BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.IRON_GOLEM_HOSTILITY, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "pillager", 0x57534E, List.of(BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.IRON_GOLEM_HOSTILITY, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
+        add(map, "illusioner", 0x3B82F6, List.of(BuiltInTraits.VILLAGER_FEAR, BuiltInTraits.HOSTILE_NEUTRALITY, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "vex", 0x7DD3FC, List.of(BuiltInTraits.EVOKER_VEX_SUMMON, BuiltInTraits.SLOW_FALL, BuiltInTraits.UPRIGHT_SPINE));
         add(map, "creaking", 0x6B5B4A, List.of(BuiltInTraits.DAYLIGHT_CRUMBLE, BuiltInTraits.NATURAL_ARMOR, BuiltInTraits.UPRIGHT_SPINE));
 

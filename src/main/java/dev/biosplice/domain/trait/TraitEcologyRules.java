@@ -102,4 +102,16 @@ public final class TraitEcologyRules {
     public static boolean shouldFlopOnLand(SpinePosture posture, boolean inWaterOrRain, boolean onGround) {
         return posture == SpinePosture.LATERAL && !inWaterOrRain && onGround;
     }
+
+    public static boolean shouldTrampleFoliage(boolean hasTrampleTrait, boolean sprinting, boolean ramCharging) {
+        return hasTrampleTrait && (sprinting || ramCharging);
+    }
+
+    public static int packSlotsForLevel(TraitLevel level) {
+        return switch (level.value()) {
+            case 1 -> 15;
+            case 2 -> 21;
+            default -> 27;
+        };
+    }
 }
