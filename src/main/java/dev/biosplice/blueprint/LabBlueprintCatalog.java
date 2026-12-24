@@ -188,6 +188,7 @@ public final class LabBlueprintCatalog {
             case 'y' -> BioSpliceRegistries.DRONE_SUPPLY_BAY_BLOCK.defaultBlockState();
             case 't' -> BioSpliceRegistries.PERFUSION_TUBING_BLOCK.defaultBlockState();
             case 'r' -> BioSpliceRegistries.PERFUSION_RESERVOIR_BLOCK.defaultBlockState();
+            case 'g' -> BioSpliceRegistries.GENE_SCULPTOR_BLOCK.defaultBlockState();
             case 'W' -> Blocks.WATER.defaultBlockState();
             case '_' -> Blocks.AIR.defaultBlockState();
             default -> BioSpliceRegistries.LAB_CASING_BLOCK.defaultBlockState();
@@ -218,8 +219,8 @@ public final class LabBlueprintCatalog {
                                         "CEM",
                                         "..."
                                 }, new String[]{
-                                        "Place Bio-Lab Casing (C) beside DNA Extractor (E) to start the 3x2 frame.",
-                                        "Shift+Right-Click the Extractor with a Bio-Vial to quick-insert it."
+                                        "Place Alloy Casing (C) beside Genome Extractor (E) to start the 3x2 frame.",
+                                        "Shift+Right-Click the Extractor with a Sterile Vial to quick-insert it."
                                 }),
                                 new BlueprintLayer("Layer 2 — Pillar & Air Gap (Y+1)", new String[]{
                                         "...",
@@ -234,7 +235,7 @@ public final class LabBlueprintCatalog {
                                         "CB.",
                                         "..."
                                 }, new String[]{
-                                        "Finish the 3-high pillar (C) and place the glass Bio-Grinder Press (B) above air.",
+                                        "Finish the 3-high pillar (C) and place the Intake Press Port (B) above air.",
                                         "Right-click (Shift for stack) or toss samples into the Grinder to crush & drip."
                                 })
                         ),
@@ -254,7 +255,7 @@ public final class LabBlueprintCatalog {
                                         "Xtr",
                                         "..."
                                 }, new String[]{
-                                        "Standalone: Load Empty Bio-Vial into Blood Extractor (X) & Shift+Right-Click for Human DNA.",
+                                        "Standalone: Load Sterile Vial into Heme Sampling Rig (X) & Shift+Right-Click for Human DNA.",
                                         "Optional: Pipe (t) to Perfusion Reservoir (r) with no vial loaded to bank Blood."
                                 })
                         ),
@@ -279,7 +280,7 @@ public final class LabBlueprintCatalog {
         }
         list.add(new BlueprintEntry(
                 "bio_fusion",
-                "Bio-Fusion",
+                "Synthesis",
                 List.of(new BlueprintVariant("9x5x6", BioFusionBlueprint.TITLE, List.copyOf(fusionLayers), true))
         ));
 
@@ -288,7 +289,7 @@ public final class LabBlueprintCatalog {
                 "Conveyor",
                 List.of(new BlueprintVariant(
                         "5x6x4",
-                        "Bio-Dissolution Conveyor (5x6x4)",
+                        "Dissolution Conveyor (5x6x4)",
                         List.of(
                                 new BlueprintLayer("Layer 1 — 5x6 Solid Deck & Track (Y+0)", new String[]{
                                         "CCCCC",
@@ -298,7 +299,7 @@ public final class LabBlueprintCatalog {
                                         "CCTCC",
                                         "CCICC"
                                 }, new String[]{
-                                        "Build a solid 5x6 Bio-Lab Casing (C) deck with Booth Core (R), 3x Belt (T), and Intake Gate (I).",
+                                        "Build a solid 5x6 Alloy Casing (C) deck with Dissolution Core (R), 3x Conveyor (T), Gate (I).",
                                         "Compact 3x6x3 legacy layouts are also still supported automatically."
                                 }),
                                 new BlueprintLayer("Layer 2 — Side Console, Windows & Emitters (Y+1)", new String[]{
@@ -331,7 +332,7 @@ public final class LabBlueprintCatalog {
                                         ".....",
                                         "....."
                                 }, new String[]{
-                                        "Cap the 5x3 booth roof with Bio-Lab Casing (C) and a center Lab Glass (G) skylight.",
+                                        "Cap the 5x3 booth roof with Alloy Casing (C) and a Reinforced Glass (G) skylight.",
                                         "Hydraulic presses slowly squeeze mobs or players (fatal) into random-purity DNA vials (25% baby variant if supported)."
                                 })
                         ),
@@ -353,8 +354,8 @@ public final class LabBlueprintCatalog {
                                         "V.SXF",
                                         "....."
                                 }, new String[]{
-                                        "Place Bio-Fluid Pump (U) touching Water (W) for infinite auto-refill.",
-                                        "Place Vial Purifier (V), Splicer (S), Blood Extractor (X), Cryo-Freezer (F)."
+                                        "Place Intake Pump (U) touching Water (W) for infinite auto-refill.",
+                                        "Place Vessel Sterilizer (V), Splicer (S), Heme Sampling Rig (X), Cryo-Storage Unit (F)."
                                 }),
                                 new BlueprintLayer("Layer 2 — Pipe Routing (Y+1)", new String[]{
                                         ".....",
@@ -363,7 +364,7 @@ public final class LabBlueprintCatalog {
                                         "P....",
                                         "....."
                                 }, new String[]{
-                                        "Pipe Pump (U) to Purifier (V) & Pod, or pipe Blood Extractor (X) to DNA Extractor.",
+                                        "Route Intake Pump (U) to Sterilizer (V) & Chamber, or Heme Rig (X) to Genome Extractor.",
                                         "Hoppers: Freezer (Top vials, Side ice, Bottom out) | Purifier (Top dirty, Side water bucket, Bottom out)."
                                 })
                         ),
@@ -373,10 +374,10 @@ public final class LabBlueprintCatalog {
 
         list.add(new BlueprintEntry(
                 "bio_replicator",
-                "Bio-Replicator",
+                "Replicator",
                 List.of(new BlueprintVariant(
                         "5x6x5",
-                        "Bio-Replicator (5x6x5)",
+                        "Replicator Core (5x6x5)",
                         List.of(
                                 new BlueprintLayer("Layer 1 — Base & Ports (Y+0)", new String[]{
                                         "CCCCC",
@@ -445,17 +446,17 @@ public final class LabBlueprintCatalog {
 
         list.add(new BlueprintEntry(
                 "drone_station",
-                "Drone Station",
+                "Drone Dock",
                 List.of(new BlueprintVariant(
                         "3x3x3",
-                        "Drone Station & Construct (3x3x3)",
+                        "Drone Dock & Construct (3x3x3)",
                         List.of(
                                 new BlueprintLayer("Layer 1 — Drone Pad Base (Y+0)", new String[]{
                                         "CCC",
                                         "ydy",
                                         "CCC"
                                 }, new String[]{
-                                        "1+ Supply Bay + Casing. Hammer Core to lock.",
+                                        "1+ Cargo Supply Bay + Casing. Hammer to lock.",
                                         "Vial=task, Shift+Click=cancel, Hand=GUI."
                                 }),
                                 new BlueprintLayer("Layer 2 — Drone Frame Body (Y+1)", new String[]{
@@ -463,7 +464,7 @@ public final class LabBlueprintCatalog {
                                         "ACA",
                                         "..."
                                 }, new String[]{
-                                        "Place Bio-Lab Casing + 2 Restraint Arms (X or Z).",
+                                        "Place Alloy Casing + 2 Articulated Arms.",
                                         "Can be built on top of the pad or anywhere nearby."
                                 }),
                                 new BlueprintLayer("Layer 3 — Drone Frame Head (Y+2)", new String[]{
@@ -471,12 +472,23 @@ public final class LabBlueprintCatalog {
                                         ".H.",
                                         "..."
                                 }, new String[]{
-                                        "Top with Stasis Helmet Rig to auto-assemble Drone.",
+                                        "Top with Overhead Stasis Rig to assemble Drone.",
                                         "Or tap the Rig with Assembly Hammer; auto-binds to pad."
                                 })
                         ),
                         false
                 ))
+        ));
+
+        list.add(new BlueprintEntry(
+                "gene_sculptor",
+                "Trait Chamber",
+                List.of(
+                        buildTraitChamberVariant(5),
+                        buildTraitChamberVariant(7),
+                        buildTraitChamberVariant(9),
+                        buildTraitChamberVariant(11)
+                )
         ));
 
         return List.copyOf(list);
@@ -537,32 +549,32 @@ public final class LabBlueprintCatalog {
             if (y == 0) {
                 title = "Layer 1 — Floor (Y+0)";
                 notes = new String[]{
-                        sizeLabel + " Transformation Pod (" + inner + "x" + inner + "x" + inner + " interior). Bio-Lab Casing & Lab Glass are interchangeable.",
-                        "Shift+Right-Click in air with the Lab Manual to cycle 5x5x5, 7x7x7, 9x9x9, and 11x11x11 sizes."
+                        sizeLabel + " Chamber (" + inner + "x" + inner + "x" + inner + " interior). Alloy Casing & Reinforced Glass are interchangeable.",
+                        "Shift+Right-Click in air with Field Manual to cycle 5x5x5, 7x7x7, 9x9x9, and 11x11x11 sizes."
                 };
             } else if (y == 1) {
                 title = "Layer 2 — Lower Walls, Controller & Door (Y+1)";
                 notes = new String[]{
-                        "Pod Controller (O) on left wall, Bio-Fluid Pipe (P) on right wall, modular Airlock Doors (D) in front.",
-                        "Connect Pipe (P) to a Bio-Fluid Pump touching water so fluid fills the chamber."
+                        "Chamber Controller (O) on left, Fluid Conduit (P) on right, Sealed Airlock Doors (D) in front.",
+                        "Connect Fluid Conduit (P) to an Intake Pump touching water so fluid fills the chamber."
                 };
             } else if (y == armY) {
-                title = "Layer " + (y + 1) + " — Mid Walls & 4 Restraint Arms (Y+" + y + ")";
+                title = "Layer " + (y + 1) + " — Mid Walls & 4 Articulated Arms (Y+" + y + ")";
                 notes = new String[]{
-                        "Mount 4 flush Robotic Restraint Arms (A) at the inner corners — arms extend up to 10 blocks.",
+                        "Mount 4 Articulated Arms (A) at the inner corners — arms extend up to 10 blocks.",
                         "Keep the interior (_) open air so subjects fit cleanly inside."
                 };
             } else if (y == helmetY) {
-                title = "Layer " + (y + 1) + " — Upper Walls & Stasis Helmet (Y+" + y + ")";
+                title = "Layer " + (y + 1) + " — Upper Walls & Overhead Stasis Rig (Y+" + y + ")";
                 notes = new String[]{
-                        "Hang 1 Stasis Helmet Rig (H) at the center below the ceiling (or embedded in the roof).",
+                        "Hang 1 Overhead Stasis Rig (H) at the center below the ceiling (or embedded in the roof).",
                         "All interior air cells (_) stay clear for morphing."
                 };
             } else if (y == size - 1) {
                 title = "Layer " + (y + 1) + " — Sealed Ceiling (Y+" + y + ")";
                 notes = new String[]{
-                        "Seal the roof completely with Bio-Lab Casing (C) and Lab Glass (G).",
-                        "Load a Spliced Vial in the Pod Controller, step inside, and hit Start!"
+                        "Seal the roof completely with Alloy Casing (C) and Reinforced Glass (G).",
+                        "Load a Spliced Vial in the Chamber Controller, step inside, and hit Start!"
                 };
             } else {
                 title = "Layer " + (y + 1) + " — Containment Walls (Y+" + y + ")";
@@ -574,6 +586,107 @@ public final class LabBlueprintCatalog {
             layers.add(new BlueprintLayer(title, rows, notes));
         }
 
-        return new BlueprintVariant(sizeLabel, "Transformation Pod (" + sizeLabel + ")", List.copyOf(layers), true);
+        return new BlueprintVariant(sizeLabel, "Modular Chamber (" + sizeLabel + ")", List.copyOf(layers), true);
+    }
+
+    public static BlueprintVariant buildTraitChamberVariant(int size) {
+        int mid = size / 2;
+        int armY = Math.max(2, size / 2);
+        int helmetY = size - 2;
+        int doorHalfW = size >= 7 ? 1 : 0;
+        int doorMaxY = size >= 9 ? 4 : (size >= 7 ? 3 : 2);
+        int inner = size - 2;
+        String sizeLabel = size + "x" + size + "x" + size;
+        List<BlueprintLayer> layers = new ArrayList<>(size);
+
+        for (int y = 0; y < size; y++) {
+            String[] rows = new String[size];
+            for (int r = 0; r < size; r++) {
+                StringBuilder sb = new StringBuilder(size);
+                for (int c = 0; c < size; c++) {
+                    boolean borderR = r == 0 || r == size - 1;
+                    boolean borderC = c == 0 || c == size - 1;
+                    boolean corner = borderR && borderC;
+                    if (y == 0) {
+                        sb.append('C');
+                    } else if (y == size - 1) {
+                        sb.append((borderR || borderC) ? 'C' : 'G');
+                    } else if (corner) {
+                        sb.append('C');
+                    } else if (r == size - 1) {
+                        boolean inDoorX = c >= mid - doorHalfW && c <= mid + doorHalfW;
+                        if (inDoorX && y <= doorMaxY) {
+                            sb.append('D');
+                        } else if (y == 1 || (y <= doorMaxY && (c == mid - doorHalfW - 1 || c == mid + doorHalfW + 1))) {
+                            sb.append('C');
+                        } else {
+                            sb.append('G');
+                        }
+                    } else if (y == 1 && r == 0 && c == mid) {
+                        sb.append('g');
+                    } else if (y == 1 && c == 0 && r == mid) {
+                        sb.append('k');
+                    } else if (y == 1 && c == size - 1 && r == mid) {
+                        sb.append('y');
+                    } else if (y == 1 && (borderR || borderC)) {
+                        sb.append('C');
+                    } else if (y == 2 && r == 0 && c == mid) {
+                        sb.append('M');
+                    } else if (borderR || borderC) {
+                        sb.append('G');
+                    } else if (y == armY && (r == 1 || r == size - 2) && (c == 1 || c == size - 2)) {
+                        sb.append('A');
+                    } else if (y == helmetY && r == mid && c == mid) {
+                        sb.append('H');
+                    } else {
+                        sb.append('_');
+                    }
+                }
+                rows[r] = sb.toString();
+            }
+
+            String title;
+            String[] notes;
+            if (y == 0) {
+                title = "Layer 1 — Alloy Floor (Y+0)";
+                notes = new String[]{
+                        sizeLabel + " Alloy Casing floor (" + inner + "x" + inner + " interior).",
+                        "Shift+R-Click holo to cycle 5x5 to 11x11."
+                };
+            } else if (y == 1) {
+                title = "Layer 2 — Core, Port & Door (Y+1)";
+                notes = new String[]{
+                        "Trait Ctrl (g), Intake (k), Supply Bay (y).",
+                        "Wire Fluid Conduit + Intake Pump to (k)."
+                };
+            } else if (y == armY) {
+                title = "Layer " + (y + 1) + " — Arms & Glass (Y+" + y + ")";
+                notes = new String[]{
+                        "4 Articulated Arms (A) at inner corners.",
+                        "Telemetry Monitor (M) tracks splice state."
+                };
+            } else if (y == helmetY) {
+                title = "Layer " + (y + 1) + " — Upper Glass & Rig (Y+" + y + ")";
+                notes = new String[]{
+                        "Overhead Stasis Rig (H) centers over pad.",
+                        "Optional Optical Camera fits any corner."
+                };
+            } else if (y == size - 1) {
+                title = "Layer " + (y + 1) + " — Sealed Roof (Y+" + y + ")";
+                notes = new String[]{
+                        "Hammer Trait Ctrl (g) to lock the chamber.",
+                        "Open GUI to stage traits & press Start."
+                };
+            } else {
+                title = "Layer " + (y + 1) + " — Containment Walls (Y+" + y + ")";
+                notes = new String[]{
+                        "Continue Casing (C) corners & Glass (G).",
+                        "Monitor (M) sits above Trait Ctrl (g)."
+                };
+            }
+            layers.add(new BlueprintLayer(title, rows, notes));
+        }
+
+        return new BlueprintVariant(sizeLabel, "Trait Chamber (" + sizeLabel + ")", List.copyOf(layers), true);
     }
 }

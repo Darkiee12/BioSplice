@@ -31,7 +31,7 @@ class LockedStructureFoundationTest {
         assertTrue(root.isSealed());
         Class<?>[] permitted = root.getPermittedSubclasses();
         assertNotNull(permitted);
-        assertEquals(6, permitted.length);
+        assertEquals(7, permitted.length);
         for (Class<?> sub : permitted) {
             assertTrue(Modifier.isFinal(sub.getModifiers()), sub.getSimpleName() + " must be final");
             assertTrue(root.isAssignableFrom(sub));

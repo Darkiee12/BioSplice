@@ -124,6 +124,17 @@ public abstract class CameraMixin {
             return;
         }
         if (!ClientMorphState.isInsideChamber() || this.entity == null) {
+            if (this.entity != null && this.minecraft.options.getCameraType().isFirstPerson()) {
+                dev.biosplice.client.trait.HeadShakeController.ShakeOffsets traitShake =
+                        dev.biosplice.client.trait.HeadShakeController.sampleFirstPersonDegrees(
+                                this.entity.level(), this.entity.getUUID(), partialTicks
+                        );
+                if (!traitShake.isZero()) {
+                    this.rotation.rotateY((float) Math.toRadians(traitShake.yaw()));
+                    this.rotation.rotateX((float) Math.toRadians(traitShake.pitch()));
+                    this.rotation.rotateZ((float) Math.toRadians(traitShake.roll()));
+                }
+            }
             BioSpliceConfig cfg = BioSpliceConfig.get();
             float rollDeg = ClientMorphState.acclimationState().headTiltRollDeg(
                     partialTicks,

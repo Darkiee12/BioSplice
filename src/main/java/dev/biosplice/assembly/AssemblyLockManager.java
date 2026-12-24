@@ -13,6 +13,7 @@ import dev.biosplice.block.DnaAnalyzerBlock;
 import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.LabCasingBlock;
 import dev.biosplice.block.LockedStructureController;
+import dev.biosplice.block.GeneSculptorBlock;
 import dev.biosplice.block.TransformationPodBlock;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -341,7 +342,7 @@ public final class AssemblyLockManager {
 
     public static boolean isControllerBlock(BlockState state) {
         Block b = state.getBlock();
-        return b instanceof TransformationPodBlock
+        return b instanceof TransformationPodBlock || b instanceof GeneSculptorBlock
                 || b instanceof BioFusionControllerBlock
                 || b instanceof DnaReconfiguratorBlock
                 || b instanceof DnaAnalyzerBlock

@@ -4,6 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import dev.biosplice.BioSpliceMod;
+import dev.biosplice.domain.trait.TraitCategory;
+import dev.biosplice.domain.trait.TraitDurationMath;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -193,7 +195,40 @@ public final class BioSpliceConfig {
     public boolean enableAcclimationEffect = true;
     public boolean autoThirdPersonInPod = false;
     public int cloneVatDurationSeconds = 60;
+    public double traitSpliceSpeed = 1.0;
+    public enum VisionShaderMode {
+        FULL_SHADER("Full Shader"),
+        HUD_OVERLAY_ONLY("HUD Overlay Only"),
+        OFF("Off");
+
+        private final String displayName;
+
+        VisionShaderMode(String displayName) {
+            this.displayName = displayName;
+        }
+
+        public String displayName() {
+            return displayName;
+        }
+
+        public VisionShaderMode next() {
+            return switch (this) {
+                case FULL_SHADER -> HUD_OVERLAY_ONLY;
+                case HUD_OVERLAY_ONLY -> OFF;
+                case OFF -> FULL_SHADER;
+            };
+        }
+    }
+
     public FiguraRevealMode figuraRevealMode = FiguraRevealMode.CPU_QUAD_CLIP;
+    public VisionShaderMode visionShaderMode = VisionShaderMode.FULL_SHADER;
+    public double headShakeIntensity = 0.75;
+    public int baseTrainingTicks = TraitDurationMath.DEFAULT_BASE_TRAINING_TICKS;
+    public double physicalTimeMultiplier = 1.0;
+    public double survivalTimeMultiplier = 1.0;
+    public double mobilityTimeMultiplier = 1.0;
+    public double combatTimeMultiplier = 1.0;
+    public double sensesSocialTimeMultiplier = 1.0;
 
     public static BioSpliceConfig get() {
         return instance;
@@ -295,7 +330,16 @@ public final class BioSpliceConfig {
         copy.enableAcclimationEffect = this.enableAcclimationEffect;
         copy.autoThirdPersonInPod = this.autoThirdPersonInPod;
         copy.cloneVatDurationSeconds = this.cloneVatDurationSeconds;
+        copy.traitSpliceSpeed = this.traitSpliceSpeed;
         copy.figuraRevealMode = this.figuraRevealMode;
+        copy.visionShaderMode = this.visionShaderMode;
+        copy.headShakeIntensity = this.headShakeIntensity;
+        copy.baseTrainingTicks = this.baseTrainingTicks;
+        copy.physicalTimeMultiplier = this.physicalTimeMultiplier;
+        copy.survivalTimeMultiplier = this.survivalTimeMultiplier;
+        copy.mobilityTimeMultiplier = this.mobilityTimeMultiplier;
+        copy.combatTimeMultiplier = this.combatTimeMultiplier;
+        copy.sensesSocialTimeMultiplier = this.sensesSocialTimeMultiplier;
         copy.clampAll();
         return copy;
     }
@@ -387,7 +431,32 @@ public final class BioSpliceConfig {
         cameraShakeIntensity = clampInt(cameraShakeIntensity, MIN_CAMERA_SHAKE, MAX_CAMERA_SHAKE);
         particleDensity = clampInt(particleDensity, MIN_PARTICLE_DENSITY, MAX_PARTICLE_DENSITY);
         cloneVatDurationSeconds = clampInt(cloneVatDurationSeconds, MIN_CLONE_VAT_DURATION_SECONDS, MAX_CLONE_VAT_DURATION_SECONDS);
+        if (!(visionShaderMode instanceof VisionShaderMode)) {
+            visionShaderMode = VisionShaderMode.FULL_SHADER;
+        }
+        traitSpliceSpeed = clampDouble(traitSpliceSpeed, MIN_OVERALL_SPEED, MAX_OVERALL_SPEED, 1.0);
+        headShakeIntensity = clampDouble(headShakeIntensity, 0.0, 1.0, 0.75);
+        baseTrainingTicks = clampInt(baseTrainingTicks, TraitDurationMath.MIN_TRAINING_TICKS, TraitDurationMath.MAX_TRAINING_TICKS);
+        physicalTimeMultiplier = clampDouble(physicalTimeMultiplier, 0.1, 10.0, 1.0);
+        survivalTimeMultiplier = clampDouble(survivalTimeMultiplier, 0.1, 10.0, 1.0);
+        mobilityTimeMultiplier = clampDouble(mobilityTimeMultiplier, 0.1, 10.0, 1.0);
+        combatTimeMultiplier = clampDouble(combatTimeMultiplier, 0.1, 10.0, 1.0);
+        sensesSocialTimeMultiplier = clampDouble(sensesSocialTimeMultiplier, 0.1, 10.0, 1.0);
         preset = detectPreset();
+    }
+
+    public double effectiveTraitSpliceSpeed() {
+        return Math.max(0.10, Math.min(8.0, overallSpeedMultiplier * traitSpliceSpeed));
+    }
+
+    public double categoryTimeMultiplier(TraitCategory category) {
+        return switch (category) {
+            case PHYSICAL -> physicalTimeMultiplier;
+            case SURVIVAL -> survivalTimeMultiplier;
+            case MOBILITY -> mobilityTimeMultiplier;
+            case COMBAT -> combatTimeMultiplier;
+            case SENSES_SOCIAL -> sensesSocialTimeMultiplier;
+        };
     }
 
     public int cloneVatDurationTicks() {

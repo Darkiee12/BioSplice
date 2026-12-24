@@ -3,6 +3,7 @@ package dev.biosplice.morph;
 import dev.biosplice.block.TransformationPodBlockEntity;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.domain.containment.CopperStatuePose;
 import dev.biosplice.domain.rig.AvatarRigTopology;
 import dev.biosplice.domain.rig.RigExecutionPolicy;
 import dev.biosplice.domain.target.MorphTarget;
@@ -98,6 +99,7 @@ final class MorphSession {
         }
     }
 
+    final UUID sessionId = UUID.randomUUID();
     final PodBinding podBinding;
     final DnaVialComponent sourceDna;
     final DnaVialComponent targetDna;
@@ -108,6 +110,7 @@ final class MorphSession {
     final boolean imperfect;
     boolean isCurrentlyBaby;
     CopperOxidation copperOxidation;
+    CopperStatuePose copperStatuePose = CopperStatuePose.STANDING;
     boolean pendingShapeRestore = false;
     final TransformProgressEngine progress;
     final SequenceMilestones milestones = new SequenceMilestones();

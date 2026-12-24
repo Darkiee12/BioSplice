@@ -67,7 +67,7 @@ public class BioSwabItem extends Item {
                 existingVial.set(BioSpliceRegistries.DNA_VIAL_COMPONENT, updated);
             }
             player.sendOverlayMessage(Component.literal(
-                    "Bio-Swab collected " + label + " DNA"
+                    "Specimen Swab collected " + label + " DNA"
             ).withStyle(ChatFormatting.AQUA));
         } else {
             ItemStack emptyVial = findEmptyVial(player);

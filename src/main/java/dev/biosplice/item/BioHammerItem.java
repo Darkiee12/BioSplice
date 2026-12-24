@@ -23,7 +23,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
-public final class BioHammerItem extends Item {
+public class BioHammerItem extends Item {
     private static final int HAMMER_COOLDOWN_TICKS = 40;
 
     public BioHammerItem(Properties properties) {
@@ -60,7 +60,9 @@ public final class BioHammerItem extends Item {
             return InteractionResult.SUCCESS;
         }
         if (level.isClientSide()) {
-            return (AssemblyLockManager.isControllerBlock(state) || state.getBlock() instanceof StasisHelmetRigBlock)
+            return (AssemblyLockManager.isControllerBlock(state)
+                    || state.getBlock() instanceof StasisHelmetRigBlock
+)
                     ? InteractionResult.SUCCESS
                     : InteractionResult.PASS;
         }

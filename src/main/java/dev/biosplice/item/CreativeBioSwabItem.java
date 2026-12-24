@@ -137,7 +137,7 @@ public class CreativeBioSwabItem extends Item {
         if (!level.isClientSide()) {
             setMode(stack, nextMode);
             player.sendOverlayMessage(
-                    Component.literal("Creative Bio-Swab Mode: ").withStyle(ChatFormatting.GOLD)
+                    Component.literal("Sandbox Swab Mode: ").withStyle(ChatFormatting.GOLD)
                             .append(Component.literal(nextMode.displayName()).withStyle(nextMode.color()))
             );
             WorldAudio.play(level, player.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.55f, 1.35f);

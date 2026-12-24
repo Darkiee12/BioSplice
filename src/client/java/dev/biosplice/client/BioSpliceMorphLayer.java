@@ -1154,7 +1154,14 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
     }
 
     private static List<CachedArmAnchor> getScopedArmAnchors(net.minecraft.world.level.Level level, Entity subject) {
-        List<BlockPos> scopedPositions = ClientMorphState.restraintArmsForEntity(subject.getId());
+        return getScopedArmAnchors(level, subject, ClientMorphState.restraintArmsForEntity(subject.getId()));
+    }
+
+    private static List<CachedArmAnchor> getScopedArmAnchors(
+            net.minecraft.world.level.Level level,
+            Entity subject,
+            List<BlockPos> scopedPositions
+    ) {
         if (scopedPositions.isEmpty()) {
             return List.of();
         }
@@ -1197,7 +1204,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return found;
     }
 
-    static void renderConnectedArms(
+    public static void renderConnectedArms(
             Minecraft mc,
             float bodyRot,
             float[][] targets,
@@ -1210,7 +1217,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         renderConnectedArms(mc, bodyRot, targets, restraintP, injecting, pulsePos, 1.0f, pose, vc);
     }
 
-    static void renderConnectedArms(
+    public static void renderConnectedArms(
             Minecraft mc,
             float bodyRot,
             float[][] targets,
@@ -1224,7 +1231,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         if (mc.player instanceof LocalPlayer) renderConnectedArms(mc, mc.player, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, pose, vc);
     }
 
-    static void renderConnectedArms(
+    public static void renderConnectedArms(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1239,7 +1246,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, ClientMorphState.rigState(), pose, vc);
     }
 
-    static void renderConnectedArms(
+    public static void renderConnectedArms(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1266,7 +1273,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             RestraintRigKinematics.CuffOrientation orientation
     ) {}
 
-    static boolean[] renderConnectedArms(
+    public static boolean[] renderConnectedArms(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1281,6 +1288,30 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
+        return renderConnectedArms(
+                mc, subject, bodyRot, targets, restraintP, injecting, pulsePos,
+                modelScale, liquidPalette, pulseCycle, rigState,
+                ClientMorphState.restraintArmsForEntity(subject.getId()),
+                pose, vc
+        );
+    }
+
+    public static boolean[] renderConnectedArms(
+            Minecraft mc,
+            net.minecraft.world.entity.Entity subject,
+            float bodyRot,
+            float[][] targets,
+            float restraintP,
+            boolean injecting,
+            float pulsePos,
+            float modelScale,
+            int[] liquidPalette,
+            int pulseCycle,
+            RestraintRigKinematics.ArmRigState rigState,
+            List<BlockPos> explicitArmPositions,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
         List<LimbRigTarget> typedTargets = new ArrayList<>(targets.length);
         for (float[] target : targets) {
             float limbP = target.length > 3 ? target[3] : restraintP;
@@ -1291,7 +1322,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                     : RestraintRigKinematics.CuffOrientation.VERTICAL_Y;
             typedTargets.add(new LimbRigTarget(target[0], target[1], target[2], limbP, cuffHalf, orientation));
         }
-        return renderConnectedArmTargets(mc, subject, bodyRot, typedTargets, restraintP, injecting, pulsePos, modelScale, liquidPalette, pulseCycle, rigState, pose, vc);
+        return renderConnectedArmTargets(mc, subject, bodyRot, typedTargets, restraintP, injecting, pulsePos, modelScale, liquidPalette, pulseCycle, rigState, explicitArmPositions, pose, vc);
     }
 
     private static boolean[] renderConnectedArmTargets(
@@ -1309,11 +1340,35 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             PoseStack.Pose pose,
             VertexConsumer vc
     ) {
+        return renderConnectedArmTargets(
+                mc, subject, bodyRot, targets, restraintP, injecting, pulsePos,
+                modelScale, liquidPalette, pulseCycle, rigState,
+                ClientMorphState.restraintArmsForEntity(subject.getId()),
+                pose, vc
+        );
+    }
+
+    private static boolean[] renderConnectedArmTargets(
+            Minecraft mc,
+            net.minecraft.world.entity.Entity subject,
+            float bodyRot,
+            List<LimbRigTarget> targets,
+            float restraintP,
+            boolean injecting,
+            float pulsePos,
+            float modelScale,
+            int[] liquidPalette,
+            int pulseCycle,
+            RestraintRigKinematics.ArmRigState rigState,
+            List<BlockPos> explicitArmPositions,
+            PoseStack.Pose pose,
+            VertexConsumer vc
+    ) {
         if (!(mc.level instanceof ClientLevel)) {
             return new boolean[0];
         }
         RestraintRigKinematics.ArmRigState resolvedRig = rigState;
-        List<CachedArmAnchor> worldAnchors = getScopedArmAnchors(mc.level, subject);
+        List<CachedArmAnchor> worldAnchors = getScopedArmAnchors(mc.level, subject, explicitArmPositions);
         List<float[]> armAnchors = computeLocalArmAnchors(mc, subject, bodyRot, modelScale, pose, worldAnchors);
         if (armAnchors.isEmpty() || worldAnchors.size() != armAnchors.size()) {
             return new boolean[0];

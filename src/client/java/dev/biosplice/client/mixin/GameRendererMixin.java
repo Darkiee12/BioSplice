@@ -2,6 +2,10 @@ package dev.biosplice.client.mixin;
 
 import dev.biosplice.client.ClientMobTextureCache;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.domain.trait.TraitBehavior;
+import dev.biosplice.domain.trait.TraitRegistry;
+import dev.biosplice.trait.TraitAttachments;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -13,8 +17,29 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
+import java.util.List;
+import java.util.Optional;
+
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
+    @ModifyVariable(method = "preparePostEffects", at = @At("HEAD"), argsOnly = true)
+    private List<Identifier> biosplice$filterVisionPostEffects(List<Identifier> effects) {
+        if (effects.isEmpty() || BioSpliceConfig.get().visionShaderMode == BioSpliceConfig.VisionShaderMode.FULL_SHADER) {
+            return effects;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return effects;
+        }
+        Optional<Identifier> traitEffect = TraitAttachments.get(mc.player)
+                .activeVisionBehavior(TraitRegistry.instance())
+                .map(TraitBehavior.VisionPostEffectBehavior::postEffectId);
+        if (traitEffect.isEmpty() || !effects.contains(traitEffect.get())) {
+            return effects;
+        }
+        Identifier blocked = traitEffect.get();
+        return effects.stream().filter(id -> !id.equals(blocked)).toList();
+    }
     @ModifyVariable(method = "checkEntityPostEffect", at = @At("HEAD"), argsOnly = true)
     private Entity biosplice$applyMorphedEyesight(Entity entity) {
         Minecraft mc = Minecraft.getInstance();

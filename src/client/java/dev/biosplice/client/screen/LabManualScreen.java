@@ -54,7 +54,7 @@ public class LabManualScreen extends Screen {
     private int noteAreaH;
 
     public LabManualScreen() {
-        super(Component.literal("BioSplice Lab Manual"));
+        super(Component.literal("BioSplice Field Manual"));
         initLegend();
         tabLabels.add("Overview");
         for (BlueprintEntry entry : blueprints) {
@@ -65,38 +65,39 @@ public class LabManualScreen extends Screen {
     }
 
     private void initLegend() {
-        legend.put('C', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_CASING_BLOCK), "Bio-Lab Casing", "Interchangeable with Lab Glass anywhere on the pod shell."));
-        legend.put('G', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Lab Glass (Block / Pane)", "Use Lab Glass Panes for walls and Lab Glass Blocks for roofs/floors — both work anywhere."));
-        legend.put('D', new LegendEntry(new ItemStack(BioSpliceRegistries.AIRLOCK_DOOR_BLOCK), "Containment Airlock Door", "Modular 1x1 connectable door. Tile any size (2x2, 3x3, 3x4) for large mobs."));
-        legend.put('O', new LegendEntry(new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "Pod Controller", "Place in any pod wall facing outward. Load Spliced Vial & click Start."));
-        legend.put('A', new LegendEntry(new ItemStack(BioSpliceRegistries.RESTRAINT_ARM_BLOCK), "Robotic Restraint Arm", "4 required. Flush wall-mount blocks extending up to 10 blocks with DNA fluid pulses."));
-        legend.put('H', new LegendEntry(new ItemStack(BioSpliceRegistries.STASIS_HELMET_RIG_BLOCK), "Stasis Helmet Rig", "1 required. Hang below ceiling center or embed inside the ceiling."));
-        legend.put('P', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_PIPE_BLOCK), "Bio-Fluid Pipe", "Connects Pump to Pod/Purifier/Deionizer or Grinder to Extractor."));
-        legend.put('U', new LegendEntry(new ItemStack(BioSpliceRegistries.FLUID_PUMP_BLOCK), "Bio-Fluid Pump", "Place directly touching Water. Floods the Pod chamber & feeds the Vial Purifier."));
-        legend.put('E', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "DNA Extractor", "Base unit. Hoppers: Top/Side vials, Bottom finished DNA vial. Shift-click to insert/take."));
-        legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Bio-Grinder Press", "Crushes mob samples into titration droplets for the DNA Extractor below."));
-        legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "DNA Splicer", "Splices Origin + Target DNA, or refines 2 matching low-purity DNA vials into 1 higher-purity vial."));
-        legend.put('V', new LegendEntry(new ItemStack(BioSpliceRegistries.VIAL_PURIFIER_BLOCK), "Vial Purifier", "Top: Any Vial (recycles Dirty, Wasted, DNA & Spliced). Side: Water/Pipe or Bucket. Bottom: Clean Vials."));
-        legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Blood Extractor Station", "Standalone! Insert Empty Bio-Vial & Shift+Right-Click for Human DNA, or connect rear port to a Pipe / Bio-Replicator."));
-        legend.put('t', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_TUBING_BLOCK), "Perfusion Tubing", "Glass conduit carrying Saline, Blood, or Lysate between wet-lab blocks."));
-        legend.put('r', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_RESERVOIR_BLOCK), "Perfusion Reservoir", "Stores up to 16 units of Saline or Blood for the Bio-Replicator."));
-        legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Freezer", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice, Bottom out."));
-        legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Lab Console Monitor", "Shows machine status & telemetry (Shift+Click to view live CCTV camera feed)."));
-        legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Bio-Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect random-purity DNA. Hopper-compatible."));
-        legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Booth Core", "Center floor pad inside the 5x6x4 Booth. Hydraulic presses squeeze subjects above it."));
-        legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Bio-Conveyor Belt", "3x in line leading into Booth Core. Carries captured mobs or players into the booth."));
-        legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Bio-Intake Gate", "Front entrance of the belt with stepped ramp. Mobs or players stepping in get pulled in."));
-        legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Bio-Emitter Arm", "2 required (1 left, 1 right inside the booth at Y+1). Fires dissolution lasers into the subject."));
-        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Bio-Fusion Controller", "Flush front-center of the 9x5x6 Twin-Chamber Bio-Fusion Assembly (2 isolated 3x3x3 bays)."));
-        legend.put('Z', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_LINK_ROUTER_BLOCK), "Bio-Link Router", "Indoor uplink receiver. Bridges rooftop Uplink Dish to the Bio-Replicator Core."));
-        legend.put('Y', new LegendEntry(new ItemStack(BioSpliceRegistries.UPLINK_DISH_BLOCK), "Phased-Array Uplink Dish", "Rooftop Starlink-style dish. Requires clear sky above; links within 12h / +32Y of Router."));
-        legend.put('v', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BLOCK), "Bio-Replicator Core", "Front-center of the 5x6x5 Bio-Replicator base. Tap with Assembly Hammer to seal the curved glass cylinder."));
-        legend.put('k', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_INTAKE_BLOCK), "Bio-Replicator Port", "Place in the 5x5 base. Hopper-friendly input for Bones, Sterile Tissue, Blood, Saline, and Vials."));
-        legend.put('s', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Lab Glass or Stained Glass", "Forms the 3-tall glass walls. Hammering the Bio-Replicator Core seals all 48 blocks into a curved cylinder."));
-        legend.put('d', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_STATION_CORE_BLOCK), "Drone Station Core", "Hammer-lock 3x1x3 pad. Click with Spliced Vial to task, empty hand for GUI, Shift+Click to cancel."));
-        legend.put('y', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_SUPPLY_BAY_BLOCK), "Drone Supply Bay", "Hoppers: Side/Top = Slowness Potions (any level), Bottom = recovered armor & empty bottles."));
-        legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the Bio-Fluid Pump (2x2 recommended)."));
-        legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! The 3D glass vial, droplets, or growing clone render here."));
+        legend.put('C', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_CASING_BLOCK), "Alloy Casing", "Interchangeable with Reinforced Glass anywhere on the chamber hull."));
+        legend.put('G', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Reinforced Glass (Block / Pane)", "Use Glass Panes for walls and Glass Blocks for roofs/floors."));
+        legend.put('D', new LegendEntry(new ItemStack(BioSpliceRegistries.AIRLOCK_DOOR_BLOCK), "Sealed Airlock Door", "Modular 1x1 connectable door. Tile any size (2x2, 3x3, 3x4) for large mobs."));
+        legend.put('O', new LegendEntry(new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "Chamber Controller", "Place in any chamber wall facing outward. Runs full morphs and Egg-Stage mode."));
+        legend.put('A', new LegendEntry(new ItemStack(BioSpliceRegistries.RESTRAINT_ARM_BLOCK), "Articulated Arm", "4 required. Flush wall-mount arms extending inward with fluid pulses."));
+        legend.put('H', new LegendEntry(new ItemStack(BioSpliceRegistries.STASIS_HELMET_RIG_BLOCK), "Overhead Stasis Rig", "1 required. Hang below ceiling center or embed inside the ceiling."));
+        legend.put('P', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_PIPE_BLOCK), "Fluid Conduit", "Connects external Intake Pump to chamber ports, Sterilizer, or Extractor."));
+        legend.put('U', new LegendEntry(new ItemStack(BioSpliceRegistries.FLUID_PUMP_BLOCK), "Intake Pump", "Place touching Water outside the hull and wire via Fluid Conduit."));
+        legend.put('E', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "Genome Extractor", "Base unit. Hoppers: Top/Side vials, Bottom finished DNA vial."));
+        legend.put('B', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_PORT_BLOCK), "Intake Press Port", "Crushes mob samples into titration droplets for the Genome Extractor below."));
+        legend.put('S', new LegendEntry(new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "Sequence Splicer", "Splices Origin + Target DNA, or refines 2 matching vials for higher purity."));
+        legend.put('V', new LegendEntry(new ItemStack(BioSpliceRegistries.VIAL_PURIFIER_BLOCK), "Vessel Sterilizer", "Top: Any Vial to recycle. Side: Water/Conduit. Bottom: Clean Vials."));
+        legend.put('X', new LegendEntry(new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "Heme Sampling Rig", "Insert Empty Sample Vial & Shift+Click for Human DNA, or pipe to Replicator."));
+        legend.put('t', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_TUBING_BLOCK), "Perfusion Line", "Glass conduit carrying Saline, Blood, or Lysate between wet-lab blocks."));
+        legend.put('r', new LegendEntry(new ItemStack(BioSpliceRegistries.PERFUSION_RESERVOIR_BLOCK), "Coolant Reservoir", "Stores up to 16 units of Saline or Blood for the Replicator Core."));
+        legend.put('F', new LegendEntry(new ItemStack(BioSpliceRegistries.CRYO_FREEZER_BLOCK), "Cryo-Storage Unit", "Freezes Human & Spliced Vials to stop decay. Hoppers: Top vials, Side ice."));
+        legend.put('M', new LegendEntry(new ItemStack(BioSpliceRegistries.LAB_MONITOR_BLOCK), "Telemetry Monitor", "Links to Chambers, Trait Bays, Extractors, and Optical Cameras via Conduit."));
+        legend.put('K', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_BLOCK), "Conveyor Controller", "Side console on deck (Y+1) facing front. Load vials & collect DNA."));
+        legend.put('R', new LegendEntry(new ItemStack(BioSpliceRegistries.DISSOLUTION_BOOTH_CORE_BLOCK), "Dissolution Core", "Center floor pad inside the 5x6x4 Booth. Hydraulic presses operate above it."));
+        legend.put('T', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_CONVEYOR_BELT_BLOCK), "Transfer Conveyor", "3x in line leading into Dissolution Core. Carries subjects into the booth."));
+        legend.put('I', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_INTAKE_GATE_BLOCK), "Specimen Intake Gate", "Front entrance of the conveyor with stepped ramp."));
+        legend.put('L', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_EMITTER_ARM_BLOCK), "Emitter Arm", "2 required (left & right inside the booth at Y+1). Fires dissolution beams."));
+        legend.put('N', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_FUSION_CONTROLLER_BLOCK), "Synthesis Controller", "Flush front-center of the 9x5x6 Twin-Chamber Synthesis Assembly."));
+        legend.put('Z', new LegendEntry(new ItemStack(BioSpliceRegistries.BIO_LINK_ROUTER_BLOCK), "Signal Link Router", "Indoor uplink receiver. Bridges rooftop Uplink to the Replicator Core."));
+        legend.put('Y', new LegendEntry(new ItemStack(BioSpliceRegistries.UPLINK_DISH_BLOCK), "Phased-Array Uplink", "Rooftop dish requiring clear sky; links within 12h / +32Y of Router."));
+        legend.put('v', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_CONTROLLER_BLOCK), "Replicator Core", "Front-center of the 5x6x5 Replicator base. Hammer to seal curved glass."));
+        legend.put('k', new LegendEntry(new ItemStack(BioSpliceRegistries.CLONE_VAT_INTAKE_BLOCK), "Modular Intake Port", "Hull port for external Fluid Conduit + Intake Pump or hopper reagents."));
+        legend.put('s', new LegendEntry(new ItemStack(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK), "Reinforced or Stained Glass", "Forms the 3-tall vat walls. Hammering Replicator Core seals the cylinder."));
+        legend.put('d', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_STATION_CORE_BLOCK), "Drone Dock Core", "Hammer-lock 3x1x3 pad. Click with Spliced Vial to task or empty hand for GUI."));
+        legend.put('y', new LegendEntry(new ItemStack(BioSpliceRegistries.DRONE_SUPPLY_BAY_BLOCK), "Cargo Supply Bay", "Staging bay for potions, vials, and recovered gear."));
+        legend.put('g', new LegendEntry(new ItemStack(BioSpliceRegistries.GENE_SCULPTOR_BLOCK), "Trait Controller", "Swap into any modular Chamber wall in place of Chamber Controller for GUI trait splicing."));
+        legend.put('W', new LegendEntry(new ItemStack(Items.WATER_BUCKET), "Water Source", "Place at least 1 Water block touching the external Intake Pump."));
+        legend.put('_', new LegendEntry(ItemStack.EMPTY, "Open Air Gap (Required)", "MUST stay empty air! Chamber interior, vials, or growing subjects render here."));
     }
 
     private void initSamples() {
@@ -132,7 +133,7 @@ public class LabManualScreen extends Screen {
         sampleRows.add(new MobSampleRow("Silverfish", new ItemStack(Items.POTION), "Potion of Infestation"));
         sampleRows.add(new MobSampleRow("Armadillo", new ItemStack(Items.ARMADILLO_SCUTE), "Armadillo Scute"));
         sampleRows.add(new MobSampleRow("Axolotl", new ItemStack(BioSpliceRegistries.AXOLOTL_GILL), "Axolotl Gill Frill"));
-        sampleRows.add(new MobSampleRow("Player", new ItemStack(BioSpliceRegistries.BLOOD_SAMPLE), "Blood Extractor / Syringe"));
+        sampleRows.add(new MobSampleRow("Player", new ItemStack(BioSpliceRegistries.BLOOD_SAMPLE), "Heme Sampling Rig / Syringe"));
     }
 
     private Layout computeLayout() {
@@ -181,7 +182,7 @@ public class LabManualScreen extends Screen {
         g.fill(lay.x0 + 1, lay.y0 + 22, lay.x0 + lay.panelW - 1, lay.y0 + 23, 0xFF164E63);
 
         g.item(new ItemStack(BioSpliceRegistries.LAB_MANUAL), lay.x0 + 6, lay.y0 + 3);
-        String headerTitle = "BioSplice Lab Manual";
+        String headerTitle = "BioSplice Field Manual";
         if (BlueprintHologramRenderer.isActive()) {
             headerTitle += "  |  Active Tool: " + BlueprintHologramRenderer.activeTitle();
         }
@@ -241,11 +242,11 @@ public class LabManualScreen extends Screen {
         g.fill(cx + 10, cy + 20, cx + cw - 10, cy + 21, 0xFF164E63);
 
         Object[][] steps = {
-                {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Empty Bio-Vial into Blood Extractor & Shift+Right-Click (no DNA Extractor needed)."},
+                {new ItemStack(BioSpliceRegistries.BLOOD_EXTRACTOR_BLOCK), "1. Sample Your DNA", "Load Sterile Vial into Heme Sampling Rig & Shift+Right-Click (no Genome Extractor needed)."},
                 {new ItemStack(BioSpliceRegistries.DNA_ANALYZER_BLOCK), "2. Extract Mob DNA", "Grind mob samples at Y+2 above Extractor (keep Y+1 air!)."},
-                {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Origin + Target DNA. Freeze Spliced Vials in Cryo-Freezer to stop decay."},
+                {new ItemStack(BioSpliceRegistries.DNA_SPLICER_BLOCK), "3. Splice & Freeze", "Combine Origin + Target DNA. Freeze Spliced Vials in Cryo-Storage Unit to stop decay."},
                 {new ItemStack(BioSpliceRegistries.TRANSFORMATION_POD_BLOCK), "4. Build Pod + Water", "Choose 5x5x5, 7x7x7, 9x9x9, or 11x11x11 shell, Airlock Doors, 4 Arms, Helmet, Water Pump."},
-                {new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL), "5. Start Sequence", "Load Spliced Vial in Pod Controller, step inside, hit Start."}
+                {new ItemStack(BioSpliceRegistries.SPLICED_DNA_VIAL), "5. Start Sequence", "Load Spliced Vial in Chamber Controller (or Egg Mode), step inside, hit Start."}
         };
 
         int rowH = Math.min(34, Math.max(26, (ch - 92) / steps.length));
@@ -263,7 +264,7 @@ public class LabManualScreen extends Screen {
         g.outline(cx + 10, boxY, cw - 20, 44, 0xFF0E7490);
         g.text(this.font, "Litematica-Style Manual Tool Controls", cx + 16, boxY + 5, 0xFF67E8F9);
         g.text(this.font, fit("Select any blueprint -> R-Click Block: Place/Move | L-Click: Rotate | Shift+R-Click: Cycle Size | Shift+L-Click: Clear", cw - 32), cx + 16, boxY + 18, 0xFFE2E8F0);
-        g.text(this.font, fit("Alt+Scroll: Nudge along look direction | Ctrl+Scroll: Slice Render Layer | Creative Mode: Instant Build button", cw - 32), cx + 16, boxY + 30, 0xFF94A3B8);
+        g.text(this.font, fit("Alt+Scroll: Nudge along look direction | Ctrl+Scroll: Slice Render Layer | Creative Assembly Hammer: Instant Build holo", cw - 32), cx + 16, boxY + 30, 0xFF94A3B8);
     }
 
     private ActionBarRects computeActionBar(BlueprintEntry entry, int cx, int cy, int cw) {
@@ -289,13 +290,7 @@ public class LabManualScreen extends Screen {
             x += rotW + 5;
         }
 
-        Rect buildBtn = new Rect(0, 0, 0, 0);
-        if (isCreativePlayer()) {
-            int buildW = 88;
-            buildBtn = new Rect(cx + cw - buildW - 8, barY, buildW, h);
-        }
-
-        return new ActionBarRects(toolBtn, sizeBtn, rotateBtn, buildBtn);
+        return new ActionBarRects(toolBtn, sizeBtn, rotateBtn);
     }
 
     private void renderBlueprint(GuiGraphicsExtractor g, BlueprintEntry entry, int cx, int cy, int cw, int ch, int mouseX, int mouseY) {
@@ -340,15 +335,6 @@ public class LabManualScreen extends Screen {
                     "Rot: " + dirTag.charAt(0),
                     mouseX, mouseY,
                     0xFF1E293B, 0xFF334155, 0xFF67E8F9
-            );
-        }
-
-        if (bar.buildBtn.w > 0) {
-            drawStyledBtn(
-                    g, bar.buildBtn,
-                    "Instant Build",
-                    mouseX, mouseY,
-                    0xFF14532D, 0xFF166534, 0xFF4ADE80
             );
         }
 
@@ -482,7 +468,7 @@ public class LabManualScreen extends Screen {
         g.outline(noteAreaX, noteY, noteBoxW, noteAreaH, 0xFF1E293B);
 
         String hintLine = isCreativePlayer()
-                ? "Tool: R-Click block to place/move | L-Click: rotate | Shift+R-Click: size | Alt+Scroll: nudge | Instant Build pastes at hologram"
+                ? "Tool: R-Click block to place/move | Shift+R-Click: size | Creative Assembly Hammer: R-Click holo to instant build"
                 : "Tool: R-Click block to place/move | L-Click: rotate | Shift+R-Click: size | Alt+Scroll: nudge | Ctrl+Scroll: layer";
         int visibleNoteLines = Math.max(1, (noteAreaH - 6) / 10);
         java.util.ArrayList<net.minecraft.util.FormattedCharSequence> seqLines = new java.util.ArrayList<>();
@@ -533,7 +519,7 @@ public class LabManualScreen extends Screen {
         int totalPages = Math.max(1, (sampleRows.size() + perPage - 1) / perPage);
         if (samplePage >= totalPages) samplePage = 0;
 
-        g.text(this.font, "Mob Bio-Samples (" + (samplePage + 1) + "/" + totalPages + ")", cx + 8, cy + 7, 0xFF67E8F9);
+        g.text(this.font, "Mob Specimen Samples (" + (samplePage + 1) + "/" + totalPages + ")", cx + 8, cy + 7, 0xFF67E8F9);
         drawMiniBtn(g, cx + cw - 52, cy + 4, 20, 14, "<", mouseX, mouseY, samplePage > 0);
         drawMiniBtn(g, cx + cw - 28, cy + 4, 20, 14, ">", mouseX, mouseY, samplePage < totalPages - 1);
 
@@ -552,7 +538,7 @@ public class LabManualScreen extends Screen {
             g.text(this.font, fit(row.sample(), colW - 25), rx + 22, ry + 13, 0xFFCBD5E1);
         }
 
-        g.text(this.font, fit("Tip: Use a Bio-Swab on any living mob, or collect drops/ambient shedding!", cw - 16),
+        g.text(this.font, fit("Tip: Use a Specimen Swab on any living mob, or collect drops/ambient shedding!", cw - 16),
                 cx + 8, cy + ch - 15, 0xFF94A3B8);
     }
 
@@ -637,12 +623,6 @@ public class LabManualScreen extends Screen {
                 return true;
             }
 
-            if (bar.buildBtn.w > 0 && bar.buildBtn.contains(mx, my)) {
-                BlueprintHologramRenderer.requestCreativeInstantBuild(Minecraft.getInstance(), entry.id(), vIdx);
-                onClose();
-                return true;
-            }
-
             int pillY = lay.cy + 45;
             int pillW = Math.min(24, Math.max(18, (lay.cw - 20) / Math.max(1, count) - 3));
             for (int i = 0; i < count; i++) {
@@ -684,7 +664,7 @@ public class LabManualScreen extends Screen {
         }
     }
 
-    private record ActionBarRects(Rect toolBtn, Rect sizeBtn, Rect rotateBtn, Rect buildBtn) {}
+    private record ActionBarRects(Rect toolBtn, Rect sizeBtn, Rect rotateBtn) {}
 
     private record Layout(int x0, int y0, int panelW, int panelH, int sidebarW, int sideX, int sideY, int cx, int cy, int cw, int ch) {}
 

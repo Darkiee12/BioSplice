@@ -9,6 +9,8 @@ import dev.biosplice.dna.SplicedVialComponent;
 import dev.biosplice.menu.CreativePodControllerMenu;
 import dev.biosplice.menu.PodControllerMenu;
 import dev.biosplice.morph.MorphInteractionManager;
+import dev.biosplice.domain.containment.IncubationSpecies;
+import dev.biosplice.morph.EggIncubationHandler;
 import dev.biosplice.morph.MorphManager;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.TransformStage;
@@ -234,9 +236,21 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         return out;
     }
 
+    public void resetEggStageStatus() {
+        if ("EGG STAGE".equals(this.statusText) && this.activePhase == MorphPhase.IDLE) {
+            this.statusText = "STANDBY";
+            this.status = PodStatus.STANDBY;
+            setChanged();
+            if (this.level instanceof ServerLevel sl) {
+                sl.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+            }
+        }
+    }
+
     public void startFromRedstone() {
         if (!(this.level instanceof ServerLevel sl)
                 || this.activePhase != MorphPhase.IDLE
+                || EggIncubationHandler.isPodRunningEggSequence(sl.dimension(), this.worldPosition)
                 || this.loadedVial instanceof LoadedVial.Empty) {
             return;
         }
@@ -258,7 +272,15 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     }
 
     public boolean startSequence(PodOperator operator, SubjectName subjectName) {
+        return startSequence(operator, subjectName, false);
+    }
+
+    public boolean startSequence(PodOperator operator, SubjectName subjectName, boolean eggStageMode) {
         if (!(this.level instanceof ServerLevel sl)) return false;
+        if (EggIncubationHandler.isPodRunningEggSequence(sl.dimension(), this.worldPosition)) {
+            failStart("EGG STAGE ACTIVE", PodStatus.TRANSFORMING, 0.5f);
+            return false;
+        }
         if (this.activePhase != MorphPhase.IDLE) {
             return switch (operator) {
                 case PodOperator.PlayerOperator(ServerPlayer p) ->
@@ -338,6 +360,49 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                     || !pump.consumeWater(1)) {
                 failStart("NO WATER PUMP", PodStatus.NO_WATER_PUMP, 0.7f);
                 return false;
+            }
+        }
+        if (eggStageMode) {
+            java.util.Optional<IncubationSpecies> eggSpeciesOpt = IncubationSpecies.forMobId(vial.target().mobId().toString());
+            if (eggSpeciesOpt.isPresent()) {
+                java.util.List<BlockPos> airlocks = new java.util.ArrayList<>();
+                java.util.List<BlockPos> conduits = new java.util.ArrayList<>();
+                for (BlockPos sp : chamber.structureBlocks()) {
+                    if (sl.getBlockState(sp).getBlock() instanceof AirlockDoorBlock) {
+                        airlocks.add(sp.immutable());
+                    }
+                    for (Direction d : Direction.values()) {
+                        BlockPos adj = sp.relative(d);
+                        if (sl.getBlockState(adj).getBlock() instanceof BioPipeBlock && !conduits.contains(adj)) {
+                            conduits.add(adj.immutable());
+                        }
+                    }
+                }
+                AABB bounds = chamber.interiorBounds();
+                BlockPos eggCenter = BlockPos.containing(bounds.getCenter().x, bounds.minY, bounds.getCenter().z);
+                EggIncubationHandler.StartResult eggRes = EggIncubationHandler.startChamberEggSequence(
+                        subject,
+                        eggSpeciesOpt.get(),
+                        this.worldPosition,
+                        airlocks,
+                        conduits,
+                        eggCenter
+                );
+                if (eggRes instanceof EggIncubationHandler.StartResult.Started) {
+                    if (!subject.isCreative()) {
+                        this.slots.set(0, ItemStack.EMPTY);
+                        syncFromSlot();
+                    }
+                    this.statusText = "EGG STAGE";
+                    this.status = PodStatus.TRANSFORMING;
+                    setChanged();
+                    sl.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+                    return true;
+                }
+                if (eggRes instanceof EggIncubationHandler.StartResult.Rejected rejected) {
+                    failStart(rejected.reason().toUpperCase(java.util.Locale.ROOT), PodStatus.STANDBY, 0.5f);
+                    return false;
+                }
             }
         }
         int effectivePurity = vial.combinedPurity(sl.getGameTime());

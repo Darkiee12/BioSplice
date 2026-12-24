@@ -15,6 +15,8 @@ import dev.biosplice.client.screen.LabManualScreen;
 import dev.biosplice.client.screen.LabMonitorScreen;
 import dev.biosplice.client.screen.CreativePodControllerScreen;
 import dev.biosplice.client.screen.PodControllerScreen;
+import dev.biosplice.client.screen.TraitSplicerScreen;
+import dev.biosplice.network.EggCrackExertionPayload;
 import dev.biosplice.client.screen.VialPurifierScreen;
 import dev.biosplice.item.DnaVialItem;
 import dev.biosplice.item.LabManualItem;
@@ -91,6 +93,20 @@ public final class BioSpliceClient implements ClientModInitializer {
                 context.client().execute(() -> ClientDisguiseCache.onBioLinkStatus(payload)));
         ClientPlayNetworking.registerGlobalReceiver(MountSteerApplyPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientMountSteering.onApply(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.ChamberStateSyncS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> dev.biosplice.client.trait.ClientChamberCache.putState(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.ForceCloseChamberGuiS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> {
+                    if (context.client().gui.screen() instanceof TraitSplicerScreen ts && ts.controllerPos().equals(payload.pos())) {
+                        ts.onClose();
+                    }
+                }));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.ChamberLogSnapshotS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> dev.biosplice.client.trait.ClientChamberCache.putLogSnapshot(payload.pos(), payload.entries())));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.ChamberLogAppendS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> dev.biosplice.client.trait.ClientChamberCache.appendLog(payload.pos(), payload.entry())));
+        ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.TraitRegistrySyncS2CPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> dev.biosplice.domain.trait.TraitRegistry.instance().applySyncedSnapshot(payload.traits(), payload.profiles())));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
                     ClientMorphState.reset(client);
@@ -98,6 +114,7 @@ public final class BioSpliceClient implements ClientModInitializer {
                     ClientDisguiseCache.reset();
                     ClientCctvController.exitFeed(client);
                     ClientMountSteering.reset();
+                    dev.biosplice.client.trait.ClientChamberCache.clearAll();
                     BlueprintHologramRenderer.resetCaches();
                     BioSpliceMorphLayer.resetCaches();
                     MobMorphRigLayer.reset();
@@ -108,7 +125,28 @@ public final class BioSpliceClient implements ClientModInitializer {
                     dev.biosplice.util.ScopedCacheRegistry.clearScope(dev.biosplice.util.CacheScope.CLIENT_SESSION);
                 }));
 
+        final int[] eggCrackTickCounter = {0};
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player != null && client.mouseHandler.isMouseGrabbed() && client.player.isInvisible() && client.player.isNoGravity()) {
+                eggCrackTickCounter[0]++;
+                if (eggCrackTickCounter[0] >= 4) {
+                    boolean movePressed = client.options.keyUp.isDown()
+                            || client.options.keyDown.isDown()
+                            || client.options.keyLeft.isDown()
+                            || client.options.keyRight.isDown()
+                            || client.options.keyJump.isDown();
+                    boolean hitPressed = client.options.keyAttack.isDown() || client.options.keyUse.isDown();
+                    if (hitPressed) {
+                        eggCrackTickCounter[0] = 0;
+                        ClientPlayNetworking.send(new EggCrackExertionPayload(EggCrackExertionPayload.ACTION_HIT));
+                    } else if (movePressed) {
+                        eggCrackTickCounter[0] = 0;
+                        ClientPlayNetworking.send(new EggCrackExertionPayload(EggCrackExertionPayload.ACTION_MOVE));
+                    }
+                }
+            } else {
+                eggCrackTickCounter[0] = 0;
+            }
             if (!(client.player instanceof LocalPlayer)) {
                 return;
             }
@@ -139,6 +177,7 @@ public final class BioSpliceClient implements ClientModInitializer {
         MenuScreens.register(BioSpliceRegistries.DNA_SPLICER_MENU, DnaSplicerScreen::new);
         MenuScreens.register(BioSpliceRegistries.VIAL_PURIFIER_MENU, VialPurifierScreen::new);
         MenuScreens.register(BioSpliceRegistries.POD_CONTROLLER_MENU, PodControllerScreen::new);
+        MenuScreens.register(BioSpliceRegistries.TRAIT_SPLICER_MENU, TraitSplicerScreen::new);
         MenuScreens.register(BioSpliceRegistries.CREATIVE_POD_CONTROLLER_MENU, CreativePodControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.BIO_CONVEYOR_CONTROLLER_MENU, BioConveyorControllerScreen::new);
         MenuScreens.register(BioSpliceRegistries.DNA_RECONFIGURATOR_MENU, GlobalBioLinkScreen::new);
@@ -148,6 +187,8 @@ public final class BioSpliceClient implements ClientModInitializer {
         LabManualItem.clientOpener = () -> Minecraft.getInstance().setScreenAndShow(new LabManualScreen());
         LabManualItem.clientBlockUseHandler = BlueprintHologramRenderer::handleManualBlockUse;
         LabManualItem.clientShiftAirUseHandler = BlueprintHologramRenderer::handleManualShiftAirUse;
+        dev.biosplice.item.CreativeBioHammerItem.clientHologramUseHandler = BlueprintHologramRenderer::handleCreativeHammerUse;
+        dev.biosplice.item.CreativeBioHammerItem.clientShiftAirUseHandler = BlueprintHologramRenderer::handleManualShiftAirUse;
         DnaVialItem.clientGameTimeSupplier = () -> Minecraft.getInstance().level instanceof net.minecraft.client.multiplayer.ClientLevel clientLevel
                 ? clientLevel.getGameTime()
                 : 0L;

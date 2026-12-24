@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CGC",
+    "CEC",
+    "CRC"
+  ],
+  "key": {
+    "C": "biosplice:lab_casing",
+    "G": "biosplice:containment_glass_cube",
+    "E": "minecraft:emerald",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "biosplice:gene_sculptor",
+    "count": 1
+  }
+}

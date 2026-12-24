@@ -1,0 +1,999 @@
+package dev.biosplice.block;
+
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.dna.DnaLifeStage;
+import dev.biosplice.dna.DnaVialComponent;
+import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.domain.trait.BuiltInTraits;
+import dev.biosplice.domain.trait.ChamberColorPalette;
+import dev.biosplice.domain.trait.ChamberLogBuffer;
+import dev.biosplice.domain.trait.ChamberValidator;
+import dev.biosplice.domain.trait.MobTraitMapping;
+import dev.biosplice.domain.trait.PlayerTraitProfile;
+import dev.biosplice.domain.trait.SplicePhase;
+import dev.biosplice.domain.trait.TraitBayValidator;
+import dev.biosplice.domain.trait.TraitChamberState;
+import dev.biosplice.domain.trait.TraitChamberTimelineMath;
+import dev.biosplice.domain.trait.TraitConflictEngine;
+import dev.biosplice.domain.trait.TraitDefinition;
+import dev.biosplice.domain.trait.TraitDurationMath;
+import dev.biosplice.domain.trait.TraitRegistry;
+import dev.biosplice.menu.TraitSplicerMenu;
+import dev.biosplice.network.ChamberAbortC2SPayload;
+import dev.biosplice.network.ChamberLogAppendS2CPayload;
+import dev.biosplice.network.ChamberLogSnapshotS2CPayload;
+import dev.biosplice.network.ChamberRemoveTraitC2SPayload;
+import dev.biosplice.network.ChamberStartAnalyzeC2SPayload;
+import dev.biosplice.network.ChamberStartTrainC2SPayload;
+import dev.biosplice.network.ChamberStateSyncS2CPayload;
+import dev.biosplice.network.ForceCloseChamberGuiS2CPayload;
+import dev.biosplice.network.TraitSplicerActionPayload;
+import dev.biosplice.registry.BioSpliceRegistries;
+import dev.biosplice.trait.TraitAttachments;
+import dev.biosplice.util.WorldAudio;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Container;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.WorldlyContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+public final class GeneSculptorBlockEntity extends BlockEntity implements WorldlyContainer, MenuProvider, LockedStructureController {
+    private static final Set<BlockPos> ACTIVE_TRAIT_BAYS = ConcurrentHashMap.newKeySet();
+    private static final int[] VIAL_SLOTS = {0};
+
+    public static final int DATA_COUNT = 8;
+
+    public record TelemetrySnapshot(
+            String phaseName,
+            int progressPercent,
+            boolean locked,
+            boolean chamberValid,
+            String operationSummary,
+            String subjectName
+    ) {}
+
+    public static Set<BlockPos> activeTraitBays() { return Collections.unmodifiableSet(ACTIVE_TRAIT_BAYS); }
+    public static void clearActiveTraitBays() { ACTIVE_TRAIT_BAYS.clear(); }
+    public static void onPlayerDisconnect(UUID playerId) {}
+
+    public static float clientRestraintProgress(Level level, UUID subjectId) {
+        if (ACTIVE_TRAIT_BAYS.isEmpty()) {
+            return 0.0f;
+        }
+        for (BlockPos pos : ACTIVE_TRAIT_BAYS) {
+            if (!level.isLoaded(pos)) continue;
+            if (level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity bay
+                    && bay.chamberState.phase().isRigDeployed()
+                    && subjectId.equals(bay.activeSubjectId)) {
+                return bay.armClampProgress01();
+            }
+        }
+        return 0.0f;
+    }
+
+    public static float clientSpineTilt(Level level, UUID subjectId) {
+        if (ACTIVE_TRAIT_BAYS.isEmpty()) {
+            return -1.0f;
+        }
+        for (BlockPos pos : ACTIVE_TRAIT_BAYS) {
+            if (!level.isLoaded(pos)) continue;
+            if (level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity bay
+                    && bay.chamberState.phase().isActiveRun()
+                    && bay.activeSpineTransition != 0
+                    && subjectId.equals(bay.activeSubjectId)) {
+                return bay.spineTiltProgress();
+            }
+        }
+        return -1.0f;
+    }
+
+    public static boolean isClientSubjectLocked(Level level, UUID subjectId) {
+        return clientRestraintProgress(level, subjectId) > 0.01f;
+    }
+
+    private final NonNullList<ItemStack> slots = NonNullList.withSize(1, ItemStack.EMPTY);
+    private final ChamberLogBuffer logBuffer = new ChamberLogBuffer();
+    private TraitChamberState chamberState = TraitChamberState.Idle.INSTANCE;
+
+    private int activeSpineTransition = 0;
+    private @Nullable UUID activeSubjectId = null;
+    private String activeSubjectName = "";
+    private List<BlockPos> activeAirlocks = List.of();
+    private @Nullable AABB activeInteriorBounds = null;
+    private double activeHelmetY = 0.0;
+    private boolean cachedChamberValid = false;
+    private @Nullable UUID lastDetectedSubjectId = null;
+    private int syncTicker = 0;
+
+    private int syncedFluidColorRgb = ChamberColorPalette.SCAN_CYAN;
+    private String syncedMobId = "";
+    private boolean syncedBabyVial = false;
+    private @Nullable Identifier syncedTraitId = null;
+    private int syncedElapsedTicks = 0;
+    private int syncedTotalTicks = 200;
+
+    private final ContainerData dataAccess = new ContainerData() {
+        @Override
+        public int get(int index) {
+            return switch (index) {
+                case 0 -> chamberState.phase().ordinal();
+                case 1 -> progressPercent();
+                case 2 -> cachedChamberValid ? 1 : 0;
+                case 3 -> getBlockState().getValue(GeneSculptorBlock.LOCKED) ? 1 : 0;
+                case 4 -> chamberState.phase().locksVialSlot() ? 1 : 0;
+                case 5 -> worldPosition.getX();
+                case 6 -> worldPosition.getY();
+                case 7 -> worldPosition.getZ();
+                default -> 0;
+            };
+        }
+
+        @Override
+        public void set(int index, int value) {}
+
+        @Override
+        public int getCount() {
+            return DATA_COUNT;
+        }
+    };
+
+    public GeneSculptorBlockEntity(BlockPos pos, BlockState state) {
+        super(BioSpliceRegistries.GENE_SCULPTOR_BE, pos, state);
+    }
+
+    public static boolean isValidTraitVial(ItemStack stack) {
+        return extractMobIdFromStack(stack).map(mobId -> !MobTraitMapping.traitsForMob(mobId, isBabyVial(stack)).isEmpty()).orElse(false);
+    }
+
+    public static Optional<String> extractMobIdFromStack(ItemStack stack) {
+        if (stack.isEmpty()) return Optional.empty();
+        if (stack.is(BioSpliceRegistries.DNA_VIAL)
+                && stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT) instanceof DnaVialComponent dna) {
+            return Optional.of(dna.mobId().toString());
+        }
+        if (stack.is(BioSpliceRegistries.SPLICED_DNA_VIAL)
+                && stack.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT) instanceof SplicedVialComponent spliced) {
+            return Optional.of(spliced.target().mobId().toString());
+        }
+        return Optional.empty();
+    }
+
+    public static boolean isBabyVial(ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        if (stack.is(BioSpliceRegistries.DNA_VIAL)
+                && stack.get(BioSpliceRegistries.DNA_VIAL_COMPONENT) instanceof DnaVialComponent dna) {
+            return dna.isBaby();
+        }
+        return false;
+    }
+
+    public TelemetrySnapshot telemetrySnapshot() {
+        String opSummary = switch (chamberState) {
+            case TraitChamberState.Idle _ -> "Standby";
+            case TraitChamberState.Analyzing _ -> "Analyzing DNA & Brain";
+            case TraitChamberState.AnalyzedReady _ -> "Analyzed — Ready";
+            case TraitChamberState.Training t -> "Training " + TraitRegistry.instance().getTrait(t.traitId())
+                    .map(TraitDefinition::displayNameText).orElse(t.traitId().getPath());
+            case TraitChamberState.Purging _ -> "Purging Manifold";
+            case TraitChamberState.Aborting a -> "Aborting (" + a.reason().name() + ")";
+        };
+        return new TelemetrySnapshot(
+                chamberState.phase().label(),
+                progressPercent(),
+                getBlockState().getValue(GeneSculptorBlock.LOCKED),
+                cachedChamberValid,
+                opSummary,
+                activeSubjectName
+        );
+    }
+
+    public ChamberLogBuffer logBuffer() {
+        return logBuffer;
+    }
+
+    public void handleAction(ServerPlayer actor, TraitSplicerActionPayload payload) {
+        if (!(level instanceof ServerLevel sl)) return;
+        if (actor.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5) > ChamberValidator.MAX_INTERACTION_DIST_SQR) return;
+        switch (payload.action()) {
+            case TraitSplicerActionPayload.ACTION_TOGGLE_SADDLE -> {
+                PlayerTraitProfile current = TraitAttachments.get(actor);
+                TraitAttachments.set(actor, new PlayerTraitProfile(current.sculpt(), current.traits(), !current.allowSaddleRiding(), current.allowLeashing()));
+                broadcastState(sl);
+            }
+            case TraitSplicerActionPayload.ACTION_TOGGLE_LEASH -> {
+                PlayerTraitProfile current = TraitAttachments.get(actor);
+                TraitAttachments.set(actor, new PlayerTraitProfile(current.sculpt(), current.traits(), current.allowSaddleRiding(), !current.allowLeashing()));
+                broadcastState(sl);
+            }
+            default -> {}
+        }
+    }
+
+    public void handleStartAnalyze(ServerPlayer actor, ChamberStartAnalyzeC2SPayload payload) {
+        if (!(level instanceof ServerLevel sl)) return;
+        TraitChamberStructureScanner.ChamberScan scan = scanChamber(sl);
+        boolean valid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
+        cachedChamberValid = valid;
+        Optional<ServerPlayer> detected = findSingleSubject(sl, scan.interiorBounds());
+        double distSqr = actor.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
+
+        ChamberValidator.ValidationOutcome outcome = ChamberValidator.validateStartAnalyze(
+                distSqr, valid, chamberState, detected.map(ServerPlayer::getUUID)
+        );
+        if (outcome instanceof ChamberValidator.ValidationOutcome.Denied denied) {
+            actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
+            appendLog(sl, ChamberLogBuffer.EventType.ERROR, "Analyze rejected: " + denied.reason());
+            return;
+        }
+        ServerPlayer subject = detected.get();
+        int totalTicks = TraitDurationMath.computeAnalyzeTicks(
+                TraitDurationMath.DEFAULT_BASE_ANALYZE_TICKS,
+                BioSpliceConfig.get().effectiveTraitSpliceSpeed()
+        );
+        activeAirlocks = scan.airlockDoors();
+        activeInteriorBounds = scan.interiorBounds();
+        activeHelmetY = scan.interiorBounds().maxY - 0.1;
+        activeSubjectId = subject.getUUID();
+        activeSubjectName = subject.getGameProfile().name();
+        activeSpineTransition = 0;
+        syncedFluidColorRgb = ChamberColorPalette.BLOOD_CRIMSON_PRIMARY;
+        syncedMobId = "";
+        syncedBabyVial = false;
+        syncedTraitId = null;
+        syncedElapsedTicks = 0;
+        syncedTotalTicks = totalTicks;
+        chamberState = new TraitChamberState.Analyzing(subject.getUUID(), activeSubjectName, 0, totalTicks);
+
+        ACTIVE_TRAIT_BAYS.add(worldPosition.immutable());
+        setAirlocksSealed(sl, true);
+        if (subject.containerMenu instanceof TraitSplicerMenu menu && menu.controllerPos().equals(worldPosition)) {
+            ServerPlayNetworking.send(subject, new ForceCloseChamberGuiS2CPayload(worldPosition));
+        }
+        appendLog(sl, ChamberLogBuffer.EventType.ANALYSIS_STARTED, "Analyzing subject " + activeSubjectName + " (" + totalTicks + "t).");
+        sl.playSound(null, worldPosition, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0f, 0.85f);
+        markDirtyAndSync(sl);
+    }
+
+    public void handleStartTrain(ServerPlayer actor, ChamberStartTrainC2SPayload payload) {
+        if (!(level instanceof ServerLevel sl)) return;
+        TraitChamberStructureScanner.ChamberScan scan = scanChamber(sl);
+        boolean valid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
+        cachedChamberValid = valid;
+        Optional<ServerPlayer> present = findSingleSubject(sl, scan.interiorBounds());
+        double distSqr = actor.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
+
+        ItemStack vial = slots.get(0);
+        Optional<String> mobIdOpt = extractMobIdFromStack(vial);
+        boolean babyVial = isBabyVial(vial);
+        List<Identifier> vialTraits = mobIdOpt.map(m -> MobTraitMapping.traitsForMob(m, babyVial)).orElse(List.of());
+        Set<Identifier> currentTraits = present.map(p -> TraitAttachments.get(p).traits()).orElse(Set.of());
+        TraitRegistry registry = TraitRegistry.instance();
+
+        ChamberValidator.ValidationOutcome outcome = ChamberValidator.validateStartTrain(
+                distSqr, valid, chamberState, payload.subjectUuid(),
+                present.map(ServerPlayer::getUUID), payload.traitId(),
+                vialTraits, currentTraits, payload.confirmedReplaceIds(), registry
+        );
+        if (outcome instanceof ChamberValidator.ValidationOutcome.Denied denied) {
+            actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
+            appendLog(sl, ChamberLogBuffer.EventType.ERROR, "Train rejected: " + denied.reason());
+            return;
+        }
+
+        ServerPlayer subject = present.get();
+        TraitDefinition def = registry.getTrait(payload.traitId()).orElseThrow();
+        List<Identifier> replaced = TraitConflictEngine.conflictsFor(def.id(), currentTraits, registry);
+        String mobId = mobIdOpt.orElse("minecraft:pig");
+        int primaryRgb = ChamberColorPalette.resolvePrimaryRgb(mobId, Optional.empty(), registry);
+        int secondaryRgb = ChamberColorPalette.brightenRgb(primaryRgb, 1.35f);
+
+        vial.shrink(1);
+        if (vial.isEmpty()) {
+            slots.set(0, ItemStack.EMPTY);
+        }
+
+        BioSpliceConfig cfg = BioSpliceConfig.get();
+        int totalTicks = TraitDurationMath.computeTrainingTicks(
+                def.trainingTimeMultiplier(),
+                cfg.baseTrainingTicks,
+                cfg.effectiveTraitSpliceSpeed(),
+                cfg.categoryTimeMultiplier(def.category()),
+                TraitDurationMath.MIN_TRAINING_TICKS,
+                TraitDurationMath.MAX_TRAINING_TICKS
+        );
+
+        activeAirlocks = scan.airlockDoors();
+        activeInteriorBounds = scan.interiorBounds();
+        activeHelmetY = scan.interiorBounds().maxY - 0.1;
+        activeSubjectId = subject.getUUID();
+        activeSubjectName = subject.getGameProfile().name();
+        activeSpineTransition = def.id().equals(BuiltInTraits.HORIZONTAL_SPINE) ? 1
+                : (def.id().equals(BuiltInTraits.UPRIGHT_SPINE) ? -1 : 0);
+        syncedFluidColorRgb = primaryRgb;
+        syncedMobId = mobId;
+        syncedBabyVial = babyVial;
+        syncedTraitId = def.id();
+        syncedElapsedTicks = 0;
+        syncedTotalTicks = totalTicks;
+
+        chamberState = new TraitChamberState.Training(
+                subject.getUUID(), activeSubjectName, def.id(), replaced,
+                mobId, babyVial, primaryRgb, secondaryRgb, 0, totalTicks, false
+        );
+
+        ACTIVE_TRAIT_BAYS.add(worldPosition.immutable());
+        setAirlocksSealed(sl, true);
+        if (subject.containerMenu instanceof TraitSplicerMenu menu && menu.controllerPos().equals(worldPosition)) {
+            ServerPlayNetworking.send(subject, new ForceCloseChamberGuiS2CPayload(worldPosition));
+        }
+        if (!replaced.isEmpty()) {
+            appendLog(sl, ChamberLogBuffer.EventType.CONFLICT_OVERRIDE,
+                    "Conflict override confirmed for " + def.displayNameText() + " replacing " + replaced.size() + " trait(s).");
+        }
+        appendLog(sl, ChamberLogBuffer.EventType.TRAINING_STARTED,
+                "Training " + def.displayNameText() + " on " + activeSubjectName + " (" + totalTicks + "t).");
+        sl.playSound(null, worldPosition, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0f, 0.8f);
+        markDirtyAndSync(sl);
+    }
+
+    public void handleRemoveTrait(ServerPlayer actor, ChamberRemoveTraitC2SPayload payload) {
+        if (!(level instanceof ServerLevel sl)) return;
+        TraitChamberStructureScanner.ChamberScan scan = scanChamber(sl);
+        Optional<ServerPlayer> present = findSingleSubject(sl, scan.interiorBounds());
+        double distSqr = actor.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
+        Set<Identifier> currentTraits = present.map(p -> TraitAttachments.get(p).traits()).orElse(Set.of());
+        TraitRegistry registry = TraitRegistry.instance();
+
+        ChamberValidator.ValidationOutcome outcome = ChamberValidator.validateRemoveTrait(
+                distSqr, chamberState, payload.subjectUuid(),
+                present.map(ServerPlayer::getUUID), payload.traitId(), currentTraits, registry
+        );
+        if (outcome instanceof ChamberValidator.ValidationOutcome.Denied denied) {
+            actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
+            appendLog(sl, ChamberLogBuffer.EventType.ERROR, "Remove rejected: " + denied.reason());
+            return;
+        }
+
+        ServerPlayer subject = present.get();
+        PlayerTraitProfile current = TraitAttachments.get(subject);
+        PlayerTraitProfile next = current.withRemovedTrait(payload.traitId(), registry);
+        TraitAttachments.set(subject, next);
+        String name = registry.getTrait(payload.traitId()).map(TraitDefinition::displayNameText).orElse(payload.traitId().getPath());
+        appendLog(sl, ChamberLogBuffer.EventType.TRAIT_PURGED, "Removed trait " + name + " from " + subject.getGameProfile().name() + ".");
+        sl.playSound(null, worldPosition, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.7f, 1.2f);
+        markDirtyAndSync(sl);
+    }
+
+    public void handleAbort(ServerPlayer actor, ChamberAbortC2SPayload payload) {
+        if (!(level instanceof ServerLevel sl)) return;
+        double distSqr = actor.distanceToSqr(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
+        boolean hasOp = Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(actor.createCommandSourceStack());
+        ChamberValidator.ValidationOutcome outcome = ChamberValidator.validateAbort(distSqr, chamberState, actor.getUUID(), hasOp);
+        if (outcome instanceof ChamberValidator.ValidationOutcome.Denied denied) {
+            actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
+            return;
+        }
+        triggerAbort(sl, TraitChamberState.AbortReason.OPERATOR_ABORT, "Aborted by " + actor.getGameProfile().name() + ".");
+    }
+
+    public static void tickServer(Level level, BlockPos pos, BlockState state, GeneSculptorBlockEntity be) {
+        if (!(level instanceof ServerLevel sl)) return;
+
+        if (be.chamberState.phase().isDoorSealed() && be.activeAirlocks.isEmpty()) {
+            TraitChamberStructureScanner.ChamberScan scan = be.scanChamber(sl);
+            be.activeAirlocks = scan.airlockDoors();
+            be.activeInteriorBounds = scan.interiorBounds();
+            be.activeHelmetY = scan.interiorBounds().maxY - 0.1;
+            be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
+            be.setAirlocksSealed(sl, true);
+        }
+
+        be.syncTicker++;
+
+        if (be.chamberState instanceof TraitChamberState.Idle) {
+            if (be.syncTicker % 20 == 0) {
+                TraitChamberStructureScanner.ChamberScan scan = be.scanChamber(sl);
+                be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
+                Optional<ServerPlayer> detected = be.findSingleSubject(sl, scan.interiorBounds());
+                UUID detectedId = detected.map(ServerPlayer::getUUID).orElse(null);
+                if (!java.util.Objects.equals(detectedId, be.lastDetectedSubjectId)) {
+                    if (detectedId != null) {
+                        be.appendLog(sl, ChamberLogBuffer.EventType.SUBJECT_ENTERED,
+                                "Subject detected: " + detected.get().getGameProfile().name() + ".");
+                    } else if (be.lastDetectedSubjectId != null) {
+                        be.appendLog(sl, ChamberLogBuffer.EventType.SUBJECT_LEFT, "Subject exited chamber.");
+                    }
+                    be.lastDetectedSubjectId = detectedId;
+                    be.activeSubjectId = detectedId;
+                    be.activeSubjectName = detected.map(p -> p.getGameProfile().name()).orElse("");
+                }
+                be.broadcastState(sl);
+            }
+            return;
+        }
+
+        if (be.chamberState instanceof TraitChamberState.AnalyzedReady ready) {
+            TraitChamberStructureScanner.ChamberScan scan = be.syncTicker % 20 == 0 ? be.scanChamber(sl) : null;
+            if (scan != null) {
+                be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
+                be.activeInteriorBounds = scan.interiorBounds();
+            }
+            if (!be.cachedChamberValid) {
+                be.triggerAbort(sl, TraitChamberState.AbortReason.CHAMBER_BROKEN, "Analysis invalidated: chamber integrity lost.");
+                return;
+            }
+            AABB bounds = be.activeInteriorBounds != null ? be.activeInteriorBounds : new AABB(pos).inflate(2.0);
+            List<ServerPlayer> inside = sl.getEntitiesOfClass(ServerPlayer.class, bounds, p -> p.isAlive() && !p.isSpectator());
+            boolean exactSubjectPresent = inside.size() == 1 && inside.getFirst().getUUID().equals(ready.subjectUuid());
+            boolean secondPlayerEntered = inside.size() > 1 || (inside.size() == 1 && !inside.getFirst().getUUID().equals(ready.subjectUuid()));
+            if (secondPlayerEntered) {
+                be.triggerAbort(sl, TraitChamberState.AbortReason.SUBJECT_LEFT, "Analysis invalidated: occupant changed.");
+                return;
+            }
+            if (exactSubjectPresent) {
+                be.holdSubjectCentered(inside.getFirst());
+            }
+            TraitChamberState.AnalyzedReady next = ready.tick(exactSubjectPresent);
+            if (next.isExpired()) {
+                be.triggerAbort(sl, TraitChamberState.AbortReason.SUBJECT_LEFT, "Analysis session expired; ejecting subject.");
+                return;
+            }
+            be.chamberState = next;
+            if (be.syncTicker % 10 == 0) {
+                be.broadcastState(sl);
+            }
+            return;
+        }
+
+        if (be.chamberState instanceof TraitChamberState.Analyzing analyzing) {
+            ServerPlayer subject = sl.getServer().getPlayerList().getPlayer(analyzing.subjectUuid());
+            if (subject == null || !subject.isAlive() || subject.level() != sl) {
+                be.triggerAbort(sl, subject == null ? TraitChamberState.AbortReason.DISCONNECT : TraitChamberState.AbortReason.SUBJECT_DIED,
+                        "Subject lost during analysis.");
+                return;
+            }
+            be.holdSubjectCentered(subject);
+            TraitChamberState.Analyzing next = analyzing.advance();
+            be.chamberState = next;
+            be.syncedElapsedTicks = next.elapsedTicks();
+            be.syncedTotalTicks = next.totalTicks();
+
+            float u = next.progress01();
+            if (u >= 0.38f && u <= 0.80f && be.syncTicker % 5 == 0) {
+                sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, subject.getX(), subject.getY() + subject.getBbHeight() * 0.85, subject.getZ(), 4, 0.2, 0.1, 0.2, 0.02);
+            }
+            if (next.elapsedTicks() >= next.totalTicks()) {
+                be.chamberState = new TraitChamberState.AnalyzedReady(subject.getUUID(), analyzing.subjectName(), 0, 0);
+                be.syncedElapsedTicks = 0;
+                be.appendLog(sl, ChamberLogBuffer.EventType.ANALYSIS_COMPLETED, "Analysis complete for " + analyzing.subjectName() + "; restraints held until Train or Eject.");
+                sl.playSound(null, pos, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.9f, 1.2f);
+                be.markDirtyAndSync(sl);
+            } else if (be.syncTicker % 4 == 0) {
+                be.markDirtyAndSync(sl);
+            }
+            return;
+        }
+
+        if (be.chamberState instanceof TraitChamberState.Training training) {
+            ServerPlayer subject = sl.getServer().getPlayerList().getPlayer(training.subjectUuid());
+            if (subject == null || !subject.isAlive() || subject.level() != sl) {
+                be.triggerAbort(sl, subject == null ? TraitChamberState.AbortReason.DISCONNECT : TraitChamberState.AbortReason.SUBJECT_DIED,
+                        "Subject lost during training.");
+                return;
+            }
+            be.holdSubjectCentered(subject);
+            boolean commitNow = training.shouldCommitNow();
+            if (commitNow) {
+                PlayerTraitProfile current = TraitAttachments.get(subject);
+                TraitRegistry registry = TraitRegistry.instance();
+                PlayerTraitProfile updated = current.withTrainedTrait(training.traitId(), registry);
+                TraitAttachments.set(subject, updated);
+                String traitName = registry.getTrait(training.traitId()).map(TraitDefinition::displayNameText).orElse(training.traitId().getPath());
+                be.appendLog(sl, ChamberLogBuffer.EventType.TRAIT_ACQUIRED, "Acquired trait " + traitName + " for " + training.subjectName() + ".");
+                if (!training.replacedTraits().isEmpty()) {
+                    String repNames = training.replacedTraits().stream()
+                            .map(id -> registry.getTrait(id).map(TraitDefinition::displayNameText).orElse(id.getPath()))
+                            .collect(Collectors.joining(", "));
+                    be.appendLog(sl, ChamberLogBuffer.EventType.TRAIT_REPLACED, "Replaced conflicting trait(s): " + repNames + ".");
+                }
+                sl.playSound(null, pos, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 1.0f, 1.15f);
+            }
+            TraitChamberState.Training next = training.advance(commitNow);
+            be.chamberState = next;
+            be.syncedElapsedTicks = next.elapsedTicks();
+            be.syncedTotalTicks = next.totalTicks();
+
+            if (next.elapsedTicks() >= next.totalTicks()) {
+                be.chamberState = new TraitChamberState.Purging(
+                        training.subjectUuid(), training.subjectName(),
+                        training.primaryFluidRgb(), 0, TraitChamberState.PURGING_DURATION_TICKS
+                );
+                be.syncedElapsedTicks = 0;
+                be.syncedTotalTicks = TraitChamberState.PURGING_DURATION_TICKS;
+                be.appendLog(sl, ChamberLogBuffer.EventType.TRAINING_COMPLETED, "Training sequence complete; purging lines.");
+                be.markDirtyAndSync(sl);
+            } else if (be.syncTicker % 4 == 0) {
+                be.markDirtyAndSync(sl);
+            }
+            return;
+        }
+
+        if (be.chamberState instanceof TraitChamberState.Purging purging) {
+            ServerPlayer subject = sl.getServer().getPlayerList().getPlayer(purging.subjectUuid());
+            if (subject != null && subject.isAlive() && subject.level() == sl) {
+                be.holdSubjectCentered(subject);
+            }
+            TraitChamberState.Purging next = purging.advance();
+            be.chamberState = next;
+            be.syncedElapsedTicks = next.elapsedTicks();
+            be.syncedTotalTicks = next.totalTicks();
+            if (next.elapsedTicks() >= next.totalTicks()) {
+                be.activeSpineTransition = 0;
+                be.syncedElapsedTicks = 0;
+                be.clearSyncedVialState();
+                be.chamberState = new TraitChamberState.AnalyzedReady(purging.subjectUuid(), purging.subjectName(), 0, 0);
+                sl.playSound(null, pos, SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.BLOCKS, 0.9f, 1.2f);
+                be.markDirtyAndSync(sl);
+            } else if (be.syncTicker % 5 == 0) {
+                be.markDirtyAndSync(sl);
+            }
+            return;
+        }
+
+        if (be.chamberState instanceof TraitChamberState.Aborting aborting) {
+            TraitChamberState.Aborting next = aborting.advance();
+            be.chamberState = next;
+            be.syncedElapsedTicks = next.elapsedTicks();
+            be.syncedTotalTicks = next.totalTicks();
+            if (next.elapsedTicks() >= next.totalTicks()) {
+                be.setAirlocksSealed(sl, false);
+                ACTIVE_TRAIT_BAYS.remove(pos);
+                be.activeSpineTransition = 0;
+                be.clearSyncedVialState();
+                be.chamberState = TraitChamberState.Idle.INSTANCE;
+                sl.playSound(null, pos, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 0.9f, 1.0f);
+                be.markDirtyAndSync(sl);
+            } else if (be.syncTicker % 5 == 0) {
+                be.markDirtyAndSync(sl);
+            }
+        }
+    }
+
+    private void triggerAbort(ServerLevel sl, TraitChamberState.AbortReason reason, String message) {
+        clearSyncedVialState();
+        chamberState = TraitChamberState.Aborting.create(reason);
+        syncedElapsedTicks = 0;
+        syncedTotalTicks = TraitChamberState.ABORTING_DURATION_TICKS;
+        appendLog(sl, ChamberLogBuffer.EventType.PROCESS_ABORTED, message);
+        markDirtyAndSync(sl);
+    }
+
+    private void clearSyncedVialState() { syncedMobId = ""; syncedBabyVial = false; syncedTraitId = null; syncedFluidColorRgb = ChamberColorPalette.SCAN_CYAN; }
+
+    private void holdSubjectCentered(ServerPlayer subject) {
+        if (activeInteriorBounds == null) return;
+        double cx = (activeInteriorBounds.minX + activeInteriorBounds.maxX) * 0.5;
+        double cz = (activeInteriorBounds.minZ + activeInteriorBounds.maxZ) * 0.5;
+        double dx = cx - subject.getX();
+        double dz = cz - subject.getZ();
+        if (dx * dx + dz * dz > 0.04) {
+            subject.setDeltaMovement(dx * 0.35, subject.getDeltaMovement().y, dz * 0.35);
+            subject.needsSync = true;
+        }
+    }
+
+    private void setAirlocksSealed(ServerLevel sl, boolean sealed) {
+        for (BlockPos doorPos : activeAirlocks) {
+            if (!sl.isLoaded(doorPos)) continue;
+            BlockState ds = sl.getBlockState(doorPos);
+            if (ds.getBlock() instanceof AirlockDoorBlock) {
+                BlockState next = ds.setValue(AirlockDoorBlock.SEALED, sealed);
+                if (sealed) {
+                    next = next.setValue(AirlockDoorBlock.OPEN, false);
+                }
+                sl.setBlock(doorPos, next, 3);
+            }
+        }
+    }
+
+    private Optional<ServerPlayer> findSingleSubject(ServerLevel sl, AABB bounds) {
+        List<ServerPlayer> players = sl.getEntitiesOfClass(ServerPlayer.class, bounds, p -> p.isAlive() && !p.isSpectator());
+        return players.size() == 1 ? Optional.of(players.getFirst()) : Optional.empty();
+    }
+
+    private TraitChamberStructureScanner.ChamberScan scanChamber(ServerLevel sl) {
+        return TraitChamberStructureScanner.scanChamber(sl, worldPosition, getBlockState().getValue(GeneSculptorBlock.FACING));
+    }
+
+    private void appendLog(ServerLevel sl, ChamberLogBuffer.EventType type, String msg) {
+        ChamberLogBuffer.LogEntry entry = logBuffer.append(sl.getGameTime(), type, msg);
+        ChamberLogAppendS2CPayload packet = new ChamberLogAppendS2CPayload(worldPosition, entry);
+        for (ServerPlayer viewer : openViewers(sl)) {
+            ServerPlayNetworking.send(viewer, packet);
+        }
+    }
+
+    public void syncFullToViewer(ServerPlayer viewer) {
+        if (!(level instanceof ServerLevel sl)) return;
+        ServerPlayNetworking.send(viewer, buildStatePayload(sl));
+        ServerPlayNetworking.send(viewer, new ChamberLogSnapshotS2CPayload(worldPosition, logBuffer.snapshot()));
+    }
+
+    private void broadcastState(ServerLevel sl) {
+        ChamberStateSyncS2CPayload payload = buildStatePayload(sl);
+        for (ServerPlayer viewer : openViewers(sl)) {
+            ServerPlayNetworking.send(viewer, payload);
+        }
+    }
+
+    private List<ServerPlayer> openViewers(ServerLevel sl) {
+        List<ServerPlayer> list = new ArrayList<>();
+        for (ServerPlayer p : sl.players()) {
+            if (p.containerMenu instanceof TraitSplicerMenu menu && menu.controllerPos().equals(worldPosition)) {
+                list.add(p);
+            }
+        }
+        return list;
+    }
+
+    private ChamberStateSyncS2CPayload buildStatePayload(ServerLevel sl) {
+        Optional<UUID> subjId = Optional.ofNullable(activeSubjectId);
+        List<Identifier> subjTraits = List.of();
+        boolean spineHoriz = false;
+        boolean allowSaddle = false;
+        boolean allowLeash = false;
+        if (activeSubjectId != null) {
+            ServerPlayer subj = sl.getServer().getPlayerList().getPlayer(activeSubjectId);
+            if (subj != null) {
+                PlayerTraitProfile prof = TraitAttachments.get(subj);
+                subjTraits = new ArrayList<>(prof.traits());
+                spineHoriz = prof.isHorizontalSpine();
+                allowSaddle = prof.allowSaddleRiding();
+                allowLeash = prof.allowLeashing();
+            }
+        }
+        int remaining = chamberState instanceof TraitChamberState.AnalyzedReady r ? r.remainingTicks() : 0;
+        boolean liveVial = chamberState.phase() == TraitChamberState.Phase.ANALYZED_READY || syncedMobId.isEmpty();
+        Optional<String> mobOpt = liveVial ? extractMobIdFromStack(slots.get(0)) : Optional.of(syncedMobId);
+        boolean baby = liveVial ? isBabyVial(slots.get(0)) : syncedBabyVial;
+        return new ChamberStateSyncS2CPayload(
+                worldPosition,
+                chamberState.phase(),
+                syncedElapsedTicks,
+                Math.max(1, syncedTotalTicks),
+                subjId,
+                activeSubjectName,
+                cachedChamberValid,
+                chamberState.phase().locksVialSlot(),
+                Optional.ofNullable(syncedTraitId),
+                mobOpt,
+                baby,
+                syncedFluidColorRgb,
+                subjTraits,
+                spineHoriz,
+                allowSaddle,
+                allowLeash,
+                remaining
+        );
+    }
+
+    private void markDirtyAndSync(ServerLevel sl) {
+        setChanged();
+        sl.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        broadcastState(sl);
+    }
+
+    public TraitChamberState.Phase chamberPhase() {
+        return chamberState.phase();
+    }
+
+    public SplicePhase activePhase() {
+        return switch (chamberState.phase()) {
+            case IDLE -> SplicePhase.IDLE;
+            case ANALYZING, ANALYZED_READY -> SplicePhase.CALIBRATING;
+            case TRAINING -> SplicePhase.INFUSING;
+            case PURGING -> SplicePhase.STABILIZING;
+            case ABORTING -> SplicePhase.COMPLETE;
+        };
+    }
+
+    public int progressPercent() {
+        if (syncedTotalTicks <= 0) return 0;
+        return Math.min(100, Math.max(0, (syncedElapsedTicks * 100) / syncedTotalTicks));
+    }
+
+    public float normalizedProgress01() {
+        if (syncedTotalTicks <= 0) return 0.0f;
+        return Math.min(1.0f, Math.max(0.0f, (float) syncedElapsedTicks / (float) syncedTotalTicks));
+    }
+
+    public float armClampProgress01() { return TraitChamberTimelineMath.armClampProgress01(chamberState.phase(), normalizedProgress01()); }
+    public float helmetDropProgress01() { return TraitChamberTimelineMath.helmetDropProgress01(chamberState.phase(), normalizedProgress01()); }
+    public float injectionShakeProgress01() { return TraitChamberTimelineMath.injectionShakeProgress01(chamberState.phase(), normalizedProgress01()); }
+    public float physicalVialFluidLevel01() { return TraitChamberTimelineMath.physicalVialFluidLevel01(chamberState.phase(), normalizedProgress01()); }
+    public float fluidFillLevel() { return TraitChamberTimelineMath.fluidFillLevel(chamberState.phase(), normalizedProgress01()); }
+    public float spineTiltProgress() { return TraitChamberTimelineMath.spineTiltProgress(activeSpineTransition, normalizedProgress01()); }
+    public int fluidColorRgb() { return syncedFluidColorRgb; }
+    public int elapsedTicks() { return syncedElapsedTicks; }
+    public float progressTicks() { return normalizedProgress01() * 200.0f; }
+    public int activeSpineTransition() { return activeSpineTransition; }
+    public @Nullable UUID activeSubjectId() { return activeSubjectId; }
+    public @Nullable AABB activeInteriorBounds() { return activeInteriorBounds; }
+    public double activeHelmetY() { return activeHelmetY; }
+
+    @Override
+    public AssemblyKind assemblyKind() {
+        return AssemblyKind.GENE_SCULPTOR;
+    }
+
+    @Override
+    public BlockPos structureControllerPos() {
+        return worldPosition;
+    }
+
+    @Override
+    public LockValidation validateForLock(ServerLevel level) {
+        TraitChamberStructureScanner.ChamberScan scan = scanChamber(level);
+        TraitBayValidator.Verdict verdict = TraitChamberStructureScanner.validate(scan);
+        if (verdict instanceof TraitBayValidator.Verdict.Invalid invalid) {
+            return new LockValidation.Invalid(invalid.reason());
+        }
+        return new LockValidation.Ready(Set.of(worldPosition.immutable()), scan.shellBlocks());
+    }
+
+    @Override
+    public UnlockCheck checkCanUnlock(ServerLevel level) {
+        if (chamberState.phase().isDoorSealed()) {
+            return new UnlockCheck.Blocked("Cannot unlock while Trait Chamber session is active");
+        }
+        return new UnlockCheck.Allowed();
+    }
+
+    @Override
+    public void onAssemblyLocked(ServerLevel level, LockedStructureManifest manifest) {
+        cachedChamberValid = true;
+        if (!getBlockState().getValue(GeneSculptorBlock.LOCKED)) {
+            level.setBlock(worldPosition, getBlockState().setValue(GeneSculptorBlock.LOCKED, true), 3);
+        }
+    }
+
+    @Override
+    public void onAssemblyUnlocked(ServerLevel level) {
+        if (getBlockState().getValue(GeneSculptorBlock.LOCKED)) {
+            level.setBlock(worldPosition, getBlockState().setValue(GeneSculptorBlock.LOCKED, false), 3);
+        }
+    }
+
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        ACTIVE_TRAIT_BAYS.remove(pos);
+        if (this.level instanceof ServerLevel sl) {
+            setAirlocksSealed(sl, false);
+        }
+        if (this.level instanceof Level lvl) {
+            Containers.dropContents(lvl, pos, this);
+        }
+        super.preRemoveSideEffects(pos, state);
+    }
+
+    @Override
+    public void setRemoved() {
+        ACTIVE_TRAIT_BAYS.remove(this.worldPosition);
+        super.setRemoved();
+    }
+
+    @Override
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        ContainerHelper.saveAllItems(output, slots);
+        output.putString("ChamberPhase", chamberState.phase().name());
+        output.putInt("ElapsedTicks", syncedElapsedTicks);
+        output.putInt("TotalTicks", syncedTotalTicks);
+        output.putInt("SpineTransition", activeSpineTransition);
+        output.putInt("FluidRgb", syncedFluidColorRgb);
+        output.putString("MobId", syncedMobId);
+        output.putBoolean("BabyVial", syncedBabyVial);
+        output.putString("SubjectUuid", activeSubjectId != null ? activeSubjectId.toString() : "");
+        output.putString("SubjectName", activeSubjectName);
+        output.putDouble("HelmetY", activeHelmetY);
+        if (activeInteriorBounds != null) {
+            output.putBoolean("HasBounds", true);
+            output.putDouble("BoundsMinX", activeInteriorBounds.minX);
+            output.putDouble("BoundsMinY", activeInteriorBounds.minY);
+            output.putDouble("BoundsMinZ", activeInteriorBounds.minZ);
+            output.putDouble("BoundsMaxX", activeInteriorBounds.maxX);
+            output.putDouble("BoundsMaxY", activeInteriorBounds.maxY);
+            output.putDouble("BoundsMaxZ", activeInteriorBounds.maxZ);
+        } else {
+            output.putBoolean("HasBounds", false);
+        }
+        output.store("ChamberLog", CompoundTag.CODEC, logBuffer.toNbt());
+    }
+
+    @Override
+    protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        ContainerHelper.loadAllItems(input, slots);
+        TraitChamberState.Phase loadedPhase = TraitChamberState.Phase.fromName(input.getStringOr("ChamberPhase", "IDLE"));
+        syncedElapsedTicks = input.getIntOr("ElapsedTicks", 0);
+        syncedTotalTicks = Math.max(1, input.getIntOr("TotalTicks", 200));
+        activeSpineTransition = input.getIntOr("SpineTransition", 0);
+        syncedFluidColorRgb = input.getIntOr("FluidRgb", ChamberColorPalette.SCAN_CYAN);
+        syncedMobId = input.getStringOr("MobId", "");
+        syncedBabyVial = input.getBooleanOr("BabyVial", false);
+        String rawUuid = input.getStringOr("SubjectUuid", "");
+        activeSubjectName = input.getStringOr("SubjectName", "");
+        if (!rawUuid.isEmpty()) {
+            try {
+                activeSubjectId = UUID.fromString(rawUuid);
+            } catch (IllegalArgumentException ignored) {
+                activeSubjectId = null;
+            }
+        } else {
+            activeSubjectId = null;
+        }
+        activeHelmetY = input.getDoubleOr("HelmetY", 0.0);
+        if (input.getBooleanOr("HasBounds", false)) {
+            activeInteriorBounds = new AABB(
+                    input.getDoubleOr("BoundsMinX", 0.0),
+                    input.getDoubleOr("BoundsMinY", 0.0),
+                    input.getDoubleOr("BoundsMinZ", 0.0),
+                    input.getDoubleOr("BoundsMaxX", 0.0),
+                    input.getDoubleOr("BoundsMaxY", 0.0),
+                    input.getDoubleOr("BoundsMaxZ", 0.0)
+            );
+        } else {
+            activeInteriorBounds = null;
+        }
+        input.read("ChamberLog", CompoundTag.CODEC).ifPresent(logBuffer::fromNbt);
+
+        if (loadedPhase == TraitChamberState.Phase.ANALYZING || loadedPhase == TraitChamberState.Phase.TRAINING) {
+            if (level == null || !level.isClientSide()) {
+                chamberState = activeSubjectId != null
+                        ? new TraitChamberState.AnalyzedReady(activeSubjectId, activeSubjectName, 0, 0)
+                        : TraitChamberState.Aborting.create(TraitChamberState.AbortReason.CHUNK_RELOAD);
+            } else {
+                chamberState = loadedPhase == TraitChamberState.Phase.ANALYZING
+                        ? new TraitChamberState.Analyzing(activeSubjectId != null ? activeSubjectId : new UUID(0, 0), activeSubjectName, syncedElapsedTicks, syncedTotalTicks)
+                        : new TraitChamberState.Training(activeSubjectId != null ? activeSubjectId : new UUID(0, 0), activeSubjectName, BuiltInTraits.UPRIGHT_SPINE, List.of(), syncedMobId, syncedBabyVial, syncedFluidColorRgb, syncedFluidColorRgb, syncedElapsedTicks, syncedTotalTicks, false);
+            }
+        } else if (loadedPhase == TraitChamberState.Phase.PURGING) {
+            chamberState = activeSubjectId != null
+                    ? new TraitChamberState.Purging(activeSubjectId, activeSubjectName, syncedFluidColorRgb, syncedElapsedTicks, syncedTotalTicks)
+                    : TraitChamberState.Aborting.create(TraitChamberState.AbortReason.CHUNK_RELOAD);
+        } else if (loadedPhase == TraitChamberState.Phase.ABORTING) {
+            chamberState = new TraitChamberState.Aborting(TraitChamberState.AbortReason.OPERATOR_ABORT, syncedElapsedTicks, syncedTotalTicks);
+        } else if (loadedPhase == TraitChamberState.Phase.ANALYZED_READY && activeSubjectId != null) {
+            chamberState = new TraitChamberState.AnalyzedReady(activeSubjectId, activeSubjectName, 0, 0);
+        } else {
+            chamberState = TraitChamberState.Idle.INSTANCE;
+        }
+
+        if (chamberState.phase().isRigDeployed() && activeInteriorBounds != null) {
+            ACTIVE_TRAIT_BAYS.add(this.worldPosition.immutable());
+        } else {
+            ACTIVE_TRAIT_BAYS.remove(this.worldPosition);
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
+    }
+
+    @Override
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public Component getDisplayName() {
+        return Component.literal("Trait Controller");
+    }
+
+    @Override
+    public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
+        if (player instanceof ServerPlayer sp) {
+            syncFullToViewer(sp);
+        }
+        return new TraitSplicerMenu(containerId, playerInventory, this, dataAccess);
+    }
+
+    @Override public int[] getSlotsForFace(Direction side) { return VIAL_SLOTS; }
+    @Override public boolean canPlaceItemThroughFace(int slot, ItemStack stack, @Nullable Direction dir) { return !chamberState.phase().locksVialSlot() && slot == 0 && isValidTraitVial(stack); }
+    @Override public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction dir) { return !chamberState.phase().locksVialSlot(); }
+    @Override public int getContainerSize() { return slots.size(); }
+    @Override public boolean isEmpty() { return slots.get(0).isEmpty(); }
+    @Override public ItemStack getItem(int slot) { return slots.get(slot); }
+
+    @Override
+    public ItemStack removeItem(int slot, int amount) {
+        if (chamberState.phase().locksVialSlot()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack res = ContainerHelper.removeItem(slots, slot, amount);
+        if (!res.isEmpty()) {
+            setChanged();
+            if (level instanceof ServerLevel sl) {
+                broadcastState(sl);
+            }
+        }
+        return res;
+    }
+
+    @Override
+    public ItemStack removeItemNoUpdate(int slot) {
+        if (chamberState.phase().locksVialSlot()) {
+            return ItemStack.EMPTY;
+        }
+        return ContainerHelper.takeItem(slots, slot);
+    }
+
+    @Override
+    public void setItem(int slot, ItemStack stack) {
+        if (chamberState.phase().locksVialSlot()) {
+            return;
+        }
+        slots.set(slot, stack);
+        if (stack.getCount() > getMaxStackSize()) {
+            stack.setCount(getMaxStackSize());
+        }
+        setChanged();
+        if (level instanceof ServerLevel sl) {
+            extractMobIdFromStack(stack).ifPresent(mobId ->
+                    appendLog(sl, ChamberLogBuffer.EventType.VIAL_INSERTED, "Vial loaded: " + mobId + (isBabyVial(stack) ? " (Baby)" : "") + ".")
+            );
+            broadcastState(sl);
+        }
+    }
+
+    @Override
+    public boolean stillValid(Player player) {
+        return Container.stillValidBlockEntity(this, player);
+    }
+
+    @Override
+    public void clearContent() {
+        slots.clear();
+    }
+}

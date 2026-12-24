@@ -154,7 +154,7 @@ public final class MorphInteractionManager {
                 return InteractionResult.PASS;
             }
             if (!(MorphManager.activeMorph(target.getUUID()) instanceof MorphManager.ActiveMorph.Morphed targetMorph)) {
-                return InteractionResult.PASS;
+                return handleUnmorphedTraitLeash((ServerLevel) world, actor, target, actor.getItemInHand(hand));
             }
             if ("armor_stand".equals(targetMorph.mobPath())) {
                 ArmorStandMorphHandler.InteractHitPoint hitPoint = hitResult instanceof net.minecraft.world.phys.HitResult hr
@@ -419,6 +419,45 @@ public final class MorphInteractionManager {
             }
         }
 
+        return InteractionResult.PASS;
+    }
+
+    private static InteractionResult handleUnmorphedTraitLeash(
+            ServerLevel level,
+            ServerPlayer actor,
+            ServerPlayer target,
+            ItemStack held
+    ) {
+        LeashState leashState = leashOf(target.getUUID());
+        if (leashState instanceof LeashState.Leashed(var existingLeash) && (held.isEmpty() || held.is(Items.LEAD))) {
+            boolean canUntie = switch (existingLeash) {
+                case LeashTarget.HeldByPlayer heldTarget -> actor.getUUID().equals(heldTarget.holderPlayerId());
+                case LeashTarget.TiedToFence ignored -> true;
+            };
+            if (canUntie) {
+                releaseLeash(level, target, actor);
+                target.sendOverlayMessage(Component.literal("Leash released").withStyle(ChatFormatting.AQUA));
+                return InteractionResult.SUCCESS;
+            }
+        }
+        if (held.is(Items.LEAD) && dev.biosplice.trait.TraitAttachments.get(target).isLeashPermitted()) {
+            if (leashState instanceof LeashState.Leashed) {
+                actor.sendOverlayMessage(Component.literal("Already leashed").withStyle(ChatFormatting.YELLOW));
+                return InteractionResult.SUCCESS;
+            }
+            if (target.isVehicle() || target.isPassenger()) {
+                actor.sendOverlayMessage(Component.literal("Cannot leash while ridden").withStyle(ChatFormatting.YELLOW));
+                return InteractionResult.SUCCESS;
+            }
+            LEASHES.put(target.getUUID(), new LeashTarget.HeldByPlayer(actor.getUUID()));
+            if (!actor.isCreative()) {
+                held.shrink(1);
+            }
+            playWorldSound(level, target.blockPosition(), SoundEvents.LEAD_TIED, SoundSource.PLAYERS, 0.8f, 1.0f);
+            target.sendOverlayMessage(Component.literal("Leashed by " + actor.getName().getString()).withStyle(ChatFormatting.YELLOW));
+            broadcastLeashes(level);
+            return InteractionResult.SUCCESS;
+        }
         return InteractionResult.PASS;
     }
 

@@ -64,7 +64,7 @@ public class LabManualItem extends Item {
             Consumer<Component> tooltipAdder,
             TooltipFlag flag
     ) {
-        tooltipAdder.accept(Component.literal("Right-click in air to open Lab Blueprints (Creative Instant Build)")
+        tooltipAdder.accept(Component.literal("Right-click in air to open Field Manual Blueprints")
                 .withStyle(ChatFormatting.AQUA));
         tooltipAdder.accept(Component.literal("With a blueprint selected: R-Click block to place/move, L-Click to rotate, Shift+R-Click for size, Alt+Scroll to nudge")
                 .withStyle(ChatFormatting.GRAY));

@@ -119,9 +119,19 @@ public final class MorphManager {
         PlayerDisguiseManager.clearFromTransformation(player);
         MorphInteractionManager.onPlayerUnmorphed(player);
         MorphReproductionHandler.onPlayerUnmorphed(player);
+        MorphBehaviorGapsHandler.onPlayerUnmorphed(player);
         clearSavedState(player.level().getServer(), player.getUUID());
         MorphNetworkSync.syncIdle(player);
         MorphDisplayNameResolver.refreshTabListName(player);
+    }
+
+    public static Optional<UUID> activeMorphSessionId(UUID playerUuid) {
+        if (SESSIONS.get(playerUuid) instanceof MorphSession session
+                && session.phase != MorphPhase.IDLE
+                && session.phase != MorphPhase.FAILED) {
+            return Optional.of(session.sessionId);
+        }
+        return Optional.empty();
     }
 
     public static Optional<String> activeDisplayName(UUID playerUuid) {
@@ -859,6 +869,13 @@ public final class MorphManager {
             return false;
         }
         return CopperGolemMorphHandler.tryScrape(level, actor, target, held, session);
+    }
+
+    public static boolean tryCycleCopperStatuePose(ServerLevel level, ServerPlayer actor, ServerPlayer target) {
+        if (!(SESSIONS.get(target.getUUID()) instanceof MorphSession session)) {
+            return false;
+        }
+        return CopperGolemMorphHandler.tryCycleStatuePose(level, actor, target, session);
     }
 
     public static void applyFusionTransformation(ServerLevel level, ServerPlayer player, DnaVialComponent targetDna) {

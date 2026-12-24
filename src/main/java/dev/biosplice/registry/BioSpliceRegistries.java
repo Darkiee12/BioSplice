@@ -34,6 +34,8 @@ import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.DnaReconfiguratorBlockEntity;
 import dev.biosplice.block.DnaSplicerBlock;
 import dev.biosplice.block.DnaSplicerBlockEntity;
+import dev.biosplice.block.BioIncubatorBlock;
+import dev.biosplice.block.GeneSculptorBlock;
 import dev.biosplice.block.DroneStationCoreBlock;
 import dev.biosplice.block.DroneStationCoreBlockEntity;
 import dev.biosplice.block.DroneSupplyBayBlock;
@@ -105,7 +107,22 @@ import dev.biosplice.network.PlayerDisguiseSyncPayload;
 import dev.biosplice.blueprint.LabBlueprintCatalog;
 import dev.biosplice.network.BlueprintInstantBuildPayload;
 import dev.biosplice.network.CreativePodSelectPayload;
+import dev.biosplice.block.GeneSculptorBlockEntity;
+import dev.biosplice.menu.TraitSplicerMenu;
+import dev.biosplice.morph.EggIncubationHandler;
+import dev.biosplice.morph.IncubatingEggComponent;
+import dev.biosplice.network.EggCrackExertionPayload;
 import dev.biosplice.network.PodStartPayload;
+import dev.biosplice.network.ChamberAbortC2SPayload;
+import dev.biosplice.network.ChamberLogAppendS2CPayload;
+import dev.biosplice.network.ChamberLogSnapshotS2CPayload;
+import dev.biosplice.network.ChamberRemoveTraitC2SPayload;
+import dev.biosplice.network.ChamberStartAnalyzeC2SPayload;
+import dev.biosplice.network.ChamberStartTrainC2SPayload;
+import dev.biosplice.network.ChamberStateSyncS2CPayload;
+import dev.biosplice.network.ForceCloseChamberGuiS2CPayload;
+import dev.biosplice.network.TraitRegistrySyncS2CPayload;
+import dev.biosplice.network.TraitSplicerActionPayload;
 import dev.biosplice.network.UseMobAbilityPayload;
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
@@ -175,6 +192,14 @@ public final class BioSpliceRegistries {
                     .build()
     );
 
+    public static final DataComponentType<IncubatingEggComponent> INCUBATING_EGG_COMPONENT = Registry.register(
+            BuiltInRegistries.DATA_COMPONENT_TYPE, id("incubating_egg"),
+            DataComponentType.<IncubatingEggComponent>builder()
+                    .persistent(IncubatingEggComponent.CODEC)
+                    .networkSynchronized(IncubatingEggComponent.STREAM_CODEC)
+                    .build()
+    );
+
     public static final Item LAB_MANUAL = registerItem("lab_manual", p -> new LabManualItem(p.stacksTo(1)));
     public static final Item EMPTY_VIAL = registerItem("empty_vial", p -> new BioMaterialItem(p.stacksTo(16), "Sterile container for biological DNA sequencing"));
     public static final Item DIRTY_VIAL = registerItem("dirty_vial", p -> new PurifiableMaterialItem(p.stacksTo(16), "Contaminated vial — sterilize in a Vial Purifier"));
@@ -188,6 +213,7 @@ public final class BioSpliceRegistries {
     public static final Item CREATIVE_BIO_SWAB = registerItem("creative_bio_swab", p -> new CreativeBioSwabItem(p.stacksTo(1)));
     public static final Item BLOOD_SYRINGE = registerItem("blood_syringe", p -> new BloodSyringeItem(p.stacksTo(1)));
     public static final Item BIO_HAMMER = registerItem("bio_hammer", p -> new BioHammerItem(p.stacksTo(1)));
+    public static final Item CREATIVE_BIO_HAMMER = registerItem("creative_bio_hammer", p -> new dev.biosplice.item.CreativeBioHammerItem(p.stacksTo(1)));
     public static final Item PARROT_FEATHER = registerItem("parrot_feather", p -> new BioMaterialItem(p.stacksTo(64), "Vibrant tropical plumage suitable for DNA analysis"));
     public static final Item DOLPHIN_SCALE = registerItem("dolphin_scale", p -> new BioMaterialItem(p.stacksTo(64), "Iridescent marine sample suitable for DNA analysis"));
     public static final Item HORSE_HAIR = registerItem("horse_hair", p -> new BioMaterialItem(p.stacksTo(64), "Coarse equine mane tuft suitable for DNA analysis"));
@@ -244,6 +270,8 @@ public final class BioSpliceRegistries {
     public static final Block SAMPLE_EXTRACTOR_BLOCK = registerBlock("sample_extractor", p -> new SampleExtractorBlock(p.strength(3.5f).noOcclusion()));
     public static final Block DRONE_STATION_CORE_BLOCK = registerBlock("drone_station_core", p -> new DroneStationCoreBlock(p.strength(4.0f)));
     public static final Block DRONE_SUPPLY_BAY_BLOCK = registerBlock("drone_supply_bay", p -> new DroneSupplyBayBlock(p.strength(3.5f)));
+    public static final Block GENE_SCULPTOR_BLOCK = registerBlock("gene_sculptor", p -> new GeneSculptorBlock(p.strength(3.5f).noOcclusion()));
+    public static final Block BIO_INCUBATOR_BLOCK = registerBlock("bio_incubator", p -> new BioIncubatorBlock(p.strength(3.5f).noOcclusion()));
 
     public static final Holder<MobEffect> STASIS_PARALYZE_EFFECT = Registry.registerForHolder(
             BuiltInRegistries.MOB_EFFECT, id("stasis_paralyze"), new StasisParalyzeEffect());
@@ -280,6 +308,7 @@ public final class BioSpliceRegistries {
     public static final BlockEntityType<SampleExtractorBlockEntity> SAMPLE_EXTRACTOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("sample_extractor"), FabricBlockEntityTypeBuilder.create(SampleExtractorBlockEntity::new, SAMPLE_EXTRACTOR_BLOCK).build());
     public static final BlockEntityType<DroneStationCoreBlockEntity> DRONE_STATION_CORE_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_station_core"), FabricBlockEntityTypeBuilder.create(DroneStationCoreBlockEntity::new, DRONE_STATION_CORE_BLOCK).build());
     public static final BlockEntityType<DroneSupplyBayBlockEntity> DRONE_SUPPLY_BAY_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_supply_bay"), FabricBlockEntityTypeBuilder.create(DroneSupplyBayBlockEntity::new, DRONE_SUPPLY_BAY_BLOCK).build());
+    public static final BlockEntityType<GeneSculptorBlockEntity> GENE_SCULPTOR_BE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("gene_sculptor"), FabricBlockEntityTypeBuilder.create(GeneSculptorBlockEntity::new, GENE_SCULPTOR_BLOCK).build());
 
     public static final net.minecraft.stats.StatType<net.minecraft.world.entity.EntityType<?>> ENTITY_TRANSFORMED = Registry.register(
             BuiltInRegistries.STAT_TYPE,
@@ -297,6 +326,7 @@ public final class BioSpliceRegistries {
     public static final MenuType<DnaReconfiguratorMenu> DNA_RECONFIGURATOR_MENU = Registry.register(BuiltInRegistries.MENU, id("dna_reconfigurator"), new MenuType<>(DnaReconfiguratorMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<CloneVatMenu> CLONE_VAT_MENU = Registry.register(BuiltInRegistries.MENU, id("clone_vat"), new MenuType<>(CloneVatMenu::new, FeatureFlags.VANILLA_SET));
     public static final MenuType<DroneInventoryMenu> DRONE_INVENTORY_MENU = Registry.register(BuiltInRegistries.MENU, id("drone_inventory"), new MenuType<>(DroneInventoryMenu::new, FeatureFlags.VANILLA_SET));
+    public static final MenuType<TraitSplicerMenu> TRAIT_SPLICER_MENU = Registry.register(BuiltInRegistries.MENU, id("trait_splicer"), new MenuType<>(TraitSplicerMenu::new, FeatureFlags.VANILLA_SET));
 
     public static final CreativeModeTab BIOSPLICE_TAB = Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB, id("main"),
@@ -337,6 +367,8 @@ public final class BioSpliceRegistries {
                         output.accept(SAMPLE_EXTRACTOR_BLOCK);
                         output.accept(DRONE_STATION_CORE_BLOCK);
                         output.accept(DRONE_SUPPLY_BAY_BLOCK);
+                        output.accept(GENE_SCULPTOR_BLOCK);
+                        output.accept(BIO_INCUBATOR_BLOCK);
                         output.accept(LAB_ASSIST_DRONE_SPAWN_EGG);
                         output.accept(DISSOLUTION_BOOTH_CORE_BLOCK);
                         output.accept(BIO_CONVEYOR_BELT_BLOCK);
@@ -351,6 +383,7 @@ public final class BioSpliceRegistries {
                         output.accept(CREATIVE_BIO_SWAB);
                         output.accept(BLOOD_SYRINGE);
                         output.accept(BIO_HAMMER);
+                        output.accept(CREATIVE_BIO_HAMMER);
                         output.accept(PARROT_FEATHER);
                         output.accept(DOLPHIN_SCALE);
                         output.accept(DONKEY_HAIR);
@@ -432,6 +465,17 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(AvatarMorphSyncPayload.TYPE, AvatarMorphSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(dev.biosplice.network.AvatarBundleChunkS2CPayload.TYPE, dev.biosplice.network.AvatarBundleChunkS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(EggCrackExertionPayload.TYPE, EggCrackExertionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ChamberStateSyncS2CPayload.TYPE, ChamberStateSyncS2CPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ForceCloseChamberGuiS2CPayload.TYPE, ForceCloseChamberGuiS2CPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ChamberLogSnapshotS2CPayload.TYPE, ChamberLogSnapshotS2CPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ChamberLogAppendS2CPayload.TYPE, ChamberLogAppendS2CPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(TraitRegistrySyncS2CPayload.TYPE, TraitRegistrySyncS2CPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(TraitSplicerActionPayload.TYPE, TraitSplicerActionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ChamberStartAnalyzeC2SPayload.TYPE, ChamberStartAnalyzeC2SPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ChamberStartTrainC2SPayload.TYPE, ChamberStartTrainC2SPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ChamberRemoveTraitC2SPayload.TYPE, ChamberRemoveTraitC2SPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ChamberAbortC2SPayload.TYPE, ChamberAbortC2SPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CreativePodSelectPayload.TYPE, CreativePodSelectPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(UseMobAbilityPayload.TYPE, UseMobAbilityPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PlayerDisguiseRequestPayload.TYPE, PlayerDisguiseRequestPayload.STREAM_CODEC);
@@ -454,7 +498,7 @@ public final class BioSpliceRegistries {
                     if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
                             && level.isLoaded(pos)
                             && level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
-                        pod.startSequence(new TransformationPodBlockEntity.PodOperator.PlayerOperator(player), payload.subjectName());
+                        pod.startSequence(new TransformationPodBlockEntity.PodOperator.PlayerOperator(player), payload.subjectName(), payload.eggStageMode());
                     }
                 })
         );
@@ -531,6 +575,78 @@ public final class BioSpliceRegistries {
                 })
         );
 
+        ServerPlayNetworking.registerGlobalReceiver(EggCrackExertionPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) {
+                        return;
+                    }
+                    EggIncubationHandler.handleCrackExertion(player, payload.actionKind());
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(TraitSplicerActionPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) return;
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64.0
+                            && level.isLoaded(pos)
+                            && level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity sculptor) {
+                        sculptor.handleAction(player, payload);
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(ChamberStartAnalyzeC2SPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) return;
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity sculptor) {
+                        sculptor.handleStartAnalyze(player, payload);
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(ChamberStartTrainC2SPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) return;
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity sculptor) {
+                        sculptor.handleStartTrain(player, payload);
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(ChamberRemoveTraitC2SPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) return;
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity sculptor) {
+                        sculptor.handleRemoveTrait(player, payload);
+                    }
+                })
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(ChamberAbortC2SPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> {
+                    var player = context.player();
+                    if (!player.isAlive() || player.isSpectator()) return;
+                    var level = player.level();
+                    var pos = payload.pos();
+                    if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity sculptor) {
+                        sculptor.handleAbort(player, payload);
+                    }
+                })
+        );
+
         ServerPlayNetworking.registerGlobalReceiver(MountSteerInputPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> {
                     var player = context.player();
@@ -583,7 +699,9 @@ public final class BioSpliceRegistries {
                             && dev.tocraft.walkers.ability.AbilityRegistry.has(shape)
                             && dev.tocraft.walkers.api.PlayerAbilities.canUseAbility(player)) {
                         dev.tocraft.walkers.api.PlayerAbilities.useAbility(player);
+                        return;
                     }
+                    dev.biosplice.trait.TraitActiveAbilityHandler.triggerPrimaryActive(player);
                 })
         );
 

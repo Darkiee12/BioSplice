@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import dev.biosplice.assembly.AssemblyLockManager;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.morph.EggIncubationHandler;
 import dev.biosplice.morph.LabMonitorTelemetry;
 import dev.biosplice.morph.TransformStage;
 import dev.biosplice.registry.BioSpliceRegistries;
@@ -36,11 +37,12 @@ public class LabMonitorBlockEntity extends BlockEntity {
         HELMET,
         POD,
         BIOLINK,
-        ANALYZER;
+        ANALYZER,
+        TRAIT;
 
         public boolean supportsAssemblyCameras() {
             return switch (this) {
-                case ARM, HELMET, POD, BIOLINK -> true;
+                case ARM, HELMET, POD, BIOLINK, TRAIT -> true;
                 case ANALYZER, NONE -> false;
             };
         }
@@ -80,6 +82,8 @@ public class LabMonitorBlockEntity extends BlockEntity {
     private String targetVariant = "";
     private boolean targetIsBaby;
     private boolean podRunning;
+    private long linkedTraitPos;
+    private boolean hasLinkedTraitPos;
     private sealed interface CachedBlockLink permits CachedBlockLink.Unlinked, CachedBlockLink.At {
         enum Unlinked implements CachedBlockLink { INSTANCE }
         record At(BlockPos pos) implements CachedBlockLink {}
@@ -95,11 +99,12 @@ public class LabMonitorBlockEntity extends BlockEntity {
         record Found(TransformationPodBlockEntity pod) implements PodLookup {}
     }
 
-    public sealed interface MachineLookup permits MachineLookup.None, MachineLookup.Pod, MachineLookup.Reconfigurator, MachineLookup.Analyzer {
+    public sealed interface MachineLookup permits MachineLookup.None, MachineLookup.Pod, MachineLookup.Reconfigurator, MachineLookup.Analyzer, MachineLookup.TraitController {
         enum None implements MachineLookup { INSTANCE }
         record Pod(TransformationPodBlockEntity pod) implements MachineLookup {}
         record Reconfigurator(DnaReconfiguratorBlockEntity reconfigurator) implements MachineLookup {}
         record Analyzer(DnaAnalyzerBlockEntity analyzer) implements MachineLookup {}
+        record TraitController(GeneSculptorBlockEntity traitController) implements MachineLookup {}
 
         static MachineLookup classify(@Nullable BlockEntity be) {
             if (be instanceof TransformationPodBlockEntity pod) {
@@ -110,6 +115,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
             }
             if (be instanceof DnaAnalyzerBlockEntity analyzer) {
                 return new Analyzer(analyzer);
+            }
+            if (be instanceof GeneSculptorBlockEntity sculptor) {
+                return new TraitController(sculptor);
             }
             return None.INSTANCE;
         }
@@ -235,6 +243,20 @@ public class LabMonitorBlockEntity extends BlockEntity {
             MachineLookup linked = findLinkedMachine();
             if (linked instanceof MachineLookup.Pod(TransformationPodBlockEntity pod)) {
                 nextMode = "POD";
+                Optional<EggIncubationHandler.IncubationSnapshot> eggOpt = this.level instanceof ServerLevel slEgg
+                        ? EggIncubationHandler.activeSnapshotForPod(slEgg.dimension(), pod.getBlockPos())
+                        : Optional.empty();
+                if (eggOpt.isPresent()) {
+                    EggIncubationHandler.IncubationSnapshot snap = eggOpt.get();
+                    nextLeft = snap.playerName();
+                    nextRight = snap.species().name().replace('_', ' ');
+                    nextStatus = "EGG " + snap.phaseName();
+                    nextStage = snap.species().name();
+                    nextRunning = true;
+                    nextPrimary = snap.percent();
+                    nextSecondary = snap.heatPercent();
+                    nextFluid = Math.round(pod.connectedPumpRatio() * 100.0f);
+                } else {
                 nextLeft = pod.sourceLabel();
                 nextRight = pod.targetLabel();
                 nextStatus = pod.statusText();
@@ -256,6 +278,25 @@ public class LabMonitorBlockEntity extends BlockEntity {
                     nextTargetMobId = dst.mobId().toString();
                     nextTargetVariant = dst.variant();
                     nextTargetBaby = dst.isBaby();
+                }
+                }
+            } else if (linked instanceof MachineLookup.TraitController(GeneSculptorBlockEntity sculptor)) {
+                GeneSculptorBlockEntity.TelemetrySnapshot snap = sculptor.telemetrySnapshot();
+                nextMode = "TRAIT";
+                nextLeft = snap.subjectName().isEmpty() ? "Trait Chamber" : snap.subjectName();
+                nextRight = snap.operationSummary();
+                nextStatus = snap.phaseName();
+                nextStage = snap.locked() ? "LOCKED" : "UNLOCKED";
+                nextRunning = snap.progressPercent() > 0;
+                nextPrimary = snap.progressPercent();
+                nextSecondary = snap.chamberValid() ? 100 : 0;
+                if (!this.hasLinkedTraitPos || this.linkedTraitPos != sculptor.getBlockPos().asLong()) {
+                    this.hasLinkedTraitPos = true;
+                    this.linkedTraitPos = sculptor.getBlockPos().asLong();
+                    setChanged();
+                    if (this.level != null) {
+                        this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
+                    }
                 }
             } else if (linked instanceof MachineLookup.Reconfigurator(DnaReconfiguratorBlockEntity reconfig)) {
                 nextMode = "BIOLINK";
@@ -386,17 +427,26 @@ public class LabMonitorBlockEntity extends BlockEntity {
                 || b instanceof BioLinkRouterBlock
                 || b instanceof ContainmentGlassBlock
                 || b instanceof ContainmentGlassCubeBlock
+                || b instanceof CloneVatGlassProxyBlock
                 || b instanceof AirlockDoorBlock
                 || b instanceof TransformationPodBlock
+                || b instanceof GeneSculptorBlock
                 || b instanceof BioFluidPumpBlock
                 || b instanceof RestraintArmBlock
                 || b instanceof StasisHelmetRigBlock
                 || b instanceof LabMonitorBlock
                 || b instanceof BioIntakePortBlock
+                || b instanceof CloneVatIntakeBlock
+                || b instanceof CloneVatControllerBlock
+                || b instanceof PerfusionTubingBlock
+                || b instanceof PerfusionReservoirBlock
                 || b instanceof DnaReconfiguratorBlock
+                || b instanceof DissolutionBoothCoreBlock
                 || b instanceof BioConveyorControllerBlock
                 || b instanceof BioConveyorBeltBlock
-                || b instanceof BioFusionControllerBlock;
+                || b instanceof BioFusionControllerBlock
+                || b instanceof DroneStationCoreBlock
+                || b instanceof DroneSupplyBayBlock;
     }
 
     private AdjacentBlock findAdjacentBlock(Class<?> blockClass) {
@@ -542,6 +592,9 @@ public class LabMonitorBlockEntity extends BlockEntity {
                         || st.getBlock() instanceof AirlockDoorBlock
                         || st.getBlock() instanceof RestraintArmBlock
                         || st.getBlock() instanceof StasisHelmetRigBlock
+                        || st.getBlock() instanceof CloneVatIntakeBlock
+                        || st.getBlock() instanceof DroneSupplyBayBlock
+                        || st.getBlock() instanceof GeneSculptorBlock
                         || st.getBlock() instanceof LabMonitorBlock) {
                     queue.add(next);
                 }
@@ -573,6 +626,7 @@ public class LabMonitorBlockEntity extends BlockEntity {
     public String targetVariant() { return targetVariant; }
     public boolean targetIsBaby() { return targetIsBaby; }
     public boolean isPodRunning() { return podRunning; }
+    public Optional<BlockPos> linkedTraitPos() { return hasLinkedTraitPos ? Optional.of(BlockPos.of(linkedTraitPos)) : Optional.empty(); }
 
     @Override
     protected void saveAdditional(ValueOutput output) {
@@ -599,6 +653,8 @@ public class LabMonitorBlockEntity extends BlockEntity {
         output.putString("dst_var", targetVariant);
         output.putBoolean("dst_baby", targetIsBaby);
         output.putBoolean("running", podRunning);
+        output.putBoolean("has_trait_pos", hasLinkedTraitPos);
+        output.putLong("trait_pos", linkedTraitPos);
     }
 
     @Override
@@ -626,6 +682,8 @@ public class LabMonitorBlockEntity extends BlockEntity {
         this.targetVariant = input.getStringOr("dst_var", "");
         this.targetIsBaby = input.getBooleanOr("dst_baby", false);
         this.podRunning = input.getBooleanOr("running", false);
+        this.hasLinkedTraitPos = input.getBooleanOr("has_trait_pos", false);
+        this.linkedTraitPos = input.getLongOr("trait_pos", 0L);
     }
 
     @Override

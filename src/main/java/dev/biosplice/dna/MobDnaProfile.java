@@ -366,6 +366,556 @@ public record MobDnaProfile(
             List.of("Regenerative Feign", "Amphibious Swim", "Aquatic Hunter")
     ));
 
+    public static final MobDnaProfile BEE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("bee"),
+            "Bee",
+            36.0,
+            0xFFFACC15,
+            0.44f,
+            24000,
+            List.of("Rapid Wingbeat", "Pollen Tracking", "Venomous Stinger")
+    ));
+
+    public static final MobDnaProfile BOGGED = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("bogged"),
+            "Bogged",
+            36.0,
+            0xFF65A30D,
+            1.00f,
+            24000,
+            List.of("Venomous Volley", "Swamp Camouflage", "Undead Resilience")
+    ));
+
+    public static final MobDnaProfile BREEZE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("breeze"),
+            "Breeze",
+            24.0,
+            0xFF93C5FD,
+            0.96f,
+            24000,
+            List.of("Wind Leap", "Projectile Deflection", "Gust Momentum")
+    ));
+
+    public static final MobDnaProfile CAMEL_HUSK = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("camel_husk"),
+            "Camel Husk",
+            44.0,
+            0xFFB48A5A,
+            1.28f,
+            24000,
+            List.of("Arid Undead Frame", "Two-Seat Carrier", "Sunlit Resilience")
+    ));
+
+    public static final MobDnaProfile CAVE_SPIDER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("cave_spider"),
+            "Cave Spider",
+            40.0,
+            0xFF155E75,
+            0.52f,
+            24000,
+            List.of("Chitinous Wall-Climb", "Toxic Bite", "Compact Frame")
+    ));
+
+    public static final MobDnaProfile COD = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("cod"),
+            "Cod",
+            48.0,
+            0xFFC29B61,
+            0.44f,
+            24000,
+            List.of("Schooling Swim", "Gill Respiration", "Compact Frame")
+    ));
+
+    public static final MobDnaProfile CREAKING = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("creaking"),
+            "Creaking",
+            24.0,
+            0xFF57534E,
+            1.36f,
+            24000,
+            List.of("Bark Carapace", "Twilight Stalker", "Heartbound Tether")
+    ));
+
+    public static final MobDnaProfile CREEPER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("creeper"),
+            "Creeper",
+            40.0,
+            0xFF22C55E,
+            0.92f,
+            24000,
+            List.of("Silent Stalking", "Volatile Core", "Quadruped Stride")
+    ));
+
+    public static final MobDnaProfile DROWNED = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("drowned"),
+            "Drowned",
+            40.0,
+            0xFF2DD4BF,
+            1.00f,
+            24000,
+            List.of("Abyssal Swim", "Trident Mastery", "Undead Resilience")
+    ));
+
+    public static final MobDnaProfile EVOKER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("evoker"),
+            "Evoker",
+            16.0,
+            0xFF7E22CE,
+            1.00f,
+            24000,
+            List.of("Fang Conjuration", "Vex Summoning", "Chromatic Chant")
+    ));
+
+    public static final MobDnaProfile FOX = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("fox"),
+            "Fox",
+            36.0,
+            0xFFEA580C,
+            0.48f,
+            24000,
+            List.of("Silent Pounce", "Nocturnal Reflex", "Berry Forager")
+    ));
+
+    public static final MobDnaProfile GHAST = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("ghast"),
+            "Ghast",
+            20.0,
+            0xFFF8FAFC,
+            1.60f,
+            24000,
+            List.of("Thermal Levitation", "Fireball Volley", "Flame Immunity")
+    ));
+
+    public static final MobDnaProfile GLOW_SQUID = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("glow_squid"),
+            "Glow Squid",
+            32.0,
+            0xFF22D3EE,
+            0.78f,
+            24000,
+            List.of("Bioluminescent Ink", "Aquatic Propulsion", "Deep-Sea Vision")
+    ));
+
+    public static final MobDnaProfile GOAT = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("goat"),
+            "Goat",
+            40.0,
+            0xFFF5F5F4,
+            0.86f,
+            24000,
+            List.of("Alpine Leap", "Ramming Charge", "Cold Resilience")
+    ));
+
+    public static final MobDnaProfile HAPPY_GHAST = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("happy_ghast"),
+            "Happy Ghast",
+            24.0,
+            0xFFF1F5F9,
+            1.60f,
+            24000,
+            List.of("Buoyant Drift", "Sky Mount Frame", "Calm Thermal Core")
+    ));
+
+    public static final MobDnaProfile HOGLIN = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("hoglin"),
+            "Hoglin",
+            36.0,
+            0xFF9A3412,
+            1.24f,
+            24000,
+            List.of("Tusk Launch", "Thick Hide", "Nether Stamina")
+    ));
+
+    public static final MobDnaProfile HUSK = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("husk"),
+            "Husk",
+            44.0,
+            0xFFC29B61,
+            1.00f,
+            24000,
+            List.of("Desiccating Strike", "Sunproof Hide", "Undead Resilience")
+    ));
+
+    public static final MobDnaProfile IRON_GOLEM = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("iron_golem"),
+            "Iron Golem",
+            24.0,
+            0xFFD6D3D1,
+            1.44f,
+            24000,
+            List.of("Iron Chassis", "Seismic Uppercut", "Ingot Repair")
+    ));
+
+    public static final MobDnaProfile MAGMA_CUBE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("magma_cube"),
+            "Magma Cube",
+            36.0,
+            0xFFEA580C,
+            0.64f,
+            24000,
+            List.of("Molten Bounce", "Flame Immunity", "Impact Cushion")
+    ));
+
+    public static final MobDnaProfile MOOSHROOM = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("mooshroom"),
+            "Mooshroom",
+            44.0,
+            0xFFB91C1C,
+            0.94f,
+            24000,
+            List.of("Fungal Symbiosis", "Stew Secretion", "Bovine Stamina")
+    ));
+
+    public static final MobDnaProfile MULE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("mule"),
+            "Mule",
+            48.0,
+            0xFF78350F,
+            1.04f,
+            24000,
+            List.of("Hybrid Endurance", "Pack Hauler", "Sure-Footed Stride")
+    ));
+
+    public static final MobDnaProfile NAUTILUS = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("nautilus"),
+            "Nautilus",
+            28.0,
+            0xFFFDBA74,
+            0.72f,
+            24000,
+            List.of("Nautilus Breath", "Spiral Shell", "Jet Propulsion")
+    ));
+
+    public static final MobDnaProfile OCELOT = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("ocelot"),
+            "Ocelot",
+            36.0,
+            0xFFFBBF24,
+            0.48f,
+            24000,
+            List.of("Silent Stalking", "Feline Agility", "Soft-Paw Landing")
+    ));
+
+    public static final MobDnaProfile PARCHED = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("parched"),
+            "Parched",
+            36.0,
+            0xFFD6B98C,
+            1.00f,
+            24000,
+            List.of("Arid Volley", "Sunproof Frame", "Skeletal Reflex")
+    ));
+
+    public static final MobDnaProfile PHANTOM = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("phantom"),
+            "Phantom",
+            28.0,
+            0xFF4338CA,
+            0.68f,
+            24000,
+            List.of("Nocturnal Glide", "Dive Strike", "Insomnia Tracking")
+    ));
+
+    public static final MobDnaProfile PIG = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("pig"),
+            "Pig",
+            48.0,
+            0xFFF9A8D4,
+            0.68f,
+            24000,
+            List.of("Quadruped Gait", "Foraging Snout", "Trotting Balance")
+    ));
+
+    public static final MobDnaProfile PIGLIN = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("piglin"),
+            "Piglin",
+            36.0,
+            0xFFF59E0B,
+            1.00f,
+            24000,
+            List.of("Gilded Barter", "Crossbow Reflex", "Nether Agility")
+    ));
+
+    public static final MobDnaProfile PIGLIN_BRUTE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("piglin_brute"),
+            "Piglin Brute",
+            24.0,
+            0xFFB45309,
+            1.04f,
+            24000,
+            List.of("Bastion Cleave", "Unwavering Focus", "Heavy Frame")
+    ));
+
+    public static final MobDnaProfile PILLAGER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("pillager"),
+            "Pillager",
+            36.0,
+            0xFF64748B,
+            1.00f,
+            24000,
+            List.of("Crossbow Mastery", "Raid Discipline", "Bipedal Posture")
+    ));
+
+    public static final MobDnaProfile RAVAGER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("ravager"),
+            "Ravager",
+            16.0,
+            0xFF475569,
+            1.48f,
+            24000,
+            List.of("Siege Charge", "Shockwave Roar", "Armored Bulk")
+    ));
+
+    public static final MobDnaProfile SHEEP = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("sheep"),
+            "Sheep",
+            48.0,
+            0xFFE2E8F0,
+            0.82f,
+            24000,
+            List.of("Thick Fleece", "Herd Instinct", "Chromatic Wool")
+    ));
+
+    public static final MobDnaProfile SHULKER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("shulker"),
+            "Shulker",
+            20.0,
+            0xFFA855F7,
+            0.74f,
+            24000,
+            List.of("Chitinous Shell", "Anchored Defense", "Levitation Pulse")
+    ));
+
+    public static final MobDnaProfile SKELETON = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("skeleton"),
+            "Skeleton",
+            48.0,
+            0xFFD4D4D8,
+            1.00f,
+            24000,
+            List.of("Skeletal Marksman", "Lightweight Frame", "Nocturnal Drive")
+    ));
+
+    public static final MobDnaProfile SKELETON_HORSE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("skeleton_horse"),
+            "Skeleton Horse",
+            32.0,
+            0xFFE5E7EB,
+            1.12f,
+            24000,
+            List.of("Abyssal Gallop", "Skeletal Buoyancy", "Tireless Stride")
+    ));
+
+    public static final MobDnaProfile SNIFFER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("sniffer"),
+            "Sniffer",
+            28.0,
+            0xFF0F766E,
+            1.38f,
+            24000,
+            List.of("Ancient Scent", "Seed Excavation", "Heavy Carapace")
+    ));
+
+    public static final MobDnaProfile STRAY = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("stray"),
+            "Stray",
+            36.0,
+            0xFF94A3B8,
+            1.00f,
+            24000,
+            List.of("Frostbite Volley", "Tundra Resilience", "Skeletal Frame")
+    ));
+
+    public static final MobDnaProfile STRIDER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("strider"),
+            "Strider",
+            36.0,
+            0xFFDC2626,
+            0.92f,
+            24000,
+            List.of("Lava Stride", "Flame Immunity", "Thermal Comfort")
+    ));
+
+    public static final MobDnaProfile SULFUR_CUBE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("sulfur_cube"),
+            "Sulfur Cube",
+            32.0,
+            0xFFEAB308,
+            0.56f,
+            24000,
+            List.of("Sulfuric Bounce", "Block Absorption", "Impact Cushion")
+    ));
+
+    public static final MobDnaProfile TADPOLE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("tadpole"),
+            "Tadpole",
+            36.0,
+            0xFF713F12,
+            0.36f,
+            24000,
+            List.of("Metamorphic Drift", "Gill Respiration", "Tiny Frame")
+    ));
+
+    public static final MobDnaProfile TRADER_LLAMA = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("trader_llama"),
+            "Trader Llama",
+            44.0,
+            0xFF2563EB,
+            1.08f,
+            24000,
+            List.of("Spit Volley", "Caravan Guard", "Highland Stride")
+    ));
+
+    public static final MobDnaProfile TROPICAL_FISH = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("tropical_fish"),
+            "Tropical Fish",
+            40.0,
+            0xFFFB7185,
+            0.42f,
+            24000,
+            List.of("Reef Dart", "Gill Respiration", "Vibrant Scales")
+    ));
+
+    public static final MobDnaProfile TURTLE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("turtle"),
+            "Turtle",
+            36.0,
+            0xFF16A34A,
+            0.78f,
+            24000,
+            List.of("Scute Carapace", "Amphibious Swim", "Tidal Navigation")
+    ));
+
+    public static final MobDnaProfile VILLAGER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("villager"),
+            "Villager",
+            44.0,
+            0xFFA16207,
+            1.00f,
+            24000,
+            List.of("Trade Instinct", "Bipedal Posture", "Vocal Murmur")
+    ));
+
+    public static final MobDnaProfile VINDICATOR = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("vindicator"),
+            "Vindicator",
+            28.0,
+            0xFF334155,
+            1.00f,
+            24000,
+            List.of("Cleaver Frenzy", "Relentless Sprint", "Iron Grip")
+    ));
+
+    public static final MobDnaProfile WANDERING_TRADER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("wandering_trader"),
+            "Wandering Trader",
+            36.0,
+            0xFF1D4ED8,
+            1.00f,
+            24000,
+            List.of("Nomad Veil", "Trade Instinct", "Elixir Readiness")
+    ));
+
+    public static final MobDnaProfile WARDEN = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("warden"),
+            "Warden",
+            8.0,
+            0xFF0E7490,
+            1.56f,
+            24000,
+            List.of("Vibration Sensing", "Sonic Resonance", "Sculk Burrow")
+    ));
+
+    public static final MobDnaProfile WITCH = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("witch"),
+            "Witch",
+            28.0,
+            0xFF6B21A8,
+            1.00f,
+            24000,
+            List.of("Alchemical Immunity", "Brew Mastery", "Self-Triage")
+    ));
+
+    public static final MobDnaProfile WITHER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("wither"),
+            "Wither",
+            8.0,
+            0xFF18181B,
+            1.65f,
+            24000,
+            List.of("Wither Immunity", "Nether Star Core", "Decay Aura")
+    ));
+
+    public static final MobDnaProfile WITHER_SKELETON = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("wither_skeleton"),
+            "Wither Skeleton",
+            24.0,
+            0xFF27272A,
+            1.20f,
+            24000,
+            List.of("Wither Strike", "Wither Immunity", "Flame Immunity")
+    ));
+
+    public static final MobDnaProfile ZOGLIN = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("zoglin"),
+            "Zoglin",
+            32.0,
+            0xFF84A98C,
+            1.24f,
+            24000,
+            List.of("Berserk Launch", "Undead Bulk", "Flame Immunity")
+    ));
+
+    public static final MobDnaProfile ZOMBIE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("zombie"),
+            "Zombie",
+            48.0,
+            0xFF3F6212,
+            1.00f,
+            24000,
+            List.of("Undead Resilience", "Tireless Stamina", "Infectious Bite")
+    ));
+
+    public static final MobDnaProfile ZOMBIE_HORSE = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("zombie_horse"),
+            "Zombie Horse",
+            32.0,
+            0xFF4D7C0F,
+            1.12f,
+            24000,
+            List.of("Undead Gallop", "Nocturnal Endurance", "Heavy Hooves")
+    ));
+
+    public static final MobDnaProfile ZOMBIE_NAUTILUS = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("zombie_nautilus"),
+            "Zombie Nautilus",
+            24.0,
+            0xFF5EEAD4,
+            0.76f,
+            24000,
+            List.of("Nautilus Breath", "Undead Buoyancy", "Amphibious Shell")
+    ));
+
+    public static final MobDnaProfile ZOMBIE_VILLAGER = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("zombie_villager"),
+            "Zombie Villager",
+            40.0,
+            0xFF4D7C0F,
+            1.00f,
+            24000,
+            List.of("Undead Resilience", "Curable Strain", "Nocturnal Drive")
+    ));
+
+    public static final MobDnaProfile ZOMBIFIED_PIGLIN = register(new MobDnaProfile(
+            Identifier.withDefaultNamespace("zombified_piglin"),
+            "Zombified Piglin",
+            40.0,
+            0xFF65A30D,
+            1.00f,
+            24000,
+            List.of("Pack Aggro", "Flame Immunity", "Undead Resilience")
+    ));
+
     private sealed interface CopperVariantMatch permits CopperVariantMatch.None, CopperVariantMatch.Matched {
         enum None implements CopperVariantMatch { INSTANCE }
         record Matched(String variant) implements CopperVariantMatch {}
@@ -609,6 +1159,102 @@ public record MobDnaProfile(
         }
         if (item == BioSpliceRegistries.AXOLOTL_GILL) {
             return Optional.of(new SampleMatch(AXOLOTL, 1.0));
+        }
+        if (item == Items.HONEYCOMB) {
+            return Optional.of(new SampleMatch(BEE, 1.0));
+        }
+        if (item == Items.HONEY_BOTTLE) {
+            return Optional.of(new SampleMatch(BEE, 2.0));
+        }
+        if (item == Items.BREEZE_ROD) {
+            return Optional.of(new SampleMatch(BREEZE, 1.0));
+        }
+        if (item == Items.COD_BUCKET) {
+            return Optional.of(new SampleMatch(COD, 4.0));
+        }
+        if (item == Items.COD) {
+            return Optional.of(new SampleMatch(COD, 1.0));
+        }
+        if (item == Items.COOKED_COD) {
+            return Optional.of(new SampleMatch(COD, 0.75));
+        }
+        if (item == Items.CREAKING_HEART) {
+            return Optional.of(new SampleMatch(CREAKING, 4.0));
+        }
+        if (item == Items.RESIN_CLUMP) {
+            return Optional.of(new SampleMatch(CREAKING, 1.0));
+        }
+        if (item == Items.GUNPOWDER) {
+            return Optional.of(new SampleMatch(CREEPER, 1.0));
+        }
+        if (item == Items.TOTEM_OF_UNDYING) {
+            return Optional.of(new SampleMatch(EVOKER, 4.0));
+        }
+        if (item == Items.GHAST_TEAR) {
+            return Optional.of(new SampleMatch(GHAST, 1.0));
+        }
+        if (item == Items.GLOW_INK_SAC) {
+            return Optional.of(new SampleMatch(GLOW_SQUID, 1.0));
+        }
+        if (item == Items.GOAT_HORN) {
+            return Optional.of(new SampleMatch(GOAT, 4.0));
+        }
+        if (item == Items.DRIED_GHAST) {
+            return Optional.of(new SampleMatch(HAPPY_GHAST, 4.0));
+        }
+        if (item == Items.MAGMA_CREAM) {
+            return Optional.of(new SampleMatch(MAGMA_CUBE, 1.0));
+        }
+        if (item == Items.NAUTILUS_SHELL) {
+            return Optional.of(new SampleMatch(NAUTILUS, 1.0));
+        }
+        if (item == Items.PHANTOM_MEMBRANE) {
+            return Optional.of(new SampleMatch(PHANTOM, 1.0));
+        }
+        if (item == Items.PORKCHOP) {
+            return Optional.of(new SampleMatch(PIG, 1.0));
+        }
+        if (item == Items.MUTTON) {
+            return Optional.of(new SampleMatch(SHEEP, 1.0));
+        }
+        if (item == Items.SHULKER_SHELL) {
+            return Optional.of(new SampleMatch(SHULKER, 1.0));
+        }
+        if (item == Items.BONE) {
+            return Optional.of(new SampleMatch(SKELETON, 1.0));
+        }
+        if (item == Items.SNIFFER_EGG) {
+            return Optional.of(new SampleMatch(SNIFFER, 4.0));
+        }
+        if (item == Items.SULFUR_CUBE_BUCKET) {
+            return Optional.of(new SampleMatch(SULFUR_CUBE, 4.0));
+        }
+        if (item == Items.TADPOLE_BUCKET) {
+            return Optional.of(new SampleMatch(TADPOLE, 4.0));
+        }
+        if (item == Items.TROPICAL_FISH_BUCKET) {
+            return Optional.of(new SampleMatch(TROPICAL_FISH, 4.0));
+        }
+        if (item == Items.TROPICAL_FISH) {
+            return Optional.of(new SampleMatch(TROPICAL_FISH, 1.0));
+        }
+        if (item == Items.TURTLE_EGG) {
+            return Optional.of(new SampleMatch(TURTLE, 4.0));
+        }
+        if (item == Items.TURTLE_SCUTE) {
+            return Optional.of(new SampleMatch(TURTLE, 1.0));
+        }
+        if (item == Items.ECHO_SHARD) {
+            return Optional.of(new SampleMatch(WARDEN, 1.0));
+        }
+        if (item == Items.NETHER_STAR) {
+            return Optional.of(new SampleMatch(WITHER, 4.0));
+        }
+        if (item == Items.WITHER_SKELETON_SKULL) {
+            return Optional.of(new SampleMatch(WITHER_SKELETON, 4.0));
+        }
+        if (item == Items.ROTTEN_FLESH) {
+            return Optional.of(new SampleMatch(ZOMBIE, 1.0));
         }
         return Optional.empty();
     }

@@ -80,6 +80,7 @@ public class BioSpliceConfigScreen extends Screen {
     private MountedWidget<CycleButton<Boolean>> acclimationEffectToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<Boolean>> autoThirdPersonToggle = MountedWidget.unmounted();
     private MountedWidget<CycleButton<BioSpliceConfig.FiguraRevealMode>> figuraRevealModeToggle = MountedWidget.unmounted();
+    private MountedWidget<CycleButton<BioSpliceConfig.VisionShaderMode>> visionShaderModeToggle = MountedWidget.unmounted();
     private final List<NumericControlBinding> numericBindings = new ArrayList<>();
 
     private boolean syncingWidgets = false;
@@ -111,6 +112,7 @@ public class BioSpliceConfigScreen extends Screen {
         acclimationEffectToggle = MountedWidget.unmounted();
         autoThirdPersonToggle = MountedWidget.unmounted();
         figuraRevealModeToggle = MountedWidget.unmounted();
+        visionShaderModeToggle = MountedWidget.unmounted();
 
         int colW = Math.min(186, Math.max(136, (this.width - 28) / 2));
         int gap = 10;
@@ -295,6 +297,16 @@ public class BioSpliceConfigScreen extends Screen {
                         "Duration in seconds for Clone Vat growth cycles (10 - 300s)."
                 );
 
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Trait Splice", "x",
+                        BioSpliceConfig.MIN_OVERALL_SPEED, BioSpliceConfig.MAX_OVERALL_SPEED, 0.05,
+                        () -> working.traitSpliceSpeed,
+                        val -> working.traitSpliceSpeed = val,
+                        "Speed multiplier for Trait Chamber animations and spine posture transitions (0.10x - 4.00x)."
+                );
+
                 y += rowH + sectionGap;
                 CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =
                         CycleButton.<BioSpliceConfig.FiguraRevealMode>builder(
@@ -380,9 +392,37 @@ public class BioSpliceConfigScreen extends Screen {
                 y += rowH;
                 CycleButton<Boolean> autoThirdPersonWidget = CycleButton.onOffBuilder(working.autoThirdPersonInPod)
                         .withTooltip(v -> Tooltip.create(Component.literal("Automatically switch to third-person camera while inside a transformation pod.")))
-                        .create(leftX, y, fullW, widgetH, Component.literal("Auto 3rd Person in Pod"), (btn, val) -> working.autoThirdPersonInPod = val);
+                        .create(leftX, y, colW, widgetH, Component.literal("Auto 3rd Person"), (btn, val) -> working.autoThirdPersonInPod = val);
                 autoThirdPersonToggle = new MountedWidget.Mounted<>(autoThirdPersonWidget);
                 addRenderableWidget(autoThirdPersonWidget);
+
+                CycleButton<BioSpliceConfig.VisionShaderMode> visionShaderWidget = CycleButton.<BioSpliceConfig.VisionShaderMode>builder(
+                                m -> Component.literal(m.name().replace('_', ' ')),
+                                working.visionShaderMode
+                        )
+                        .withValues(BioSpliceConfig.VisionShaderMode.values())
+                        .withTooltip(v -> Tooltip.create(Component.literal("Eye Vision trait overlay mode (FULL SHADER, HUD OVERLAY ONLY, or OFF).")))
+                        .create(rightX, y, colW, widgetH, Component.literal("Vision Mode"), (btn, val) -> working.visionShaderMode = val);
+                visionShaderModeToggle = new MountedWidget.Mounted<>(visionShaderWidget);
+                addRenderableWidget(visionShaderWidget);
+
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Head Shake", "x",
+                        0.0, 1.0, 0.05,
+                        () -> working.headShakeIntensity,
+                        val -> working.headShakeIntensity = val,
+                        "Intensity of the Trait Chamber training head-shake animation (0.00 = off, 1.00 = full)."
+                );
+                addIntControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Train Ticks", "t",
+                        60, 1200,
+                        () -> working.baseTrainingTicks,
+                        val -> working.baseTrainingTicks = val,
+                        "Base duration in ticks for Trait Chamber Stage 2 training."
+                );
             }
         }
 
@@ -597,6 +637,7 @@ public class BioSpliceConfigScreen extends Screen {
             acclimationEffectToggle.ifMounted(btn -> btn.setValue(working.enableAcclimationEffect));
             autoThirdPersonToggle.ifMounted(btn -> btn.setValue(working.autoThirdPersonInPod));
             figuraRevealModeToggle.ifMounted(btn -> btn.setValue(working.figuraRevealMode));
+            visionShaderModeToggle.ifMounted(btn -> btn.setValue(working.visionShaderMode));
         } finally {
             syncingWidgets = false;
         }

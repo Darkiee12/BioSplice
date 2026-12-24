@@ -46,11 +46,15 @@ public abstract class PlayerModelMixin {
         PlayerModel self = (PlayerModel) (Object) this;
         biosplice$resetModelPartTransforms(self, state);
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player instanceof LocalPlayer && state.id >= 0 && ClientMorphState.pushRenderSubject(state.id)) {
-            try {
-                biosplice$applyRestraintPosesScoped(self, ClientAvatarMorphController.isCustomAvatarActive(state.id));
-            } finally {
-                ClientMorphState.popRenderSubject();
+        if (mc.player instanceof LocalPlayer && state.id >= 0) {
+            if (ClientMorphState.pushRenderSubject(state.id)) {
+                try {
+                    biosplice$applyRestraintPosesScoped(self, state, ClientAvatarMorphController.isCustomAvatarActive(state.id));
+                } finally {
+                    ClientMorphState.popRenderSubject();
+                }
+            } else {
+                biosplice$applyHorizontalSpineTraitPose(self, state);
             }
         }
         if (ClientAvatarMorphController.isInLayerAndAvatarSetup()
@@ -152,7 +156,70 @@ public abstract class PlayerModelMixin {
     }
 
     @Unique
-    private void biosplice$applyRestraintPosesScoped(PlayerModel self, boolean isCustomAvatar) {
+    private static void biosplice$applyHorizontalSpineTraitPose(PlayerModel self, AvatarRenderState state) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.level instanceof ClientLevel level)
+                || !(level.getEntity(state.id) instanceof net.minecraft.world.entity.player.Player player)) {
+            return;
+        }
+        float traitArmP = dev.biosplice.block.GeneSculptorBlockEntity.clientRestraintProgress(level, player.getUUID());
+        if (traitArmP > 0.01f) {
+            float traitSpineTilt = dev.biosplice.block.GeneSculptorBlockEntity.clientSpineTilt(level, player.getUUID());
+            float quad = traitSpineTilt >= 0.0f
+                    ? traitSpineTilt
+                    : (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture()
+                            == dev.biosplice.domain.trait.SpinePosture.HORIZONTAL ? 1.0f : 0.0f);
+            dev.biosplice.client.trait.HeadShakeController.ShakeOffsets shake =
+                    dev.biosplice.client.trait.HeadShakeController.sampleThirdPersonRadians(level, player.getUUID(), 0.0f);
+            self.head.xRot = -(float) Math.toRadians(80.0) * quad + shake.pitch();
+            self.head.yRot += shake.yaw();
+            self.head.zRot += shake.roll();
+            self.hat.xRot = self.head.xRot;
+            self.hat.yRot = self.head.yRot;
+            self.hat.zRot = self.head.zRot;
+            self.rightArm.zRot = 1.48f * traitArmP * (1.0f - quad);
+            self.leftArm.zRot = -1.48f * traitArmP * (1.0f - quad);
+            self.rightArm.xRot = (-0.22f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
+            self.leftArm.xRot = (-0.22f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
+            self.rightArm.yRot = 0.0f;
+            self.leftArm.yRot = 0.0f;
+            self.rightLeg.zRot = 0.18f * traitArmP * (1.0f - quad);
+            self.leftLeg.zRot = -0.18f * traitArmP * (1.0f - quad);
+            self.rightLeg.xRot = (0.12f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
+            self.leftLeg.xRot = (0.12f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
+            self.rightSleeve.xRot = self.rightArm.xRot;
+            self.rightSleeve.yRot = self.rightArm.yRot;
+            self.rightSleeve.zRot = self.rightArm.zRot;
+            self.leftSleeve.xRot = self.leftArm.xRot;
+            self.leftSleeve.yRot = self.leftArm.yRot;
+            self.leftSleeve.zRot = self.leftArm.zRot;
+            self.rightPants.xRot = self.rightLeg.xRot;
+            self.rightPants.zRot = self.rightLeg.zRot;
+            self.leftPants.xRot = self.leftLeg.xRot;
+            self.leftPants.zRot = self.leftLeg.zRot;
+            return;
+        }
+        if (player.isVisuallySwimming() || player.isPassenger() || player.isFallFlying() || player.isSleeping()) {
+            return;
+        }
+        if (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture()
+                != dev.biosplice.domain.trait.SpinePosture.HORIZONTAL) {
+            return;
+        }
+        self.head.xRot -= (float) Math.toRadians(80.0);
+        self.hat.xRot = self.head.xRot;
+        self.rightArm.xRot -= 1.45f;
+        self.leftArm.xRot -= 1.45f;
+        self.rightLeg.xRot -= 1.45f;
+        self.leftLeg.xRot -= 1.45f;
+        self.rightSleeve.xRot = self.rightArm.xRot;
+        self.leftSleeve.xRot = self.leftArm.xRot;
+        self.rightPants.xRot = self.rightLeg.xRot;
+        self.leftPants.xRot = self.leftLeg.xRot;
+    }
+
+    @Unique
+    private void biosplice$applyRestraintPosesScoped(PlayerModel self, AvatarRenderState state, boolean isCustomAvatar) {
         if (ClientMorphState.isBloodExtractorLocked()) {
             self.rightArm.xRot = -1.14f;
             self.rightArm.yRot = 0.0f;
@@ -164,6 +231,7 @@ public abstract class PlayerModelMixin {
         }
 
         if (!ClientMorphState.isRestrained()) {
+            biosplice$applyHorizontalSpineTraitPose(self, state);
             return;
         }
 

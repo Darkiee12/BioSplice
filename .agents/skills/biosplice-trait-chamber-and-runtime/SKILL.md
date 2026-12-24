@@ -1,0 +1,64 @@
+---
+name: biosplice-trait-chamber-and-runtime
+description: Authoritative invariants for BioSplice's stateful Trait Chamber (TraitChamberState, HookedSession, TraitChamberTimelineMath, SubjectAnchorMath, TraitChamberRigRenderer, PostAnalyzePanel) and runtime trait/mixin contracts (79 BuiltInTraits, TraitRuntimeHandler, Walkers mixin priority). Load before editing any trait, chamber state machine, rig animation, or trait controller UI.
+---
+
+# BioSplice Trait Chamber & Runtime Skill
+
+Load this skill before modifying `TraitChamberState`, `GeneSculptorBlockEntity`, `TraitChamberTimelineMath`, `SubjectAnchorMath`, `TraitChamberRigRenderer`, `TraitSplicerScreen`/`PostAnalyzePanel`/`SubjectViewportWidget`, `BuiltInTraits`, `TraitRuntimeHandler`, or trait mixins.
+
+For full architecture, catalog, and acceptance criteria, read `docs/trait-chamber-v2-spec.md` (1-hop reference).
+
+## 1. Stateful Chamber Lifecycle (`TraitChamberState`)
+
+- **Sealed hierarchy** (`src/main/java/dev/biosplice/domain/trait/TraitChamberState.java`):
+  - `TraitChamberState` permits `Idle`, `HookedSession`, `Aborting`.
+  - `HookedSession` permits `Analyzing`, `AnalyzedReady`, `Training`, `Purging` (all carry non-null `subjectUuid()` and `subjectName()`).
+- **Single-source-of-truth `Phase` predicates** — always query these instead of ad-hoc phase checks:
+  - `isHooked()`: `ANALYZING`, `ANALYZED_READY`, `TRAINING`, `PURGING`.
+  - `isDoorSealed()` / `isRigDeployed()`: everything except `IDLE`.
+  - `isRigFullyClamped()`: `ANALYZED_READY`, `TRAINING`, `PURGING`.
+  - `allowsVialSlot()`: `ANALYZED_READY` only (`locksVialSlot() == !allowsVialSlot()`).
+  - `isActiveRun()`: `ANALYZING`, `TRAINING`, `PURGING`, `ABORTING`.
+- **Session invariant (Start with `Analyze`, exit ONLY with `Eject`)**:
+  - `AnalyzedReady` has **no idle timeout** (`remainingTicks() == 0`); it only auto-aborts on safety failures (`ticksOutsideChamber > SUBJECT_GRACE_TICKS` (`10`), disconnect/death, or multiblock break).
+  - `Training` → `Purging` (`PURGING_DURATION_TICKS = 20`) returns to **`ANALYZED_READY`**, keeping the subject hooked, invulnerable, airlocks sealed, and rig clamped at `1.0f`.
+  - Completing `Purging` or `Aborting` MUST call `clearSyncedVialState()`, and `buildSyncPayload()` MUST read `slots.get(0)` live during `ANALYZED_READY` so the consumed vial never stays stale. `TraitSplicerMenu.vialSlotVisible` MUST default to `true` so server-side `Slot#isActive()` permits direct clicks when `allowsVialSlot()` is true.
+  - Only `Eject` (`Aborting`, `ABORTING_DURATION_TICKS = 32`) retracts the rig and unlocks airlocks on transition to `IDLE`.
+  - `GeneSculptorBlockEntity` (`< 1,000L`) persists `ANALYZED_READY` across chunk reloads in `saveAdditional` / `loadAdditional`.
+
+## 2. Rig Choreography, Fluid Color & Anchor Math
+
+- **Zero re-capture on `Train`** (`TraitChamberTimelineMath.java`):
+  - `armClampProgress01` and `helmetDropProgress01` ramp `0 -> 1` during `ANALYZING`, stay pinned at **`1.0f`** across `ANALYZED_READY`, `TRAINING`, and `PURGING`, and retract only during `ABORTING`.
+  - No decorative scan sheet (`renderScanSheet` was intentionally removed).
+- **Mob-colored fluid** (`TraitChamberRigRenderer.java`):
+  - Derive the 3-tone fluid palette from `bay.fluidColorRgb()` (do not hardcode cyan/green when a mob fluid color is present).
+- **Helmet & 4-cuff alignment** (`SubjectAnchorMath.java`, JUnit-tested in `SubjectAnchorMathTest.java`):
+  - Horizontal spine uses `HORIZONTAL_TILT_DEG = -84.0f` and `HEAD_COUNTER_TILT_DEG = 80.0f` (net `-4°` head orientation).
+  - First-person visor uses `resolveFirstPersonHeadAnchor(float eyeHeight)` (`MODEL_ORIGIN_Y - Math.max(0.25f, eyeHeight) / MODEL_SCALE`).
+  - Quadruped cuff targets (`resolveLimbAnchors(float spineTilt)`) interpolate upright `(0.88, 0.18, -0.10 / 0.26, 1.32, 0.08)` to horizontal `(0.34, 0.19, -0.52 / 0.14, 0.81, -0.52)`.
+
+## 3. Trait Controller UI Invariants (`TraitSplicerScreen` <= 250L)
+
+- **No `BUF` / `NRF` / `NEU` polarity badges** in `PostAnalyzePanel.java` — use 9×9 pixel icons: `textures/gui/trait_lock.png` (non-removable spine) and `textures/gui/trait_owned.png` (already-owned vial trait).
+- **Owned mob traits sorted last**: `PostAnalyzePanel#orderedVialTraits` sorts unowned traits first and owned traits to the end (used in both `render` and `mouseClicked`).
+- **No empty box around `"Insert Vial"`**: when `state.activeMobId().isEmpty()`, skip `SubjectViewportWidget.renderMobPreview(...)` and draw `"Insert Vial"` centered directly in the `Vial & Mob Traits` panel.
+- **Localized mob names**: display `entity.getType().getDescription().getString()` (Title Case fallback), never raw snake_case IDs (`iron_golem`).
+- **Holographic `CORTEX` monitor + neural conduit**: `SubjectViewportWidget.renderNeuralCortex` (blitting `textures/gui/cortex_brain.png`) + `PostAnalyzePanel.drawNeuralLinkConduit`.
+- **Tooltips, conflict warning & padding**: wrap hover tooltips to `190px` (`addWrapped`), keep conflict warning concise (`"Replaces: " + repNames`), and inset all panel buttons from container borders.
+
+## 4. Runtime Trait & Mixin Gotchas (79 Built-in Traits, 73 Mob Mappings)
+
+- **Walkers mixin priority**: `LivingEntityUndeadTraitMixin` MUST stay at `@Mixin(value = LivingEntity.class, priority = 900)` injecting at `@At("HEAD")` into `isInvertedHealAndHarm()`. Woodwalkers' `LivingEntityMixin#shape_isInvertedHealAndHarm` injects at `@At("HEAD")` with priority `1000`; priority `900` ensures `undead_healing_inversion` runs first and is never clobbered even when morphed.
+- **Zero-damage projectiles**: `snowball_vulnerability` MUST run in `ServerLivingEntityEvents.AFTER_DAMAGE` *before* `if (damageTaken <= 0.0f) return;` because vanilla snowballs deal `0.0f` damage to players.
+- **Unmorphed `Leashable`**: `MorphInteractionManager#handleUnmorphedTraitLeash` wires `TraitAttachments.get(target).isLeashPermitted()` (`hasTrait(BuiltInTraits.LEASHABLE) && allowLeashing`) for unmorphed players.
+- **Armor Stand `IMMOBILE`**: `BuiltInTraits.IMMOBILE` (`biosplice:immobile`, mapped to `armor_stand`) applies `-1.0` `add_multiplied_total` to `movement_speed` and `jump_strength` and conflicts with `SET_LOCOMOTION_GAIT` + 15 mobility traits.
+- **Creative & Spectator guards**: periodic harm/sink/hostility traits (`sunburn`, `water_sensitivity`, `heat_melt`, `land_dehydration`, `heavy_sink`, `iron_golem_hostility`) must guard `!player.isCreative() && !player.isSpectator()`.
+
+## 5. Key Files (1-Hop Map)
+
+- Spec: `docs/trait-chamber-v2-spec.md`
+- State & Math: `src/main/java/dev/biosplice/domain/trait/{TraitChamberState,TraitChamberTimelineMath,SubjectAnchorMath,BuiltInTraits,MobTraitMapping,PlayerTraitProfile}.java`
+- Controller & Runtime: `src/main/java/dev/biosplice/block/GeneSculptorBlockEntity.java`, `src/main/java/dev/biosplice/trait/TraitRuntimeHandler.java`, `src/main/java/dev/biosplice/morph/MorphInteractionManager.java`, `src/main/java/dev/biosplice/mixin/LivingEntityUndeadTraitMixin.java`
+- Client Rig & UI: `src/client/java/dev/biosplice/client/trait/TraitChamberRigRenderer.java`, `src/client/java/dev/biosplice/client/screen/TraitSplicerScreen.java`, `src/client/java/dev/biosplice/client/screen/trait/{PostAnalyzePanel,SubjectViewportWidget}.java`, `src/main/java/dev/biosplice/menu/TraitSplicerMenu.java`

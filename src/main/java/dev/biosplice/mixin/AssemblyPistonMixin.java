@@ -1,6 +1,7 @@
 package dev.biosplice.mixin;
 
 import dev.biosplice.assembly.AssemblyLockManager;
+import dev.biosplice.morph.EggIncubationHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -24,7 +25,7 @@ public abstract class AssemblyPistonMixin {
             Direction pistonFacing,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (level instanceof ServerLevel serverLevel && AssemblyLockManager.isProtected(serverLevel, pos)) {
+        if (level instanceof ServerLevel serverLevel && (AssemblyLockManager.isProtected(serverLevel, pos) || EggIncubationHandler.isBoundEggAt(serverLevel, pos))) {
             cir.setReturnValue(false);
         }
     }

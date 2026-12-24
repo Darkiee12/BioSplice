@@ -1,0 +1,750 @@
+package dev.biosplice.trait;
+
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.domain.trait.BuiltInTraits;
+import dev.biosplice.domain.trait.MilkFilterRules;
+import dev.biosplice.domain.trait.PlayerTraitProfile;
+import dev.biosplice.domain.trait.TraitBehavior;
+import dev.biosplice.domain.trait.TraitDefinition;
+import dev.biosplice.domain.trait.TraitRegistry;
+import dev.biosplice.morph.MorphManager;
+import dev.tocraft.walkers.api.PlayerShape;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ConversionParams;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.armadillo.Armadillo;
+import net.minecraft.world.entity.animal.bee.Bee;
+import net.minecraft.world.entity.animal.feline.Cat;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.animal.wolf.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
+import net.minecraft.world.entity.monster.zombie.ZombifiedPiglin;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+public final class TraitRuntimeHandler {
+    private static final int INFINITE_DURATION = -1;
+    private static final long PACK_AGGRO_COOLDOWN_TICKS = 600L;
+    private static final double DOLPHIN_AURA_RANGE_SQR = 144.0;
+    private static final Identifier BODY_SCALE_MODIFIER_ID = Identifier.fromNamespaceAndPath("biosplice", "trait_body_scale");
+
+    public enum MilkRemovalResult {
+        NOT_HANDLED,
+        HANDLED_NOOP,
+        HANDLED_CHANGED
+    }
+
+    private record PlayerTraitKey(UUID playerId, Identifier traitId) {}
+
+    private static final Map<PlayerTraitKey, Long> ON_HIT_COOLDOWNS = new HashMap<>();
+    private static final Map<PlayerTraitKey, Long> PACK_AGGRO_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Integer> LAND_DRY_TICKS = new HashMap<>();
+
+    private TraitRuntimeHandler() {}
+
+    public static void init() {
+        ServerTickEvents.END_SERVER_TICK.register(TraitRuntimeHandler::onServerTick);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            ON_HIT_COOLDOWNS.clear();
+            PACK_AGGRO_COOLDOWNS.clear();
+            LAND_DRY_TICKS.clear();
+            TraitActiveAbilityHandler.clearAll();
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            ServerPlayer player = handler.getPlayer();
+            UUID playerId = player.getUUID();
+            TraitAttachments.getLastAppliedPostEffect(player).ifPresent(player::removePostEffect);
+            TraitAttachments.setLastAppliedPostEffect(player, Optional.empty());
+            ON_HIT_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
+            PACK_AGGRO_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
+            LAND_DRY_TICKS.remove(playerId);
+            TraitActiveAbilityHandler.clearPlayer(playerId);
+        });
+
+        UseEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
+            if (level.isClientSide() || !(player instanceof ServerPlayer actor)) return InteractionResult.PASS;
+            if (entity instanceof ServerPlayer target) {
+                boolean targetMorphed = MorphManager.activeMorphDna(target.getUUID()).isPresent();
+                PlayerTraitProfile targetProfile = TraitAttachments.get(target);
+                if (!targetMorphed
+                        && targetProfile.isSaddleMountable()
+                        && actor.getItemInHand(hand).isEmpty()
+                        && target.getPassengers().isEmpty()) {
+                    return actor.startRiding(target) ? InteractionResult.SUCCESS : InteractionResult.PASS;
+                }
+            }
+            if (entity instanceof Sheep sheep && sheep.isAlive() && sheep.getColor() == DyeColor.BLUE) {
+                if (hasActiveAbilityKind(actor, "evoker_wololo")) {
+                    sheep.setColor(DyeColor.RED);
+                    if (level instanceof ServerLevel serverLevel) {
+                        serverLevel.playSound(null, sheep.blockPosition(), SoundEvents.EVOKER_PREPARE_WOLOLO, SoundSource.PLAYERS, 1.0f, 1.0f);
+                    }
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            return InteractionResult.PASS;
+        });
+
+        AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
+            if (level.isClientSide() || !(player instanceof ServerPlayer attacker) || !(entity instanceof LivingEntity target)) {
+                return InteractionResult.PASS;
+            }
+            if (!target.isAlive() || target.isInvulnerable()) return InteractionResult.PASS;
+            if (target instanceof Player tp && (tp.isCreative() || tp.isSpectator())) return InteractionResult.PASS;
+            handleOnHit(attacker, target, level.getGameTime());
+            return InteractionResult.PASS;
+        });
+
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (!(entity instanceof ServerPlayer victim)) return true;
+            if ("sweetBerryBush".equals(source.getMsgId()) && hasPassiveBehaviorKind(victim, "sweet_berry_immunity")) {
+                return false;
+            }
+            List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
+            for (TraitBehavior.DamageModifierBehavior mod : damageMods) {
+                if (mod.multiplier() <= 0.0f) {
+                    boolean blocked = switch (mod.kind()) {
+                        case "no_fall_damage" -> source.is(DamageTypeTags.IS_FALL);
+                        case "freeze_immune" -> source.is(DamageTypeTags.IS_FREEZING);
+                        case "fire_immune" -> source.is(DamageTypeTags.IS_FIRE);
+                        default -> false;
+                    };
+                    if (blocked) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        });
+
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
+            if (blocked) return;
+            if (!(entity instanceof ServerPlayer victim)) return;
+            ServerLevel level = (ServerLevel) victim.level();
+            List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
+
+            if (source.getDirectEntity() instanceof Snowball && !victim.isCreative() && !victim.isSpectator()) {
+                for (TraitBehavior.DamageModifierBehavior mod : damageMods) {
+                    if ("snowball_vulnerability".equals(mod.kind())) {
+                        float bonus = mod.flatBonus() > 0.0f ? mod.flatBonus() : 3.0f;
+                        victim.hurtServer(level, level.damageSources().freeze(), bonus);
+                    }
+                }
+            }
+
+            if (damageTaken <= 0.0f) return;
+
+            for (TraitBehavior.DamageModifierBehavior mod : damageMods) {
+                switch (mod.kind()) {
+                    case "magic_resist" -> {
+                        if (source.is(DamageTypeTags.WITCH_RESISTANT_TO) && mod.multiplier() < 1.0f) {
+                            float healRatio = Math.max(0.0f, Math.min(1.0f, 1.0f - mod.multiplier()));
+                            victim.heal(damageTaken * healRatio);
+                        }
+                    }
+                    case "thorns" -> {
+                        if (!source.is(DamageTypes.THORNS)
+                                && source.getEntity() instanceof LivingEntity attacker
+                                && !victim.equals(attacker)
+                                && !attacker.isInvulnerable()
+                                && !(attacker instanceof Player ap && (ap.isCreative() || ap.isSpectator()))) {
+                            float dmg = mod.flatBonus() > 0.0f ? mod.flatBonus() : 2.0f;
+                            attacker.hurtServer(level, level.damageSources().thorns(victim), dmg);
+                        }
+                    }
+                    default -> {}
+                }
+            }
+
+            if (source.getEntity() instanceof LivingEntity attacker && !victim.equals(attacker) && !attacker.isInvulnerable()) {
+                if (!(attacker instanceof Player ap && (ap.isCreative() || ap.isSpectator()))) {
+                    handlePackAggro(victim, attacker, activeSocialKinds(victim), level.getGameTime());
+                }
+            }
+        });
+    }
+
+    public static boolean hasPassiveBehaviorKind(Player player, String kind) {
+        return activePassiveKinds(player).contains(kind);
+    }
+
+    public static boolean hasDamageBehaviorKind(Player player, String kind) {
+        for (TraitBehavior.DamageModifierBehavior mod : activeDamageModifiers(player)) {
+            if (mod.kind().equals(kind)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasSocialBehaviorKind(Player player, String kind) {
+        return activeSocialKinds(player).contains(kind);
+    }
+
+    public static void handleFoodConsumed(ServerPlayer player, ItemStack stack, FoodProperties food) {
+        Set<String> social = activeSocialKinds(player);
+        boolean herbivore = social.contains("herbivore_diet");
+        boolean carnivore = social.contains("carnivore_diet");
+        if (!herbivore && !carnivore) {
+            return;
+        }
+        boolean meat = stack.is(ItemTags.MEAT);
+        if (herbivore) {
+            if (meat) {
+                player.addEffect(new MobEffectInstance(MobEffects.NAUSEA, 140, 0, true, true, true));
+                player.addEffect(new MobEffectInstance(MobEffects.HUNGER, 160, 0, true, true, true));
+            } else {
+                player.getFoodData().eat(2, 0.4f);
+            }
+        } else if (carnivore) {
+            if (meat) {
+                player.getFoodData().eat(2, 0.4f);
+            } else {
+                player.addEffect(new MobEffectInstance(MobEffects.NAUSEA, 140, 0, true, true, true));
+                player.addEffect(new MobEffectInstance(MobEffects.HUNGER, 160, 0, true, true, true));
+            }
+        }
+    }
+
+    private static Set<Identifier> activeTraitsFor(Player player) {
+        PlayerTraitProfile profile = TraitAttachments.get(player);
+        boolean morphed = player.level().isClientSide()
+                ? PlayerShape.getCurrentShape(player) instanceof LivingEntity
+                : MorphManager.activeMorphDna(player.getUUID()).isPresent();
+        return profile.activeTraitsDuringMorph(morphed);
+    }
+
+    private static List<TraitBehavior.DamageModifierBehavior> activeDamageModifiers(Player player) {
+        TraitRegistry registry = TraitRegistry.instance();
+        List<TraitBehavior.DamageModifierBehavior> out = new ArrayList<>();
+        for (Identifier traitId : activeTraitsFor(player)) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.DamageModifierBehavior mod) {
+                    out.add(mod);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Set<String> activePassiveKinds(Player player) {
+        TraitRegistry registry = TraitRegistry.instance();
+        Set<String> kinds = new HashSet<>();
+        for (Identifier traitId : activeTraitsFor(player)) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.PassiveTickBehavior passive) {
+                    kinds.add(passive.kind());
+                }
+            }
+        }
+        return kinds;
+    }
+
+    private static Set<String> activeSocialKinds(Player player) {
+        TraitRegistry registry = TraitRegistry.instance();
+        Set<String> kinds = new HashSet<>();
+        for (Identifier traitId : activeTraitsFor(player)) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.SocialReactionBehavior social) {
+                    kinds.add(social.kind());
+                }
+            }
+        }
+        return kinds;
+    }
+
+    private static boolean hasActiveAbilityKind(Player player, String kind) {
+        TraitRegistry registry = TraitRegistry.instance();
+        for (Identifier traitId : activeTraitsFor(player)) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.ActiveAbilityBehavior act && act.kind().equals(kind)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void handleOnHit(ServerPlayer attacker, LivingEntity target, long now) {
+        Set<Identifier> active = activeTraitsFor(attacker);
+        TraitRegistry registry = TraitRegistry.instance();
+        for (Identifier traitId : active) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (!(behavior instanceof TraitBehavior.OnHitBehavior onHit)) continue;
+                PlayerTraitKey key = new PlayerTraitKey(attacker.getUUID(), traitId);
+                long readyAt = ON_HIT_COOLDOWNS.getOrDefault(key, 0L);
+                if (now < readyAt && now >= readyAt - onHit.cooldownTicks()) continue;
+                boolean applied = switch (onHit.kind()) {
+                    case "wither_strike" -> target.addEffect(new MobEffectInstance(MobEffects.WITHER, onHit.durationTicks(), onHit.amplifier()));
+                    case "poison_strike" -> target.addEffect(new MobEffectInstance(MobEffects.POISON, onHit.durationTicks(), onHit.amplifier()));
+                    case "frostbite_strike" -> {
+                        target.setTicksFrozen(Math.min(target.getTicksRequiredToFreeze() + 80, target.getTicksFrozen() + 100));
+                        yield target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, onHit.durationTicks(), onHit.amplifier()));
+                    }
+                    case "hunger_strike" -> target.addEffect(new MobEffectInstance(MobEffects.HUNGER, onHit.durationTicks(), onHit.amplifier()));
+                    case "stinger_backlash" -> {
+                        target.addEffect(new MobEffectInstance(MobEffects.POISON, onHit.durationTicks(), onHit.amplifier()));
+                        if (attacker.level() instanceof ServerLevel sl) {
+                            attacker.hurtServer(sl, sl.damageSources().sting(attacker), 1.5f);
+                        }
+                        yield true;
+                    }
+                    case "villager_infection" -> {
+                        if (target instanceof Villager villager && !villager.isBaby() && attacker.level() instanceof ServerLevel sl) {
+                            var zvType = BuiltInRegistries.ENTITY_TYPE.get(Identifier.withDefaultNamespace("zombie_villager"));
+                            if (zvType.isPresent()) {
+                                @SuppressWarnings("unchecked")
+                                EntityType<ZombieVillager> typed = (EntityType<ZombieVillager>) zvType.get().value();
+                                ZombieVillager converted = villager.convertTo(
+                                        typed,
+                                        ConversionParams.single(villager, false, true),
+                                        zv -> {
+                                            zv.setVillagerData(villager.getVillagerData());
+                                            zv.setGossips(villager.getGossips().copy());
+                                            zv.setTradeOffers(villager.getOffers().copy());
+                                            zv.setVillagerXp(villager.getVillagerXp());
+                                        }
+                                );
+                                if (converted != null) {
+                                    sl.playSound(null, villager.blockPosition(), SoundEvents.ZOMBIE_INFECT, SoundSource.HOSTILE, 1.0f, 1.0f);
+                                    yield true;
+                                }
+                            }
+                        }
+                        yield false;
+                    }
+                    default -> false;
+                };
+                if (applied) {
+                    ON_HIT_COOLDOWNS.put(key, now + onHit.cooldownTicks());
+                }
+            }
+        }
+    }
+
+    private static void handlePackAggro(ServerPlayer victim, LivingEntity attacker, Set<String> socialKinds, long now) {
+        UUID victimId = victim.getUUID();
+        if (socialKinds.contains("pack_aggro_wolf") && isPackAggroReady(victimId, BuiltInTraits.PACK_AGGRO_WOLF, now)) {
+            boolean triggered = false;
+            for (Wolf wolf : victim.level().getEntitiesOfClass(Wolf.class, AABB.ofSize(victim.position(), 32.0, 16.0, 32.0))) {
+                if (wolf.isAlive() && !wolf.isTame() && !wolf.isBaby()) {
+                    wolf.setTarget(attacker);
+                    triggered = true;
+                }
+            }
+            if (triggered) recordPackAggro(victimId, BuiltInTraits.PACK_AGGRO_WOLF, now);
+        }
+        if (socialKinds.contains("pack_aggro_bee") && isPackAggroReady(victimId, BuiltInTraits.PACK_AGGRO_BEE, now)) {
+            boolean triggered = false;
+            for (Bee bee : victim.level().getEntitiesOfClass(Bee.class, AABB.ofSize(victim.position(), 24.0, 16.0, 24.0))) {
+                if (bee.isAlive() && !bee.isBaby()) {
+                    bee.setTarget(attacker);
+                    triggered = true;
+                }
+            }
+            if (triggered) recordPackAggro(victimId, BuiltInTraits.PACK_AGGRO_BEE, now);
+        }
+        if (socialKinds.contains("pack_aggro_piglin") && isPackAggroReady(victimId, BuiltInTraits.PACK_AGGRO_PIGLIN, now)) {
+            boolean triggered = false;
+            for (ZombifiedPiglin piglin : victim.level().getEntitiesOfClass(ZombifiedPiglin.class, AABB.ofSize(victim.position(), 40.0, 16.0, 40.0))) {
+                if (piglin.isAlive() && !piglin.isBaby()) {
+                    piglin.setTarget(attacker);
+                    triggered = true;
+                }
+            }
+            if (triggered) recordPackAggro(victimId, BuiltInTraits.PACK_AGGRO_PIGLIN, now);
+        }
+    }
+
+    private static boolean isPackAggroReady(UUID victimId, Identifier traitId, long now) {
+        long readyAt = PACK_AGGRO_COOLDOWNS.getOrDefault(new PlayerTraitKey(victimId, traitId), 0L);
+        return now >= readyAt || now < readyAt - PACK_AGGRO_COOLDOWN_TICKS;
+    }
+
+    private static void recordPackAggro(UUID victimId, Identifier traitId, long now) {
+        PACK_AGGRO_COOLDOWNS.put(new PlayerTraitKey(victimId, traitId), now + PACK_AGGRO_COOLDOWN_TICKS);
+    }
+
+    public static Map<String, Integer> protectedMilkEffects(LivingEntity entity) {
+        if (!(entity instanceof ServerPlayer player)) return Map.of();
+        PlayerTraitProfile profile = TraitAttachments.get(player);
+        boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
+        return profile.protectedMilkEffects(morphed);
+    }
+
+    public static MilkRemovalResult handleRemoveAllEffects(LivingEntity entity) {
+        Map<String, Integer> protectedEffects = protectedMilkEffects(entity);
+        if (protectedEffects.isEmpty()) return MilkRemovalResult.NOT_HANDLED;
+        Collection<MobEffectInstance> activeEffects = entity.getActiveEffects();
+        if (activeEffects.isEmpty()) return MilkRemovalResult.HANDLED_NOOP;
+        List<MobEffectInstance> snapshot = new ArrayList<>(activeEffects);
+        boolean changed = false;
+        for (MobEffectInstance instance : snapshot) {
+            Holder<MobEffect> holder = instance.getEffect();
+            String id = BuiltInRegistries.MOB_EFFECT.getKey(holder.value()) instanceof Identifier key ? key.toString() : "";
+            MilkFilterRules.EffectAction action = MilkFilterRules.resolveForMilk(id, instance.getAmplifier(), protectedEffects);
+            switch (action) {
+                case MilkFilterRules.EffectAction.Remove _ -> {
+                    if (entity.removeEffect(holder)) changed = true;
+                }
+                case MilkFilterRules.EffectAction.Keep _ -> {}
+                case MilkFilterRules.EffectAction.DowngradeTo(int amplifier) -> {
+                    entity.forceAddEffect(new MobEffectInstance(holder, INFINITE_DURATION, amplifier, true, false, true), null);
+                    changed = true;
+                }
+            }
+        }
+        return changed ? MilkRemovalResult.HANDLED_CHANGED : MilkRemovalResult.HANDLED_NOOP;
+    }
+
+    private static void onServerTick(MinecraftServer server) {
+        long tick = server.getTickCount();
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+        TraitRegistry registry = TraitRegistry.instance();
+
+        for (ServerPlayer player : players) {
+            PlayerTraitProfile profile = TraitAttachments.get(player);
+            boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
+            Set<Identifier> active = profile.activeTraitsDuringMorph(morphed);
+            Set<String> passiveKinds = activePassiveKinds(player);
+
+            if (passiveKinds.contains("wall_climb") && player.horizontalCollision && !player.onGround()) {
+                Vec3 v = player.getDeltaMovement();
+                player.setDeltaMovement(v.x, Math.max(v.y, 0.2), v.z);
+                player.needsSync = true;
+            }
+            if ((passiveKinds.contains("heavy_sink") || hasDamageBehaviorKind(player, "heavy_sink")) && player.isInWater() && !player.isCreative() && !player.isSpectator()) {
+                Vec3 v = player.getDeltaMovement();
+                player.setDeltaMovement(v.x, v.y - 0.035, v.z);
+                player.needsSync = true;
+            }
+            if (passiveKinds.contains("lava_walker") && player.isInLava()) {
+                Vec3 v = player.getDeltaMovement();
+                player.setDeltaMovement(v.x, Math.max(v.y, 0.08), v.z);
+                player.needsSync = true;
+            }
+            if (passiveKinds.contains("projectile_deflection")) {
+                for (Projectile proj : player.level().getEntitiesOfClass(Projectile.class, AABB.ofSize(player.position().add(0, 1.0, 0), 3.2, 3.2, 3.2))) {
+                    if (proj.getOwner() != player && proj.getDeltaMovement().lengthSqr() > 0.02) {
+                        proj.setDeltaMovement(proj.getDeltaMovement().scale(-1.0));
+                    }
+                }
+            }
+
+            if (tick % 20L != 0L) {
+                continue;
+            }
+
+            syncAttributes(player, active, registry);
+            syncVisionPostEffect(player, profile, registry);
+            applyPeriodicBehaviors(player, players, profile, active, passiveKinds, morphed, registry, tick);
+        }
+    }
+
+    private static void syncAttributes(ServerPlayer player, Set<Identifier> active, TraitRegistry registry) {
+        Set<Identifier> desiredModifiers = new HashSet<>();
+        double desiredScaleDelta = 0.0;
+        boolean hasBodyScale = false;
+
+        for (Identifier traitId : active) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.AttributeBehavior attr) {
+                    desiredModifiers.add(attr.modifierId());
+                    BuiltInRegistries.ATTRIBUTE.get(attr.attributeId()).ifPresent(holder -> {
+                        AttributeInstance inst = player.getAttribute(holder);
+                        if (inst != null) {
+                            AttributeModifier existing = inst.getModifier(attr.modifierId());
+                            if (existing == null || Math.abs(existing.amount() - attr.amount()) > 1.0e-6) {
+                                if (existing != null) {
+                                    inst.removeModifier(attr.modifierId());
+                                }
+                                AttributeModifier.Operation op = switch (attr.operation().toLowerCase()) {
+                                    case "add_multiplied_base" -> AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
+                                    case "add_multiplied_total" -> AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL;
+                                    default -> AttributeModifier.Operation.ADD_VALUE;
+                                };
+                                inst.addTransientModifier(new AttributeModifier(attr.modifierId(), attr.amount(), op));
+                            }
+                        }
+                    });
+                } else if (behavior instanceof TraitBehavior.BodyScaleBehavior scale) {
+                    desiredScaleDelta = scale.scaleDelta();
+                    hasBodyScale = true;
+                }
+            }
+        }
+
+        AttributeInstance scaleInst = player.getAttribute(Attributes.SCALE);
+        if (scaleInst != null) {
+            AttributeModifier existing = scaleInst.getModifier(BODY_SCALE_MODIFIER_ID);
+            if (hasBodyScale) {
+                if (existing == null || Math.abs(existing.amount() - desiredScaleDelta) > 1.0e-6) {
+                    if (existing != null) {
+                        scaleInst.removeModifier(BODY_SCALE_MODIFIER_ID);
+                    }
+                    scaleInst.addTransientModifier(new AttributeModifier(
+                            BODY_SCALE_MODIFIER_ID, desiredScaleDelta, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
+                    ));
+                    player.refreshDimensions();
+                }
+            } else if (existing != null) {
+                scaleInst.removeModifier(BODY_SCALE_MODIFIER_ID);
+                player.refreshDimensions();
+            }
+        }
+
+        for (TraitDefinition def : registry.allTraits()) {
+            for (TraitBehavior behavior : def.behaviors()) {
+                if (behavior instanceof TraitBehavior.AttributeBehavior attr && !desiredModifiers.contains(attr.modifierId())) {
+                    BuiltInRegistries.ATTRIBUTE.get(attr.attributeId()).ifPresent(holder -> {
+                        AttributeInstance inst = player.getAttribute(holder);
+                        if (inst != null && inst.hasModifier(attr.modifierId())) {
+                            inst.removeModifier(attr.modifierId());
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    private static void syncVisionPostEffect(ServerPlayer player, PlayerTraitProfile profile, TraitRegistry registry) {
+        Optional<Identifier> desired = profile.activeVisionBehavior(registry).map(TraitBehavior.VisionPostEffectBehavior::postEffectId);
+        Optional<Identifier> current = TraitAttachments.getLastAppliedPostEffect(player);
+        if (desired.equals(current)) {
+            return;
+        }
+        current.ifPresent(player::removePostEffect);
+        desired.ifPresent(player::addPostEffect);
+        TraitAttachments.setLastAppliedPostEffect(player, desired);
+    }
+
+    private static void applyPeriodicBehaviors(
+            ServerPlayer player,
+            List<ServerPlayer> allPlayers,
+            PlayerTraitProfile profile,
+            Set<Identifier> active,
+            Set<String> passiveKinds,
+            boolean morphed,
+            TraitRegistry registry,
+            long tick
+    ) {
+        Set<String> damageKinds = new HashSet<>();
+        Set<String> socialKinds = new HashSet<>();
+
+        for (Identifier traitId : active) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
+            if (defOpt.isEmpty()) continue;
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.MobEffectBehavior eff) {
+                    BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(holder ->
+                            ensureInfiniteEffect(player, holder, eff.amplifier())
+                    );
+                } else if (behavior instanceof TraitBehavior.DamageModifierBehavior mod) {
+                    damageKinds.add(mod.kind());
+                } else if (behavior instanceof TraitBehavior.SocialReactionBehavior social) {
+                    socialKinds.add(social.kind());
+                }
+            }
+        }
+
+        if (damageKinds.contains("fire_immune") && player.isOnFire()) {
+            player.clearFire();
+        }
+        if (damageKinds.contains("wither_immune") && player.hasEffect(MobEffects.WITHER)) {
+            player.removeEffect(MobEffects.WITHER);
+        }
+        if (damageKinds.contains("poison_immune") && player.hasEffect(MobEffects.POISON)) {
+            player.removeEffect(MobEffects.POISON);
+        }
+        if (damageKinds.contains("freeze_immune") && player.getTicksFrozen() > 0) {
+            player.setTicksFrozen(0);
+        }
+        if (passiveKinds.contains("passive_regen") && tick % 60L == 0L && player.getHealth() < player.getMaxHealth()) {
+            player.heal(1.0f);
+        }
+        if (passiveKinds.contains("dolphins_grace_aura") && tick % 40L == 0L && player.isUnderWater()) {
+            for (ServerPlayer ally : allPlayers) {
+                if (!ally.equals(player)
+                        && ally.level() == player.level()
+                        && ally.isUnderWater()
+                        && ally.distanceToSqr(player) <= DOLPHIN_AURA_RANGE_SQR) {
+                    ally.addEffect(new MobEffectInstance(MobEffects.DOLPHINS_GRACE, 100, 0, true, false, true));
+                }
+            }
+        }
+        if (passiveKinds.contains("item_magnet")) {
+            for (ItemEntity item : player.level().getEntitiesOfClass(ItemEntity.class, AABB.ofSize(player.position(), 10.0, 6.0, 10.0))) {
+                if (item.isAlive() && !item.hasPickUpDelay()) {
+                    Vec3 pull = player.position().add(0, 0.6, 0).subtract(item.position()).normalize().scale(0.32);
+                    item.setDeltaMovement(item.getDeltaMovement().add(pull));
+                }
+            }
+        }
+        if (passiveKinds.contains("vibration_sense") && tick % 40L == 0L) {
+            for (LivingEntity mob : player.level().getEntitiesOfClass(LivingEntity.class, AABB.ofSize(player.position(), 24.0, 14.0, 24.0))) {
+                if (!mob.equals(player) && mob.getDeltaMovement().lengthSqr() > 0.002) {
+                    mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, 35, 0, true, false, false));
+                }
+            }
+        }
+        if (passiveKinds.contains("snow_trail") && player.onGround()) {
+            BlockPos pos = player.blockPosition();
+            if (player.level().getBlockState(pos).isAir() && Blocks.SNOW.defaultBlockState().canSurvive(player.level(), pos)) {
+                player.level().setBlockAndUpdate(pos, Blocks.SNOW.defaultBlockState());
+            }
+        }
+        if (damageKinds.contains("sunburn")
+                && !player.isCreative()
+                && !player.isSpectator()
+                && !player.isInWaterOrRain()
+                && player.level().isBrightOutside()
+                && player.level().canSeeSky(player.blockPosition())
+                && player.getInventory().getItem(39).isEmpty()) {
+            player.igniteForSeconds(3.0f);
+        }
+        if (damageKinds.contains("water_sensitivity") && !player.isCreative() && !player.isSpectator() && player.isInWaterOrRain()) {
+            player.hurtServer((ServerLevel) player.level(), player.level().damageSources().drown(), 1.0f);
+        }
+        if (damageKinds.contains("heat_melt")
+                && !player.isCreative()
+                && !player.isSpectator()
+                && player.level().getBiome(player.blockPosition()).value().getBaseTemperature() >= 1.5f) {
+            player.hurtServer((ServerLevel) player.level(), player.level().damageSources().onFire(), 1.0f);
+        }
+        if ((passiveKinds.contains("land_dehydration") || damageKinds.contains("land_dehydration")) && !player.isCreative() && !player.isSpectator()) {
+            if (player.isInWaterOrRain()) {
+                LAND_DRY_TICKS.remove(player.getUUID());
+            } else {
+                int dry = LAND_DRY_TICKS.merge(player.getUUID(), 20, Integer::sum);
+                if (dry >= 600) {
+                    player.hurtServer((ServerLevel) player.level(), player.level().damageSources().dryOut(), 1.0f);
+                }
+            }
+        } else {
+            LAND_DRY_TICKS.remove(player.getUUID());
+        }
+        if (damageKinds.contains("daylight_crumble")
+                && player.level().isBrightOutside()
+                && player.level().canSeeSky(player.blockPosition())) {
+            player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
+        }
+        if (socialKinds.contains("creeper_repellent")) {
+            for (Creeper creeper : player.level().getEntitiesOfClass(Creeper.class, AABB.ofSize(player.position(), 12.0, 6.0, 12.0))) {
+                if (creeper.getTarget() == player) {
+                    creeper.setTarget(null);
+                }
+                Vec3 away = creeper.position().subtract(player.position()).normalize().scale(0.35);
+                creeper.setDeltaMovement(away.x, creeper.getDeltaMovement().y, away.z);
+            }
+        }
+        if (socialKinds.contains("iron_golem_hostility") && !player.isCreative() && !player.isSpectator()) {
+            for (IronGolem golem : player.level().getEntitiesOfClass(IronGolem.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0))) {
+                if (golem.getTarget() == null) {
+                    golem.setTarget(player);
+                }
+            }
+        }
+        if (socialKinds.contains("villager_fear")) {
+            for (Villager villager : player.level().getEntitiesOfClass(Villager.class, AABB.ofSize(player.position(), 10.0, 6.0, 10.0))) {
+                Vec3 away = villager.position().subtract(player.position()).normalize().scale(0.28);
+                villager.setDeltaMovement(away.x, villager.getDeltaMovement().y, away.z);
+            }
+        }
+        if (socialKinds.contains("armadillo_spook")) {
+            for (Armadillo armadillo : player.level().getEntitiesOfClass(Armadillo.class, AABB.ofSize(player.position(), 10.0, 6.0, 10.0))) {
+                armadillo.rollUp();
+            }
+        }
+        if (socialKinds.contains("cat_wolf_fear")) {
+            boolean scared = !player.level().getEntitiesOfClass(Cat.class, AABB.ofSize(player.position(), 8.0, 4.0, 8.0)).isEmpty()
+                    || !player.level().getEntitiesOfClass(Wolf.class, AABB.ofSize(player.position(), 8.0, 4.0, 8.0)).isEmpty();
+            if (scared) {
+                player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
+            }
+        }
+        if (socialKinds.contains("undead_neutrality")) {
+            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0))) {
+                if (mob.isInvertedHealAndHarm() && mob.getTarget() == player && mob.getLastHurtByMob() != player) {
+                    mob.setTarget(null);
+                }
+            }
+        }
+        if (!player.getPassengers().isEmpty()
+                && profile.hasTrait(BuiltInTraits.SADDLEABLE_BACK)
+                && (!profile.isSaddleMountable() || morphed)) {
+            player.ejectPassengers();
+        }
+        String summonTag = "biosplice_summon:" + player.getUUID();
+        for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 24.0, 12.0, 24.0))) {
+            if (mob.entityTags().contains(summonTag) && mob.getTarget() == player) {
+                mob.setTarget(null);
+            }
+        }
+    }
+
+    private static void ensureInfiniteEffect(ServerPlayer player, Holder<MobEffect> effect, int amplifier) {
+        MobEffectInstance existing = player.getEffect(effect);
+        if (!(existing instanceof MobEffectInstance inst) || (!inst.isInfiniteDuration() && inst.getAmplifier() <= amplifier)) {
+            player.addEffect(new MobEffectInstance(effect, INFINITE_DURATION, amplifier, true, false, true));
+        }
+    }
+}

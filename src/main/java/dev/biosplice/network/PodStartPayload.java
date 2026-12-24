@@ -7,12 +7,13 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-public record PodStartPayload(BlockPos pos, SubjectName subjectName) implements CustomPacketPayload {
-    public PodStartPayload {
+public record PodStartPayload(BlockPos pos, SubjectName subjectName, boolean eggStageMode) implements CustomPacketPayload {
+    public PodStartPayload(BlockPos pos) {
+        this(pos, SubjectName.DEFAULT, false);
     }
 
-    public PodStartPayload(BlockPos pos) {
-        this(pos, SubjectName.DEFAULT);
+    public PodStartPayload(BlockPos pos, SubjectName subjectName) {
+        this(pos, subjectName, false);
     }
 
     public static final Type<PodStartPayload> TYPE = new Type<>(BioSpliceRegistries.id("pod_start"));
@@ -21,8 +22,9 @@ public record PodStartPayload(BlockPos pos, SubjectName subjectName) implements 
             (buf, val) -> {
                 buf.writeBlockPos(val.pos);
                 SubjectName.STREAM_CODEC.encode(buf, val.subjectName);
+                buf.writeBoolean(val.eggStageMode);
             },
-            buf -> new PodStartPayload(buf.readBlockPos(), SubjectName.STREAM_CODEC.decode(buf))
+            buf -> new PodStartPayload(buf.readBlockPos(), SubjectName.STREAM_CODEC.decode(buf), buf.readBoolean())
     );
 
     @Override

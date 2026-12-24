@@ -14,6 +14,7 @@ import dev.biosplice.block.BioIntakePortBlock;
 import dev.biosplice.block.BioIntakePortBlockEntity;
 import dev.biosplice.block.BioLinkRouterBlock;
 import dev.biosplice.block.BioPipeBlock;
+import dev.biosplice.block.GeneSculptorBlockEntity;
 import dev.biosplice.block.BloodExtractorBlock;
 import dev.biosplice.block.BloodExtractorBlockEntity;
 import dev.biosplice.block.BlueprintHologramMath;
@@ -36,6 +37,7 @@ import dev.biosplice.block.DnaReconfiguratorBlock;
 import dev.biosplice.block.DnaSplicerBlock;
 import dev.biosplice.block.DroneStationCoreBlock;
 import dev.biosplice.block.DroneSupplyBayBlock;
+import dev.biosplice.block.GeneSculptorBlock;
 import dev.biosplice.block.LabCasingBlock;
 import dev.biosplice.block.LabMonitorBlock;
 import dev.biosplice.block.PerfusionReservoirBlock;
@@ -149,7 +151,9 @@ public final class BlueprintHologramRenderer {
 
     public static boolean isHoldingManual(Player player) {
         return player.getMainHandItem().is(BioSpliceRegistries.LAB_MANUAL)
-                || player.getOffhandItem().is(BioSpliceRegistries.LAB_MANUAL);
+                || player.getOffhandItem().is(BioSpliceRegistries.LAB_MANUAL)
+                || player.getMainHandItem().is(BioSpliceRegistries.CREATIVE_BIO_HAMMER)
+                || player.getOffhandItem().is(BioSpliceRegistries.CREATIVE_BIO_HAMMER);
     }
 
     public static void armBlueprint(String blueprintId, int variantIndex, Direction facing) {
@@ -312,6 +316,29 @@ public final class BlueprintHologramRenderer {
         ClientPlayNetworking.send(new BlueprintInstantBuildPayload(blueprintId, variantIndex, origin, facing));
     }
 
+    public static boolean handleCreativeHammerUse(Player player) {
+        return switch (toolState) {
+            case ToolState.Idle _ -> false;
+            case ToolState.Armed _ -> {
+                notifyOverlay("Place the hologram with the Field Manual first");
+                yield true;
+            }
+            case ToolState.Placed placed -> {
+                if (!player.isCreative()) {
+                    notifyOverlay("Creative Assembly Hammer requires Creative Mode");
+                    yield true;
+                }
+                ClientPlayNetworking.send(new BlueprintInstantBuildPayload(
+                        placed.blueprintId,
+                        placed.variantIndex,
+                        placed.origin,
+                        placed.facing
+                ));
+                yield true;
+            }
+        };
+    }
+
     private static void placeInternal(
             String blueprintId,
             int variantIndex,
@@ -374,6 +401,8 @@ public final class BlueprintHologramRenderer {
 
     public static void resetCaches() {
         clear();
+        GeneSculptorBlockEntity.clearActiveTraitBays();
+        dev.biosplice.client.trait.TraitChamberRigRenderer.clearCache();
     }
 
     public static boolean isActive() {
@@ -467,10 +496,11 @@ public final class BlueprintHologramRenderer {
         PoseStack poseStack = context.poseStack();
         SubmitNodeCollector collector = context.submitNodeCollector();
 
-        renderChamberFluids(mc.level, cam, poseStack, collector);
+        dev.biosplice.client.trait.ChamberFluidRenderer.renderChamberFluids(mc.level, cam, poseStack, collector);
         renderChamberCondensation(mc.level, cam, poseStack, collector);
         renderCustomLeashes(mc.level, cam, poseStack, collector);
         renderFallbackCustomRig(mc, cam, poseStack, collector);
+        dev.biosplice.client.trait.TraitChamberRigRenderer.renderActiveChambers(mc, cam, poseStack, collector);
 
         if (toolState instanceof ToolState.Placed placed) {
             renderHologram(mc.level, cam, poseStack, collector, placed);
@@ -534,70 +564,6 @@ public final class BlueprintHologramRenderer {
                 }
             });
         }
-        poseStack.popPose();
-    }
-
-    private static void renderChamberFluids(Level level, Vec3 cam, PoseStack poseStack, SubmitNodeCollector collector) {
-        var podPositions = TransformationPodBlockEntity.activeFluidPods();
-        if (podPositions.isEmpty()) {
-            return;
-        }
-        List<ChamberFluidRender> fluids = new ArrayList<>();
-        for (BlockPos pos : podPositions) {
-            if (cam.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 2304.0) {
-                continue;
-            }
-            if (level.getBlockEntity(pos) instanceof TransformationPodBlockEntity pod) {
-                float fill = pod.fluidFillLevel();
-                if (fill > 0.005f
-                        && pod.activeChamberBounds() instanceof TransformationPodBlockEntity.ChamberBoundsState.Active(var bounds)) {
-                    fluids.add(new ChamberFluidRender(bounds, fill));
-                }
-            }
-        }
-        if (fluids.isEmpty()) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        float ripple = (float) Math.sin(now * 0.0045) * 0.016f;
-        float bubblePhase = (now % 2600L) / 2600.0f;
-
-        poseStack.pushPose();
-        poseStack.translate(-cam.x, -cam.y, -cam.z);
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            for (ChamberFluidRender cf : fluids) {
-                float x0 = (float) cf.bounds.minX + 0.015f;
-                float z0 = (float) cf.bounds.minZ + 0.015f;
-                float x1 = (float) cf.bounds.maxX - 0.015f;
-                float z1 = (float) cf.bounds.maxZ - 0.015f;
-                float y0 = (float) cf.bounds.minY + 0.015f;
-                float maxH = Math.max(0.05f, (float) (cf.bounds.maxY - cf.bounds.minY) - 0.03f);
-                float h = maxH * Math.max(0.01f, Math.min(1.0f, cf.fill));
-                float y1 = Math.min((float) cf.bounds.maxY - 0.015f, y0 + h + (cf.fill < 0.99f ? ripple : 0.0f));
-                if (y1 <= y0 + 0.01f) {
-                    continue;
-                }
-                drawBox(pose, vc, x0, y0, z0, x1, y1, z1, 0x3038BDF8);
-                float surfBottom = Math.max(y0, y1 - 0.045f);
-                drawBox(pose, vc, x0 + 0.005f, surfBottom, z0 + 0.005f, x1 - 0.005f, y1 + 0.002f, z1 - 0.005f, 0x587DD3FC);
-
-                float spanX = Math.max(0.2f, (x1 - x0) - 0.24f);
-                float spanZ = Math.max(0.2f, (z1 - z0) - 0.24f);
-                float fluidH = y1 - y0;
-                if (fluidH > 0.25f) {
-                    for (int i = 0; i < 12; i++) {
-                        float fx = ((i * 37 + 13) % 100) / 100.0f;
-                        float fz = ((i * 53 + 29) % 100) / 100.0f;
-                        float rise = (bubblePhase + (i * 0.17f)) % 1.0f;
-                        float bx = x0 + 0.12f + fx * spanX;
-                        float bz = z0 + 0.12f + fz * spanZ;
-                        float by = y0 + 0.06f + rise * (fluidH - 0.14f);
-                        float r = 0.045f;
-                        drawBox(pose, vc, bx - r, by - r, bz - r, bx + r, by + r, bz + r, 0x66BAE6FD);
-                    }
-                }
-            }
-        });
         poseStack.popPose();
     }
 
@@ -843,12 +809,17 @@ public final class BlueprintHologramRenderer {
         }
     }
 
+    private static float clamp01(float v) {
+        return Math.max(0.0f, Math.min(1.0f, v));
+    }
+
     private static boolean matches(BlockState state, char code) {
         Block b = state.getBlock();
         return switch (code) {
             case 'C' -> b instanceof LabCasingBlock
                     || b instanceof AirlockDoorBlock
                     || b instanceof TransformationPodBlock
+                    || b instanceof GeneSculptorBlock
                     || b instanceof BioFusionControllerBlock
                     || b instanceof BioConveyorControllerBlock
                     || b instanceof CloneVatControllerBlock
@@ -891,6 +862,7 @@ public final class BlueprintHologramRenderer {
             case 's' -> b instanceof StainedGlassBlock
                     || b instanceof ContainmentGlassCubeBlock
                     || b instanceof CloneVatGlassProxyBlock;
+            case 'g' -> b instanceof GeneSculptorBlock;
             case 'W' -> state.is(Blocks.WATER);
             case '_' -> state.isAir();
             default -> true;
@@ -902,7 +874,7 @@ public final class BlueprintHologramRenderer {
             case 'C' -> 0x38BDF8;
             case 'G', 's' -> 0x67E8F9;
             case 'D' -> 0x4ADE80;
-            case 'O', 'B', 'K', 'N', 'Q', 'v', 'd' -> 0xFACC15;
+            case 'O', 'B', 'K', 'N', 'Q', 'v', 'd', 'g' -> 0xFACC15;
             case 'A', 'H', 'L' -> 0xC084FC;
             case 'R' -> 0xF43F5E;
             case 'T', 'I', 'Z', 'k', 'y' -> 0x34D399;
@@ -914,44 +886,45 @@ public final class BlueprintHologramRenderer {
 
     private static String labelForCode(char code) {
         return switch (code) {
-            case 'C' -> "Bio-Lab Casing (or Glass)";
-            case 'G' -> "Lab Glass (or Casing)";
-            case 'D' -> "Containment Airlock Door";
-            case 'O' -> "Pod Controller";
-            case 'A' -> "Robotic Restraint Arm";
-            case 'H' -> "Stasis Helmet Rig";
-            case 'P' -> "Bio-Fluid Pipe";
-            case 'U' -> "Bio-Fluid Pump";
-            case 'E' -> "DNA Extractor";
-            case 'B' -> "Bio-Grinder Press";
-            case 'S' -> "DNA Splicer";
-            case 'V' -> "Vial Purifier";
-            case 'X' -> "Blood Extractor Station";
-            case 'F' -> "Cryo-Freezer";
-            case 'M' -> "Lab Console Monitor";
-            case 'K' -> "Bio-Conveyor Controller";
-            case 'N' -> "Bio-Fusion Controller";
-            case 'R' -> "Dissolution Booth Core";
-            case 'T' -> "Bio-Conveyor Belt";
-            case 'I' -> "Bio-Intake Gate";
-            case 'L' -> "Bio-Emitter Arm";
-            case 'Q' -> "DNA Reconfigurator";
-            case 'Z' -> "Bio-Link Router";
-            case 'Y' -> "Phased-Array Uplink Dish";
-            case 'v' -> "Bio-Replicator Core";
-            case 'k' -> "Bio-Replicator Port";
-            case 'd' -> "Drone Station Core";
-            case 'y' -> "Drone Supply Bay";
-            case 't' -> "Perfusion Tubing (or Bio-Pipe)";
-            case 'r' -> "Perfusion Reservoir";
-            case 's' -> "Lab Glass or Stained Glass";
+            case 'C' -> "Alloy Casing (or Glass)";
+            case 'G' -> "Reinforced Glass (or Casing)";
+            case 'D' -> "Sealed Airlock Door";
+            case 'O' -> "Chamber Controller";
+            case 'A' -> "Articulated Arm";
+            case 'H' -> "Overhead Stasis Rig";
+            case 'P' -> "Fluid Conduit";
+            case 'U' -> "Intake Pump";
+            case 'E' -> "Genome Extractor";
+            case 'B' -> "Intake Press Port";
+            case 'S' -> "Sequence Splicer";
+            case 'V' -> "Vessel Sterilizer";
+            case 'X' -> "Heme Sampling Rig";
+            case 'F' -> "Cryo-Storage Unit";
+            case 'M' -> "Telemetry Monitor";
+            case 'K' -> "Conveyor Controller";
+            case 'N' -> "Synthesis Controller";
+            case 'R' -> "Dissolution Core";
+            case 'T' -> "Transfer Conveyor";
+            case 'I' -> "Specimen Intake Gate";
+            case 'L' -> "Emitter Arm";
+            case 'Q' -> "Genome Reconfigurator";
+            case 'Z' -> "Signal Link Router";
+            case 'Y' -> "Phased-Array Uplink";
+            case 'v' -> "Replicator Core";
+            case 'k' -> "Modular Intake Port";
+            case 'd' -> "Drone Dock Core";
+            case 'y' -> "Cargo Supply Bay";
+            case 't' -> "Perfusion Line (or Conduit)";
+            case 'r' -> "Coolant Reservoir";
+            case 's' -> "Reinforced or Stained Glass";
+            case 'g' -> "Trait Controller";
             case 'W' -> "Water Source";
             case '_' -> "Keep Open Air Gap!";
             default -> "Lab Block";
         };
     }
 
-    private static void drawBox(PoseStack.Pose pose, VertexConsumer vc, float x0, float y0, float z0, float x1, float y1, float z1, int argb) {
+    public static void drawBox(PoseStack.Pose pose, VertexConsumer vc, float x0, float y0, float z0, float x1, float y1, float z1, int argb) {
         int a = (argb >>> 24) & 0xFF;
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
@@ -982,7 +955,5 @@ public final class BlueprintHologramRenderer {
 
     private record GhostCell(int dx, int dy, int dz, char code) {}
     private record GhostRender(BlockPos pos, int argb, boolean isAirGap) {}
-    private record ChamberFluidRender(net.minecraft.world.phys.AABB bounds, float fill) {}
-
     private record ChamberCondensationRender(net.minecraft.world.phys.AABB bounds, dev.biosplice.morph.ChamberCondensation.CondensationSample sample) {}
 }

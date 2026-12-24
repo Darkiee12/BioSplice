@@ -35,7 +35,8 @@ public sealed interface LockedStructureController
                 CloneVatControllerBlockEntity,
                 DroneStationCoreBlockEntity,
                 DnaReconfiguratorBlockEntity,
-                DnaAnalyzerBlockEntity {
+                DnaAnalyzerBlockEntity,
+                GeneSculptorBlockEntity {
 
     enum AssemblyKind {
         TRANSFORMATION_POD("transformation_pod", "Transformation Pod"),
@@ -43,7 +44,8 @@ public sealed interface LockedStructureController
         CLONE_VAT("clone_vat", "Bio-Replicator"),
         DRONE_STATION("drone_station", "Drone Station"),
         DNA_RECONFIGURATOR("dna_reconfigurator", "DNA Reconfigurator"),
-        DNA_ANALYZER("dna_analyzer", "DNA Analyzer");
+        DNA_ANALYZER("dna_analyzer", "Genome Extractor"),
+        GENE_SCULPTOR("gene_sculptor", "Trait Chamber");
 
         private final String serializedId;
         private final String displayName;

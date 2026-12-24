@@ -124,25 +124,46 @@ public abstract class AvatarRendererMixin {
     @Inject(method = "setupRotations(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;FF)V", at = @At("TAIL"))
     private void biosplice$tiltQuadrupedSpine(AvatarRenderState state, PoseStack poseStack, float bodyRot, float scale, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.player instanceof LocalPlayer) || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
+        if (!(mc.player instanceof LocalPlayer) || state.id < 0) {
             return;
         }
-        try {
-            float babyP = ClientMorphState.babyScaleProgress();
-            float spineP = ClientMorphState.spineTiltProgress();
-            float babyScale = (ClientMorphState.targetBaby() && babyP > 0.02f) ? (1.0f - 0.50f * babyP) : 1.0f;
-            float avatarScale = babyScale * ClientMorphState.visualHitboxFitScale();
-            if (Math.abs(avatarScale - 1.0f) > 0.005f) {
-                poseStack.scale(avatarScale, avatarScale, avatarScale);
+        boolean appliedMorphTilt = false;
+        if (ClientMorphState.pushRenderSubject(state.id)) {
+            try {
+                float babyP = ClientMorphState.babyScaleProgress();
+                float spineP = ClientMorphState.spineTiltProgress();
+                float babyScale = (ClientMorphState.targetBaby() && babyP > 0.02f) ? (1.0f - 0.50f * babyP) : 1.0f;
+                float avatarScale = babyScale * ClientMorphState.visualHitboxFitScale();
+                if (Math.abs(avatarScale - 1.0f) > 0.005f) {
+                    poseStack.scale(avatarScale, avatarScale, avatarScale);
+                }
+                if (ClientMorphState.hasHorizontalSpineTarget() && spineP > 0.02f) {
+                    poseStack.translate(0.0, 0.72 * spineP, 0.0);
+                    dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -76.0f * spineP);
+                    poseStack.translate(0.0, -0.58 * spineP, 0.0);
+                    appliedMorphTilt = true;
+                }
+            } finally {
+                ClientMorphState.popRenderSubject();
             }
-            if (!ClientMorphState.hasHorizontalSpineTarget() || spineP <= 0.02f) {
-                return;
+        }
+        if (!appliedMorphTilt
+                && mc.level instanceof net.minecraft.client.multiplayer.ClientLevel level
+                && level.getEntity(state.id) instanceof net.minecraft.world.entity.player.Player player
+                && !player.isVisuallySwimming()
+                && !player.isPassenger()
+                && !player.isFallFlying()
+                && !player.isSleeping()) {
+            float traitSpineTilt = dev.biosplice.block.GeneSculptorBlockEntity.clientSpineTilt(level, player.getUUID());
+            float effectiveTilt = traitSpineTilt >= 0.0f
+                    ? traitSpineTilt
+                    : (dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture()
+                            == dev.biosplice.domain.trait.SpinePosture.HORIZONTAL ? 1.0f : 0.0f);
+            if (effectiveTilt > 0.005f) {
+                poseStack.translate(0.0, 0.72 * effectiveTilt, 0.0);
+                dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -84.0f * effectiveTilt);
+                poseStack.translate(0.0, -1.056 * effectiveTilt, 0.0);
             }
-            poseStack.translate(0.0, 0.72 * spineP, 0.0);
-            dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -76.0f * spineP);
-            poseStack.translate(0.0, -0.58 * spineP, 0.0);
-        } finally {
-            ClientMorphState.popRenderSubject();
         }
     }
 

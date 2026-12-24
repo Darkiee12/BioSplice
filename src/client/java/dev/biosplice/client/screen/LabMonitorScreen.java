@@ -43,6 +43,8 @@ public class LabMonitorScreen extends Screen {
     private int panelW;
     private int panelH;
     private String feedbackMessage = "";
+    private boolean traitLogTab = false;
+    private final dev.biosplice.client.screen.trait.LogTerminalPanel traitLogPanel = new dev.biosplice.client.screen.trait.LogTerminalPanel();
 
     public LabMonitorScreen(BlockPos monitorPos, List<LabCameraMath.CameraEntry> cameras) {
         super(Component.literal("Lab Console Monitor"));
@@ -118,10 +120,11 @@ public class LabMonitorScreen extends Screen {
                 String badge = fitText(monitor.statusLine(), maxBadgeW);
                 g.text(font, badge, panelX + panelW - 12 - font.width(badge), panelY + 8, badgeColor);
                 switch (monitor.mode()) {
-                    case "ARM" -> renderRigTelemetryBody(g, monitor, "Robotic Restraint Arm");
-                    case "HELMET" -> renderRigTelemetryBody(g, monitor, "Neural Stasis Helmet");
+                    case "ARM" -> renderRigTelemetryBody(g, monitor, "Articulated Arm");
+                    case "HELMET" -> renderRigTelemetryBody(g, monitor, "Overhead Stasis Rig");
                     case "POD" -> renderPodBody(g, monitor, mouseX, mouseY);
                     case "ANALYZER" -> renderAnalyzerBody(g, monitor);
+                    case "TRAIT" -> renderTraitBody(g, monitor, mouseX, mouseY);
                     default -> renderUnlinkedBody(g);
                 }
             }
@@ -135,15 +138,15 @@ public class LabMonitorScreen extends Screen {
         if (cameras.isEmpty()
                 && lookup instanceof MonitorLookup.Connected(LabMonitorBlockEntity monitor)
                 && monitor.linkMode().supportsAssemblyCameras()) {
-            g.text(font, "No Lab Cameras attached", panelX + 12, panelY + panelH - 23, 0xFF64748B);
+            g.text(font, "No Optical Cameras attached", panelX + 12, panelY + panelH - 23, 0xFF64748B);
         }
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 
     private void renderUnlinkedBody(GuiGraphicsExtractor g) {
-        g.centeredText(font, "No Linked BioSplice Machine", panelX + panelW / 2, panelY + 76, 0xFF94A3B8);
-        g.centeredText(font, "Connect to a Pod Controller or DNA Extractor via Bio-Pipes.", panelX + panelW / 2, panelY + 92, 0xFF64748B);
+        g.centeredText(font, "No Linked Lab Unit", panelX + panelW / 2, panelY + 76, 0xFF94A3B8);
+        g.centeredText(font, "Link to a Chamber, Trait Controller, or Extractor via Fluid Conduit.", panelX + panelW / 2, panelY + 92, 0xFF64748B);
     }
 
     private void renderRigTelemetryBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor, String title) {
@@ -264,6 +267,91 @@ public class LabMonitorScreen extends Screen {
             drawMiniStageBar(g, "Torso", monitor.torsoPercent(), col1X, row2Y, colW, stage == TransformStage.TORSO || stage == TransformStage.BODY_FEATURES);
             drawMiniStageBar(g, "Head", monitor.headPercent(), col2X, row2Y, colW, stage == TransformStage.HEAD || stage == TransformStage.HEAD_FEATURES);
         }
+    }
+
+    private void renderTraitBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor, int mouseX, int mouseY) {
+        int footerLineY = cameras.size() > 4 ? panelY + panelH - 46 : panelY + panelH - 36;
+        int bodyX = panelX + 10;
+        int bodyY = panelY + 38;
+        int bodyW = panelW - 20;
+        int bodyH = Math.max(96, footerLineY - bodyY - 4);
+
+        int tabY = panelY + 22;
+        int tab1X = panelX + 12;
+        int tab2X = tab1X + 76;
+        g.fill(tab1X, tabY, tab1X + 72, tabY + 13, !traitLogTab ? 0xFF075985 : 0xFF131D2E);
+        g.outline(tab1X, tabY, 72, 13, !traitLogTab ? 0xFF38BDF8 : 0xFF334155);
+        g.text(font, "Telemetry", tab1X + 12, tabY + 3, !traitLogTab ? 0xFFFFFFFF : 0xFF94A3B8);
+        g.fill(tab2X, tabY, tab2X + 52, tabY + 13, traitLogTab ? 0xFF075985 : 0xFF131D2E);
+        g.outline(tab2X, tabY, 52, 13, traitLogTab ? 0xFF38BDF8 : 0xFF334155);
+        g.text(font, "Log", tab2X + 17, tabY + 3, traitLogTab ? 0xFFFFFFFF : 0xFF94A3B8);
+
+        java.util.Optional<BlockPos> linkedPos = monitor.linkedTraitPos();
+        if (linkedPos.isPresent()) {
+            BlockPos pos = linkedPos.get();
+            dev.biosplice.domain.trait.ChamberLogBuffer log = dev.biosplice.client.trait.ClientChamberCache.getLog(pos);
+            if (traitLogTab) {
+                traitLogPanel.render(g, font, bodyX, bodyY, bodyW, bodyH, log, mouseX, mouseY);
+                return;
+            }
+            dev.biosplice.network.ChamberStateSyncS2CPayload cached = dev.biosplice.client.trait.ClientChamberCache.getState(pos);
+            if (cached != null) {
+                dev.biosplice.client.screen.trait.TelemetryPanel.render(g, font, bodyX, bodyY, bodyW, bodyH, cached, log, mouseX, mouseY);
+                return;
+            }
+        }
+
+        int cx = panelX + panelW / 2;
+        g.centeredText(font, "Trait Controller", cx, panelY + 46, 0xFF67E8F9);
+        int statusCol = monitor.primaryPercent() > 0 ? 0xFF38BDF8 : (monitor.secondaryPercent() >= 100 ? 0xFF4ADE80 : 0xFFFACC15);
+        String stateText = monitor.primaryPercent() > 0
+                ? monitor.statusLine()
+                : (monitor.secondaryPercent() >= 100 ? "Ready" : "Unlocked");
+        g.centeredText(font, stateText, cx, panelY + 64, statusCol);
+        int barW = Math.min(200, panelW - 60);
+        int bx = cx - barW / 2;
+        drawProgressBar(g, bx, panelY + 88, barW, 8, monitor.primaryPercent(), 0xFF22D3EE);
+        g.centeredText(font, monitor.primaryPercent() + "%", cx, panelY + 102, 0xFFE2E8F0);
+    }
+
+    @Override
+    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        if (resolveMonitor() instanceof MonitorLookup.Connected(LabMonitorBlockEntity monitor) && "TRAIT".equals(monitor.mode())) {
+            double mx = event.x();
+            double my = event.y();
+            int tabY = panelY + 22;
+            int tab1X = panelX + 12;
+            int tab2X = tab1X + 76;
+            if (mx >= tab1X && mx <= tab1X + 72 && my >= tabY && my <= tabY + 13) {
+                traitLogTab = false;
+                return true;
+            }
+            if (mx >= tab2X && mx <= tab2X + 52 && my >= tabY && my <= tabY + 13) {
+                traitLogTab = true;
+                return true;
+            }
+            int footerLineY = cameras.size() > 4 ? panelY + panelH - 46 : panelY + panelH - 36;
+            int bodyX = panelX + 10;
+            int bodyY = panelY + 38;
+            int bodyW = panelW - 20;
+            int bodyH = Math.max(96, footerLineY - bodyY - 4);
+            if (traitLogTab && traitLogPanel.mouseClicked(bodyX, bodyY, bodyW, bodyH, mx, my)) {
+                return true;
+            }
+            if (!traitLogTab && monitor.linkedTraitPos().isPresent()
+                    && dev.biosplice.client.screen.trait.TelemetryPanel.mouseClicked(bodyX, bodyY, bodyW, bodyH, monitor.linkedTraitPos().get(), mx, my)) {
+                return true;
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double deltaX, double deltaY) {
+        if (traitLogTab && resolveMonitor() instanceof MonitorLookup.Connected(LabMonitorBlockEntity monitor) && "TRAIT".equals(monitor.mode())) {
+            return traitLogPanel.mouseScrolled(deltaY);
+        }
+        return super.mouseScrolled(mx, my, deltaX, deltaY);
     }
 
     private void renderAnalyzerBody(GuiGraphicsExtractor g, LabMonitorBlockEntity monitor) {

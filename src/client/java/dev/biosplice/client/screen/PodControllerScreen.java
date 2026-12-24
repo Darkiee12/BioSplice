@@ -12,6 +12,7 @@ import dev.biosplice.client.compat.figura.LocalAvatarDiscovery;
 import dev.biosplice.client.compat.figura.PreviewSubjectModel;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.SplicedVialComponent;
+import dev.biosplice.domain.containment.IncubationSpecies;
 import dev.biosplice.dna.AvatarTarget;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
@@ -97,6 +98,11 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
     private int nameBarY;
     private int nameBarW;
     private int nameBarH;
+    private int eggBtnX;
+    private int eggBtnY;
+    private int eggBtnW;
+    private int eggBtnH;
+    private boolean eggStageMode;
 
     public PodControllerScreen(PodControllerMenu menu, Inventory inv, Component title) {
         super(menu, inv, title, 176, 196);
@@ -111,6 +117,10 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         this.btnH = 16;
         this.btnX = leftPos + (imageWidth - btnW) / 2;
         this.btnY = topPos + 93;
+        this.eggBtnW = 54;
+        this.eggBtnH = 14;
+        this.eggBtnX = leftPos + imageWidth - eggBtnW - 6;
+        this.eggBtnY = topPos + 3;
 
         this.nameBarW = imageWidth;
         this.nameBarH = 20;
@@ -282,11 +292,20 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         }
     }
 
+    private boolean isEggModeEligible() {
+        ItemStack spliced = menu.splicedVialStack();
+        if (spliced.is(BioSpliceRegistries.SPLICED_DNA_VIAL)
+                && spliced.get(BioSpliceRegistries.SPLICED_VIAL_COMPONENT) instanceof SplicedVialComponent comp) {
+            return IncubationSpecies.forMobId(comp.target().mobId().toString()).isPresent();
+        }
+        return false;
+    }
+
     private void triggerStartSequence() {
         String raw = subjectNameBox.valueOr("");
         LAST_SUBJECT_NAMES.put(cacheKey(), raw);
         SubjectName validated = SubjectName.sanitize(raw);
-        ClientPlayNetworking.send(new PodStartPayload(menu.podPos(), validated));
+        ClientPlayNetworking.send(new PodStartPayload(menu.podPos(), validated, isEggModeEligible() && eggStageMode));
         onClose();
     }
 
@@ -294,6 +313,10 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x();
         double my = event.y();
+        if (isEggModeEligible() && mx >= eggBtnX && mx <= eggBtnX + eggBtnW && my >= eggBtnY && my <= eggBtnY + eggBtnH) {
+            eggStageMode = !eggStageMode;
+            return true;
+        }
         if (mx >= btnX && mx <= btnX + btnW && my >= btnY && my <= btnY + btnH) {
             triggerStartSequence();
             return true;
@@ -349,7 +372,15 @@ public class PodControllerScreen extends AbstractContainerScreen<PodControllerMe
         g.text(font, counter, nameBarX + nameBarW - font.width(counter) - 4, nameBarY + 6, countColor);
 
         g.blit(RenderPipelines.GUI_TEXTURED, BG, x, y, 0, 0, imageWidth, imageHeight, imageWidth, imageHeight);
-        g.text(font, "Pod Controller", x + 10, y + 5, 0xFF67E8F9);
+        g.text(font, "Chamber Controller", x + 8, y + 5, 0xFF67E8F9);
+        if (isEggModeEligible()) {
+            boolean eggHovered = mouseX >= eggBtnX && mouseX <= eggBtnX + eggBtnW && mouseY >= eggBtnY && mouseY <= eggBtnY + eggBtnH;
+            int eBg = eggStageMode ? (eggHovered ? 0xFF15803D : 0xFF166534) : (eggHovered ? 0xFF1E293B : 0xFF0F172A);
+            int eBorder = eggStageMode ? 0xFF4ADE80 : 0xFF38BDF8;
+            g.fill(eggBtnX, eggBtnY, eggBtnX + eggBtnW, eggBtnY + eggBtnH, eBg);
+            g.outline(eggBtnX, eggBtnY, eggBtnW, eggBtnH, eBorder);
+            g.centeredText(font, eggStageMode ? "Egg: ON" : "Egg: OFF", eggBtnX + eggBtnW / 2, eggBtnY + 3, eggStageMode ? 0xFFBBF7D0 : 0xFFCBD5E1);
+        }
 
         ItemStack spliced = menu.splicedVialStack();
 

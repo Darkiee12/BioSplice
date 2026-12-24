@@ -159,6 +159,23 @@ final class CopperGolemMorphHandler {
         return true;
     }
 
+    static boolean tryCycleStatuePose(ServerLevel level, ServerPlayer actor, ServerPlayer target, MorphSession session) {
+        if (session.phase != MorphPhase.MORPHED
+                || !"copper_golem".equals(session.targetDna.mobId().getPath())
+                || !session.copperOxidation.isStatueLocked()) {
+            return false;
+        }
+        session.copperStatuePose = session.copperStatuePose.next();
+        WorldAudio.play(level, target.blockPosition(), SoundEvents.COPPER_PLACE, SoundSource.PLAYERS, 0.85f, 1.15f);
+        BioSpliceParticles.send(level, ParticleTypes.SCRAPE, target.getX(), target.getY() + 0.5, target.getZ(), 6, 0.25, 0.3, 0.25, 0.02);
+        Component msg = Component.literal("Copper statue pose: " + session.copperStatuePose.name()).withStyle(ChatFormatting.AQUA);
+        target.sendOverlayMessage(msg);
+        if (!actor.getUUID().equals(target.getUUID())) {
+            actor.sendOverlayMessage(msg);
+        }
+        return true;
+    }
+
     static void cleanByLightning(ServerLevel level, ServerPlayer target, MorphSession session) {
         if (!(session instanceof MorphSession) || session.phase != MorphPhase.MORPHED
                 || !"copper_golem".equals(session.targetDna.mobId().getPath())

@@ -1,0 +1,12 @@
+{
+  "variants": {
+    "facing=north,locked=false": { "model": "biosplice:block/gene_sculptor" },
+    "facing=east,locked=false": { "model": "biosplice:block/gene_sculptor", "y": 90 },
+    "facing=south,locked=false": { "model": "biosplice:block/gene_sculptor", "y": 180 },
+    "facing=west,locked=false": { "model": "biosplice:block/gene_sculptor", "y": 270 },
+    "facing=north,locked=true": { "model": "biosplice:block/gene_sculptor" },
+    "facing=east,locked=true": { "model": "biosplice:block/gene_sculptor", "y": 90 },
+    "facing=south,locked=true": { "model": "biosplice:block/gene_sculptor", "y": 180 },
+    "facing=west,locked=true": { "model": "biosplice:block/gene_sculptor", "y": 270 }
+  }
+}

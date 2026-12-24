@@ -691,7 +691,7 @@ public final class BioFusionStructureValidator {
             case STRUCT_NO_HELMET_A -> "Bay A (Left): Need Stasis Helmet Rig";
             case STRUCT_NO_HELMET_B -> "Bay B (Right): Need Stasis Helmet Rig";
             case STRUCT_NO_ROOF -> "Roof Breach Detected (Seal Both Bay Ceilings)";
-            case STRUCT_NO_CONDUIT_BRIDGE -> "Need Overhead Bio-Pipe Bridge Linking Both Bays & Controller";
+            case STRUCT_NO_CONDUIT_BRIDGE -> "Need Overhead Fluid Conduit Bridge Linking Both Bays & Controller";
             default -> "Incomplete Structure";
         };
     }

@@ -83,7 +83,7 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
         drawRect(poseStack, collector, -48, 76, 48, 78, 0.25f, 0xFF22D3EE, fullBright);
 
         if ("ARM".equals(state.mode) || "HELMET".equals(state.mode)) {
-            String title = "ARM".equals(state.mode) ? "Robotic Arm" : "Neural Helmet";
+            String title = "ARM".equals(state.mode) ? "Articulated Arm" : "Stasis Rig";
             drawCentered(poseStack, collector, title, 0, 0, 0xFF67E8F9, fullBright);
             drawTrafficLight(poseStack, collector, -44, 12, state.trafficLight, fullBright);
             int lightCol = state.trafficLight.argb();
@@ -94,7 +94,7 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
             }
             drawBar(poseStack, collector, -42, 67, 42, 72, state.primaryPercent, lightCol, fullBright);
         } else if ("POD".equals(state.mode)) {
-            drawCentered(poseStack, collector, "BioSplice Pod", 0, 1, 0xFF67E8F9, fullBright);
+            drawCentered(poseStack, collector, "Chamber Ctrl", 0, 1, 0xFF67E8F9, fullBright);
             drawRect(poseStack, collector, -44, 11, -6, 25, 0.25f, 0xCC0E2A3A, fullBright);
             drawRect(poseStack, collector, 6, 11, 44, 25, 0.25f, 0xCC13322A, fullBright);
             drawCentered(poseStack, collector, trim(state.leftLabel, 8), -25, 14, 0xFFFDE047, fullBright);
@@ -105,8 +105,15 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
             drawBiometricEcgAndHelix(poseStack, collector, state.rightLabel, state.primaryPercent / 100.0f, fullBright);
             drawBar(poseStack, collector, -42, 60, 42, 65, state.primaryPercent, 0xFF22D3EE, fullBright);
             drawBar(poseStack, collector, -42, 68, 42, 72, state.fluidPercent, 0xFF06B6D4, fullBright);
+        } else if ("TRAIT".equals(state.mode)) {
+            drawCentered(poseStack, collector, "Trait Ctrl", 0, 1, 0xFF67E8F9, fullBright);
+            drawCentered(poseStack, collector, trim(state.leftLabel, 14), 0, 14, 0xFFFFFFFF, fullBright);
+            drawCentered(poseStack, collector, trim(state.rightLabel, 14), 0, 25, 0xFFFACC15, fullBright);
+            drawCentered(poseStack, collector, trim(state.statusLine, 16), 0, 38, 0xFF38BDF8, fullBright);
+            drawBar(poseStack, collector, -42, 50, 42, 58, state.primaryPercent, 0xFF22D3EE, fullBright);
+            drawCentered(poseStack, collector, state.primaryPercent + "%", 0, 61, 0xFFE2E8F0, fullBright);
         } else if ("ANALYZER".equals(state.mode)) {
-            drawCentered(poseStack, collector, "DNA Extract", 0, 1, 0xFF67E8F9, fullBright);
+            drawCentered(poseStack, collector, "Genome Extr.", 0, 1, 0xFF67E8F9, fullBright);
             drawCentered(poseStack, collector, trim(state.leftLabel, 13), 0, 14, 0xFFFFFFFF, fullBright);
             String stageText = "BABY_LOCKED".equals(state.rightLabel) ? "Baby (Perm)" : ("ADULT".equals(state.rightLabel) ? "Adult" : ("BABY".equals(state.rightLabel) ? "Baby" : state.rightLabel));
             drawCentered(poseStack, collector, trim(stageText, 13), 0, 25, 0xFFFACC15, fullBright);
@@ -115,8 +122,8 @@ public final class LabMonitorRenderer implements BlockEntityRenderer<LabMonitorB
             drawCentered(poseStack, collector, "Purity: " + state.primaryPercent + "%", 0, 50, purityCol, fullBright);
             drawBar(poseStack, collector, -42, 62, 42, 68, state.secondaryPercent, 0xFF38BDF8, fullBright);
         } else {
-            drawCentered(poseStack, collector, "Lab Monitor", 0, 14, 0xFF67E8F9, fullBright);
-            drawCentered(poseStack, collector, "Link via Pipe", 0, 34, 0xFF94A3B8, fullBright);
+            drawCentered(poseStack, collector, "Telemetry", 0, 14, 0xFF67E8F9, fullBright);
+            drawCentered(poseStack, collector, "Link Conduit", 0, 34, 0xFF94A3B8, fullBright);
         }
 
         poseStack.popPose();

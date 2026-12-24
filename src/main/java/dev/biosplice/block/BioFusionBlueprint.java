@@ -49,7 +49,7 @@ public final class BioFusionBlueprint {
                             "CGDGPGDGC"
                     },
                     new String[]{
-                            "Continue outer walls, center divider wall, both Airlock Doors (D), and Bio-Pipe (P) above Controller (N).",
+                            "Continue outer walls, center divider wall, both Airlock Doors (D), and Fluid Conduit (P) above Controller (N).",
                             "Keep both 3x3x3 bay interiors clear for players and large mobs."
                     }
             ),
@@ -64,7 +64,7 @@ public final class BioFusionBlueprint {
                     },
                     new String[]{
                             "Mount 1x Stasis Helmet Rig (H) at the ceiling center of Bay A and 1x in Bay B.",
-                            "Continue center Bio-Pipe (P) up the front pillar to meet the roof conduit."
+                            "Continue center Fluid Conduit (P) up the front pillar to meet the roof conduit."
                     }
             ),
             new LayerSpec(
@@ -78,7 +78,7 @@ public final class BioFusionBlueprint {
                     },
                     new String[]{
                             "Seal the 9x5 roof with Bio-Lab Casing or Lab Glass.",
-                            "Place Bio-Pipes (P) directly above both Stasis Helmets (H) and the front center pillar."
+                            "Place Fluid Conduits (P) directly above both Overhead Stasis Rigs (H) and the front center pillar."
                     }
             ),
             new LayerSpec(
@@ -91,7 +91,7 @@ public final class BioFusionBlueprint {
                             "....P...."
                     },
                     new String[]{
-                            "Link both bay roof ports with 5x Bio-Pipes (P) and T-branch forward into the front pillar pipe.",
+                            "Link both bay roof ports with 5x Fluid Conduits (P) and T-branch forward into the front pillar conduit.",
                             "Right-click Controller (N) to run zero-clipping Conduit-Transfer Fusion!"
                     }
             )

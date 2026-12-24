@@ -38,6 +38,40 @@ import java.util.Locale;
 import java.util.Optional;
 
 public final class BioSpliceHudOverlay implements HudElement {
+    private static void renderEyeVisionOverlay(GuiGraphicsExtractor g, Minecraft mc, int w, int h) {
+        BioSpliceConfig.VisionShaderMode mode = BioSpliceConfig.get().visionShaderMode;
+        if (mode != BioSpliceConfig.VisionShaderMode.HUD_OVERLAY_ONLY || mc.player == null || mc.level == null) {
+            return;
+        }
+        dev.biosplice.domain.trait.PlayerTraitProfile profile = dev.biosplice.trait.TraitAttachments.get(mc.player);
+        long t = mc.level.getGameTime();
+        if (profile.hasTrait(dev.biosplice.domain.trait.BuiltInTraits.CREEPER_VISION)) {
+            g.fill(0, 0, w, h, 0x2416A34A);
+            for (int y = 0; y < h; y += 4) {
+                g.fill(0, y, w, y + 1, 0x14052E16);
+            }
+            drawVignette(g, w, h, 14, 0x4415803D);
+        } else if (profile.hasTrait(dev.biosplice.domain.trait.BuiltInTraits.SPIDER_VISION)) {
+            g.fill(0, 0, w, h, 0x22991B1B);
+            drawVignette(g, w, h, 22, 0x557F1D1D);
+            g.fill(w / 2 - 1, 0, w / 2 + 1, h, 0x16450A0A);
+        } else if (profile.hasTrait(dev.biosplice.domain.trait.BuiltInTraits.ENDER_VISION)) {
+            g.fill(0, 0, w, h, 0x247E22CE);
+            drawVignette(g, w, h, 18, 0x4C3B0764);
+        } else if (profile.hasTrait(dev.biosplice.domain.trait.BuiltInTraits.WARDEN_VISION)) {
+            double pulse = 0.5 + 0.5 * Math.sin(t * 0.14);
+            int edgeA = (int) (0x44 + pulse * 0x28);
+            g.fill(0, 0, w, h, 0x28082F49);
+            drawVignette(g, w, h, 26, (edgeA << 24) | 0x0E7490);
+        }
+    }
+
+    private static void drawVignette(GuiGraphicsExtractor g, int w, int h, int band, int argb) {
+        g.fill(0, 0, w, band, argb);
+        g.fill(0, h - band, w, h, argb);
+        g.fill(0, band, band, h - band, argb);
+        g.fill(w - band, band, w, h - band, argb);
+    }
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
@@ -65,6 +99,8 @@ public final class BioSpliceHudOverlay implements HudElement {
         if (ClientMorphState.isBloodExtractorLocked()) {
             renderBloodExtractorBanner(graphics, font, w, h);
         }
+
+        renderEyeVisionOverlay(graphics, mc, w, h);
 
         MorphPhase phase = ClientMorphState.phase();
         if (phase == MorphPhase.IDLE) {
