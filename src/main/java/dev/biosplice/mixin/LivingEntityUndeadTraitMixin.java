@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(value = LivingEntity.class, priority = 900)
+@Mixin(value = LivingEntity.class, priority = 1100)
 public abstract class LivingEntityUndeadTraitMixin {
     @Inject(method = "isInvertedHealAndHarm", at = @At("HEAD"), cancellable = true)
     private void biosplice$invertHealAndHarmForTrait(CallbackInfoReturnable<Boolean> cir) {

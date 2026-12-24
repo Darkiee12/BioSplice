@@ -33,6 +33,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ConversionParams;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -657,8 +658,8 @@ public final class TraitRuntimeHandler {
                 && !player.isSpectator()
                 && !player.isInWaterOrRain()
                 && player.level().isBrightOutside()
-                && player.level().canSeeSky(player.blockPosition())
-                && player.getInventory().getItem(39).isEmpty()) {
+                && player.level().canSeeSky(BlockPos.containing(player.getX(), player.getEyeY(), player.getZ()))
+                && player.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
             player.igniteForSeconds(3.0f);
         }
         if (damageKinds.contains("water_sensitivity") && !player.isCreative() && !player.isSpectator() && player.isInWaterOrRain()) {
@@ -684,7 +685,7 @@ public final class TraitRuntimeHandler {
         }
         if (damageKinds.contains("daylight_crumble")
                 && player.level().isBrightOutside()
-                && player.level().canSeeSky(player.blockPosition())) {
+                && player.level().canSeeSky(BlockPos.containing(player.getX(), player.getEyeY(), player.getZ()))) {
             player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
         }
         if (socialKinds.contains("creeper_repellent")) {

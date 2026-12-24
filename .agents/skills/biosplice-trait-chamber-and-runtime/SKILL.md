@@ -50,7 +50,7 @@ For full architecture, catalog, and acceptance criteria, read `docs/trait-chambe
 
 ## 4. Runtime Trait & Mixin Gotchas (79 Built-in Traits, 73 Mob Mappings)
 
-- **Walkers mixin priority**: `LivingEntityUndeadTraitMixin` MUST stay at `@Mixin(value = LivingEntity.class, priority = 900)` injecting at `@At("HEAD")` into `isInvertedHealAndHarm()`. Woodwalkers' `LivingEntityMixin#shape_isInvertedHealAndHarm` injects at `@At("HEAD")` with priority `1000`; priority `900` ensures `undead_healing_inversion` runs first and is never clobbered even when morphed.
+- **Walkers mixin priority**: `LivingEntityUndeadTraitMixin` MUST stay at `@Mixin(value = LivingEntity.class, priority = 1100)` injecting at `@At("HEAD")` into `isInvertedHealAndHarm()`. In SpongePowered Mixin, higher priority is applied later and prepends at `@At("HEAD")`, so `1100` executes before Woodwalkers' `LivingEntityMixin#shape_isInvertedHealAndHarm` (priority `1000`) even when morphed.
 - **Zero-damage projectiles**: `snowball_vulnerability` MUST run in `ServerLivingEntityEvents.AFTER_DAMAGE` *before* `if (damageTaken <= 0.0f) return;` because vanilla snowballs deal `0.0f` damage to players.
 - **Unmorphed `Leashable`**: `MorphInteractionManager#handleUnmorphedTraitLeash` wires `TraitAttachments.get(target).isLeashPermitted()` (`hasTrait(BuiltInTraits.LEASHABLE) && allowLeashing`) for unmorphed players.
 - **Armor Stand `IMMOBILE`**: `BuiltInTraits.IMMOBILE` (`biosplice:immobile`, mapped to `armor_stand`) applies `-1.0` `add_multiplied_total` to `movement_speed` and `jump_strength` and conflicts with `SET_LOCOMOTION_GAIT` + 15 mobility traits.
