@@ -249,7 +249,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
     }
 
     public void revalidateStructure() {
-        if (!(this.level instanceof Level)) {
+        if (!(this.level instanceof Level lvl)) {
             return;
         }
         Direction front = getBlockState().hasProperty(BioConveyorControllerBlock.FACING)
@@ -264,10 +264,11 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         BioConveyorStructureValidator.ArmSlot prevLeft = this.leftArmPos;
         BioConveyorStructureValidator.ArmSlot prevRight = this.rightArmPos;
 
+        ChunkSectionScanner.FastBlockReader reader = new ChunkSectionScanner.FastBlockReader(lvl);
         BioConveyorStructureValidator.LayoutMatch chosen = BioConveyorStructureValidator.validate(
                 this.worldPosition,
                 front,
-                this::classifyBlock
+                pos -> classifyBlockState(reader.getBlockState(pos))
         );
 
         this.structureCode = chosen.code();
@@ -290,10 +291,8 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         }
     }
 
-    private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
-        net.minecraft.world.level.Level lvl = this.level;
-        if (!(lvl instanceof Level)) return BioConveyorStructureValidator.BlockKind.OTHER;
-        return switch (lvl.getBlockState(pos).getBlock()) {
+    private static BioConveyorStructureValidator.BlockKind classifyBlockState(BlockState state) {
+        return switch (state.getBlock()) {
             case DissolutionBoothCoreBlock _ -> BioConveyorStructureValidator.BlockKind.BOOTH_CORE;
             case ContainmentGlassBlock _, ContainmentGlassCubeBlock _, LabCasingBlock _ -> BioConveyorStructureValidator.BlockKind.ENCLOSURE;
             case BioConveyorBeltBlock _ -> BioConveyorStructureValidator.BlockKind.CONVEYOR_BELT;
@@ -301,6 +300,12 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
             case BioEmitterArmBlock _ -> BioConveyorStructureValidator.BlockKind.EMITTER_ARM;
             default -> BioConveyorStructureValidator.BlockKind.OTHER;
         };
+    }
+
+    private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
+        net.minecraft.world.level.Level lvl = this.level;
+        if (!(lvl instanceof Level)) return BioConveyorStructureValidator.BlockKind.OTHER;
+        return classifyBlockState(lvl.getBlockState(pos));
     }
 
     public String getStatusSummary() {
@@ -328,7 +333,7 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
             return;
         }
         long revalidateInterval = this.activeSubjects.isEmpty() ? 40L : 20L;
-        if (sl.getGameTime() % revalidateInterval == 0L) {
+        if ((sl.getGameTime() + Math.floorMod(this.worldPosition.hashCode(), 40)) % revalidateInterval == 0L) {
             revalidateStructure();
         }
         if (this.structureCode != STRUCT_VALID

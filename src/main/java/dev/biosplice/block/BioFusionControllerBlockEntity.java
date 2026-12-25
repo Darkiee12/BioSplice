@@ -299,16 +299,17 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     }
 
     public void revalidateStructure() {
-        if (!(this.level instanceof Level)) {
+        if (!(this.level instanceof Level lvl)) {
             return;
         }
         Direction front = getBlockState().hasProperty(BioFusionControllerBlock.FACING)
                 ? getBlockState().getValue(BioFusionControllerBlock.FACING)
                 : Direction.NORTH;
+        ChunkSectionScanner.FastBlockReader reader = new ChunkSectionScanner.FastBlockReader(lvl);
         BioFusionStructureValidator.LayoutMatch match = BioFusionStructureValidator.validate(
                 this.worldPosition,
                 front,
-                this::classifyBlock
+                pos -> classifyBlockState(reader.getBlockState(pos))
         );
         boolean changed = match.code() != this.structureCode || !match.airGaps().equals(this.airGaps);
         this.layoutState = new LayoutState.Valid(match);
@@ -333,7 +334,10 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         if (!(this.level instanceof Level)) {
             return BioFusionStructureValidator.BlockKind.OTHER;
         }
-        BlockState st = this.level.getBlockState(pos);
+        return classifyBlockState(this.level.getBlockState(pos));
+    }
+
+    private static BioFusionStructureValidator.BlockKind classifyBlockState(BlockState st) {
         if (st.is(BioSpliceRegistries.LAB_CASING_BLOCK)
                 || st.is(BioSpliceRegistries.CONTAINMENT_GLASS_BLOCK)
                 || st.is(BioSpliceRegistries.CONTAINMENT_GLASS_CUBE_BLOCK)
@@ -563,11 +567,16 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
         if (!(this.level instanceof ServerLevel sl)) {
             return;
         }
-        if (this.validationCooldown <= 0 || this.layoutState instanceof LayoutState.Unvalidated) {
-            revalidateStructure();
-            this.validationCooldown = this.stage.isActive() ? 20 : 40;
-        } else {
-            this.validationCooldown--;
+        boolean skipLockedRescan = isAssemblyLocked()
+                && isStructureValid()
+                && this.layoutState instanceof LayoutState.Valid;
+        if (!skipLockedRescan) {
+            if (this.validationCooldown <= 0 || this.layoutState instanceof LayoutState.Unvalidated) {
+                revalidateStructure();
+                this.validationCooldown = this.stage.isActive() ? 20 : 40;
+            } else {
+                this.validationCooldown--;
+            }
         }
         if (!this.stage.isActive()) {
             ACTIVE_CONTROLLERS.remove(this);
@@ -1101,6 +1110,11 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
     @Override
     public BlockPos structureControllerPos() {
         return this.worldPosition;
+    }
+
+    @Override
+    public void onAssemblyUnlocked(ServerLevel level) {
+        this.validationCooldown = 0;
     }
 
     @Override

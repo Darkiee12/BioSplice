@@ -1,5 +1,6 @@
 package dev.biosplice.block;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
@@ -35,6 +36,7 @@ public final class BioFusionStructureValidator {
     public static final int MAX_BAY_VOLUME = 4096;
     private static final int MAX_PIPE_SCAN = 1024;
     private static final int MAX_AIR_GAPS = 16;
+    private static final Direction[] DIRECTIONS = Direction.values();
 
     public enum BlockKind {
         OTHER,
@@ -319,24 +321,35 @@ public final class BioFusionStructureValidator {
             Function<BlockPos, BlockKind> lookup
     ) {
         BayScan scan = new BayScan();
-        Queue<BlockPos> queue = new ArrayDeque<>();
+        Queue<BlockPos> queue = new ArrayDeque<>(128);
+        LongOpenHashSet visitedInterior = new LongOpenHashSet(256);
+        LongOpenHashSet visitedSeals = new LongOpenHashSet(256);
         scan.interior.add(seed);
+        visitedInterior.add(seed.asLong());
+        BlockKind seedKind = lookup.apply(seed);
+        if (seedKind == BlockKind.RESTRAINT_ARM) {
+            scan.arms.add(seed);
+        } else if (seedKind == BlockKind.STASIS_HELMET) {
+            scan.helmets.add(seed);
+        }
         queue.add(seed);
 
         while (!queue.isEmpty()) {
             BlockPos cur = queue.poll();
             scan.recordBounds(cur);
-            BlockKind ck = lookup.apply(cur);
-            if (ck == BlockKind.RESTRAINT_ARM) {
-                scan.arms.add(cur);
-            } else if (ck == BlockKind.STASIS_HELMET) {
-                scan.helmets.add(cur);
-            }
 
-            for (Direction dir : Direction.values()) {
-                BlockPos n = cur.relative(dir);
+            for (Direction dir : DIRECTIONS) {
+                int nx = cur.getX() + dir.getStepX();
+                int ny = cur.getY() + dir.getStepY();
+                int nz = cur.getZ() + dir.getStepZ();
+                long nPacked = BlockPos.asLong(nx, ny, nz);
+                if (visitedInterior.contains(nPacked) || visitedSeals.contains(nPacked)) {
+                    continue;
+                }
+                BlockPos n = new BlockPos(nx, ny, nz);
                 BlockKind nk = lookup.apply(n);
                 if (isSealing(nk)) {
+                    visitedSeals.add(nPacked);
                     if (nk == BlockKind.AIRLOCK_DOOR) {
                         scan.doors.add(n);
                     } else if (nk == BlockKind.BIO_PIPE) {
@@ -346,7 +359,7 @@ public final class BioFusionStructureValidator {
                 }
                 int ns = sideOffset(n, controllerPos, right);
                 int nd = depthOffset(n, controllerPos, back);
-                int ndy = n.getY() - controllerPos.getY();
+                int ndy = ny - controllerPos.getY();
 
                 if (ndy < 0) {
                     if (cur.equals(seed) || countHorizontalSeals(n, lookup) >= 2) {
@@ -375,16 +388,19 @@ public final class BioFusionStructureValidator {
                     recordEscapeBreach(scan, cur, lookup);
                     continue;
                 }
-                if (scan.interior.contains(n)) {
-                    continue;
-                }
                 if (scan.interior.size() >= MAX_BAY_VOLUME) {
                     scan.overflow = true;
                     recordEscapeBreach(scan, cur, lookup);
                     continue;
                 }
+                visitedInterior.add(nPacked);
                 scan.interior.add(n);
                 scan.parent.put(n, cur);
+                if (nk == BlockKind.RESTRAINT_ARM) {
+                    scan.arms.add(n);
+                } else if (nk == BlockKind.STASIS_HELMET) {
+                    scan.helmets.add(n);
+                }
                 queue.add(n);
             }
         }

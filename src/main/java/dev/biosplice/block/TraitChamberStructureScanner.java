@@ -2,22 +2,24 @@ package dev.biosplice.block;
 
 import dev.biosplice.domain.trait.TraitBayValidator;
 import dev.biosplice.domain.trait.TraitChamberPipeGraph;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Queue;
 import java.util.Set;
 
 public final class TraitChamberStructureScanner {
+    private static final Direction[] DIRECTIONS = Direction.values();
+
     public record ChamberScan(
             Set<BlockPos> interiorAir,
             Set<BlockPos> shellBlocks,
@@ -32,11 +34,34 @@ public final class TraitChamberStructureScanner {
             List<List<BlockPos>> reagentPulsePaths
     ) {}
 
+    private record RawScan(
+            LongOpenHashSet airPacked,
+            Set<BlockPos> shellBlocks,
+            List<BlockPos> airlockDoors,
+            AABB interiorBounds,
+            int restraintArms,
+            int helmetRigs,
+            boolean hasFluidPortToPump,
+            boolean sealedWall,
+            String gapHint
+    ) {}
+
     private TraitChamberStructureScanner() {}
 
     public static TraitBayValidator.ChamberSummary toSummary(ChamberScan scan) {
         return new TraitBayValidator.ChamberSummary(
                 scan.interiorAir().size(),
+                scan.airlockDoors().size(),
+                scan.restraintArms(),
+                scan.helmetRigs(),
+                scan.hasFluidPortToPump(),
+                scan.sealedWall()
+        );
+    }
+
+    private static TraitBayValidator.ChamberSummary toSummary(RawScan scan) {
+        return new TraitBayValidator.ChamberSummary(
+                scan.airPacked().size(),
                 scan.airlockDoors().size(),
                 scan.restraintArms(),
                 scan.helmetRigs(),
@@ -56,27 +81,40 @@ public final class TraitChamberStructureScanner {
     }
 
     public static ChamberScan scanChamber(ServerLevel sl, BlockPos controllerPos, Direction facing) {
-        List<BlockPos> candidates = new ArrayList<>();
-        candidates.add(controllerPos.relative(facing.getOpposite()));
-        candidates.add(controllerPos.relative(facing.getOpposite()).above());
-        candidates.add(controllerPos.relative(facing));
-        candidates.add(controllerPos.relative(facing).above());
+        ChunkSectionScanner.FastBlockReader reader = new ChunkSectionScanner.FastBlockReader(sl);
+        int cx = controllerPos.getX();
+        int cy = controllerPos.getY();
+        int cz = controllerPos.getZ();
+
+        long[] candidates = new long[20];
+        int candCount = 0;
+        Direction opp = facing.getOpposite();
+        candidates[candCount++] = BlockPos.asLong(cx + opp.getStepX(), cy + opp.getStepY(), cz + opp.getStepZ());
+        candidates[candCount++] = BlockPos.asLong(cx + opp.getStepX(), cy + opp.getStepY() + 1, cz + opp.getStepZ());
+        candidates[candCount++] = BlockPos.asLong(cx + facing.getStepX(), cy + facing.getStepY(), cz + facing.getStepZ());
+        candidates[candCount++] = BlockPos.asLong(cx + facing.getStepX(), cy + facing.getStepY() + 1, cz + facing.getStepZ());
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                candidates.add(controllerPos.offset(dx, 0, dz));
-                candidates.add(controllerPos.offset(dx, 1, dz));
+                candidates[candCount++] = BlockPos.asLong(cx + dx, cy, cz + dz);
+                candidates[candCount++] = BlockPos.asLong(cx + dx, cy + 1, cz + dz);
             }
         }
 
-        ChamberScan best = new ChamberScan(Set.of(), Set.of(), List.of(), new AABB(controllerPos), 0, 0, false, false, "", Set.of(), List.of());
+        @Nullable RawScan best = null;
         int bestScore = -1;
-        Set<BlockPos> triedSeeds = new HashSet<>();
-        for (BlockPos seed : candidates) {
-            if (!triedSeeds.add(seed) || !sl.getBlockState(seed).isAir()) continue;
-            ChamberScan attempt = scanChamberFromSeed(sl, controllerPos, seed);
+        LongOpenHashSet exploredAir = new LongOpenHashSet(256);
+
+        for (int i = 0; i < candCount; i++) {
+            long seedPacked = candidates[i];
+            if (exploredAir.contains(seedPacked)) continue;
+            int sx = BlockPos.getX(seedPacked);
+            int sy = BlockPos.getY(seedPacked);
+            int sz = BlockPos.getZ(seedPacked);
+            if (!reader.isLoaded(sx, sy, sz) || !reader.getBlockState(sx, sy, sz).isAir()) continue;
+            RawScan attempt = scanChamberFromSeed(reader, controllerPos, sx, sy, sz, exploredAir);
             if (TraitBayValidator.validate(toSummary(attempt)) instanceof TraitBayValidator.Verdict.Valid) {
-                return attempt;
+                return materialize(reader, controllerPos, attempt);
             }
             int score = scoreScan(attempt);
             if (score > bestScore) {
@@ -84,11 +122,44 @@ public final class TraitChamberStructureScanner {
                 best = attempt;
             }
         }
-        return best;
+        if (best == null) {
+            return new ChamberScan(Set.of(), Set.of(), List.of(), new AABB(controllerPos), 0, 0, false, false, "", Set.of(), List.of());
+        }
+        return materialize(reader, controllerPos, best);
     }
 
-    private static int scoreScan(ChamberScan scan) {
-        int airCount = scan.interiorAir().size();
+    private static ChamberScan materialize(ChunkSectionScanner.FastBlockReader reader, BlockPos controllerPos, RawScan raw) {
+        Set<BlockPos> air = new LinkedHashSet<>(raw.airPacked().size() * 2);
+        var it = raw.airPacked().iterator();
+        while (it.hasNext()) {
+            air.add(BlockPos.of(it.nextLong()));
+        }
+        TraitChamberPipeGraph.PipeGraphResult pipeGraph = raw.airPacked().size() >= TraitBayValidator.MIN_INTERIOR_AIR
+                && raw.airPacked().size() <= TraitBayValidator.MAX_INTERIOR_AIR
+                ? TraitChamberPipeGraph.resolveFeedPipes(
+                        controllerPos,
+                        raw.interiorBounds(),
+                        p -> reader.isLoaded(p) && isReagentFeedPipe(reader.getBlockState(p).getBlock()),
+                        p -> reader.isLoaded(p) && isReagentFeedEndpoint(reader.getBlockState(p).getBlock())
+                )
+                : TraitChamberPipeGraph.PipeGraphResult.EMPTY;
+        return new ChamberScan(
+                air,
+                raw.shellBlocks(),
+                raw.airlockDoors(),
+                raw.interiorBounds(),
+                raw.restraintArms(),
+                raw.helmetRigs(),
+                raw.hasFluidPortToPump(),
+                raw.sealedWall(),
+                raw.gapHint(),
+                pipeGraph.lockedPipes(),
+                pipeGraph.pulsePaths()
+        );
+    }
+
+    private static int scoreScan(RawScan scan) {
+        int airCount = scan.airPacked().size();
         if (airCount < TraitBayValidator.MIN_INTERIOR_AIR) return 0;
         if (airCount > TraitBayValidator.MAX_INTERIOR_AIR) return 1;
         int score = 10;
@@ -100,73 +171,88 @@ public final class TraitChamberStructureScanner {
         return score;
     }
 
-    private static ChamberScan scanChamberFromSeed(ServerLevel sl, BlockPos controllerPos, BlockPos seed) {
-        Set<BlockPos> air = new LinkedHashSet<>();
+    private static RawScan scanChamberFromSeed(
+            ChunkSectionScanner.FastBlockReader reader,
+            BlockPos controllerPos,
+            int seedX,
+            int seedY,
+            int seedZ,
+            LongOpenHashSet exploredAir
+    ) {
+        LongOpenHashSet air = new LongOpenHashSet(128);
+        LongOpenHashSet shellPacked = new LongOpenHashSet(128);
         Set<BlockPos> shell = new LinkedHashSet<>();
         List<BlockPos> airlocks = new ArrayList<>();
-        Queue<BlockPos> queue = new ArrayDeque<>();
-        BlockPos seedImm = seed.immutable();
-        air.add(seedImm);
-        queue.add(seedImm);
+        LongArrayFIFOQueue queue = new LongArrayFIFOQueue(128);
+        long seedPacked = BlockPos.asLong(seedX, seedY, seedZ);
+        air.add(seedPacked);
+        exploredAir.add(seedPacked);
+        queue.enqueue(seedPacked);
         boolean sealed = true;
         int arms = 0;
         int helmets = 0;
         String gapHint = "";
 
-        int minX = seed.getX(), minY = seed.getY(), minZ = seed.getZ();
-        int maxX = seed.getX(), maxY = seed.getY(), maxZ = seed.getZ();
+        int minX = seedX, minY = seedY, minZ = seedZ;
+        int maxX = seedX, maxY = seedY, maxZ = seedZ;
+        int limit = TraitBayValidator.MAX_INTERIOR_AIR + 1;
 
-        while (!queue.isEmpty() && air.size() <= TraitBayValidator.MAX_INTERIOR_AIR + 1) {
-            BlockPos cur = queue.poll();
-            minX = Math.min(minX, cur.getX());
-            minY = Math.min(minY, cur.getY());
-            minZ = Math.min(minZ, cur.getZ());
-            maxX = Math.max(maxX, cur.getX());
-            maxY = Math.max(maxY, cur.getY());
-            maxZ = Math.max(maxZ, cur.getZ());
+        while (!queue.isEmpty() && air.size() <= limit) {
+            long cur = queue.dequeueLong();
+            int curX = BlockPos.getX(cur);
+            int curY = BlockPos.getY(cur);
+            int curZ = BlockPos.getZ(cur);
+            if (curX < minX) minX = curX;
+            if (curY < minY) minY = curY;
+            if (curZ < minZ) minZ = curZ;
+            if (curX > maxX) maxX = curX;
+            if (curY > maxY) maxY = curY;
+            if (curZ > maxZ) maxZ = curZ;
 
-            for (Direction dir : Direction.values()) {
-                BlockPos next = cur.relative(dir);
-                if (air.contains(next)) continue;
-                if (!sl.isLoaded(next)) {
+            for (Direction dir : DIRECTIONS) {
+                int nx = curX + dir.getStepX();
+                int ny = curY + dir.getStepY();
+                int nz = curZ + dir.getStepZ();
+                long nextPacked = BlockPos.asLong(nx, ny, nz);
+                if (air.contains(nextPacked) || shellPacked.contains(nextPacked)) continue;
+                if (!reader.isLoaded(nx, ny, nz)) {
                     sealed = false;
                     if (gapHint.isEmpty()) {
-                        gapHint = "unloaded at " + next.getX() + "," + next.getY() + "," + next.getZ();
+                        gapHint = "unloaded at " + nx + "," + ny + "," + nz;
                     }
                     continue;
                 }
-                BlockState nextState = sl.getBlockState(next);
+                BlockState nextState = reader.getBlockState(nx, ny, nz);
                 if (nextState.isAir()) {
-                    BlockPos imm = next.immutable();
-                    air.add(imm);
-                    queue.add(imm);
+                    air.add(nextPacked);
+                    exploredAir.add(nextPacked);
+                    queue.enqueue(nextPacked);
                 } else {
                     Block b = nextState.getBlock();
                     if (isChamberShellBlock(b)) {
-                        if (shell.add(next.immutable())) {
-                            if (b instanceof AirlockDoorBlock) airlocks.add(next.immutable());
+                        if (shellPacked.add(nextPacked)) {
+                            BlockPos pos = new BlockPos(nx, ny, nz);
+                            shell.add(pos);
+                            if (b instanceof AirlockDoorBlock) airlocks.add(pos);
                             if (b instanceof RestraintArmBlock) arms++;
                             if (b instanceof StasisHelmetRigBlock) helmets++;
                         }
                     } else {
                         sealed = false;
                         if (gapHint.isEmpty()) {
-                            gapHint = b.getName().getString() + " at " + next.getX() + "," + next.getY() + "," + next.getZ();
+                            gapHint = b.getName().getString() + " at " + nx + "," + ny + "," + nz;
                         }
                     }
                 }
             }
         }
         shell.add(controllerPos.immutable());
-        boolean hasPump = hasExternalPumpThroughPort(sl, shell);
+        int airCount = air.size();
+        boolean hasPump = airCount >= TraitBayValidator.MIN_INTERIOR_AIR
+                && airCount <= TraitBayValidator.MAX_INTERIOR_AIR
+                && hasExternalPumpThroughPort(reader, shell);
         AABB bounds = new AABB(minX, minY, minZ, maxX + 1.0, maxY + 1.0, maxZ + 1.0);
-        TraitChamberPipeGraph.PipeGraphResult pipeGraph = TraitChamberPipeGraph.resolveFeedPipes(
-                controllerPos,
-                bounds,
-                p -> sl.isLoaded(p) && isReagentFeedPipe(sl.getBlockState(p).getBlock()),
-                p -> sl.isLoaded(p) && isReagentFeedEndpoint(sl.getBlockState(p).getBlock())
-        );
-        return new ChamberScan(air, shell, airlocks, bounds, arms, helmets, hasPump, sealed, gapHint, pipeGraph.lockedPipes(), pipeGraph.pulsePaths());
+        return new RawScan(air, shell, airlocks, bounds, arms, helmets, hasPump, sealed, gapHint);
     }
 
     public static boolean isReagentFeedPipe(Block b) {
@@ -198,29 +284,38 @@ public final class TraitChamberStructureScanner {
                 || b instanceof BioLinkRouterBlock;
     }
 
-    private static boolean hasExternalPumpThroughPort(ServerLevel sl, Set<BlockPos> shell) {
-        Queue<BlockPos> queue = new ArrayDeque<>();
-        Set<BlockPos> visited = new HashSet<>();
+    private static boolean hasExternalPumpThroughPort(ChunkSectionScanner.FastBlockReader reader, Set<BlockPos> shell) {
+        LongArrayFIFOQueue queue = new LongArrayFIFOQueue(32);
+        LongOpenHashSet visited = new LongOpenHashSet(64);
         for (BlockPos p : shell) {
-            Block b = sl.getBlockState(p).getBlock();
+            Block b = reader.getBlockState(p).getBlock();
             if (b instanceof CloneVatIntakeBlock || b instanceof BioIntakePortBlock || b instanceof BioPipeBlock) {
-                queue.add(p);
-                visited.add(p);
+                long packed = p.asLong();
+                if (visited.add(packed)) {
+                    queue.enqueue(packed);
+                }
             }
         }
         int hops = 0;
-        while (!queue.isEmpty() && hops <= TraitBayValidator.MAX_PIPE_HOPS * 6) {
-            BlockPos cur = queue.poll();
+        int maxHops = TraitBayValidator.MAX_PIPE_HOPS * 6;
+        while (!queue.isEmpty() && hops <= maxHops) {
+            long cur = queue.dequeueLong();
+            int cx = BlockPos.getX(cur);
+            int cy = BlockPos.getY(cur);
+            int cz = BlockPos.getZ(cur);
             hops++;
-            for (Direction d : Direction.values()) {
-                BlockPos next = cur.relative(d);
-                if (!visited.add(next) || !sl.isLoaded(next)) continue;
-                Block b = sl.getBlockState(next).getBlock();
+            for (Direction d : DIRECTIONS) {
+                int nx = cx + d.getStepX();
+                int ny = cy + d.getStepY();
+                int nz = cz + d.getStepZ();
+                long nextPacked = BlockPos.asLong(nx, ny, nz);
+                if (!visited.add(nextPacked) || !reader.isLoaded(nx, ny, nz)) continue;
+                Block b = reader.getBlockState(nx, ny, nz).getBlock();
                 if (b instanceof BioFluidPumpBlock) {
                     return true;
                 }
                 if (b instanceof BioPipeBlock || b instanceof CloneVatIntakeBlock || b instanceof BioIntakePortBlock) {
-                    queue.add(next);
+                    queue.enqueue(nextPacked);
                 }
             }
         }

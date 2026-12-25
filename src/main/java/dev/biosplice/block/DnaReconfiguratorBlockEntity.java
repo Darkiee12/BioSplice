@@ -152,11 +152,22 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
         return true;
     }
 
+    private GlobalBioLinkValidator.NodeSlot cachedDishSlot = GlobalBioLinkValidator.NodeSlot.Missing.INSTANCE;
+
     public void refreshAssembly() {
         if (!(this.level instanceof Level)) {
             return;
         }
+        if (isAssemblyLocked()
+                && this.assemblyStatus.isValid()
+                && this.cachedDishSlot instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos dishPos)
+                && this.level.isLoaded(dishPos)
+                && this.level.getBlockState(dishPos).getBlock() instanceof UplinkDishBlock
+                && UplinkDishBlock.hasSkyAccess(this.level, dishPos)) {
+            return;
+        }
         GlobalBioLinkValidator.ValidationResult result = GlobalBioLinkValidator.validate(this.level, this.worldPosition);
+        this.cachedDishSlot = result.dish();
         if (this.assemblyStatus != result.status()) {
             this.assemblyStatus = result.status();
             setChanged();
@@ -168,7 +179,7 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
         if (!(this.level instanceof Level)) {
             return;
         }
-        if (this.level.getGameTime() % 60 == 0) {
+        if ((this.level.getGameTime() + Math.floorMod(this.worldPosition.hashCode(), 60)) % 60 == 0) {
             refreshAssembly();
         }
         if (!(this.synthesisJob instanceof SynthesisJob.Running running)) {
@@ -505,6 +516,11 @@ public final class DnaReconfiguratorBlockEntity extends BioContainerBlockEntity 
     @Override
     public BlockPos structureControllerPos() {
         return this.worldPosition;
+    }
+
+    @Override
+    public void onAssemblyUnlocked(ServerLevel level) {
+        this.cachedDishSlot = GlobalBioLinkValidator.NodeSlot.Missing.INSTANCE;
     }
 
     @Override

@@ -626,6 +626,9 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (!(this.level instanceof Level)) {
             return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         }
+        if (isAssemblyLocked() && this.cachedChamberValidation instanceof ValidationResult.Valid) {
+            return this.cachedChamberValidation;
+        }
         long now = this.level.getGameTime();
         if (this.cachedChamberLayoutTick != Long.MIN_VALUE && now >= this.cachedChamberLayoutTick && (now - this.cachedChamberLayoutTick) < 20L) {
             return this.cachedChamberValidation;
@@ -633,13 +636,16 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         return validateChamber();
     }
 
+    private record ChamberBoxKey(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
+
     public ValidationResult validateChamberDetailed() {
-        if (!(this.level instanceof Level)) return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
+        if (!(this.level instanceof Level lvl)) return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         Direction facing = getBlockState().hasProperty(TransformationPodBlock.FACING)
                 ? getBlockState().getValue(TransformationPodBlock.FACING)
                 : Direction.SOUTH;
 
-        List<BlockPos> candidates = new ArrayList<>();
+        ChunkSectionScanner.FastBlockReader reader = new ChunkSectionScanner.FastBlockReader(lvl);
+        List<BlockPos> candidates = new ArrayList<>(18);
         candidates.add(this.worldPosition.relative(facing.getOpposite()));
         candidates.add(this.worldPosition.relative(facing.getOpposite()).above());
         for (int dx = -1; dx <= 1; dx++) {
@@ -651,10 +657,11 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         }
 
         ValidationResult.Invalid bestError = new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
-        Set<BlockPos> triedSeeds = new HashSet<>();
+        Set<BlockPos> triedSeeds = new HashSet<>(24);
+        Set<ChamberBoxKey> triedBoxes = new HashSet<>(8);
         for (BlockPos seed : candidates) {
-            if (!triedSeeds.add(seed) || !isInteriorSeed(seed)) continue;
-            ValidationResult attempt = validateFromSeed(seed);
+            if (!triedSeeds.add(seed) || !isInteriorSeed(reader, seed)) continue;
+            ValidationResult attempt = validateFromSeed(reader, seed, triedBoxes);
             switch (attempt) {
                 case ValidationResult.Valid valid -> {
                     return valid;
@@ -669,21 +676,19 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         return bestError;
     }
 
-    private boolean isInteriorSeed(BlockPos pos) {
-        if (!(this.level instanceof Level)) return false;
-        BlockState st = this.level.getBlockState(pos);
+    private boolean isInteriorSeed(ChunkSectionScanner.FastBlockReader reader, BlockPos pos) {
+        BlockState st = reader.getBlockState(pos);
         if (st.isAir()) return true;
         Block b = st.getBlock();
         return b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock;
     }
 
-    private boolean canExpandInterior(BlockPos pos, Direction dir) {
-        if (!(this.level instanceof Level)) return false;
-        BlockState st = this.level.getBlockState(pos);
+    private boolean canExpandInterior(ChunkSectionScanner.FastBlockReader reader, int x, int y, int z, Direction dir) {
+        BlockState st = reader.getBlockState(x, y, z);
         if (st.isAir()) return true;
         Block b = st.getBlock();
         if (b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock) {
-            Block beyond = this.level.getBlockState(pos.relative(dir)).getBlock();
+            Block beyond = reader.getBlockState(x + dir.getStepX(), y + dir.getStepY(), z + dir.getStepZ()).getBlock();
             return isSolidShellBlock(beyond);
         }
         return false;
@@ -701,20 +706,25 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                 || b instanceof BioFluidPumpBlock;
     }
 
-    private ValidationResult validateFromSeed(BlockPos seed) {
+    private ValidationResult validateFromSeed(
+            ChunkSectionScanner.FastBlockReader reader,
+            BlockPos seed,
+            Set<ChamberBoxKey> triedBoxes
+    ) {
         if (!(this.level instanceof Level)) {
             return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         }
-        int minX = seed.getX(), maxX = seed.getX();
-        int minY = seed.getY(), maxY = seed.getY();
-        int minZ = seed.getZ(), maxZ = seed.getZ();
+        int sx = seed.getX(), sy = seed.getY(), sz = seed.getZ();
+        int minX = sx, maxX = sx;
+        int minY = sy, maxY = sy;
+        int minZ = sz, maxZ = sz;
 
-        while (minX > seed.getX() - 32 && canExpandInterior(new BlockPos(minX - 1, seed.getY(), seed.getZ()), Direction.WEST)) minX--;
-        while (maxX < seed.getX() + 32 && canExpandInterior(new BlockPos(maxX + 1, seed.getY(), seed.getZ()), Direction.EAST)) maxX++;
-        while (minZ > seed.getZ() - 32 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), minZ - 1), Direction.NORTH)) minZ--;
-        while (maxZ < seed.getZ() + 32 && canExpandInterior(new BlockPos(seed.getX(), seed.getY(), maxZ + 1), Direction.SOUTH)) maxZ++;
-        while (minY > seed.getY() - 32 && canExpandInterior(new BlockPos(seed.getX(), minY - 1, seed.getZ()), Direction.DOWN)) minY--;
-        while (maxY < seed.getY() + 32 && canExpandInterior(new BlockPos(seed.getX(), maxY + 1, seed.getZ()), Direction.UP)) maxY++;
+        while (minX > sx - 32 && canExpandInterior(reader, minX - 1, sy, sz, Direction.WEST)) minX--;
+        while (maxX < sx + 32 && canExpandInterior(reader, maxX + 1, sy, sz, Direction.EAST)) maxX++;
+        while (minZ > sz - 32 && canExpandInterior(reader, sx, sy, minZ - 1, Direction.NORTH)) minZ--;
+        while (maxZ < sz + 32 && canExpandInterior(reader, sx, sy, maxZ + 1, Direction.SOUTH)) maxZ++;
+        while (minY > sy - 32 && canExpandInterior(reader, sx, minY - 1, sz, Direction.DOWN)) minY--;
+        while (maxY < sy + 32 && canExpandInterior(reader, sx, maxY + 1, sz, Direction.UP)) maxY++;
 
         int innerW = maxX - minX + 1;
         int innerH = maxY - minY + 1;
@@ -722,53 +732,77 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         if (innerW < 1 || innerD < 1 || innerH < 2) return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
         if (innerW > 32 || innerD > 32 || innerH > 32) return new ValidationResult.Invalid("CHAMBER TOO BIG", PodStatus.CHAMBER_TOO_LARGE);
 
+        if (!triedBoxes.add(new ChamberBoxKey(minX, minY, minZ, maxX, maxY, maxZ))) {
+            return new ValidationResult.Invalid("NEED AIR ROOM", PodStatus.NEED_AIR_CHAMBER);
+        }
+
+        int wx = this.worldPosition.getX();
+        int wy = this.worldPosition.getY();
+        int wz = this.worldPosition.getZ();
+        boolean ctrlInOuter = wx >= minX - 1 && wx <= maxX + 1 && wy >= minY - 1 && wy <= maxY + 1 && wz >= minZ - 1 && wz <= maxZ + 1;
+        boolean ctrlInInner = wx >= minX && wx <= maxX && wy >= minY && wy <= maxY && wz >= minZ && wz <= maxZ;
+        if (!ctrlInOuter || ctrlInInner) {
+            return new ValidationResult.Invalid("Wall Gap Detected", PodStatus.WALL_GAP_DETECTED);
+        }
+
         Set<BlockPos> structure = new HashSet<>();
         List<BlockPos> doors = new ArrayList<>();
         List<BlockPos> arms = new ArrayList<>();
         HelmetMount helmetMount = HelmetMount.Missing.INSTANCE;
-        boolean foundController = false;
 
         var lockedOpt = this.lockedManifest();
+        ServerLevel serverLevel = this.level instanceof ServerLevel sl ? sl : null;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
         for (int x = minX - 1; x <= maxX + 1; x++) {
+            boolean inX = x >= minX && x <= maxX;
             for (int y = minY - 1; y <= maxY + 1; y++) {
+                boolean inXY = inX && y >= minY && y <= maxY;
                 for (int z = minZ - 1; z <= maxZ + 1; z++) {
-                    boolean inside = x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
-                    BlockPos p = new BlockPos(x, y, z);
-                    BlockState st = this.level.getBlockState(p);
-                    Block b = st.getBlock();
-                    boolean foreignExclusive = this.level instanceof ServerLevel sl
-                            && !AssemblyLockManager.isSharedShellBlock(b)
-                            && AssemblyLockManager.isOwnedExclusivelyByOther(sl, p, this.worldPosition);
-                    boolean allowedMember = !foreignExclusive && (lockedOpt.isEmpty() || lockedOpt.get().contains(p));
+                    boolean inside = inXY && z >= minZ && z <= maxZ;
+                    BlockState st = reader.getBlockState(x, y, z);
                     if (inside) {
-                        if (b instanceof RestraintArmBlock) {
+                        if (st.isAir()) {
+                            continue;
+                        }
+                        Block b = st.getBlock();
+                        if (b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock) {
+                            cursor.set(x, y, z);
+                            boolean foreignExclusive = serverLevel != null
+                                    && AssemblyLockManager.isOwnedExclusivelyByOther(serverLevel, cursor, this.worldPosition);
+                            boolean allowedMember = !foreignExclusive && (lockedOpt.isEmpty() || lockedOpt.get().contains(cursor));
                             if (allowedMember) {
-                                arms.add(p);
-                                structure.add(p);
+                                BlockPos imm = cursor.immutable();
+                                if (b instanceof RestraintArmBlock) {
+                                    arms.add(imm);
+                                } else {
+                                    helmetMount = new HelmetMount.Placed(imm);
+                                }
+                                structure.add(imm);
                             }
-                        } else if (b instanceof StasisHelmetRigBlock) {
-                            if (allowedMember) {
-                                helmetMount = new HelmetMount.Placed(p);
-                                structure.add(p);
-                            }
-                        } else if (!st.isAir()) {
+                        } else {
                             return new ValidationResult.Invalid("Need Air Chamber", PodStatus.NEED_AIR_CHAMBER);
                         }
                     } else {
+                        Block b = st.getBlock();
                         if (!isValidChamberBlock(b)) return new ValidationResult.Invalid("Wall Gap Detected", PodStatus.WALL_GAP_DETECTED);
-                        structure.add(p);
-                        if (allowedMember) {
-                            if (b instanceof AirlockDoorBlock) doors.add(p);
-                            if (b instanceof RestraintArmBlock) arms.add(p);
-                            if (b instanceof StasisHelmetRigBlock) helmetMount = new HelmetMount.Placed(p);
+                        BlockPos imm = new BlockPos(x, y, z);
+                        structure.add(imm);
+                        if (b instanceof AirlockDoorBlock || b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock) {
+                            boolean foreignExclusive = serverLevel != null
+                                    && !AssemblyLockManager.isSharedShellBlock(b)
+                                    && AssemblyLockManager.isOwnedExclusivelyByOther(serverLevel, imm, this.worldPosition);
+                            boolean allowedMember = !foreignExclusive && (lockedOpt.isEmpty() || lockedOpt.get().contains(imm));
+                            if (allowedMember) {
+                                if (b instanceof AirlockDoorBlock) doors.add(imm);
+                                if (b instanceof RestraintArmBlock) arms.add(imm);
+                                if (b instanceof StasisHelmetRigBlock) helmetMount = new HelmetMount.Placed(imm);
+                            }
                         }
-                        if (p.equals(this.worldPosition)) foundController = true;
                     }
                 }
             }
         }
-        if (!foundController) return new ValidationResult.Invalid("Wall Gap Detected", PodStatus.WALL_GAP_DETECTED);
         boolean hasHelmet = helmetMount instanceof HelmetMount.Placed;
         int hwErr = validateHardwareCounts(doors.size(), arms.size(), hasHelmet);
         if (hwErr != 0) {
@@ -1402,6 +1436,11 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     @Override
     public BlockPos structureControllerPos() {
         return this.worldPosition;
+    }
+
+    @Override
+    public void onAssemblyUnlocked(ServerLevel level) {
+        this.cachedChamberLayoutTick = Long.MIN_VALUE;
     }
 
     @Override

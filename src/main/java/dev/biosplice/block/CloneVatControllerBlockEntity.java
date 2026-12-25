@@ -87,6 +87,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
 
     private boolean formed;
     private CloneVatStructureValidator.Status structureStatus = CloneVatStructureValidator.Status.MISSING_BASE;
+    private GlobalBioLinkValidator.NodeSlot cachedUplinkDish = GlobalBioLinkValidator.NodeSlot.Missing.INSTANCE;
     private BioLinkStatus uplinkStatus = BioLinkStatus.MISSING_ROUTER;
     private int glassTintRgb = 0x38BDF8;
     private final Map<BlockPos, String> savedGlassBlocks = new HashMap<>();
@@ -392,18 +393,33 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         if (!(this.level instanceof Level)) {
             return;
         }
-        CloneVatStructureValidator.ValidationResult result =
-                CloneVatStructureValidator.validateWorld(this.level, this.worldPosition, facing());
         boolean changed = false;
-        if (this.structureStatus != result.status()) {
-            this.structureStatus = result.status();
-            changed = true;
+        if (!(this.formed && this.structureStatus.isValid())) {
+            CloneVatStructureValidator.ValidationResult result =
+                    CloneVatStructureValidator.validateWorld(this.level, this.worldPosition, facing());
+            if (this.structureStatus != result.status()) {
+                this.structureStatus = result.status();
+                changed = true;
+            }
+            if (result.isValid() && !this.formed) {
+                this.glassTintRgb = result.glassTintRgb();
+                changed = true;
+            }
         }
-        if (result.isValid() && !this.formed) {
-            this.glassTintRgb = result.glassTintRgb();
-            changed = true;
+        BioLinkStatus nextUplink;
+        if (this.formed
+                && this.uplinkStatus.isValid()
+                && this.cachedUplinkDish instanceof GlobalBioLinkValidator.NodeSlot.Located(BlockPos dishPos)
+                && this.level.isLoaded(dishPos)
+                && this.level.getBlockState(dishPos).getBlock() instanceof UplinkDishBlock
+                && UplinkDishBlock.hasSkyAccess(this.level, dishPos)) {
+            nextUplink = BioLinkStatus.VALID;
+        } else {
+            GlobalBioLinkValidator.ValidationResult uplinkResult =
+                    GlobalBioLinkValidator.validateUplinkOnly(this.level, this.worldPosition);
+            nextUplink = uplinkResult.status();
+            this.cachedUplinkDish = uplinkResult.dish();
         }
-        BioLinkStatus nextUplink = GlobalBioLinkValidator.validateUplinkOnly(this.level, this.worldPosition).status();
         if (this.uplinkStatus != nextUplink) {
             this.uplinkStatus = nextUplink;
             changed = true;
@@ -723,7 +739,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
                 setChanged();
             }
         }
-        if (gameTime % 60 == 0) {
+        if ((gameTime + Math.floorMod(this.worldPosition.hashCode(), 60)) % 60 == 0) {
             refreshStructure();
         }
         switch (this.vatState) {

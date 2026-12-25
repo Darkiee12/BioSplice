@@ -142,6 +142,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     private @Nullable AABB activeInteriorBounds = null;
     private double activeHelmetY = 0.0;
     private boolean cachedChamberValid = false;
+    private TraitChamberStructureScanner.@Nullable ChamberScan cachedLockedScan = null;
     private @Nullable UUID lastDetectedSubjectId = null;
     private int syncTicker = 0;
 
@@ -444,12 +445,14 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         be.syncTicker++;
 
         if (be.chamberState instanceof TraitChamberState.Idle) {
-            if (be.syncTicker % 20 == 0) {
+            if ((be.syncTicker + Math.floorMod(pos.hashCode(), 20)) % 20 == 0) {
+                boolean prevValid = be.cachedChamberValid;
                 TraitChamberStructureScanner.ChamberScan scan = be.scanChamber(sl);
                 be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
                 Optional<ServerPlayer> detected = be.findSingleSubject(sl, scan.interiorBounds());
                 UUID detectedId = detected.map(ServerPlayer::getUUID).orElse(null);
-                if (!java.util.Objects.equals(detectedId, be.lastDetectedSubjectId)) {
+                boolean subjectChanged = !java.util.Objects.equals(detectedId, be.lastDetectedSubjectId);
+                if (subjectChanged) {
                     if (detectedId != null) {
                         be.appendLog(sl, ChamberLogBuffer.EventType.SUBJECT_ENTERED,
                                 "Subject detected: " + detected.get().getGameProfile().name() + ".");
@@ -460,7 +463,9 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                     be.activeSubjectId = detectedId;
                     be.activeSubjectName = detected.map(p -> p.getGameProfile().name()).orElse("");
                 }
-                be.broadcastState(sl);
+                if (subjectChanged || prevValid != be.cachedChamberValid) {
+                    be.broadcastState(sl);
+                }
             }
             return;
         }
@@ -657,7 +662,15 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     }
 
     private TraitChamberStructureScanner.ChamberScan scanChamber(ServerLevel sl) {
-        return TraitChamberStructureScanner.scanChamber(sl, worldPosition, getBlockState().getValue(GeneSculptorBlock.FACING));
+        if (isAssemblyLocked() && this.cachedLockedScan != null) {
+            return this.cachedLockedScan;
+        }
+        TraitChamberStructureScanner.ChamberScan scan = TraitChamberStructureScanner.scanChamber(
+                sl, worldPosition, getBlockState().getValue(GeneSculptorBlock.FACING));
+        if (isAssemblyLocked() && TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid) {
+            this.cachedLockedScan = scan;
+        }
+        return scan;
     }
 
     private void appendLog(ServerLevel sl, ChamberLogBuffer.EventType type, String msg) {
@@ -806,6 +819,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     @Override
     public void onAssemblyLocked(ServerLevel level, LockedStructureManifest manifest) {
         cachedChamberValid = true;
+        cachedLockedScan = null;
         if (!getBlockState().getValue(GeneSculptorBlock.LOCKED)) {
             level.setBlock(worldPosition, getBlockState().setValue(GeneSculptorBlock.LOCKED, true), 3);
         }
@@ -813,6 +827,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
 
     @Override
     public void onAssemblyUnlocked(ServerLevel level) {
+        cachedLockedScan = null;
         if (getBlockState().getValue(GeneSculptorBlock.LOCKED)) {
             level.setBlock(worldPosition, getBlockState().setValue(GeneSculptorBlock.LOCKED, false), 3);
         }
