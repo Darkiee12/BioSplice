@@ -21,7 +21,7 @@ public final class SubjectAnchorResolver {
         return SubjectAnchorMath.resolveHeadAnchor(quadProgress, subject.getScale());
     }
 
-    public static SubjectAnchorMath.LimbAnchors resolveLimbAnchors(Player subject, float quadProgress) {
-        return SubjectAnchorMath.resolveLimbAnchors(quadProgress);
+    public static SubjectAnchorMath.LimbAnchors resolveLimbAnchors(Player subject, float quadProgress, float armProgress) {
+        return SubjectAnchorMath.resolveLimbAnchors(quadProgress, armProgress);
     }
 }

@@ -676,63 +676,65 @@ public final class MobMorphRigLayer<S extends LivingEntityRenderState, M extends
 
             boolean[] usedAnchors = new boolean[0];
             if (finalWristP > 0.05f || finalAnkleP > 0.05f) {
-                java.util.List<float[]> activeTargets = new java.util.ArrayList<>();
+                java.util.List<BioSpliceMorphLayer.LimbRigTarget> activeTargets = new java.util.ArrayList<>();
                 if (finalQuadruped) {
                     float s = finalStandBlend;
+                    RestraintRigKinematics.CuffOrientation frontOrient = RestraintRigKinematics.CuffOrientation.VERTICAL_Y
+                            .lerpTo(RestraintRigKinematics.CuffOrientation.HORIZONTAL_X, s);
                     if (finalWristP > 0.05f) {
                         if (finalFl.length > 0 && finalFr.length > 0) {
-                            activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, s, finalFr[3]});
-                            activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, s, finalFl[3]});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalFr[0], finalFr[1], finalFr[2], finalWristP, finalFr[3], frontOrient));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalFl[0], finalFl[1], finalFl[2], finalWristP, finalFl[3], frontOrient));
                         } else {
                             float frontW = finalQuadHalfW + (finalHalfW - finalQuadHalfW) * s + 0.22f * finalBudFrac;
                             float frontY = finalQuadLegY + (finalUpperY - finalQuadLegY) * s + 0.14f * finalBudFrac;
                             float frontZ = finalQuadFrontZ + (finalBodyZ - finalQuadFrontZ) * s;
                             float c = Math.max(0.065f, Math.min(0.48f, finalQuadHalfW * 0.42f));
-                            activeTargets.add(new float[]{-frontW, frontY, frontZ, finalWristP, s, c});
-                            activeTargets.add(new float[]{frontW, frontY, frontZ, finalWristP, s, c});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(-frontW, frontY, frontZ, finalWristP, c, frontOrient));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(frontW, frontY, frontZ, finalWristP, c, frontOrient));
                         }
                     }
                     if (finalAnkleP > 0.05f) {
                         if (finalBl.length > 0 && finalBr.length > 0) {
-                            activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
-                            activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalBr[0], finalBr[1], finalBr[2], finalAnkleP, finalBr[3], RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalBl[0], finalBl[1], finalBl[2], finalAnkleP, finalBl[3], RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
                         } else {
                             float backW = finalQuadHalfW + (finalHalfW * 0.85f - finalQuadHalfW) * s + 0.22f * finalBudFrac;
                             float backY = finalQuadLegY + (finalLowerY - finalQuadLegY) * s + 0.14f * finalBudFrac;
                             float backZ = finalQuadBackZ + (finalBodyZ - finalQuadBackZ) * s;
                             float c = Math.max(0.065f, Math.min(0.48f, finalQuadHalfW * 0.42f));
-                            activeTargets.add(new float[]{-backW, backY, backZ, finalAnkleP, 0.0f, c});
-                            activeTargets.add(new float[]{backW, backY, backZ, finalAnkleP, 0.0f, c});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(-backW, backY, backZ, finalAnkleP, c, RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(backW, backY, backZ, finalAnkleP, c, RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
                         }
                     }
                 } else {
                     if (finalWristP > 0.05f) {
                         if (finalFl.length > 0 && finalFr.length > 0) {
-                            activeTargets.add(new float[]{finalFr[0], finalFr[1], finalFr[2], finalWristP, 1.0f, finalFr[3]});
-                            activeTargets.add(new float[]{finalFl[0], finalFl[1], finalFl[2], finalWristP, 1.0f, finalFl[3]});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalFr[0], finalFr[1], finalFr[2], finalWristP, finalFr[3], RestraintRigKinematics.CuffOrientation.HORIZONTAL_X));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalFl[0], finalFl[1], finalFl[2], finalWristP, finalFl[3], RestraintRigKinematics.CuffOrientation.HORIZONTAL_X));
                         } else {
                             float c = Math.max(0.08f, Math.min(0.48f, finalHalfW * 0.36f));
                             float budW = finalHalfW + 0.24f * finalBudFrac;
                             float budY = finalUpperY + 0.12f * finalBudFrac;
-                            activeTargets.add(new float[]{-budW, budY, finalBodyZ, finalWristP, 1.0f, c});
-                            activeTargets.add(new float[]{budW, budY, finalBodyZ, finalWristP, 1.0f, c});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(-budW, budY, finalBodyZ, finalWristP, c, RestraintRigKinematics.CuffOrientation.HORIZONTAL_X));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(budW, budY, finalBodyZ, finalWristP, c, RestraintRigKinematics.CuffOrientation.HORIZONTAL_X));
                         }
                     }
                     if (finalAnkleP > 0.05f) {
                         if (finalBl.length > 0 && finalBr.length > 0) {
-                            activeTargets.add(new float[]{finalBr[0], finalBr[1], finalBr[2], finalAnkleP, 0.0f, finalBr[3]});
-                            activeTargets.add(new float[]{finalBl[0], finalBl[1], finalBl[2], finalAnkleP, 0.0f, finalBl[3]});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalBr[0], finalBr[1], finalBr[2], finalAnkleP, finalBr[3], RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(finalBl[0], finalBl[1], finalBl[2], finalAnkleP, finalBl[3], RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
                         } else {
                             float c = Math.max(0.08f, Math.min(0.48f, finalHalfW * 0.36f));
                             float budW = finalHalfW * 0.85f + 0.20f * finalBudFrac;
                             float budY = finalLowerY + 0.16f * finalBudFrac;
-                            activeTargets.add(new float[]{-budW, budY, finalBodyZ, finalAnkleP, 0.0f, c});
-                            activeTargets.add(new float[]{budW, budY, finalBodyZ, finalAnkleP, 0.0f, c});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(-budW, budY, finalBodyZ, finalAnkleP, c, RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(budW, budY, finalBodyZ, finalAnkleP, c, RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
                         }
                     }
                 }
                 float armP = Math.max(finalWristP, finalAnkleP);
-                usedAnchors = BioSpliceMorphLayer.renderConnectedArms(mc, finalSubject, state.bodyRot, activeTargets.toArray(new float[0][]), armP, injecting && finalPulsesEnabled, pulsePos, 1.0f, finalLiquidPalette, finalPulseCycle, finalRig, pose, vc);
+                usedAnchors = BioSpliceMorphLayer.renderConnectedArmTargets(mc, finalSubject, state.bodyRot, activeTargets, armP, injecting && finalPulsesEnabled, pulsePos, 1.0f, finalLiquidPalette, finalPulseCycle, finalRig, pose, vc);
             }
 
             if (finalTargetLimbless) {

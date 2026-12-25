@@ -1,5 +1,7 @@
 package dev.biosplice.client;
 
+import dev.biosplice.morph.RestraintRigKinematics;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -789,17 +791,17 @@ public final class BlueprintHologramRenderer {
                         }
                     }
                     if (wristP > 0.05f || ankleP > 0.05f) {
-                        List<float[]> activeTargets = new ArrayList<>();
+                        List<BioSpliceMorphLayer.LimbRigTarget> activeTargets = new ArrayList<>();
                         if (wristP > 0.05f) {
-                            activeTargets.add(new float[]{-halfW, upperArmY, 0.0f, wristP});
-                            activeTargets.add(new float[]{halfW, upperArmY, 0.0f, wristP});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(-halfW, upperArmY, 0.0f, wristP, 0.0f, RestraintRigKinematics.CuffOrientation.HORIZONTAL_X));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(halfW, upperArmY, 0.0f, wristP, 0.0f, RestraintRigKinematics.CuffOrientation.HORIZONTAL_X));
                         }
                         if (ankleP > 0.05f) {
-                            activeTargets.add(new float[]{-halfW * 0.85f, lowerArmY, 0.0f, ankleP});
-                            activeTargets.add(new float[]{halfW * 0.85f, lowerArmY, 0.0f, ankleP});
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(-halfW * 0.85f, lowerArmY, 0.0f, ankleP, 0.0f, RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
+                            activeTargets.add(new BioSpliceMorphLayer.LimbRigTarget(halfW * 0.85f, lowerArmY, 0.0f, ankleP, 0.0f, RestraintRigKinematics.CuffOrientation.VERTICAL_Y));
                         }
                         float armP = Math.max(wristP, ankleP);
-                        BioSpliceMorphLayer.renderConnectedArms(mc, subject, bodyRot, activeTargets.toArray(new float[0][]), armP, injecting, pulsePos, 1.0f, rigState, pose, vc);
+                        BioSpliceMorphLayer.renderConnectedArmTargets(mc, subject, bodyRot, activeTargets, armP, injecting, pulsePos, 1.0f, rigState, pose, vc);
                     }
                 });
                 poseStack.popPose();

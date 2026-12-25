@@ -176,16 +176,18 @@ public abstract class PlayerModelMixin {
             self.hat.xRot = self.head.xRot;
             self.hat.yRot = self.head.yRot;
             self.hat.zRot = self.head.zRot;
-            self.rightArm.zRot = 1.48f * traitArmP * (1.0f - quad);
-            self.leftArm.zRot = -1.48f * traitArmP * (1.0f - quad);
-            self.rightArm.xRot = (-0.22f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
-            self.leftArm.xRot = (-0.22f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
+            dev.biosplice.domain.trait.SubjectAnchorMath.LimbPoseAngles limbAngles =
+                    dev.biosplice.domain.trait.SubjectAnchorMath.resolveLimbPoseAngles(quad, traitArmP);
+            self.rightArm.zRot = limbAngles.rightArmZ();
+            self.leftArm.zRot = limbAngles.leftArmZ();
+            self.rightArm.xRot = limbAngles.rightArmX();
+            self.leftArm.xRot = limbAngles.leftArmX();
             self.rightArm.yRot = 0.0f;
             self.leftArm.yRot = 0.0f;
-            self.rightLeg.zRot = 0.18f * traitArmP * (1.0f - quad);
-            self.leftLeg.zRot = -0.18f * traitArmP * (1.0f - quad);
-            self.rightLeg.xRot = (0.12f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
-            self.leftLeg.xRot = (0.12f * traitArmP) * (1.0f - quad) + (-1.45f) * quad;
+            self.rightLeg.zRot = limbAngles.rightLegZ();
+            self.leftLeg.zRot = limbAngles.leftLegZ();
+            self.rightLeg.xRot = limbAngles.rightLegX();
+            self.leftLeg.xRot = limbAngles.leftLegX();
             self.rightSleeve.xRot = self.rightArm.xRot;
             self.rightSleeve.yRot = self.rightArm.yRot;
             self.rightSleeve.zRot = self.rightArm.zRot;

@@ -1,5 +1,6 @@
 package dev.biosplice.domain.trait;
 
+import dev.biosplice.morph.RestraintRigKinematics;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -15,6 +16,17 @@ public final class SubjectAnchorMath {
 
     public record HeadAnchor(float x, float y, float z) {}
 
+    public record LimbPoseAngles(
+            float rightArmX,
+            float rightArmZ,
+            float leftArmX,
+            float leftArmZ,
+            float rightLegX,
+            float rightLegZ,
+            float leftLegX,
+            float leftLegZ
+    ) {}
+
     public record LimbAnchors(
             float upperX,
             float upperY,
@@ -22,22 +34,11 @@ public final class SubjectAnchorMath {
             float lowerX,
             float lowerY,
             float lowerZ,
-            boolean upperHorizontal
-    ) {
-        public LimbAnchors(float upperX, float upperY, float upperZ, float lowerX, float lowerY, float lowerZ) {
-            this(upperX, upperY, upperZ, lowerX, lowerY, lowerZ, true);
-        }
-
-        public float[][] toTargetMatrix(float armProgress) {
-            float upperFlag = upperHorizontal ? 1.0f : 0.0f;
-            return new float[][]{
-                    {-upperX, upperY, upperZ, armProgress, upperFlag},
-                    {upperX, upperY, upperZ, armProgress, upperFlag},
-                    {-lowerX, lowerY, lowerZ, armProgress, 0.0f},
-                    {lowerX, lowerY, lowerZ, armProgress, 0.0f}
-            };
-        }
-    }
+            RestraintRigKinematics.CuffOrientation rightUpperOrientation,
+            RestraintRigKinematics.CuffOrientation leftUpperOrientation,
+            RestraintRigKinematics.CuffOrientation rightLowerOrientation,
+            RestraintRigKinematics.CuffOrientation leftLowerOrientation
+    ) {}
 
     private SubjectAnchorMath() {}
 
@@ -63,7 +64,24 @@ public final class SubjectAnchorMath {
         return new HeadAnchor(0.0f, MODEL_ORIGIN_Y - safeEye / MODEL_SCALE, 0.0f);
     }
 
+    public static LimbPoseAngles resolveLimbPoseAngles(float spineTilt, float armProgress) {
+        float q = clamp01(spineTilt);
+        float p = clamp01(armProgress);
+        float upright = 1.0f - q;
+        float armX = (-0.22f * p) * upright + (-1.45f) * q;
+        float rightArmZ = 1.48f * p * upright;
+        float leftArmZ = -1.48f * p * upright;
+        float legX = (0.12f * p) * upright + (-1.45f) * q;
+        float rightLegZ = 0.18f * p * upright;
+        float leftLegZ = -0.18f * p * upright;
+        return new LimbPoseAngles(armX, rightArmZ, armX, leftArmZ, legX, rightLegZ, legX, leftLegZ);
+    }
+
     public static LimbAnchors resolveLimbAnchors(float spineTilt) {
+        return resolveLimbAnchors(spineTilt, 1.0f);
+    }
+
+    public static LimbAnchors resolveLimbAnchors(float spineTilt, float armProgress) {
         float q = clamp01(spineTilt);
         float uX = 0.80f * (1.0f - q) + 0.36f * q;
         float uY = 0.12f * (1.0f - q) + 0.19f * q;
@@ -71,7 +89,14 @@ public final class SubjectAnchorMath {
         float lX = 0.22f * (1.0f - q) + 0.24f * q;
         float lY = 1.30f * (1.0f - q) + 0.81f * q;
         float lZ = 0.07f * (1.0f - q) + (-0.52f) * q;
-        return new LimbAnchors(uX, uY, uZ, lX, lY, lZ, q < 0.5f);
+        LimbPoseAngles angles = resolveLimbPoseAngles(q, armProgress);
+        return new LimbAnchors(
+                uX, uY, uZ, lX, lY, lZ,
+                RestraintRigKinematics.CuffOrientation.fromModelPart(angles.rightArmX(), 0.0f, angles.rightArmZ()),
+                RestraintRigKinematics.CuffOrientation.fromModelPart(angles.leftArmX(), 0.0f, angles.leftArmZ()),
+                RestraintRigKinematics.CuffOrientation.fromModelPart(angles.rightLegX(), 0.0f, angles.rightLegZ()),
+                RestraintRigKinematics.CuffOrientation.fromModelPart(angles.leftLegX(), 0.0f, angles.leftLegZ())
+        );
     }
 
     public static float resolveCeilingModelY(double helmetWorldY, double subjectY) {

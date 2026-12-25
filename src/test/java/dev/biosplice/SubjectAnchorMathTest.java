@@ -1,6 +1,7 @@
 package dev.biosplice;
 
 import dev.biosplice.domain.trait.SubjectAnchorMath;
+import dev.biosplice.morph.RestraintRigKinematics;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,20 +34,31 @@ class SubjectAnchorMathTest {
     }
 
     @Test
-    void limbAnchorsInterpolateSmoothlyAndBuildFourTargets() {
-        SubjectAnchorMath.LimbAnchors upright = SubjectAnchorMath.resolveLimbAnchors(0.0f);
-        SubjectAnchorMath.LimbAnchors horizontal = SubjectAnchorMath.resolveLimbAnchors(1.0f);
+    void limbAnchorsInterpolateSmoothlyAndTrackCuffOrientations() {
+        SubjectAnchorMath.LimbAnchors upright = SubjectAnchorMath.resolveLimbAnchors(0.0f, 1.0f);
+        SubjectAnchorMath.LimbAnchors mid = SubjectAnchorMath.resolveLimbAnchors(0.5f, 1.0f);
+        SubjectAnchorMath.LimbAnchors horizontal = SubjectAnchorMath.resolveLimbAnchors(1.0f, 1.0f);
         assertEquals(0.80f, upright.upperX(), 1e-4f);
         assertEquals(0.12f, upright.upperY(), 1e-4f);
         assertEquals(0.36f, horizontal.upperX(), 1e-4f);
         assertEquals(0.24f, horizontal.lowerX(), 1e-4f);
-        float[][] matrix = horizontal.toTargetMatrix(0.75f);
-        assertEquals(4, matrix.length);
-        assertEquals(-0.36f, matrix[0][0], 1e-4f);
-        assertEquals(0.75f, matrix[0][3], 1e-4f);
-        assertEquals(0.0f, matrix[0][4], 1e-4f);
-        assertEquals(0.0f, matrix[2][4], 1e-4f);
-        assertEquals(1.0f, upright.toTargetMatrix(0.75f)[0][4], 1e-4f);
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_X, upright.rightUpperOrientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_X, upright.leftUpperOrientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.VERTICAL_Y, upright.rightLowerOrientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.VERTICAL_Y, upright.leftLowerOrientation().axis());
+        assertEquals(1.48f, upright.rightUpperOrientation().rollRad(), 1e-4f);
+        assertEquals(-1.48f, upright.leftUpperOrientation().rollRad(), 1e-4f);
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_Z, horizontal.rightUpperOrientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_Z, horizontal.leftUpperOrientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_Z, horizontal.rightLowerOrientation().axis());
+        assertEquals(RestraintRigKinematics.CuffAxis.HORIZONTAL_Z, horizontal.leftLowerOrientation().axis());
+        assertEquals(-1.45f, horizontal.rightUpperOrientation().pitchRad(), 1e-4f);
+        assertEquals(-1.45f, horizontal.rightLowerOrientation().pitchRad(), 1e-4f);
+        assertEquals(0.0f, horizontal.rightUpperOrientation().rollRad(), 1e-4f);
+        assertTrue(mid.rightUpperOrientation().pitchRad() < upright.rightUpperOrientation().pitchRad()
+                && mid.rightUpperOrientation().pitchRad() > horizontal.rightUpperOrientation().pitchRad());
+        assertTrue(mid.rightLowerOrientation().pitchRad() < upright.rightLowerOrientation().pitchRad()
+                && mid.rightLowerOrientation().pitchRad() > horizontal.rightLowerOrientation().pitchRad());
     }
 
     @Test

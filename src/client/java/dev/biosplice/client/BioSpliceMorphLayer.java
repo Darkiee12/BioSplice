@@ -1204,53 +1204,20 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         return found;
     }
 
-    public static void renderConnectedArms(
-            Minecraft mc,
-            float bodyRot,
-            float[][] targets,
-            float restraintP,
-            boolean injecting,
-            float pulsePos,
-            PoseStack.Pose pose,
-            VertexConsumer vc
-    ) {
-        renderConnectedArms(mc, bodyRot, targets, restraintP, injecting, pulsePos, 1.0f, pose, vc);
-    }
+    public record LimbRigTarget(
+            float x,
+            float y,
+            float z,
+            float extend,
+            float cuffHalf,
+            RestraintRigKinematics.CuffOrientation orientation
+    ) {}
 
-    public static void renderConnectedArms(
-            Minecraft mc,
-            float bodyRot,
-            float[][] targets,
-            float restraintP,
-            boolean injecting,
-            float pulsePos,
-            float modelScale,
-            PoseStack.Pose pose,
-            VertexConsumer vc
-    ) {
-        if (mc.player instanceof LocalPlayer) renderConnectedArms(mc, mc.player, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, pose, vc);
-    }
-
-    public static void renderConnectedArms(
+    public static boolean[] renderConnectedArmTargets(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
-            float[][] targets,
-            float restraintP,
-            boolean injecting,
-            float pulsePos,
-            float modelScale,
-            PoseStack.Pose pose,
-            VertexConsumer vc
-    ) {
-        renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting, pulsePos, modelScale, ClientMorphState.rigState(), pose, vc);
-    }
-
-    public static void renderConnectedArms(
-            Minecraft mc,
-            net.minecraft.world.entity.Entity subject,
-            float bodyRot,
-            float[][] targets,
+            List<LimbRigTarget> targets,
             float restraintP,
             boolean injecting,
             float pulsePos,
@@ -1261,71 +1228,14 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
     ) {
         int[] palette = new int[]{TargetPaletteExtractor.FALLBACK_COLOR};
         int cycle = subject.tickCount / 20;
-        renderConnectedArms(mc, subject, bodyRot, targets, restraintP, injecting && BioSpliceConfig.get().enableLiquidPulses, pulsePos, modelScale, palette, cycle, rigState, pose, vc);
-    }
-
-    private record LimbRigTarget(
-            float x,
-            float y,
-            float z,
-            float extend,
-            float cuffHalf,
-            RestraintRigKinematics.CuffOrientation orientation
-    ) {}
-
-    public static boolean[] renderConnectedArms(
-            Minecraft mc,
-            net.minecraft.world.entity.Entity subject,
-            float bodyRot,
-            float[][] targets,
-            float restraintP,
-            boolean injecting,
-            float pulsePos,
-            float modelScale,
-            int[] liquidPalette,
-            int pulseCycle,
-            RestraintRigKinematics.ArmRigState rigState,
-            PoseStack.Pose pose,
-            VertexConsumer vc
-    ) {
-        return renderConnectedArms(
-                mc, subject, bodyRot, targets, restraintP, injecting, pulsePos,
-                modelScale, liquidPalette, pulseCycle, rigState,
-                ClientMorphState.restraintArmsForEntity(subject.getId()),
-                pose, vc
+        return renderConnectedArmTargets(
+                mc, subject, bodyRot, targets, restraintP,
+                injecting && BioSpliceConfig.get().enableLiquidPulses,
+                pulsePos, modelScale, palette, cycle, rigState, pose, vc
         );
     }
 
-    public static boolean[] renderConnectedArms(
-            Minecraft mc,
-            net.minecraft.world.entity.Entity subject,
-            float bodyRot,
-            float[][] targets,
-            float restraintP,
-            boolean injecting,
-            float pulsePos,
-            float modelScale,
-            int[] liquidPalette,
-            int pulseCycle,
-            RestraintRigKinematics.ArmRigState rigState,
-            List<BlockPos> explicitArmPositions,
-            PoseStack.Pose pose,
-            VertexConsumer vc
-    ) {
-        List<LimbRigTarget> typedTargets = new ArrayList<>(targets.length);
-        for (float[] target : targets) {
-            float limbP = target.length > 3 ? target[3] : restraintP;
-            boolean isHorizontalLimb = target.length <= 4 || target[4] >= 0.5f;
-            float cuffHalf = target.length > 5 ? target[5] : 0.0f;
-            RestraintRigKinematics.CuffOrientation orientation = isHorizontalLimb
-                    ? RestraintRigKinematics.CuffOrientation.HORIZONTAL_X
-                    : RestraintRigKinematics.CuffOrientation.VERTICAL_Y;
-            typedTargets.add(new LimbRigTarget(target[0], target[1], target[2], limbP, cuffHalf, orientation));
-        }
-        return renderConnectedArmTargets(mc, subject, bodyRot, typedTargets, restraintP, injecting, pulsePos, modelScale, liquidPalette, pulseCycle, rigState, explicitArmPositions, pose, vc);
-    }
-
-    private static boolean[] renderConnectedArmTargets(
+    public static boolean[] renderConnectedArmTargets(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,
@@ -1348,7 +1258,7 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         );
     }
 
-    private static boolean[] renderConnectedArmTargets(
+    public static boolean[] renderConnectedArmTargets(
             Minecraft mc,
             net.minecraft.world.entity.Entity subject,
             float bodyRot,

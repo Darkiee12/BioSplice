@@ -153,7 +153,7 @@ public final class TraitChamberRigRenderer {
                 && subject == Minecraft.getInstance().player
                 ? SubjectAnchorMath.resolveFirstPersonHeadAnchor(subject.getEyeHeight())
                 : SubjectAnchorResolver.resolveHeadAnchor(subject, spineTilt);
-        SubjectAnchorMath.LimbAnchors limbAnchors = SubjectAnchorResolver.resolveLimbAnchors(subject, spineTilt);
+        SubjectAnchorMath.LimbAnchors limbAnchors = SubjectAnchorResolver.resolveLimbAnchors(subject, spineTilt, armP);
         List<BlockPos> arms = collectChamberArmPositions(level, pos, bounds);
         int primaryRgb = bay.fluidColorRgb() & 0xFFFFFF;
         int secondaryRgb = dev.biosplice.domain.trait.ChamberColorPalette.brightenRgb(primaryRgb, 1.35f) & 0xFFFFFF;
@@ -239,9 +239,16 @@ public final class TraitChamberRigRenderer {
         poseStack.scale(-modelScale, -modelScale, modelScale);
         poseStack.translate(0.0f, -1.501f, 0.0f);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            float[][] targets = state.limbAnchors().toTargetMatrix(state.armProgress());
-            BioSpliceMorphLayer.renderConnectedArms(
-                    mc, subject, state.bodyRot(), targets, state.armProgress(), state.injecting(), state.pulsePos(),
+            SubjectAnchorMath.LimbAnchors anchors = state.limbAnchors();
+            float p = state.armProgress();
+            List<BioSpliceMorphLayer.LimbRigTarget> targets = List.of(
+                    new BioSpliceMorphLayer.LimbRigTarget(-anchors.upperX(), anchors.upperY(), anchors.upperZ(), p, 0.0f, anchors.rightUpperOrientation()),
+                    new BioSpliceMorphLayer.LimbRigTarget(anchors.upperX(), anchors.upperY(), anchors.upperZ(), p, 0.0f, anchors.leftUpperOrientation()),
+                    new BioSpliceMorphLayer.LimbRigTarget(-anchors.lowerX(), anchors.lowerY(), anchors.lowerZ(), p, 0.0f, anchors.rightLowerOrientation()),
+                    new BioSpliceMorphLayer.LimbRigTarget(anchors.lowerX(), anchors.lowerY(), anchors.lowerZ(), p, 0.0f, anchors.leftLowerOrientation())
+            );
+            BioSpliceMorphLayer.renderConnectedArmTargets(
+                    mc, subject, state.bodyRot(), targets, p, state.injecting(), state.pulsePos(),
                     modelScale, state.fluidPalette(), state.pulseCycle(), state.rigState(), state.chamberArmPositions(), pose, vc
             );
         });
