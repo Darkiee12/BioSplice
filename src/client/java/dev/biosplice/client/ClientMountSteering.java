@@ -1,5 +1,10 @@
 package dev.biosplice.client;
 
+import dev.biosplice.domain.trait.PlayerTraitProfile;
+import dev.biosplice.domain.trait.TraitBehavior;
+import dev.biosplice.domain.trait.TraitDefinition;
+import dev.biosplice.domain.trait.TraitEcologyRules;
+import dev.biosplice.domain.trait.TraitRegistry;
 import dev.biosplice.morph.LeashTarget;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.PhobiaRule;
@@ -8,6 +13,7 @@ import dev.biosplice.morph.VanillaShapeBehaviorExtractor;
 import dev.biosplice.network.LeashSyncPayload;
 import dev.biosplice.network.MountSteerApplyPayload;
 import dev.biosplice.network.MountSteerInputPayload;
+import dev.biosplice.trait.TraitAttachments;
 import dev.biosplice.type.SignedUnit;
 import dev.biosplice.type.YawDegrees;
 import dev.tocraft.walkers.api.PlayerShape;
@@ -16,15 +22,23 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.NullMarked;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 @NullMarked
 public final class ClientMountSteering {
@@ -149,32 +163,79 @@ public final class ClientMountSteering {
     }
 
     private static void applyLocalPhobiaRepulsion(LocalPlayer local, ClientLevel level) {
-        if (active || ClientMorphState.phase() != MorphPhase.MORPHED) {
+        if (active || local.isCreative() || local.isSpectator() || local.isPassenger()) {
             return;
         }
-        if (local.isCreative() || local.isSpectator() || local.isPassenger()) {
-            return;
-        }
-        VanillaShapeBehaviorExtractor.ShapePresence shape = PlayerShape.getCurrentShape(local) instanceof LivingEntity entity
-                ? new VanillaShapeBehaviorExtractor.ShapePresence.Active(entity)
-                : VanillaShapeBehaviorExtractor.ShapePresence.None.INSTANCE;
         Vec3 cur = local.getDeltaMovement();
         Vec3 next = cur;
+        boolean morphed = ClientMorphState.phase() == MorphPhase.MORPHED;
 
-        List<PhobiaRule.ThreatPoint> threats = VanillaShapeBehaviorExtractor.collectAvoidThreats(
-                level, local, shape, ClientMorphState.mobPath()
-        );
-        if (!threats.isEmpty()) {
-            next = PhobiaRule.computeMagneticRepulsionWithDistances(next, local.position(), threats, PhobiaRule.DEFAULT_MAX_PUSH_SPEED);
+        if (morphed) {
+            VanillaShapeBehaviorExtractor.ShapePresence shape = PlayerShape.getCurrentShape(local) instanceof LivingEntity entity
+                    ? new VanillaShapeBehaviorExtractor.ShapePresence.Active(entity)
+                    : VanillaShapeBehaviorExtractor.ShapePresence.None.INSTANCE;
+
+            List<PhobiaRule.ThreatPoint> threats = VanillaShapeBehaviorExtractor.collectAvoidThreats(
+                    level, local, shape, ClientMorphState.mobPath()
+            );
+            if (!threats.isEmpty()) {
+                next = PhobiaRule.computeMagneticRepulsionWithDistances(next, local.position(), threats, PhobiaRule.DEFAULT_MAX_PUSH_SPEED);
+            }
+
+            List<Vec3> lures = VanillaShapeBehaviorExtractor.collectTemptLures(level, local, shape);
+            if (!lures.isEmpty()) {
+                next = TemptRule.computeMagneticTemptation(next, local.position(), lures, TemptRule.DEFAULT);
+            }
         }
 
-        List<Vec3> lures = VanillaShapeBehaviorExtractor.collectTemptLures(level, local, shape);
-        if (!lures.isEmpty()) {
-            next = TemptRule.computeMagneticTemptation(next, local.position(), lures, TemptRule.DEFAULT);
+        PhobiaRule traitPhobia = resolveLocalTraitPhobia(local, morphed);
+        if (traitPhobia.isActive()) {
+            double radius = traitPhobia.keepDistance() + 1.5;
+            AABB scan = local.getBoundingBox().inflate(radius, PhobiaRule.VERTICAL_RANGE, radius);
+            List<Vec3> traitThreats = new ArrayList<>();
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
+                String mobPath = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
+                if (traitPhobia.fears(mobPath)) {
+                    traitThreats.add(mob.position());
+                }
+            }
+            for (Player other : level.getEntitiesOfClass(Player.class, scan, p -> p != local && p.isAlive() && !p.isSpectator())) {
+                if (PlayerShape.getCurrentShape(other) instanceof LivingEntity otherShape) {
+                    String otherPath = BuiltInRegistries.ENTITY_TYPE.getKey(otherShape.getType()).getPath();
+                    if (traitPhobia.fears(otherPath)) {
+                        traitThreats.add(other.position());
+                    }
+                }
+            }
+            if (!traitThreats.isEmpty()) {
+                next = PhobiaRule.computeMagneticRepulsion(next, local.position(), traitThreats, traitPhobia);
+            }
         }
 
         if (next != cur) {
             local.setDeltaMovement(next);
         }
+    }
+
+    private static PhobiaRule resolveLocalTraitPhobia(LocalPlayer local, boolean morphed) {
+        PlayerTraitProfile profile = TraitAttachments.get(local);
+        Set<Identifier> activeIds = profile.activeTraitsDuringMorph(morphed);
+        if (activeIds.isEmpty()) {
+            return PhobiaRule.NONE;
+        }
+        TraitRegistry registry = TraitRegistry.instance();
+        Set<String> socialKinds = new HashSet<>();
+        for (Identifier tid : activeIds) {
+            Optional<TraitDefinition> defOpt = registry.getTrait(tid);
+            if (defOpt.isEmpty()) {
+                continue;
+            }
+            for (TraitBehavior behavior : defOpt.get().behaviors()) {
+                if (behavior instanceof TraitBehavior.SocialReactionBehavior social) {
+                    socialKinds.add(social.kind());
+                }
+            }
+        }
+        return TraitEcologyRules.phobiaRuleFor(socialKinds);
     }
 }

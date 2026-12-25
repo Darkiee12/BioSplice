@@ -22,6 +22,7 @@
     "LivingEntityAccessor",
     "LivingEntityMilkProofMixin",
     "LivingEntityUndeadTraitMixin",
+    "MobTargetGuardMixin",
     "PiglinAiTraitMixin",
     "PlayerHorizontalSpineMixin",
     "PlayerNameMixin",

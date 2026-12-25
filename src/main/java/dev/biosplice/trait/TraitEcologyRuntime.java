@@ -25,6 +25,9 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -77,6 +80,14 @@ public final class TraitEcologyRuntime {
             boolean morphed,
             long tick
     ) {
+        boolean repelSpiders = socialKinds.contains("spider_repellent");
+        boolean repelCreepers = socialKinds.contains("creeper_repellent");
+        if (repelSpiders || repelCreepers) {
+            applyMobRepellents(player, repelSpiders, repelCreepers, tick);
+        }
+        if ((tick % 4L) == 0L) {
+            tickSummonedVexes(player);
+        }
         if (!player.isCreative() && !player.isSpectator() && !player.isPassenger()) {
             PhobiaRule phobia = TraitEcologyRules.phobiaRuleFor(socialKinds);
             if (phobia.isActive()) {
@@ -171,26 +182,148 @@ public final class TraitEcologyRuntime {
         }
     }
 
+    public static boolean shouldBlockMobTarget(Mob mob, LivingEntity target) {
+        if (!mob.entityTags().isEmpty()) {
+            String targetOwnerTag = "biosplice_summon:" + target.getUUID();
+            for (String tag : mob.entityTags()) {
+                if (!tag.startsWith("biosplice_summon:")) {
+                    continue;
+                }
+                if (tag.equals(targetOwnerTag) || target.entityTags().contains(tag)) {
+                    return true;
+                }
+            }
+        }
+        if (target instanceof ServerPlayer player) {
+            if (mob instanceof Creeper) {
+                boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
+                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.CREEPER_REPELLENT);
+            }
+            String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
+            if ("spider".equals(path) || "cave_spider".equals(path)) {
+                boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
+                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.SPIDER_REPELLENT);
+            }
+        }
+        return false;
+    }
+
+    public static void commandSummonedVexes(ServerPlayer owner, LivingEntity target) {
+        String summonTag = "biosplice_summon:" + owner.getUUID();
+        if (!target.isAlive() || target == owner || target.entityTags().contains(summonTag)) {
+            return;
+        }
+        List<Vex> summons = owner.level().getEntitiesOfClass(
+                Vex.class,
+                AABB.ofSize(owner.position(), 32.0, 16.0, 32.0),
+                v -> v.isAlive() && v.entityTags().contains(summonTag)
+        );
+        for (Vex vex : summons) {
+            vex.setTarget(target);
+            vex.setBoundOrigin(target.blockPosition());
+        }
+    }
+
+    private static void tickSummonedVexes(ServerPlayer player) {
+        String summonTag = "biosplice_summon:" + player.getUUID();
+        List<Vex> summons = player.level().getEntitiesOfClass(
+                Vex.class,
+                AABB.ofSize(player.position(), 32.0, 16.0, 32.0),
+                v -> v.isAlive() && v.entityTags().contains(summonTag)
+        );
+        if (summons.isEmpty()) {
+            return;
+        }
+        LivingEntity fallbackTarget = resolveSummonFallbackTarget(player, summonTag);
+        for (Vex vex : summons) {
+            LivingEntity cur = vex.getTarget();
+            if (cur == player || (cur != null && (!cur.isAlive() || cur.entityTags().contains(summonTag)))) {
+                vex.setTarget(null);
+                vex.setLastHurtByMob(null);
+                cur = null;
+            }
+            if (cur == null && fallbackTarget != null) {
+                vex.setTarget(fallbackTarget);
+                cur = fallbackTarget;
+            }
+            vex.setBoundOrigin(cur != null ? cur.blockPosition() : player.blockPosition());
+        }
+    }
+
+    private static @org.jspecify.annotations.Nullable LivingEntity resolveSummonFallbackTarget(ServerPlayer player, String summonTag) {
+        LivingEntity hurtMob = player.getLastHurtMob();
+        if (hurtMob != null && hurtMob.isAlive() && hurtMob != player && !hurtMob.entityTags().contains(summonTag)
+                && (player.tickCount - player.getLastHurtMobTimestamp()) <= 160) {
+            return hurtMob;
+        }
+        LivingEntity attacker = player.getLastHurtByMob();
+        if (attacker != null && attacker.isAlive() && attacker != player && !attacker.entityTags().contains(summonTag)) {
+            return attacker;
+        }
+        return player.level().getEntitiesOfClass(
+                LivingEntity.class,
+                AABB.ofSize(player.position(), 18.0, 8.0, 18.0),
+                e -> e != player && e.isAlive() && !e.entityTags().contains(summonTag) && e instanceof Enemy
+        ).stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
+    }
+
+    private static void applyMobRepellents(
+            ServerPlayer player,
+            boolean repelSpiders,
+            boolean repelCreepers,
+            long tick
+    ) {
+        AABB scan = AABB.ofSize(player.position(), 14.0, 6.0, 14.0);
+        boolean updatePath = (tick % 4L) == 0L;
+        for (Mob mob : player.level().getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
+            boolean match = false;
+            if (repelCreepers && mob instanceof Creeper creeper) {
+                match = true;
+                creeper.setSwellDir(-1);
+            } else if (repelSpiders) {
+                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
+                match = "spider".equals(path) || "cave_spider".equals(path);
+            }
+            if (!match) {
+                continue;
+            }
+            if (mob.getTarget() == player) {
+                mob.setTarget(null);
+            }
+            if (mob.getLastHurtByMob() == player) {
+                mob.setLastHurtByMob(null);
+            }
+            Vec3 away = mob.position().subtract(player.position());
+            Vec3 horiz = new Vec3(away.x, 0.0, away.z);
+            double distSq = horiz.lengthSqr();
+            Vec3 dir = distSq > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
+            if (updatePath || mob.getNavigation().isDone()) {
+                mob.getNavigation().moveTo(
+                        mob.getX() + dir.x * 7.0,
+                        mob.getY(),
+                        mob.getZ() + dir.z * 7.0,
+                        1.35
+                );
+            }
+            if (distSq < 42.25) {
+                double dist = Math.sqrt(distSq);
+                double proximity = Math.max(0.0, Math.min(1.0, (6.5 - dist) / 6.5));
+                double speed = 0.22 + 0.24 * proximity;
+                Vec3 vel = mob.getDeltaMovement();
+                double curAway = vel.x * dir.x + vel.z * dir.z;
+                if (curAway < speed) {
+                    mob.setDeltaMovement(dir.x * speed, vel.y, dir.z * speed);
+                }
+            }
+        }
+    }
+
     public static void tickPeriodic(
             ServerPlayer player,
             Set<String> passiveKinds,
             Set<String> socialKinds
     ) {
         boolean survival = !player.isCreative() && !player.isSpectator();
-
-        if (socialKinds.contains("spider_repellent")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 12.0, 6.0, 12.0), Mob::isAlive)) {
-                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                if ("spider".equals(path) || "cave_spider".equals(path)) {
-                    if (mob.getTarget() == player) {
-                        mob.setTarget(null);
-                    }
-                    Vec3 away = mob.position().subtract(player.position());
-                    Vec3 dir = away.lengthSqr() > 0.01 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
-                    mob.setDeltaMovement(dir.x * 0.35, mob.getDeltaMovement().y, dir.z * 0.35);
-                }
-            }
-        }
 
         if (survival && socialKinds.contains("piglin_rivalry")) {
             for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {

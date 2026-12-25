@@ -161,6 +161,7 @@ public final class TraitRuntimeHandler {
             if (target instanceof Player tp && (tp.isCreative() || tp.isSpectator())) return InteractionResult.PASS;
             handleOnHit(attacker, target, level.getGameTime(), false);
             TraitEcologyRuntime.handlePredatorAndRivalryHit(attacker, target, activeSocialKinds(attacker), level.getGameTime());
+            TraitEcologyRuntime.commandSummonedVexes(attacker, target);
             return InteractionResult.PASS;
         });
 
@@ -197,8 +198,12 @@ public final class TraitRuntimeHandler {
                     && source.getEntity() instanceof ServerPlayer shooter
                     && !target.equals(shooter)) {
                 handleOnHit(shooter, target, target.level().getGameTime(), true);
+                TraitEcologyRuntime.commandSummonedVexes(shooter, target);
             }
             if (!(entity instanceof ServerPlayer victim)) return;
+            if (damageTaken > 0.0f && source.getEntity() instanceof LivingEntity attacker && !attacker.equals(victim)) {
+                TraitEcologyRuntime.commandSummonedVexes(victim, attacker);
+            }
             ServerLevel level = (ServerLevel) victim.level();
             List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
 
@@ -796,15 +801,6 @@ public final class TraitRuntimeHandler {
                 && player.level().canSeeSky(BlockPos.containing(player.getX(), player.getEyeY(), player.getZ()))) {
             player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
         }
-        if (socialKinds.contains("creeper_repellent")) {
-            for (Creeper creeper : player.level().getEntitiesOfClass(Creeper.class, AABB.ofSize(player.position(), 12.0, 6.0, 12.0))) {
-                if (creeper.getTarget() == player) {
-                    creeper.setTarget(null);
-                }
-                Vec3 away = creeper.position().subtract(player.position()).normalize().scale(0.35);
-                creeper.setDeltaMovement(away.x, creeper.getDeltaMovement().y, away.z);
-            }
-        }
         if (socialKinds.contains("iron_golem_hostility") && !player.isCreative() && !player.isSpectator()) {
             for (IronGolem golem : player.level().getEntitiesOfClass(IronGolem.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0))) {
                 if (golem.getTarget() == null) {
@@ -835,12 +831,6 @@ public final class TraitRuntimeHandler {
                 && profile.hasTrait(BuiltInTraits.SADDLEABLE_BACK)
                 && (!profile.isSaddleMountable() || morphed)) {
             player.ejectPassengers();
-        }
-        String summonTag = "biosplice_summon:" + player.getUUID();
-        for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 24.0, 12.0, 24.0))) {
-            if (mob.entityTags().contains(summonTag) && mob.getTarget() == player) {
-                mob.setTarget(null);
-            }
         }
     }
 

@@ -18,9 +18,12 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -150,26 +153,32 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerVexSummon(ServerPlayer player, ServerLevel level) {
-        LivingEntity preferredTarget = findLookTarget(player, level, 24.0);
-        if (preferredTarget == null) {
+        String summonTag = "biosplice_summon:" + player.getUUID();
+        LivingEntity preferredTarget = findLookTarget(player, level, 24.0, summonTag);
+        if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player || preferredTarget.entityTags().contains(summonTag)) {
             preferredTarget = player.getLastHurtMob();
         }
-        if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player) {
+        if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player || preferredTarget.entityTags().contains(summonTag)) {
             preferredTarget = player.getLastHurtByMob();
         }
-        if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player) {
+        if (preferredTarget == null || !preferredTarget.isAlive() || preferredTarget == player || preferredTarget.entityTags().contains(summonTag)) {
             preferredTarget = level.getEntitiesOfClass(
                     LivingEntity.class,
                     AABB.ofSize(player.position(), 16.0, 8.0, 16.0),
-                    e -> e != player && e.isAlive() && e instanceof net.minecraft.world.entity.monster.Enemy
+                    e -> e != player && e.isAlive() && !e.entityTags().contains(summonTag) && e instanceof net.minecraft.world.entity.monster.Enemy
             ).stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
         }
-        String summonTag = "biosplice_summon:" + player.getUUID();
+        if (preferredTarget != null) {
+            TraitEcologyRuntime.commandSummonedVexes(player, preferredTarget);
+        }
         for (int i = 0; i < 2; i++) {
             var vexType = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("vex"));
             if (vexType != null && vexType.create(level, EntitySpawnReason.MOB_SUMMONED) instanceof Vex vex) {
                 vex.setPos(player.getX() + (i == 0 ? 1.0 : -1.0), player.getY() + 1.2, player.getZ());
-                vex.setLimitedLife(200);
+                vex.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+                vex.setDropChance(EquipmentSlot.MAINHAND, 0.0f);
+                vex.setBoundOrigin(preferredTarget != null ? preferredTarget.blockPosition() : player.blockPosition());
+                vex.setLimitedLife(400);
                 vex.addTag(summonTag);
                 if (preferredTarget != null) {
                     vex.setTarget(preferredTarget);
@@ -181,14 +190,14 @@ public final class TraitActiveAbilityHandler {
         return true;
     }
 
-    private static @org.jspecify.annotations.Nullable LivingEntity findLookTarget(ServerPlayer player, ServerLevel level, double range) {
+    private static @org.jspecify.annotations.Nullable LivingEntity findLookTarget(ServerPlayer player, ServerLevel level, double range, String ignoreTag) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         double rangeSqr = range * range;
         LivingEntity best = null;
-        double bestDot = 0.92;
+        double bestDot = 0.85;
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(eye.add(look.scale(range * 0.5)), range, range * 0.6, range))) {
-            if (candidate == player || !candidate.isAlive() || !player.hasLineOfSight(candidate)) {
+            if (candidate == player || !candidate.isAlive() || candidate.entityTags().contains(ignoreTag) || !player.hasLineOfSight(candidate)) {
                 continue;
             }
             Vec3 to = candidate.getEyePosition().subtract(eye);
