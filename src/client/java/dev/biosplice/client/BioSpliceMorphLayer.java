@@ -476,7 +476,11 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float combinedAvatarScale = baseBabyScale * visualFitScale;
             boolean hasAvatarScale = Math.abs(combinedAvatarScale - 1.0f) > 0.005f;
             boolean hasSpineTilt = (curQuadruped || morphPolicy.topology().isHorizontal()) && spineP > 0.02f;
-            Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(hasSpineTilt, spineP, combinedAvatarScale);
+            ClientMobModelMorpher.SpineTiltPose activeTiltPose = ClientMobModelMorpher.resolveSpineTiltPose(
+                    subjectPlayer, hasSpineTilt, spineP, state.ageInTicks
+            );
+            boolean hasAnySpineTilt = !(activeTiltPose instanceof ClientMobModelMorpher.SpineTiltPose.None);
+            Matrix4f modelToUpright = ClientMobModelMorpher.buildModelToUprightMatrix(activeTiltPose, combinedAvatarScale);
             PlayerModel pm = getParentModel();
             float wristAnchorY = wipingArms ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.56f, swapPlan.arms().absorbVisibleFraction()) : 0.56f;
             float ankleAnchorY = wipingLegs ? MorphProportionMath.slideLimbAnchorY(0.06f, 0.68f, swapPlan.legs().absorbVisibleFraction()) : 0.68f;
@@ -556,14 +560,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float headScaleZ = Math.max(0.25f, Math.min(4.50f, Math.abs(pm.head.zScale)));
 
             poseStack.pushPose();
-            if (hasSpineTilt || hasAvatarScale) {
+            if (hasAnySpineTilt || hasAvatarScale) {
                 poseStack.translate(0.0, 1.501, 0.0);
                 poseStack.scale(1.0f / 0.9375f, 1.0f / 0.9375f, 1.0f / 0.9375f);
                 poseStack.scale(-1.0f, -1.0f, 1.0f);
-                if (hasSpineTilt) {
-                    poseStack.translate(0.0, 0.58 * spineP, 0.0);
-                    ClientRenderMath.rotateXDeg(poseStack, 76.0f * spineP);
-                    poseStack.translate(0.0, -0.72 * spineP, 0.0);
+                if (hasAnySpineTilt) {
+                    ClientMobModelMorpher.applyInverseSpineTilt(poseStack, activeTiltPose);
                 }
                 if (hasAvatarScale) {
                     float inv = 1.0f / Math.max(0.20f, combinedAvatarScale);

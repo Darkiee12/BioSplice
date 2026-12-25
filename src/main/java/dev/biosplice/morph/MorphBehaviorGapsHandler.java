@@ -1,5 +1,6 @@
 package dev.biosplice.morph;
 
+import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.domain.containment.ContainmentLedger;
 import dev.biosplice.domain.faithfulness.AllayTetherState;
@@ -32,6 +33,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
@@ -58,6 +62,7 @@ public final class MorphBehaviorGapsHandler {
     private static final Identifier ARMOR_STAND_ID = Identifier.withDefaultNamespace("armor_stand");
     private static final Identifier SHULKER_ID = Identifier.withDefaultNamespace("shulker");
     private static final Identifier COPPER_GOLEM_ID = Identifier.withDefaultNamespace("copper_golem");
+    private static final Identifier SHULKER_IMMOBILE_MODIFIER_ID = BioSpliceRegistries.id("shulker_immobile");
 
     private record ShulkerAnchor(ResourceKey<Level> dimension, BlockPos pos, ShulkerMorphRules.BlockFace attachFace) {}
 
@@ -82,15 +87,50 @@ public final class MorphBehaviorGapsHandler {
         DEATH_DROP_LEDGER.onMorphSessionEnded(playerId);
         ALLAY_TETHERS.remove(playerId);
         WARDEN_STATES.remove(playerId);
-        clearShulkerAnchor(player);
+        clearShulkerImmobility(player);
         SHULKER_TELEPORT_COOLDOWNS.remove(playerId);
         SHULKER_INVOLUNTARY_COOLDOWNS.remove(playerId);
         SHULKER_BULLET_COOLDOWNS.remove(playerId);
     }
 
+    private static void clearShulkerImmobility(ServerPlayer player) {
+        clearShulkerAnchor(player);
+        removeShulkerImmobilityModifiers(player);
+    }
+
     private static void clearShulkerAnchor(ServerPlayer player) {
         if (SHULKER_ANCHORS.remove(player.getUUID()) instanceof ShulkerAnchor) {
             player.setNoGravity(false);
+        }
+    }
+
+    private static void applyShulkerImmobilityModifiers(ServerPlayer player) {
+        if (player.getAttribute(Attributes.MOVEMENT_SPEED) instanceof AttributeInstance speed
+                && !speed.hasModifier(SHULKER_IMMOBILE_MODIFIER_ID)) {
+            speed.addTransientModifier(new AttributeModifier(
+                    SHULKER_IMMOBILE_MODIFIER_ID,
+                    -1.0,
+                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+            ));
+        }
+        if (player.getAttribute(Attributes.JUMP_STRENGTH) instanceof AttributeInstance jump
+                && !jump.hasModifier(SHULKER_IMMOBILE_MODIFIER_ID)) {
+            jump.addTransientModifier(new AttributeModifier(
+                    SHULKER_IMMOBILE_MODIFIER_ID,
+                    -1.0,
+                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+            ));
+        }
+    }
+
+    private static void removeShulkerImmobilityModifiers(ServerPlayer player) {
+        if (player.getAttribute(Attributes.MOVEMENT_SPEED) instanceof AttributeInstance speed
+                && speed.hasModifier(SHULKER_IMMOBILE_MODIFIER_ID)) {
+            speed.removeModifier(SHULKER_IMMOBILE_MODIFIER_ID);
+        }
+        if (player.getAttribute(Attributes.JUMP_STRENGTH) instanceof AttributeInstance jump
+                && jump.hasModifier(SHULKER_IMMOBILE_MODIFIER_ID)) {
+            jump.removeModifier(SHULKER_IMMOBILE_MODIFIER_ID);
         }
     }
 
@@ -277,7 +317,7 @@ public final class MorphBehaviorGapsHandler {
             CONTAINMENT_LEDGER.onPlayerDisconnect(playerId);
             ALLAY_TETHERS.remove(playerId);
             WARDEN_STATES.remove(playerId);
-            clearShulkerAnchor(player);
+            clearShulkerImmobility(player);
             SHULKER_TELEPORT_COOLDOWNS.remove(playerId);
             SHULKER_INVOLUNTARY_COOLDOWNS.remove(playerId);
             SHULKER_BULLET_COOLDOWNS.remove(playerId);
@@ -358,7 +398,7 @@ public final class MorphBehaviorGapsHandler {
             if (dnaOpt.isPresent() && SHULKER_ID.equals(dnaOpt.get().mobId())) {
                 tickShulkerImmobility(player);
             } else {
-                clearShulkerAnchor(player);
+                clearShulkerImmobility(player);
             }
         }
 
@@ -394,8 +434,13 @@ public final class MorphBehaviorGapsHandler {
 
     private static void tickShulkerImmobility(ServerPlayer player) {
         if (!ShulkerMorphRules.isMovementLocked(true, player.isSpectator()) || !player.isAlive()) {
-            clearShulkerAnchor(player);
+            clearShulkerImmobility(player);
             return;
+        }
+        applyShulkerImmobilityModifiers(player);
+        if (player.getAbilities().flying) {
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
         }
         if (player.isPassenger()) {
             player.stopRiding();

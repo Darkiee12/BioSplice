@@ -555,15 +555,79 @@ public final class ClientMobModelMorpher {
         }
     }
 
+    public sealed interface SpineTiltPose permits SpineTiltPose.None, SpineTiltPose.MorphQuadruped, SpineTiltPose.TraitHorizontal {
+        enum None implements SpineTiltPose { INSTANCE }
+        record MorphQuadruped(float progress) implements SpineTiltPose {}
+        record TraitHorizontal(float progress, boolean lateralOutOfWater, float lateralWiggleDeg) implements SpineTiltPose {}
+    }
+
+    public static SpineTiltPose resolveSpineTiltPose(
+            net.minecraft.world.entity.player.Player player,
+            boolean hasMorphSpineTilt,
+            float morphSpineP,
+            float ageInTicks
+    ) {
+        if (hasMorphSpineTilt && morphSpineP > 0.02f) {
+            return new SpineTiltPose.MorphQuadruped(morphSpineP);
+        }
+        if (!player.isVisuallySwimming()
+                && !player.isPassenger()
+                && !player.isFallFlying()
+                && !player.isSleeping()
+                && player.level() instanceof net.minecraft.client.multiplayer.ClientLevel level) {
+            float traitSpineTilt = dev.biosplice.block.GeneSculptorBlockEntity.clientSpineTilt(level, player.getUUID());
+            dev.biosplice.domain.trait.SpinePosture posture = dev.biosplice.trait.TraitAttachments.get(player).sculpt().posture();
+            float effectiveTilt = traitSpineTilt >= 0.0f
+                    ? traitSpineTilt
+                    : (posture.isHorizontalLike() ? 1.0f : 0.0f);
+            if (effectiveTilt > 0.005f) {
+                boolean lateralOutOfWater = posture == dev.biosplice.domain.trait.SpinePosture.LATERAL
+                        && !player.isInWater()
+                        && traitSpineTilt < 0.0f;
+                float wiggle = lateralOutOfWater
+                        ? (float) Math.sin((player.tickCount + ageInTicks) * 0.45) * 10.0f
+                        : 0.0f;
+                return new SpineTiltPose.TraitHorizontal(effectiveTilt, lateralOutOfWater, wiggle);
+            }
+        }
+        return SpineTiltPose.None.INSTANCE;
+    }
+
+    public static void applyInverseSpineTilt(PoseStack poseStack, SpineTiltPose tiltPose) {
+        switch (tiltPose) {
+            case SpineTiltPose.None _ -> {}
+            case SpineTiltPose.MorphQuadruped(float p) -> {
+                poseStack.translate(0.0, 0.58 * p, 0.0);
+                ClientRenderMath.rotateXDeg(poseStack, 76.0f * p);
+                poseStack.translate(0.0, -0.72 * p, 0.0);
+            }
+            case SpineTiltPose.TraitHorizontal(float t, boolean lateral, float wiggle) -> {
+                if (lateral) {
+                    ClientRenderMath.rotateZDeg(poseStack, -(90.0f + wiggle));
+                    poseStack.translate(0.0, -0.18, 0.0);
+                }
+                poseStack.translate(0.0, 1.056 * t, 0.0);
+                ClientRenderMath.rotateXDeg(poseStack, 84.0f * t);
+                poseStack.translate(0.0, -0.72 * t, 0.0);
+            }
+        }
+    }
+
     public static Matrix4f buildModelToUprightMatrix(boolean hasSpineTilt, float spineP, boolean hasBabyScale, float babyP) {
         float avatarScale = hasBabyScale ? (1.0f - 0.50f * babyP) : 1.0f;
         return buildModelToUprightMatrix(hasSpineTilt, spineP, avatarScale);
     }
 
     public static Matrix4f buildModelToUprightMatrix(boolean hasSpineTilt, float spineP, float avatarScale) {
+        SpineTiltPose tiltPose = hasSpineTilt ? new SpineTiltPose.MorphQuadruped(spineP) : SpineTiltPose.None.INSTANCE;
+        return buildModelToUprightMatrix(tiltPose, avatarScale);
+    }
+
+    public static Matrix4f buildModelToUprightMatrix(SpineTiltPose tiltPose, float avatarScale) {
         Matrix4f modelToUpright = new Matrix4f();
         boolean hasAvatarScale = Float.isFinite(avatarScale) && Math.abs(avatarScale - 1.0f) > 0.005f;
-        if (hasSpineTilt || hasAvatarScale) {
+        boolean hasTilt = !(tiltPose instanceof SpineTiltPose.None);
+        if (hasTilt || hasAvatarScale) {
             modelToUpright.translate(0.0f, 1.501f, 0.0f);
             modelToUpright.scale(1.0f / 0.9375f, 1.0f / 0.9375f, 1.0f / 0.9375f);
             modelToUpright.scale(-1.0f, -1.0f, 1.0f);
@@ -571,10 +635,22 @@ public final class ClientMobModelMorpher {
                 float safeScale = Math.max(0.20f, Math.min(2.50f, avatarScale));
                 modelToUpright.scale(safeScale, safeScale, safeScale);
             }
-            if (hasSpineTilt) {
-                modelToUpright.translate(0.0f, 0.72f * spineP, 0.0f);
-                modelToUpright.rotate(Axis.XP.rotationDegrees(-76.0f * spineP));
-                modelToUpright.translate(0.0f, -0.58f * spineP, 0.0f);
+            switch (tiltPose) {
+                case SpineTiltPose.None _ -> {}
+                case SpineTiltPose.MorphQuadruped(float p) -> {
+                    modelToUpright.translate(0.0f, 0.72f * p, 0.0f);
+                    modelToUpright.rotate(Axis.XP.rotationDegrees(-76.0f * p));
+                    modelToUpright.translate(0.0f, -0.58f * p, 0.0f);
+                }
+                case SpineTiltPose.TraitHorizontal(float t, boolean lateral, float wiggle) -> {
+                    modelToUpright.translate(0.0f, 0.72f * t, 0.0f);
+                    modelToUpright.rotate(Axis.XP.rotationDegrees(-84.0f * t));
+                    modelToUpright.translate(0.0f, -1.056f * t, 0.0f);
+                    if (lateral) {
+                        modelToUpright.translate(0.0f, 0.18f, 0.0f);
+                        modelToUpright.rotate(Axis.ZP.rotationDegrees(90.0f + wiggle));
+                    }
+                }
             }
             modelToUpright.scale(-1.0f, -1.0f, 1.0f);
             modelToUpright.scale(0.9375f, 0.9375f, 0.9375f);
