@@ -3,6 +3,7 @@ package dev.biosplice.trait;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.domain.trait.BuiltInTraits;
 import dev.biosplice.domain.trait.MilkFilterRules;
+import dev.biosplice.domain.trait.MorphTraitInheritance;
 import dev.biosplice.domain.trait.PlayerCooldownTable;
 import dev.biosplice.domain.trait.PlayerTraitProfile;
 import dev.biosplice.domain.trait.TraitBehavior;
@@ -11,6 +12,7 @@ import dev.biosplice.domain.trait.TraitDefinition;
 import dev.biosplice.domain.trait.TraitEcologyRules;
 import dev.biosplice.domain.trait.TraitRegistry;
 import dev.biosplice.morph.MorphManager;
+import dev.biosplice.morph.MorphSpeciesTraits;
 import dev.tocraft.walkers.api.PlayerShape;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -103,7 +105,7 @@ public final class TraitRuntimeHandler {
         CHARGED_OVERDRIVE
     }
 
-    private record CachedBehaviorIndex(PlayerTraitProfile profile, boolean morphed, TraitBehaviorIndex index) {}
+    private record CachedBehaviorIndex(PlayerTraitProfile profile, MorphTraitInheritance.MorphContext morph, TraitBehaviorIndex index) {}
 
     private static ManagedEffectsCache managedEffectsCache = ManagedEffectsCache.Uninitialized.INSTANCE;
     private static AttributeBehaviorsCache attributeBehaviorsCache = AttributeBehaviorsCache.Uninitialized.INSTANCE;
@@ -300,8 +302,12 @@ public final class TraitRuntimeHandler {
             ServerLevel level = (ServerLevel) victim.level();
             long now = level.getGameTime();
             List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
+            MorphSpeciesTraits.SpeciesProfile morphProfile = morphSpeciesProfileFor(morphContextFor(victim));
 
-            if (source.getDirectEntity() instanceof Snowball && !victim.isCreative() && !victim.isSpectator()) {
+            if (source.getDirectEntity() instanceof Snowball
+                    && !victim.isCreative()
+                    && !victim.isSpectator()
+                    && !morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.SNOWBALL_VULNERABLE)) {
                 for (TraitBehavior.DamageModifierBehavior mod : damageMods) {
                     if ("snowball_vulnerability".equals(mod.kind())) {
                         float bonus = mod.flatBonus() > 0.0f ? mod.flatBonus() : 3.0f;
@@ -441,30 +447,47 @@ public final class TraitRuntimeHandler {
         }
     }
 
-    private static TraitBehaviorIndex behaviorIndexFor(Player player) {
+    private static MorphTraitInheritance.MorphContext morphContextFor(Player player) {
+        if (player.level().isClientSide()) {
+            if (PlayerShape.getCurrentShape(player) instanceof LivingEntity entity) {
+                Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+                return new MorphTraitInheritance.MorphContext.Morphed(id.toString(), entity.isBaby());
+            }
+            return MorphTraitInheritance.MorphContext.Unmorphed.INSTANCE;
+        }
+        if (MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed(Identifier mobId, boolean baby)) {
+            return new MorphTraitInheritance.MorphContext.Morphed(mobId.toString(), baby);
+        }
+        return MorphTraitInheritance.MorphContext.Unmorphed.INSTANCE;
+    }
+
+    private static MorphSpeciesTraits.SpeciesProfile morphSpeciesProfileFor(MorphTraitInheritance.MorphContext morph) {
+        return morph instanceof MorphTraitInheritance.MorphContext.Morphed m
+                ? MorphSpeciesTraits.forSpecies(m.mobPath())
+                : MorphSpeciesTraits.SpeciesProfile.EMPTY;
+    }
+
+    public static TraitBehaviorIndex behaviorIndexFor(Player player) {
         PlayerTraitProfile profile = TraitAttachments.get(player);
-        boolean morphed = player.level().isClientSide()
-                ? PlayerShape.getCurrentShape(player) instanceof LivingEntity
-                : MorphManager.activeMorphDna(player.getUUID()).isPresent();
-        return behaviorIndexFor(player.getUUID(), profile, morphed, TraitRegistry.instance());
+        return behaviorIndexFor(player.getUUID(), profile, morphContextFor(player), TraitRegistry.instance());
     }
 
     private static TraitBehaviorIndex behaviorIndexFor(
             UUID playerId,
             PlayerTraitProfile profile,
-            boolean morphed,
+            MorphTraitInheritance.MorphContext morph,
             TraitRegistry registry
     ) {
         CachedBehaviorIndex cached = BEHAVIOR_INDEX_CACHE.get(playerId);
-        if (cached != null && cached.morphed() == morphed && cached.profile().equals(profile)) {
+        if (cached != null && cached.morph().equals(morph) && cached.profile().equals(profile)) {
             return cached.index();
         }
-        TraitBehaviorIndex built = TraitBehaviorIndex.build(profile, morphed, registry);
-        BEHAVIOR_INDEX_CACHE.put(playerId, new CachedBehaviorIndex(profile, morphed, built));
+        TraitBehaviorIndex built = TraitBehaviorIndex.build(profile, morph, registry);
+        BEHAVIOR_INDEX_CACHE.put(playerId, new CachedBehaviorIndex(profile, morph, built));
         return built;
     }
 
-    private static Set<Identifier> activeTraitsFor(Player player) {
+    public static Set<Identifier> activeTraitsFor(Player player) {
         return behaviorIndexFor(player).activeTraits();
     }
 
@@ -647,15 +670,21 @@ public final class TraitRuntimeHandler {
 
         for (ServerPlayer player : players) {
             PlayerTraitProfile profile = TraitAttachments.get(player);
-            boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
-            TraitBehaviorIndex index = behaviorIndexFor(player.getUUID(), profile, morphed, registry);
+            MorphTraitInheritance.MorphContext morph = morphContextFor(player);
+            boolean morphed = morph instanceof MorphTraitInheritance.MorphContext.Morphed;
+            MorphSpeciesTraits.SpeciesProfile morphProfile = morphSpeciesProfileFor(morph);
+            TraitBehaviorIndex index = behaviorIndexFor(player.getUUID(), profile, morph, registry);
 
             if (index.wallClimb() && player.horizontalCollision && !player.onGround()) {
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x, Math.max(v.y, 0.2), v.z);
                 player.needsSync = true;
             }
-            if (index.heavySink() && player.isInWater() && !player.isCreative() && !player.isSpectator()) {
+            if (index.heavySink()
+                    && !morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.HEAVY_SINK)
+                    && player.isInWater()
+                    && !player.isCreative()
+                    && !player.isSpectator()) {
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x, v.y - 0.035, v.z);
                 player.needsSync = true;
@@ -707,9 +736,9 @@ public final class TraitRuntimeHandler {
                 continue;
             }
 
-            syncAttributes(player, profile, index.activeTraits(), registry);
+            syncAttributes(player, profile, index.activeTraits(), morphed, registry);
             syncVisionPostEffect(player, profile, registry);
-            applyPeriodicBehaviors(player, players, profile, index, morphed, registry, tick);
+            applyPeriodicBehaviors(player, players, profile, index, morphed, morphProfile, registry, tick);
         }
     }
 
@@ -774,7 +803,7 @@ public final class TraitRuntimeHandler {
         }
     }
 
-    private static void syncAttributes(ServerPlayer player, PlayerTraitProfile profile, Set<Identifier> active, TraitRegistry registry) {
+    private static void syncAttributes(ServerPlayer player, PlayerTraitProfile profile, Set<Identifier> active, boolean morphed, TraitRegistry registry) {
         Set<Identifier> desiredModifiers = new HashSet<>();
         double desiredScaleDelta = 0.0;
         boolean hasBodyScale = false;
@@ -808,7 +837,7 @@ public final class TraitRuntimeHandler {
                             }
                         }
                     });
-                } else if (behavior instanceof TraitBehavior.BodyScaleBehavior scale) {
+                } else if (!morphed && behavior instanceof TraitBehavior.BodyScaleBehavior scale) {
                     desiredScaleDelta = scale.scaleDelta();
                     hasBodyScale = true;
                 }
@@ -867,6 +896,7 @@ public final class TraitRuntimeHandler {
             PlayerTraitProfile profile,
             TraitBehaviorIndex index,
             boolean morphed,
+            MorphSpeciesTraits.SpeciesProfile morphProfile,
             TraitRegistry registry,
             long tick
     ) {
@@ -1022,6 +1052,7 @@ public final class TraitRuntimeHandler {
             }
         }
         if (damageKinds.contains("sunburn")
+                && !morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.SUNBURN)
                 && !player.isCreative()
                 && !player.isSpectator()
                 && !player.isInWaterOrRain()
@@ -1030,16 +1061,26 @@ public final class TraitRuntimeHandler {
                 && player.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
             player.igniteForSeconds(3.0f);
         }
-        if (damageKinds.contains("water_sensitivity") && !player.isCreative() && !player.isSpectator() && player.isInWaterOrRain()) {
+        if (damageKinds.contains("water_sensitivity")
+                && !morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.WATER_SENSITIVE)
+                && !player.isCreative()
+                && !player.isSpectator()
+                && player.isInWaterOrRain()) {
             player.hurtServer((ServerLevel) player.level(), player.level().damageSources().drown(), 1.0f);
         }
         if (damageKinds.contains("heat_melt")
+                && !morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.HEAT_MELT)
                 && !player.isCreative()
                 && !player.isSpectator()
                 && player.level().getBiome(player.blockPosition()).value().getBaseTemperature() >= 1.5f) {
             player.hurtServer((ServerLevel) player.level(), player.level().damageSources().onFire(), 1.0f);
         }
-        if ((passiveKinds.contains("land_dehydration") || damageKinds.contains("land_dehydration")) && !player.isCreative() && !player.isSpectator()) {
+        boolean morphOwnsDehydration = morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.LAND_DEHYDRATION_SHORT)
+                || morphProfile.hasWeakness(MorphSpeciesTraits.Weakness.LAND_DEHYDRATION_LONG);
+        if ((passiveKinds.contains("land_dehydration") || damageKinds.contains("land_dehydration"))
+                && !morphOwnsDehydration
+                && !player.isCreative()
+                && !player.isSpectator()) {
             if (player.isInWaterOrRain()) {
                 LAND_DRY_TICKS.remove(player.getUUID());
             } else {

@@ -202,9 +202,7 @@ public final class ClientTraitAbilityWheel {
     }
 
     public static List<TraitDefinition> ownedCastableActives(LocalPlayer player) {
-        PlayerTraitProfile profile = TraitAttachments.get(player);
-        boolean morphed = PlayerShape.getCurrentShape(player) instanceof LivingEntity;
-        Set<Identifier> active = profile.activeTraitsDuringMorph(morphed);
+        Set<Identifier> active = dev.biosplice.trait.TraitRuntimeHandler.activeTraitsFor(player);
         TraitRegistry registry = TraitRegistry.instance();
         List<TraitDefinition> result = new ArrayList<>();
         for (Identifier tid : active) {

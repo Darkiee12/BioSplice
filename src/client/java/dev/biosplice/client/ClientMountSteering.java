@@ -218,24 +218,6 @@ public final class ClientMountSteering {
     }
 
     private static PhobiaRule resolveLocalTraitPhobia(LocalPlayer local, boolean morphed) {
-        PlayerTraitProfile profile = TraitAttachments.get(local);
-        Set<Identifier> activeIds = profile.activeTraitsDuringMorph(morphed);
-        if (activeIds.isEmpty()) {
-            return PhobiaRule.NONE;
-        }
-        TraitRegistry registry = TraitRegistry.instance();
-        Set<String> socialKinds = new HashSet<>();
-        for (Identifier tid : activeIds) {
-            Optional<TraitDefinition> defOpt = registry.getTrait(tid);
-            if (defOpt.isEmpty()) {
-                continue;
-            }
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
-                if (behavior instanceof TraitBehavior.SocialReactionBehavior social) {
-                    socialKinds.add(social.kind());
-                }
-            }
-        }
-        return TraitEcologyRules.phobiaRuleFor(socialKinds);
+        return dev.biosplice.trait.TraitRuntimeHandler.behaviorIndexFor(local).phobiaRule();
     }
 }

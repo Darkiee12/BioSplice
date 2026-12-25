@@ -215,19 +215,19 @@ public final class TraitEcologyRuntime {
             }
         }
         if (target instanceof ServerPlayer player) {
-            boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
+            TraitBehaviorIndex index = TraitRuntimeHandler.behaviorIndexFor(player);
             if (mob instanceof Creeper) {
-                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.CREEPER_REPELLENT);
+                return index.repelCreepers();
             }
             String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
             if ("spider".equals(path) || "cave_spider".equals(path)) {
-                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.SPIDER_REPELLENT);
+                return index.repelSpiders();
             }
             if (isIllagerPath(path)) {
-                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.ILLAGER_REPELLENT);
+                return index.repelIllagers();
             }
             if ("phantom".equals(path)) {
-                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.PHANTOM_REPELLENT);
+                return index.repelPhantoms();
             }
         }
         return false;
@@ -464,10 +464,8 @@ public final class TraitEcologyRuntime {
 
     public static InteractionResult handlePlayerEntityInteract(ServerPlayer actor, ServerPlayer target, InteractionHand hand) {
         ItemStack held = actor.getItemInHand(hand);
-        Set<String> targetSocial = TraitRuntimeHandler.activeSocialKindsFor(target);
-        boolean targetMorphed = MorphManager.activeMorph(target.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
-        Set<Identifier> targetTraits = TraitAttachments.get(target).activeTraitsDuringMorph(targetMorphed);
-        return dispatchTraitItemInteract(actor, target, hand, held, targetSocial, targetTraits, false);
+        TraitBehaviorIndex targetIndex = TraitRuntimeHandler.behaviorIndexFor(target);
+        return dispatchTraitItemInteract(actor, target, hand, held, targetIndex.socialKinds(), targetIndex.activeTraits(), false);
     }
 
     public static InteractionResult handleSelfItemUse(ServerPlayer player, InteractionHand hand) {
@@ -475,10 +473,8 @@ public final class TraitEcologyRuntime {
             return InteractionResult.PASS;
         }
         ItemStack held = player.getItemInHand(hand);
-        Set<String> social = TraitRuntimeHandler.activeSocialKindsFor(player);
-        boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
-        Set<Identifier> traits = TraitAttachments.get(player).activeTraitsDuringMorph(morphed);
-        return dispatchTraitItemInteract(player, player, hand, held, social, traits, true);
+        TraitBehaviorIndex index = TraitRuntimeHandler.behaviorIndexFor(player);
+        return dispatchTraitItemInteract(player, player, hand, held, index.socialKinds(), index.activeTraits(), true);
     }
 
     private static InteractionResult dispatchTraitItemInteract(

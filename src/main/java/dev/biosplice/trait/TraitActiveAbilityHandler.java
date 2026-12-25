@@ -64,9 +64,7 @@ public final class TraitActiveAbilityHandler {
     }
 
     public static boolean triggerPrimaryActive(ServerPlayer player) {
-        PlayerTraitProfile profile = TraitAttachments.get(player);
-        boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
-        Set<Identifier> active = profile.activeTraitsDuringMorph(morphed);
+        Set<Identifier> active = TraitRuntimeHandler.activeTraitsFor(player);
         TraitRegistry registry = TraitRegistry.instance();
         for (Identifier traitId : active) {
             Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
@@ -85,9 +83,7 @@ public final class TraitActiveAbilityHandler {
     }
 
     public static boolean triggerTraitActive(ServerPlayer player, Identifier traitId) {
-        PlayerTraitProfile profile = TraitAttachments.get(player);
-        boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
-        Set<Identifier> active = profile.activeTraitsDuringMorph(morphed);
+        Set<Identifier> active = TraitRuntimeHandler.activeTraitsFor(player);
         if (!active.contains(traitId)) {
             return false;
         }

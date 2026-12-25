@@ -45,7 +45,21 @@ public record TraitBehaviorIndex(
     );
 
     public static TraitBehaviorIndex build(PlayerTraitProfile profile, boolean morphed, TraitRegistry registry) {
-        Set<Identifier> active = Set.copyOf(profile.activeTraitsDuringMorph(morphed));
+        return build(
+                profile,
+                morphed
+                        ? new MorphTraitInheritance.MorphContext.Morphed("", false)
+                        : MorphTraitInheritance.MorphContext.Unmorphed.INSTANCE,
+                registry
+        );
+    }
+
+    public static TraitBehaviorIndex build(
+            PlayerTraitProfile profile,
+            MorphTraitInheritance.MorphContext morph,
+            TraitRegistry registry
+    ) {
+        Set<Identifier> active = Set.copyOf(MorphTraitInheritance.resolveEffectiveTraits(profile, morph));
         if (active.isEmpty()) {
             return EMPTY;
         }
