@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class LogTerminalPanel {
-    private static final String[] FILTERS = {"ALL", "INFO", "WARN", "ERR"};
+    private static final String[] FILTERS = {"All", "Info", "Warn", "Error"};
 
     private int activeFilter = 0;
     private boolean followTail = true;
@@ -25,24 +25,21 @@ public final class LogTerminalPanel {
             int mouseX,
             int mouseY
     ) {
-        g.fill(x + 6, y + 4, x + w - 6, y + h - 4, 0xFF0F1419);
-        g.outline(x + 6, y + 4, w - 12, h - 8, 0xFF1E3A5F);
+        g.fill(x + 6, y + 4, x + w - 6, y + h - 4, 0xFF0B111A);
 
         int fx = x + 12;
         for (int i = 0; i < FILTERS.length; i++) {
             boolean active = activeFilter == i;
             boolean hov = hit(mouseX, mouseY, fx, y + 8, 40, 14);
-            g.fill(fx, y + 8, fx + 40, y + 22, active ? 0xFF075985 : (hov ? 0xFF1E293B : 0xFF131B26));
-            g.outline(fx, y + 8, 40, 14, active ? 0xFF38BDF8 : 0xFF334155);
+            g.fill(fx, y + 8, fx + 40, y + 22, active ? 0xFF1E3A5F : (hov ? 0xFF172233 : 0xFF101826));
             g.text(font, FILTERS[i], fx + (40 - font.width(FILTERS[i])) / 2, y + 11, active ? 0xFFFFFFFF : 0xFF94A3B8);
             fx += 44;
         }
 
-        int followX = x + w - 68;
-        g.fill(followX, y + 8, followX + 56, y + 22, followTail ? 0xFF14532D : 0xFF1E293B);
-        g.outline(followX, y + 8, 56, 14, followTail ? 0xFF34D399 : 0xFF475569);
-        String fLabel = followTail ? "Follow: ON" : "Follow";
-        g.text(font, fLabel, followX + (56 - font.width(fLabel)) / 2, y + 11, followTail ? 0xFF4ADE80 : 0xFF94A3B8);
+        int followX = x + w - 60;
+        g.fill(followX, y + 8, followX + 48, y + 22, followTail ? 0xFF14532D : 0xFF162234);
+        String fLabel = "Follow";
+        g.text(font, fLabel, followX + (48 - font.width(fLabel)) / 2, y + 11, followTail ? 0xFF4ADE80 : 0xFF94A3B8);
 
         List<ChamberLogBuffer.LogEntry> filtered = filterEntries(buffer.snapshot());
         int lineH = 11;
@@ -55,20 +52,18 @@ public final class LogTerminalPanel {
         }
 
         if (filtered.isEmpty()) {
-            g.text(font, "No chamber events recorded yet.", x + 14, y + 32, 0xFF64748B);
+            g.text(font, "No chamber events yet", x + 14, y + 32, 0xFF64748B);
             return;
         }
 
+        int lvlX = x + 12 + font.width("D99 23:59:59 ") + 4;
+        int msgX = lvlX + font.width("WARN") + 8;
+        int availW = Math.max(40, (x + w - 12) - msgX);
         for (int i = 0; i < maxLines && (i + scrollOffset) < filtered.size(); i++) {
             ChamberLogBuffer.LogEntry entry = filtered.get(i + scrollOffset);
             int ly = y + 28 + i * lineH;
-            String ts = entry.formattedTimestamp();
-            String lvl = String.format("%-4s", entry.severity().tag());
-            g.text(font, ts, x + 12, ly, 0xFF64748B);
-            int lvlX = x + 12 + font.width("D99 23:59:59 ") + 2;
-            g.text(font, "| " + lvl + " | ", lvlX, ly, entry.severity().colorArgb());
-            int msgX = lvlX + font.width("| WARN | ");
-            int availW = Math.max(40, (x + w - 12) - msgX);
+            g.text(font, entry.formattedTimestamp(), x + 12, ly, 0xFF64748B);
+            g.text(font, entry.severity().tag(), lvlX, ly, entry.severity().colorArgb());
             g.text(font, font.plainSubstrByWidth(entry.message(), availW), msgX, ly, 0xFFE2E8F0);
         }
     }
@@ -82,8 +77,8 @@ public final class LogTerminalPanel {
             }
             fx += 44;
         }
-        int followX = x + w - 68;
-        if (hit(mx, my, followX, y + 8, 56, 14)) {
+        int followX = x + w - 60;
+        if (hit(mx, my, followX, y + 8, 48, 14)) {
             followTail = !followTail;
             return true;
         }

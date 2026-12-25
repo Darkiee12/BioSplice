@@ -34,9 +34,9 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
     private static final int PANEL_W = 416;
     private static final int PANEL_H = 236;
     private static final int LIST_X = 8;
-    private static final int LIST_Y = 58;
+    private static final int LIST_Y = 44;
     private static final int LIST_W = 392;
-    private static final int LIST_H = 150;
+    private static final int LIST_H = 164;
     private static final int COLS = 2;
     private static final int COL_GAP = 6;
     private static final int CELL_W = (LIST_W - COL_GAP) / COLS;
@@ -190,29 +190,27 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTicks) {
         int x = leftPos;
         int y = topPos;
-        g.fill(x, y, x + PANEL_W, y + PANEL_H, 0xEE0B1220);
-        drawBorder(g, x, y, PANEL_W, PANEL_H, 0xFF38BDF8);
-        g.fill(x + 1, y + 1, x + PANEL_W - 1, y + 20, 0xFF132033);
-        g.text(this.font, "Sandbox Trait Controller", x + 8, y + 6, 0xFF38BDF8, false);
+        g.fill(x, y, x + PANEL_W, y + PANEL_H, 0xF20A111D);
+        drawBorder(g, x, y, PANEL_W, PANEL_H, 0xFF1E293B);
+        g.fill(x + 1, y + 1, x + PANEL_W - 1, y + 20, 0xFF101C2E);
+        g.text(this.font, "Sandbox Traits", x + 8, y + 6, 0xFFF8FAFC, false);
 
         PlayerTraitProfile profile = currentProfile();
-        String countText = "Active: " + profile.traits().size() + " / " + TraitRegistry.instance().allTraits().size();
-        g.text(this.font, countText, x + PANEL_W - this.font.width(countText) - 8, y + 6, 0xFF94A3B8, false);
+        if (!profile.traits().isEmpty()) {
+            String countText = profile.traits().size() + " active";
+            g.text(this.font, countText, x + PANEL_W - this.font.width(countText) - 8, y + 6, 0xFF94A3B8, false);
+        }
 
         int tabX = x + 164;
         int tabY = y + 24;
-        drawTab(g, tabX, tabY, 32, 14, "ALL", selectedCategory == null, 0xFF38BDF8);
+        drawTab(g, tabX, tabY, 32, 14, "All", selectedCategory == null, 0xFFFFFFFF);
         tabX += 35;
         for (TraitCategory cat : TraitCategory.values()) {
-            drawTab(g, tabX, tabY, 40, 14, cat.badge(), selectedCategory == cat, cat.accentArgb());
+            drawTab(g, tabX, tabY, 40, 14, categoryTabLabel(cat), selectedCategory == cat, cat.accentArgb());
             tabX += 43;
         }
 
-        String hint = "Click any trait to toggle instantly (spine traits swap automatically)";
-        g.text(this.font, hint, x + 8, y + 44, 0xFF64748B, false);
-
-        g.fill(x + LIST_X - 1, y + LIST_Y - 1, x + LIST_X + LIST_W + 1, y + LIST_Y + LIST_H + 1, 0xFF070D17);
-        drawBorder(g, x + LIST_X - 1, y + LIST_Y - 1, LIST_W + 2, LIST_H + 2, 0xFF1E293B);
+        g.fill(x + LIST_X, y + LIST_Y, x + LIST_X + LIST_W, y + LIST_Y + LIST_H, 0xFF0B111A);
 
         List<TraitDefinition> list = filteredTraits();
         int rows = (list.size() + COLS - 1) / COLS;
@@ -237,27 +235,20 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
             if (hovered) {
                 hoveredTrait = def;
             }
-            int bg = active ? 0xFF123026 : (hovered ? 0xFF172538 : 0xFF0F172A);
-            int border = active ? 0xFF34D399 : (hovered ? 0xFF38BDF8 : 0xFF1E293B);
+            int bg = active ? (hovered ? 0xFF173D30 : 0xFF123026) : (hovered ? 0xFF172538 : 0xFF0F172A);
             g.fill(cx, cy, cx + CELL_W, cy + CELL_H, bg);
-            drawBorder(g, cx, cy, CELL_W, CELL_H, border);
-            g.fill(cx + 1, cy + 1, cx + 3, cy + CELL_H - 1, def.category().accentArgb());
 
-            renderIcon(g, def.icon(), cx + 6, cy + 3);
-            String pill;
-            if (!active) {
-                pill = "OFF";
-            } else if (def.levelCap().isUpgradeable()) {
-                pill = "Lv." + profile.levelOrOne(def.id()).value() + "/" + def.levelCap().maxLevel().value();
-            } else {
-                pill = "ON";
+            renderIcon(g, def.icon(), cx + 5, cy + 3);
+            String levelTag = (active && def.levelCap().isUpgradeable())
+                    ? "Lv." + profile.levelOrOne(def.id()).value() + "/" + def.levelCap().maxLevel().value()
+                    : "";
+            int tagW = levelTag.isEmpty() ? 0 : this.font.width(levelTag) + 6;
+            String name = this.font.plainSubstrByWidth(def.displayName().getString(), Math.max(24, CELL_W - 30 - tagW));
+            g.text(this.font, name, cx + 25, cy + 7, active ? 0xFF34D399 : 0xFFE2E8F0, false);
+
+            if (!levelTag.isEmpty()) {
+                g.text(this.font, levelTag, cx + CELL_W - this.font.width(levelTag) - 6, cy + 7, 0xFFFBBF24, false);
             }
-            int pillW = this.font.width(pill);
-            String name = this.font.plainSubstrByWidth(def.displayName().getString(), Math.max(24, CELL_W - 36 - pillW));
-            g.text(this.font, name, cx + 26, cy + 7, active ? 0xFFECFDF5 : 0xFFE2E8F0, false);
-
-            int pillColor = active ? (def.levelCap().isUpgradeable() ? 0xFFFBBF24 : 0xFF34D399) : 0xFF64748B;
-            g.text(this.font, pill, cx + CELL_W - pillW - 6, cy + 7, pillColor, false);
         }
         g.disableScissor();
 
@@ -286,9 +277,19 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
             List<FormattedCharSequence> lines = new ArrayList<>();
             lines.add(hoveredTrait.displayName().getVisualOrderText());
             lines.addAll(this.font.split(hoveredTrait.description(), 200));
-            lines.add(Component.literal(hoveredTrait.category().displayName() + " • " + hoveredTrait.polarity().badge()).getVisualOrderText());
+            lines.add(Component.literal(hoveredTrait.category().displayName()).getVisualOrderText());
             g.setTooltipForNextFrame(this.font, lines, mouseX, mouseY);
         }
+    }
+
+    private static String categoryTabLabel(TraitCategory category) {
+        return switch (category) {
+            case PHYSICAL -> "Body";
+            case SURVIVAL -> "Survive";
+            case MOBILITY -> "Move";
+            case COMBAT -> "Combat";
+            case SENSES_SOCIAL -> "Senses";
+        };
     }
 
     private static void renderIcon(GuiGraphicsExtractor g, TraitIcon icon, int x, int y) {
@@ -303,15 +304,13 @@ public final class CreativeTraitControllerScreen extends AbstractContainerScreen
     }
 
     private void drawTab(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean active, int accent) {
-        g.fill(x, y, x + w, y + h, active ? 0xFF1E293B : 0xFF0F172A);
-        drawBorder(g, x, y, w, h, active ? accent : 0xFF334155);
+        g.fill(x, y, x + w, y + h, active ? 0xFF1E3A5F : 0xFF0E1726);
         int tx = x + (w - this.font.width(label)) / 2;
         g.text(this.font, label, tx, y + 3, active ? accent : 0xFF94A3B8, false);
     }
 
     private void drawButton(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean hovered, int accent) {
-        g.fill(x, y, x + w, y + h, hovered ? 0xFF1E293B : 0xFF0F172A);
-        drawBorder(g, x, y, w, h, hovered ? accent : 0xFF334155);
+        g.fill(x, y, x + w, y + h, hovered ? 0xFF1E293B : 0xFF131C2B);
         int tx = x + (w - this.font.width(label)) / 2;
         g.text(this.font, label, tx, y + 4, hovered ? accent : 0xFFE2E8F0, false);
     }

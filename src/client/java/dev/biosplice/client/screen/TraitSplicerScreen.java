@@ -119,20 +119,16 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
         ChamberLogBuffer logBuffer = ClientChamberCache.getLog(pos);
 
         g.fill(x, y, x + PANEL_W, y + PANEL_H, 0xF20A111D);
-        g.outline(x, y, PANEL_W, PANEL_H, 0xFF22D3EE);
+        g.outline(x, y, PANEL_W, PANEL_H, 0xFF1E293B);
         g.fill(x + 1, y + 1, x + PANEL_W - 1, y + HEADER_H, 0xFF101C2E);
-        g.text(font, "Trait Chamber Controller", x + 10, y + 7, 0xFF67E8F9);
+        g.text(font, "Trait Chamber", x + 10, y + 7, 0xFFF8FAFC);
 
-        String badge = state.phase() == TraitChamberState.Phase.IDLE && state.subjectUuid().isPresent()
-                ? "DETECTED"
-                : state.phase().badge();
-        int badgeCol = switch (state.phase()) {
-            case ANALYZED_READY -> 0xFF34D399;
-            case ANALYZING, TRAINING, PURGING -> 0xFF38BDF8;
-            case ABORTING -> 0xFFF87171;
-            case IDLE -> state.subjectUuid().isPresent() ? 0xFFFBBF24 : 0xFF94A3B8;
-        };
-        g.text(font, "[" + badge + "]", x + 154, y + 7, badgeCol);
+        if (!state.chamberValid()) {
+            g.text(font, "Incomplete", x + 94, y + 7, 0xFFFBBF24);
+        } else if (state.phase().isActiveRun()) {
+            int phaseCol = state.phase() == TraitChamberState.Phase.ABORTING ? 0xFFF87171 : 0xFF38BDF8;
+            g.text(font, state.phase().label(), x + 94, y + 7, phaseCol);
+        }
 
         drawTab(g, x + 278, y + 4, 62, 14, "Chamber", !logTabActive, 0);
         int unread = logTabActive ? 0 : ClientChamberCache.unreadAlerts(pos);
@@ -151,8 +147,7 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
         }
 
         TraitChamberUiLayout.Rect inv = TraitChamberUiLayout.PLAYER_INVENTORY_BOX;
-        g.fill(x + inv.x(), y + inv.y(), x + inv.right(), y + inv.bottom(), 0x660F172A);
-        g.outline(x + inv.x(), y + inv.y(), inv.w(), inv.h(), 0xFF1E293B);
+        g.fill(x + inv.x(), y + inv.y(), x + inv.right(), y + inv.bottom(), 0x550F172A);
 
         if (hoverTip != null && !hoverTip.isEmpty()) {
             g.setComponentTooltipForNextFrame(this.font, hoverTip, mouseX, mouseY);
@@ -160,8 +155,7 @@ public final class TraitSplicerScreen extends AbstractContainerScreen<TraitSplic
     }
 
     private void drawTab(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean active, int unread) {
-        g.fill(x, y, x + w, y + h, active ? 0xFF075985 : 0xFF131D2E);
-        g.outline(x, y, w, h, active ? 0xFF38BDF8 : (unread > 0 ? 0xFFFBBF24 : 0xFF334155));
+        g.fill(x, y, x + w, y + h, active ? 0xFF1E3A5F : 0xFF0E1726);
         g.text(font, label, x + (w - font.width(label)) / 2, y + 3, active ? 0xFFFFFFFF : (unread > 0 ? 0xFFFBBF24 : 0xFF94A3B8));
     }
 

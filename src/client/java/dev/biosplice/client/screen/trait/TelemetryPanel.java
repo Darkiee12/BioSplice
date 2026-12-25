@@ -45,12 +45,11 @@ public final class TelemetryPanel {
 
         TraitChamberUiLayout.Rect mobBox = TraitChamberUiLayout.LEFT_MOB_REAGENT_BOX;
         g.fill(x + mobBox.x(), y + mobBox.y(), x + mobBox.right(), y + mobBox.bottom(), 0xFF0E1726);
-        g.outline(x + mobBox.x(), y + mobBox.y(), mobBox.w(), mobBox.h(), 0xFF1E3A5F);
-        g.text(font, "Reagent Feed", x + mobBox.x() + 5, y + mobBox.y() + 3, 0xFF67E8F9);
+        g.text(font, "Reagent", x + mobBox.x() + 5, y + mobBox.y() + 3, 0xFF94A3B8);
 
         TraitChamberUiLayout.Rect slotFrame = TraitChamberUiLayout.SLOT0_FRAME;
         g.fill(x + slotFrame.x(), y + slotFrame.y(), x + slotFrame.right(), y + slotFrame.bottom(), 0xFF0A101B);
-        g.outline(x + slotFrame.x(), y + slotFrame.y(), slotFrame.w(), slotFrame.h(), 0xFFF87171);
+        g.outline(x + slotFrame.x(), y + slotFrame.y(), slotFrame.w(), slotFrame.h(), 0xFF475569);
 
         TraitChamberUiLayout.Rect previewBox = TraitChamberUiLayout.MOB_PREVIEW_BOX;
         if (hasVial) {
@@ -59,8 +58,7 @@ public final class TelemetryPanel {
                     state.activeMobId(), state.activeMobBaby(), mouseX, mouseY
             );
         } else if (state.phase() == TraitChamberState.Phase.PURGING || hasMilkBucket) {
-            g.text(font, "Purging", x + previewBox.x() + 2, y + previewBox.y() + 10, 0xFFF2EFE6);
-            g.text(font, "Milk Flush", x + previewBox.x() + 2, y + previewBox.y() + 21, 0xFF94A3B8);
+            g.text(font, "Milk flush", x + previewBox.x() + 2, y + previewBox.y() + 14, 0xFFE2E8F0);
         } else {
             g.text(font, state.phase().label(), x + previewBox.x() + 2, y + previewBox.y() + 14, 0xFF64748B);
         }
@@ -97,33 +95,31 @@ public final class TelemetryPanel {
             ChamberStateSyncS2CPayload state, ChamberLogBuffer logBuffer, int mouseX, int mouseY
     ) {
         g.fill(rx, ry, rx + rw, ry + rh, 0xFF0E1726);
-        g.outline(rx, ry, rw, rh, 0xFF1E3A5F);
 
         int pct = state.totalTicks() > 0 ? Math.min(100, (state.elapsedTicks() * 100) / state.totalTicks()) : 0;
         int etaSec = Math.max(0, (state.totalTicks() - state.elapsedTicks() + 19) / 20);
-        g.text(font, state.phase().label() + "  (" + pct + "%)", rx + 10, ry + 8, 0xFF67E8F9);
-        g.text(font, "ETA: " + etaSec + "s", rx + rw - 10 - font.width("ETA: " + etaSec + "s"), ry + 8, 0xFF94A3B8);
+        g.text(font, state.phase().label() + " " + pct + "%", rx + 10, ry + 8, 0xFFF8FAFC);
+        String etaText = etaSec + "s";
+        g.text(font, etaText, rx + rw - 10 - font.width(etaText), ry + 8, 0xFF94A3B8);
 
         int barX = rx + 10;
         int barY = ry + 20;
         int barW = rw - 20;
-        g.fill(barX, barY, barX + barW, barY + 8, 0xFF1E293B);
+        g.fill(barX, barY, barX + barW, barY + 6, 0xFF1E293B);
         int fillW = (barW * pct) / 100;
         int fluidArgb = 0xFF000000 | (state.fluidColorRgb() & 0xFFFFFF);
         if (fillW > 0) {
-            g.fill(barX, barY, barX + fillW, barY + 8, fluidArgb);
+            g.fill(barX, barY, barX + fillW, barY + 6, fluidArgb);
         }
 
         String activeTrait = state.activeTraitId()
                 .map(id -> TraitRegistry.instance().getTrait(id).map(TraitDefinition::displayNameText).orElse(id.getPath()))
-                .orElse(state.phase() == TraitChamberState.Phase.PURGING ? "Milk Flush Purge" : "DNA & Neural Scan");
-        g.fill(rx + 10, ry + 34, rx + 20, ry + 44, fluidArgb);
-        g.outline(rx + 10, ry + 34, 10, 10, 0xFFFFFFFF);
-        g.text(font, "Active: " + activeTrait, rx + 25, ry + 35, 0xFFE2E8F0);
+                .orElse(state.phase() == TraitChamberState.Phase.PURGING ? "Milk Flush" : "DNA Scan");
+        g.fill(rx + 10, ry + 34, rx + 18, ry + 42, fluidArgb);
+        g.text(font, activeTrait, rx + 23, ry + 34, 0xFFE2E8F0);
 
         int logH = rh - 76;
-        g.fill(rx + 10, ry + 50, rx + rw - 10, ry + 50 + logH, 0xFF0F1419);
-        g.outline(rx + 10, ry + 50, rw - 20, logH, 0xFF1E293B);
+        g.fill(rx + 10, ry + 50, rx + rw - 10, ry + 50 + logH, 0xFF0A101B);
         List<ChamberLogBuffer.LogEntry> snap = logBuffer.snapshot();
         int maxLines = Math.max(1, (logH - 6) / 11);
         int start = Math.max(0, snap.size() - maxLines);
@@ -137,7 +133,6 @@ public final class TelemetryPanel {
         int by = ry + rh - 22;
         boolean hov = hit(mouseX, mouseY, bx, by, 78, 16);
         g.fill(bx, by, bx + 78, by + 16, hov ? 0xFF991B1B : 0xFF7F1D1D);
-        g.outline(bx, by, 78, 16, 0xFFF87171);
         g.text(font, "Abort", bx + (78 - font.width("Abort")) / 2, by + 4, 0xFFFFFFFF);
     }
 

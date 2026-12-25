@@ -72,13 +72,12 @@ public final class PostAnalyzePanel {
 
         TraitChamberUiLayout.Rect mobBox = TraitChamberUiLayout.LEFT_MOB_REAGENT_BOX;
         g.fill(x + mobBox.x(), y + mobBox.y(), x + mobBox.right(), y + mobBox.bottom(), 0xFF0E1726);
-        g.outline(x + mobBox.x(), y + mobBox.y(), mobBox.w(), mobBox.h(), 0xFF1E3A5F);
-        g.text(font, "Reagent & Mob", x + mobBox.x() + 5, y + mobBox.y() + 3, 0xFF67E8F9);
+        g.text(font, "Reagent", x + mobBox.x() + 5, y + mobBox.y() + 3, 0xFF94A3B8);
 
         TraitChamberUiLayout.Rect slotFrame = TraitChamberUiLayout.SLOT0_FRAME;
         g.fill(x + slotFrame.x(), y + slotFrame.y(), x + slotFrame.right(), y + slotFrame.bottom(), 0xFF0A101B);
         g.outline(x + slotFrame.x(), y + slotFrame.y(), slotFrame.w(), slotFrame.h(),
-                state.slotLocked() ? 0xFFF87171 : (hasMilkBucket ? 0xFFF2EFE6 : 0xFF38BDF8));
+                state.slotLocked() ? 0xFFF87171 : 0xFF334155);
 
         TraitChamberUiLayout.Rect previewBox = TraitChamberUiLayout.MOB_PREVIEW_BOX;
         if (hasVial) {
@@ -87,15 +86,13 @@ public final class PostAnalyzePanel {
                     state.activeMobId(), state.activeMobBaby(), mouseX, mouseY
             );
         } else if (hasMilkBucket) {
-            g.text(font, "Milk Purge", x + previewBox.x() + 2, y + previewBox.y() + 8, 0xFFF8FAFC);
-            g.text(font, font.plainSubstrByWidth("Select trait", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 20, 0xFF94A3B8);
+            g.text(font, font.plainSubstrByWidth("Milk ready", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 14, 0xFFE2E8F0);
         } else {
-            g.text(font, font.plainSubstrByWidth("Insert Vial", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 10, 0xFF64748B);
-            g.text(font, font.plainSubstrByWidth("or Milk", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 21, 0xFF64748B);
+            g.text(font, font.plainSubstrByWidth("Vial or milk", previewBox.w() - 4), x + previewBox.x() + 2, y + previewBox.y() + 14, 0xFF64748B);
         }
 
         TraitChamberUiLayout.Rect ejectBtn = TraitChamberUiLayout.EJECT_BUTTON;
-        drawButton(g, font, x + ejectBtn.x(), y + ejectBtn.y(), ejectBtn.w(), ejectBtn.h(), "Eject", true, true, mouseX, mouseY);
+        drawSecondaryButton(g, font, x + ejectBtn.x(), y + ejectBtn.y(), ejectBtn.w(), ejectBtn.h(), "Eject", true, false, mouseX, mouseY);
 
         TraitRegistry registry = TraitRegistry.instance();
         Set<Identifier> ownedSet = new LinkedHashSet<>(state.subjectTraits());
@@ -106,8 +103,7 @@ public final class PostAnalyzePanel {
         int exY = y + exPanel.y();
         int exW = exPanel.w();
         g.fill(exX, exY, exX + exW, exY + exPanel.h(), 0xFF0E1726);
-        g.outline(exX, exY, exW, exPanel.h(), 0xFF1E3A5F);
-        g.text(font, "Existing Traits (" + ownedSet.size() + ")", exX + 5, exY + 3, 0xFF34D399);
+        g.text(font, "Traits", exX + 5, exY + 3, 0xFF94A3B8);
 
         List<Identifier> ownedList = TraitSorting.sortOwnedTraits(ownedSet, registry);
         int rowH = 13;
@@ -142,15 +138,15 @@ public final class PostAnalyzePanel {
         boolean canRemove = removable && hasMilkBucket;
         TraitChamberUiLayout.Rect remBtn = TraitChamberUiLayout.REMOVE_BUTTON;
         String remLabel = confirmRemove && canRemove ? "Confirm Remove" : "Remove Trait";
-        drawButton(g, font, x + remBtn.x(), y + remBtn.y(), remBtn.w(), remBtn.h(), remLabel, canRemove, confirmRemove && canRemove, mouseX, mouseY);
+        drawSecondaryButton(g, font, x + remBtn.x(), y + remBtn.y(), remBtn.w(), remBtn.h(), remLabel, canRemove, confirmRemove && canRemove, mouseX, mouseY);
         if (hit(mouseX, mouseY, x + remBtn.x(), y + remBtn.y(), remBtn.w(), remBtn.h()) && selectedOwnedId != null && !canRemove) {
             List<Component> lockTip = new ArrayList<>();
             if (!removable) {
-                lockTip.add(Component.literal("Essential Structural Trait").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
-                addWrapped(lockTip, font, "Spine traits cannot be deleted. Train the opposite spine via a mob vial instead.", 190, ChatFormatting.GRAY);
+                lockTip.add(Component.literal("Cannot be removed").withStyle(ChatFormatting.AQUA));
+                addWrapped(lockTip, font, "Train another spine trait via a DNA vial to swap.", 190, ChatFormatting.GRAY);
             } else {
-                lockTip.add(Component.literal("Milk Bucket Required").withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
-                addWrapped(lockTip, font, "Insert a Milk Bucket in the input slot to flush and remove this trait.", 190, ChatFormatting.GRAY);
+                lockTip.add(Component.literal("Milk bucket required").withStyle(ChatFormatting.WHITE));
+                addWrapped(lockTip, font, "Insert a milk bucket in the reagent slot to remove this trait.", 190, ChatFormatting.GRAY);
             }
             tooltip = lockTip;
         }
@@ -160,14 +156,13 @@ public final class PostAnalyzePanel {
         int vy = y + mobPanel.y();
         int vw = mobPanel.w();
         g.fill(vx, vy, vx + vw, vy + mobPanel.h(), 0xFF0E1726);
-        g.outline(vx, vy, vw, mobPanel.h(), 0xFF1E3A5F);
-        g.text(font, "Mob Traits", vx + 5, vy + 3, 0xFF67E8F9);
+        g.text(font, "Mob Traits", vx + 5, vy + 3, 0xFF94A3B8);
 
         List<Identifier> vialTraits = orderedVialTraits(state, ownedSet);
         int listTop = vy + 14;
         int vMaxRows = Math.max(1, (mobPanel.h() - 42) / rowH);
         if (vialTraits.isEmpty()) {
-            String emptyMsg = hasMilkBucket ? "Milk purge armed" : "No vial loaded";
+            String emptyMsg = hasMilkBucket ? "Select a trait to remove" : "Insert a DNA vial";
             g.text(font, emptyMsg, vx + (vw - font.width(emptyMsg)) / 2, vy + mobPanel.h() / 2 - 4, 0xFF64748B);
         }
         vialScroll = Math.max(0, Math.min(Math.max(0, vialTraits.size() - vMaxRows), vialScroll));
@@ -225,10 +220,10 @@ public final class PostAnalyzePanel {
         TraitChamberUiLayout.Rect trainBtn = TraitChamberUiLayout.TRAIN_BUTTON;
         if (confirmConflict && canTrain && !conflicts.isEmpty()) {
             int half = (trainBtn.w() - 4) / 2;
-            drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), half, trainBtn.h(), "Confirm & Train", true, true, mouseX, mouseY);
-            drawButton(g, font, x + trainBtn.x() + half + 4, y + trainBtn.y(), half, trainBtn.h(), "Cancel", true, false, mouseX, mouseY);
+            drawPrimaryButton(g, font, x + trainBtn.x(), y + trainBtn.y(), half, trainBtn.h(), "Replace", true, true, mouseX, mouseY);
+            drawSecondaryButton(g, font, x + trainBtn.x() + half + 4, y + trainBtn.y(), half, trainBtn.h(), "Cancel", true, false, mouseX, mouseY);
         } else {
-            drawButton(g, font, x + trainBtn.x(), y + trainBtn.y(), trainBtn.w(), trainBtn.h(), trainLabel, canTrain, false, mouseX, mouseY);
+            drawPrimaryButton(g, font, x + trainBtn.x(), y + trainBtn.y(), trainBtn.w(), trainBtn.h(), trainLabel, canTrain, false, mouseX, mouseY);
         }
 
         return tooltip;
@@ -386,7 +381,7 @@ public final class PostAnalyzePanel {
             lines.add(Component.literal("Level " + level.value() + " / " + def.levelCap().maxLevel().value()).withStyle(ChatFormatting.GOLD));
         }
         if (!def.removable()) {
-            addWrapped(lines, font, "Essential trait (cannot be deleted — swap via vial).", 190, ChatFormatting.YELLOW);
+            addWrapped(lines, font, "Cannot be removed. Swap via DNA vial.", 190, ChatFormatting.YELLOW);
         }
         return lines;
     }
@@ -404,15 +399,15 @@ public final class PostAnalyzePanel {
         lines.add(Component.literal(def.displayNameText()).withStyle(owned ? ChatFormatting.GREEN : ChatFormatting.AQUA, ChatFormatting.BOLD));
         addWrapped(lines, font, def.descriptionText(), 190, ChatFormatting.GRAY);
         if (upgradeable) {
-            lines.add(Component.literal("Owned Lv." + currentLevel.value() + " / " + def.levelCap().maxLevel().value() + " — Re-train to upgrade to Lv." + (currentLevel.value() + 1)).withStyle(ChatFormatting.GREEN));
+            lines.add(Component.literal("Level " + currentLevel.value() + " / " + def.levelCap().maxLevel().value() + " (Train to upgrade to Lv." + (currentLevel.value() + 1) + ")").withStyle(ChatFormatting.GREEN));
         } else if (owned) {
             String msg = def.levelCap().isUpgradeable()
-                    ? "Max level reached (Lv." + def.levelCap().maxLevel().value() + ")."
-                    : "Already owned by subject.";
+                    ? "Max level (Lv." + def.levelCap().maxLevel().value() + ")"
+                    : "Owned";
             lines.add(Component.literal(msg).withStyle(ChatFormatting.GREEN));
         } else if (!conflicts.isEmpty()) {
             String names = conflicts.stream().map(id -> registry.getTrait(id).map(TraitDefinition::displayNameText).orElse(id.getPath())).collect(Collectors.joining(", "));
-            addWrapped(lines, font, "Will replace: " + names, 190, ChatFormatting.GOLD);
+            addWrapped(lines, font, "Replaces: " + names, 190, ChatFormatting.GOLD);
         }
         return lines;
     }
@@ -439,13 +434,20 @@ public final class PostAnalyzePanel {
         }
     }
 
-    private static void drawButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String label, boolean enabled, boolean warn, int mx, int my) {
+    private static void drawPrimaryButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String label, boolean enabled, boolean warn, int mx, int my) {
         boolean hov = hit(mx, my, x, y, w, h);
-        int bg = !enabled ? 0xFF1E293B : (warn ? (hov ? 0xFFB45309 : 0xFF92400E) : (hov ? 0xFF0369A1 : 0xFF075985));
-        int border = !enabled ? 0xFF334155 : (warn ? 0xFFFBBF24 : 0xFF38BDF8);
+        int bg = !enabled ? 0xFF162032 : (warn ? (hov ? 0xFFB45309 : 0xFF92400E) : (hov ? 0xFF0369A1 : 0xFF075985));
         g.fill(x, y, x + w, y + h, bg);
-        g.outline(x, y, w, h, border);
-        g.text(font, font.plainSubstrByWidth(label, w - 6), x + (w - font.width(font.plainSubstrByWidth(label, w - 6))) / 2, y + 4, enabled ? 0xFFFFFFFF : 0xFF64748B);
+        String text = font.plainSubstrByWidth(label, w - 6);
+        g.text(font, text, x + (w - font.width(text)) / 2, y + 4, enabled ? 0xFFFFFFFF : 0xFF64748B);
+    }
+
+    private static void drawSecondaryButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String label, boolean enabled, boolean warn, int mx, int my) {
+        boolean hov = hit(mx, my, x, y, w, h);
+        int bg = !enabled ? 0xFF131C2B : (warn ? (hov ? 0xFFB45309 : 0xFF92400E) : (hov ? 0xFF1E293B : 0xFF162234));
+        g.fill(x, y, x + w, y + h, bg);
+        String text = font.plainSubstrByWidth(label, w - 6);
+        g.text(font, text, x + (w - font.width(text)) / 2, y + 4, enabled ? (warn ? 0xFFFFFFFF : 0xFFE2E8F0) : 0xFF64748B);
     }
 
     private static boolean hit(double mx, double my, int bx, int by, int bw, int bh) {

@@ -286,31 +286,24 @@ public final class ClientTraitAbilityWheel {
 
         float cd = cooldownRemaining01(selected.id());
         g.fill(x, y, x + size, y + size, 0xCC0A111D);
-        g.outline(x, y, size, size, cd > 0.0f ? 0xFF334155 : 0xFF22D3EE);
+        g.outline(x, y, size, size, cd > 0.0f ? 0xFF334155 : 0xFF475569);
         TraitIconRenderer.render(g, selected.icon(), x + 3, y + 3, 16);
 
+        Font font = mc.font;
         if (cd > 0.0f) {
             int coverH = Math.max(1, Math.round((size - 2) * cd));
             g.fill(x + 1, y + size - 1 - coverH, x + size - 1, y + size - 1, 0x99040A12);
             long sec = (cooldownRemainingMs(selected.id()) + 999L) / 1000L;
             String secText = sec + "s";
-            Font font = mc.font;
             g.text(font, secText, x + (size - font.width(secText)) / 2, y + 7, 0xFFFBBF24);
         }
-
-        Font font = mc.font;
-        String keyTag = useSkillKeyLabel();
-        int tagW = font.width(keyTag) + 4;
-        g.fill(x + size - tagW, y - 9, x + size, y, 0xCC0A111D);
-        g.text(font, keyTag, x + size - tagW + 2, y - 8, 0xFF67E8F9);
 
         if (System.currentTimeMillis() < selectToastUntilMs) {
             String label = selected.displayNameText();
             int lw = font.width(label) + 8;
             int lx = Math.min(w - lw - 4, Math.max(4, x + size / 2 - lw / 2));
-            int ly = y - 21;
+            int ly = y - 14;
             g.fill(lx, ly, lx + lw, ly + 11, 0xCC070E1A);
-            g.outline(lx, ly, lw, 11, 0xFF22D3EE);
             g.text(font, label, lx + 4, ly + 2, 0xFFE2E8F0);
         }
     }
