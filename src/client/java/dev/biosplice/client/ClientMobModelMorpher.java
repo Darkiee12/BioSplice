@@ -785,7 +785,7 @@ public final class ClientMobModelMorpher {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(mobTex), (basePose, vc) ->
                     emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT, 0xFFFFFF));
             for (TintedOverlayPass overlay : overlayPasses) {
-                collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(overlay.texture()), (basePose, vc) ->
+                collector.order(overlay.order()).submitCustomGeometry(poseStack, RenderTypes.entityCutout(overlay.texture()), (basePose, vc) ->
                         emitSwappedMobPass(basePose, vc, overlay.model(), packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.CUTOUT, overlay.tintRgb()));
             }
         }
@@ -793,7 +793,7 @@ public final class ClientMobModelMorpher {
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(mobTex), (basePose, vc) ->
                     emitSwappedMobPass(basePose, vc, resolvedModel, packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT, 0xFFFFFF));
             for (TintedOverlayPass overlay : overlayPasses) {
-                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(overlay.texture()), (basePose, vc) ->
+                collector.order(overlay.order()).submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(overlay.texture()), (basePose, vc) ->
                         emitSwappedMobPass(basePose, vc, overlay.model(), packedLight, limbsSwap, limbsAlpha, totalLegCount, extraLimbStage, skipSupernumeraryInBasePass, torsoAlpha, torsoScale, orbitingOnly, orbitRodProgress, torsoProgress, headAlpha, skipWingsInBasePass ? 0.0f : wingGrowth, skipWingsInBasePass ? 0.0f : wingAlpha, tailGrowth, tailAlpha, headAppendageGrowth, headAppAlpha, RenderOpacity.DrawBucket.TRANSLUCENT, overlay.tintRgb()));
             }
         }
@@ -945,7 +945,8 @@ public final class ClientMobModelMorpher {
     private record TintedOverlayPass(
             ModelResolution.Resolved model,
             Identifier texture,
-            int tintRgb
+            int tintRgb,
+            int order
     ) {
     }
 
@@ -1005,7 +1006,8 @@ public final class ClientMobModelMorpher {
                 overlays.add(new TintedOverlayPass(
                         new ModelResolution.Resolved.Vanilla(vanilla.renderer(), woolModels.undercoat(), sheepState),
                         SHEEP_WOOL_UNDERCOAT_TEXTURE,
-                        woolRgb
+                        woolRgb,
+                        1
                 ));
             }
             if (!sheepState.isSheared) {
@@ -1015,7 +1017,8 @@ public final class ClientMobModelMorpher {
                 overlays.add(new TintedOverlayPass(
                         new ModelResolution.Resolved.Vanilla(vanilla.renderer(), woolModel, sheepState),
                         woolTex,
-                        woolRgb
+                        woolRgb,
+                        2
                 ));
             }
             return overlays;

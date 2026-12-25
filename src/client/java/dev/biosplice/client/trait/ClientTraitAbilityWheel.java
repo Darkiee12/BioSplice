@@ -35,13 +35,13 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class ClientTraitAbilityWheel {
-    private static final long HOLD_THRESHOLD_MS = 180L;
     private static final long TOAST_DURATION_MS = 1600L;
 
-    private static @Nullable KeyMapping abilityKey = null;
+    private static @Nullable KeyMapping openSkillsKey = null;
+    private static @Nullable KeyMapping useSkillKey = null;
     private static @Nullable Identifier selectedTraitId = null;
-    private static long pressStartMs = 0L;
-    private static boolean wheelOpenedThisPress = false;
+    private static boolean openSkillsWasDown = false;
+    private static boolean useSkillWasDown = false;
     private static long selectToastUntilMs = 0L;
 
     private static final Map<Identifier, Long> COOLDOWN_END_MS = new HashMap<>();
@@ -51,41 +51,99 @@ public final class ClientTraitAbilityWheel {
 
     public static void init() {
         KeyMapping.Category category = KeyMapping.Category.register(BioSpliceRegistries.id("biosplice"));
-        abilityKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        useSkillKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.biosplice.use_skill",
+                InputConstants.Type.MOUSE,
+                InputConstants.MOUSE_BUTTON_RIGHT,
+                category
+        ));
+        openSkillsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.biosplice.trait_ability",
-                InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_V,
+                InputConstants.Type.MOUSE,
+                InputConstants.MOUSE_BUTTON_MIDDLE,
                 category
         ));
     }
 
     public static void reset() {
         selectedTraitId = null;
-        pressStartMs = 0L;
-        wheelOpenedThisPress = false;
+        openSkillsWasDown = false;
+        useSkillWasDown = false;
         selectToastUntilMs = 0L;
         COOLDOWN_END_MS.clear();
         COOLDOWN_DURATION_MS.clear();
     }
 
-    public static boolean isKeyDown() {
-        if (abilityKey == null) {
+    private static boolean isMappingPhysicallyDown(@Nullable KeyMapping mapping) {
+        if (mapping == null) {
             return false;
         }
-        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(abilityKey);
-        if (bound.getType() == InputConstants.Type.KEYBOARD
-                && bound.getValue() != InputConstants.UNKNOWN.getValue()) {
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
+        if (bound.getValue() == InputConstants.UNKNOWN.getValue()) {
+            return false;
+        }
+        if (bound.getType() == InputConstants.Type.KEYBOARD) {
             return InputConstants.isKeyDown(bound.getValue());
         }
-        return abilityKey.isDown();
+        if (bound.getType() == InputConstants.Type.MOUSE) {
+            Minecraft mc = Minecraft.getInstance();
+            return switch (bound.getValue()) {
+                case InputConstants.MOUSE_BUTTON_LEFT -> mc.mouseHandler.isLeftPressed();
+                case InputConstants.MOUSE_BUTTON_MIDDLE -> mc.mouseHandler.isMiddlePressed();
+                case InputConstants.MOUSE_BUTTON_RIGHT -> mc.mouseHandler.isRightPressed();
+                default -> mapping.isDown();
+            };
+        }
+        return mapping.isDown();
+    }
+
+    private static String shortKeyLabel(@Nullable KeyMapping mapping, String fallback) {
+        if (mapping == null) {
+            return fallback;
+        }
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
+        if (bound.getType() == InputConstants.Type.MOUSE) {
+            return switch (bound.getValue()) {
+                case InputConstants.MOUSE_BUTTON_LEFT -> "LMB";
+                case InputConstants.MOUSE_BUTTON_MIDDLE -> "MMB";
+                case InputConstants.MOUSE_BUTTON_RIGHT -> "RMB";
+                default -> {
+                    String s = mapping.getTranslatedKeyMessage().getString();
+                    yield s.isEmpty() ? fallback : s;
+                }
+            };
+        }
+        String s = mapping.getTranslatedKeyMessage().getString();
+        return s.isEmpty() ? fallback : s;
+    }
+
+    public static boolean isKeyDown() {
+        return isMappingPhysicallyDown(openSkillsKey);
+    }
+
+    public static boolean isUseSkillBoundToRightClick() {
+        if (useSkillKey == null) {
+            return true;
+        }
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(useSkillKey);
+        return bound.getType() == InputConstants.Type.MOUSE
+                && bound.getValue() == InputConstants.MOUSE_BUTTON_RIGHT;
+    }
+
+    public static boolean isOpenSkillsBoundToMouseButton(int button) {
+        if (openSkillsKey == null) {
+            return false;
+        }
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(openSkillsKey);
+        return bound.getType() == InputConstants.Type.MOUSE && bound.getValue() == button;
     }
 
     public static String boundKeyLabel() {
-        if (abilityKey == null) {
-            return "V";
-        }
-        String s = abilityKey.getTranslatedKeyMessage().getString();
-        return s.isEmpty() ? "V" : s;
+        return shortKeyLabel(openSkillsKey, "MMB");
+    }
+
+    public static String useSkillKeyLabel() {
+        return shortKeyLabel(useSkillKey, "RMB");
     }
 
     public static void onCooldownSync(TraitAbilityCooldownS2CPayload payload) {
@@ -173,39 +231,33 @@ public final class ClientTraitAbilityWheel {
     }
 
     public static void clientTick(Minecraft client) {
-        if (abilityKey == null || !(client.player instanceof LocalPlayer player)) {
-            pressStartMs = 0L;
-            wheelOpenedThisPress = false;
+        if (!(client.player instanceof LocalPlayer player)) {
+            openSkillsWasDown = false;
+            useSkillWasDown = false;
             return;
         }
         if (player.isSpectator() || ClientMorphState.isInsideChamber() || ClientCctvController.isActive()) {
-            pressStartMs = 0L;
-            wheelOpenedThisPress = false;
+            openSkillsWasDown = false;
+            useSkillWasDown = false;
             return;
         }
-        boolean down = isKeyDown();
-        long now = System.currentTimeMillis();
-        if (down) {
-            if (client.gui.screen() != null) {
-                return;
+        boolean openDown = isMappingPhysicallyDown(openSkillsKey);
+        if (openDown && !openSkillsWasDown && client.gui.screen() == null) {
+            List<TraitDefinition> actives = ownedCastableActives(player);
+            if (!actives.isEmpty()) {
+                client.setScreenAndShow(new TraitAbilityWheelScreen(actives));
             }
-            if (pressStartMs == 0L) {
-                pressStartMs = now;
-                wheelOpenedThisPress = false;
-            } else if (!wheelOpenedThisPress && (now - pressStartMs) >= HOLD_THRESHOLD_MS) {
-                List<TraitDefinition> actives = ownedCastableActives(player);
-                if (!actives.isEmpty()) {
-                    wheelOpenedThisPress = true;
-                    client.setScreenAndShow(new TraitAbilityWheelScreen(actives));
-                }
-            }
-        } else if (pressStartMs != 0L) {
-            boolean opened = wheelOpenedThisPress;
-            pressStartMs = 0L;
-            wheelOpenedThisPress = false;
-            if (!opened && client.gui.screen() == null) {
+        }
+        openSkillsWasDown = openDown;
+
+        if (!isUseSkillBoundToRightClick()) {
+            boolean useDown = isMappingPhysicallyDown(useSkillKey);
+            if (useDown && !useSkillWasDown && client.gui.screen() == null) {
                 tryCastSelected(client);
             }
+            useSkillWasDown = useDown;
+        } else {
+            useSkillWasDown = false;
         }
     }
 
@@ -247,7 +299,7 @@ public final class ClientTraitAbilityWheel {
         }
 
         Font font = mc.font;
-        String keyTag = boundKeyLabel();
+        String keyTag = useSkillKeyLabel();
         int tagW = font.width(keyTag) + 4;
         g.fill(x + size - tagW, y - 9, x + size, y, 0xCC0A111D);
         g.text(font, keyTag, x + size - tagW + 2, y - 8, 0xFF67E8F9);

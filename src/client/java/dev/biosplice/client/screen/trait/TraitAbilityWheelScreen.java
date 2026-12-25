@@ -15,13 +15,18 @@ import java.util.List;
 public final class TraitAbilityWheelScreen extends Screen {
     private static final double DEADZONE_RADIUS = 16.0;
     private static final double RING_RADIUS = 58.0;
+    private static final long HOLD_SELECT_MS = 180L;
 
     private final List<TraitDefinition> abilities;
+    private final long openedAtMs;
     private int hoveredIndex = -1;
+    private boolean toggleMode = false;
+    private boolean prevKeyDown = true;
 
     public TraitAbilityWheelScreen(List<TraitDefinition> abilities) {
         super(Component.literal("Trait Ability Wheel"));
         this.abilities = List.copyOf(abilities);
+        this.openedAtMs = System.currentTimeMillis();
     }
 
     @Override
@@ -32,13 +37,26 @@ public final class TraitAbilityWheelScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        if (!ClientTraitAbilityWheel.isKeyDown()) {
+        boolean down = ClientTraitAbilityWheel.isKeyDown();
+        if (!toggleMode) {
+            if (!down) {
+                if ((System.currentTimeMillis() - openedAtMs) >= HOLD_SELECT_MS || hoveredIndex >= 0) {
+                    commitAndClose();
+                } else {
+                    toggleMode = true;
+                }
+            }
+        } else if (down && !prevKeyDown) {
             commitAndClose();
         }
+        prevKeyDown = down;
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (!toggleMode && ClientTraitAbilityWheel.isOpenSkillsBoundToMouseButton(event.button())) {
+            return true;
+        }
         int cx = this.width / 2;
         int cy = this.height / 2;
         int idx = RadialWheelMath.sliceIndexForCursor(event.x() - cx, event.y() - cy, abilities.size(), DEADZONE_RADIUS);
@@ -122,7 +140,9 @@ public final class TraitAbilityWheelScreen extends Screen {
             g.centeredText(this.font, "SKILLS", cx, cy - 4, 0xFF94A3B8);
         }
 
-        String hint = "Release [" + ClientTraitAbilityWheel.boundKeyLabel() + "] to select";
+        String hint = toggleMode
+                ? "Click a skill or press [" + ClientTraitAbilityWheel.boundKeyLabel() + "] to close"
+                : "Release [" + ClientTraitAbilityWheel.boundKeyLabel() + "] or click to select";
         g.centeredText(this.font, hint, cx, cy + (int) RING_RADIUS + 26, 0xFF94A3B8);
     }
 }
