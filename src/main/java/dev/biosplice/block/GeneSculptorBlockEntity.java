@@ -141,8 +141,13 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     private List<BlockPos> activeAirlocks = List.of();
     private @Nullable AABB activeInteriorBounds = null;
     private double activeHelmetY = 0.0;
+    private sealed interface LockedScanCache permits LockedScanCache.Empty, LockedScanCache.Cached {
+        enum Empty implements LockedScanCache { INSTANCE }
+        record Cached(TraitChamberStructureScanner.ChamberScan scan) implements LockedScanCache {}
+    }
+
     private boolean cachedChamberValid = false;
-    private TraitChamberStructureScanner.@Nullable ChamberScan cachedLockedScan = null;
+    private LockedScanCache lockedScanCache = LockedScanCache.Empty.INSTANCE;
     private @Nullable UUID lastDetectedSubjectId = null;
     private int syncTicker = 0;
 
@@ -662,13 +667,13 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     }
 
     private TraitChamberStructureScanner.ChamberScan scanChamber(ServerLevel sl) {
-        if (isAssemblyLocked() && this.cachedLockedScan != null) {
-            return this.cachedLockedScan;
+        if (isAssemblyLocked() && this.lockedScanCache instanceof LockedScanCache.Cached(var cached)) {
+            return cached;
         }
         TraitChamberStructureScanner.ChamberScan scan = TraitChamberStructureScanner.scanChamber(
                 sl, worldPosition, getBlockState().getValue(GeneSculptorBlock.FACING));
         if (isAssemblyLocked() && TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid) {
-            this.cachedLockedScan = scan;
+            this.lockedScanCache = new LockedScanCache.Cached(scan);
         }
         return scan;
     }
@@ -819,7 +824,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     @Override
     public void onAssemblyLocked(ServerLevel level, LockedStructureManifest manifest) {
         cachedChamberValid = true;
-        cachedLockedScan = null;
+        lockedScanCache = LockedScanCache.Empty.INSTANCE;
         if (!getBlockState().getValue(GeneSculptorBlock.LOCKED)) {
             level.setBlock(worldPosition, getBlockState().setValue(GeneSculptorBlock.LOCKED, true), 3);
         }
@@ -827,7 +832,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
 
     @Override
     public void onAssemblyUnlocked(ServerLevel level) {
-        cachedLockedScan = null;
+        lockedScanCache = LockedScanCache.Empty.INSTANCE;
         if (getBlockState().getValue(GeneSculptorBlock.LOCKED)) {
             level.setBlock(worldPosition, getBlockState().setValue(GeneSculptorBlock.LOCKED, false), 3);
         }

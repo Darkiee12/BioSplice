@@ -302,12 +302,6 @@ public class BioConveyorControllerBlockEntity extends BioContainerBlockEntity {
         };
     }
 
-    private BioConveyorStructureValidator.BlockKind classifyBlock(BlockPos pos) {
-        net.minecraft.world.level.Level lvl = this.level;
-        if (!(lvl instanceof Level)) return BioConveyorStructureValidator.BlockKind.OTHER;
-        return classifyBlockState(lvl.getBlockState(pos));
-    }
-
     public String getStatusSummary() {
         return switch (structureCode) {
             case STRUCT_VALID -> "Bio-Dissolution Conveyor (" + (largeBooth ? "5x6x4" : "3x6x3") + "): Online (" + countInputVials() + " input vials)";

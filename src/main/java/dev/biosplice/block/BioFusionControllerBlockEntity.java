@@ -256,10 +256,11 @@ public final class BioFusionControllerBlockEntity extends BlockEntity implements
             Direction front = getBlockState().hasProperty(BioFusionControllerBlock.FACING)
                     ? getBlockState().getValue(BioFusionControllerBlock.FACING)
                     : Direction.NORTH;
+            ChunkSectionScanner.FastBlockReader reader = new ChunkSectionScanner.FastBlockReader(this.level);
             BioFusionStructureValidator.LayoutMatch match = BioFusionStructureValidator.validate(
                     this.worldPosition,
                     front,
-                    this::classifyBlock
+                    pos -> classifyBlockState(reader.getBlockState(pos))
             );
             if (match.code() == BioFusionStructureValidator.STRUCT_VALID) {
                 this.layoutState = new LayoutState.Valid(match);

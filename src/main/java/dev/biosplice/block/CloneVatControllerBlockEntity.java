@@ -502,6 +502,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             restoreGlassWalls(serverLevel);
             AssemblyLockManager.unlock(serverLevel, this.worldPosition);
             this.formed = false;
+            this.cachedUplinkDish = GlobalBioLinkValidator.NodeSlot.Missing.INSTANCE;
             refreshStructure();
             setChanged();
             syncUpdate();
@@ -599,6 +600,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
         }
 
         this.formed = true;
+        this.cachedUplinkDish = uplink.dish();
         setChanged();
         syncUpdate();
         player.sendOverlayMessage(Component.literal("Bio-Replicator assembly locked").withStyle(ChatFormatting.GREEN));
@@ -1297,6 +1299,7 @@ public final class CloneVatControllerBlockEntity extends BioContainerBlockEntity
             if (this.formed || !this.savedGlassBlocks.isEmpty()) {
                 restoreGlassWalls(sl);
                 this.formed = false;
+                this.cachedUplinkDish = GlobalBioLinkValidator.NodeSlot.Missing.INSTANCE;
             }
             AssemblyLockManager.unlock(sl, pos);
         }

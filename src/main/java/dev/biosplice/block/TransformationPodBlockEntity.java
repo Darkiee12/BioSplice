@@ -676,6 +676,12 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         return bestError;
     }
 
+    private boolean isForeignExclusive(Block block, BlockPos pos) {
+        return this.level instanceof ServerLevel sl
+                && !AssemblyLockManager.isSharedShellBlock(block)
+                && AssemblyLockManager.isOwnedExclusivelyByOther(sl, pos, this.worldPosition);
+    }
+
     private boolean isInteriorSeed(ChunkSectionScanner.FastBlockReader reader, BlockPos pos) {
         BlockState st = reader.getBlockState(pos);
         if (st.isAir()) return true;
@@ -751,7 +757,6 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
         HelmetMount helmetMount = HelmetMount.Missing.INSTANCE;
 
         var lockedOpt = this.lockedManifest();
-        ServerLevel serverLevel = this.level instanceof ServerLevel sl ? sl : null;
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
 
         for (int x = minX - 1; x <= maxX + 1; x++) {
@@ -768,9 +773,8 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                         Block b = st.getBlock();
                         if (b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock) {
                             cursor.set(x, y, z);
-                            boolean foreignExclusive = serverLevel != null
-                                    && AssemblyLockManager.isOwnedExclusivelyByOther(serverLevel, cursor, this.worldPosition);
-                            boolean allowedMember = !foreignExclusive && (lockedOpt.isEmpty() || lockedOpt.get().contains(cursor));
+                            boolean allowedMember = !isForeignExclusive(b, cursor)
+                                    && (lockedOpt.isEmpty() || lockedOpt.get().contains(cursor));
                             if (allowedMember) {
                                 BlockPos imm = cursor.immutable();
                                 if (b instanceof RestraintArmBlock) {
@@ -789,10 +793,8 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                         BlockPos imm = new BlockPos(x, y, z);
                         structure.add(imm);
                         if (b instanceof AirlockDoorBlock || b instanceof RestraintArmBlock || b instanceof StasisHelmetRigBlock) {
-                            boolean foreignExclusive = serverLevel != null
-                                    && !AssemblyLockManager.isSharedShellBlock(b)
-                                    && AssemblyLockManager.isOwnedExclusivelyByOther(serverLevel, imm, this.worldPosition);
-                            boolean allowedMember = !foreignExclusive && (lockedOpt.isEmpty() || lockedOpt.get().contains(imm));
+                            boolean allowedMember = !isForeignExclusive(b, imm)
+                                    && (lockedOpt.isEmpty() || lockedOpt.get().contains(imm));
                             if (allowedMember) {
                                 if (b instanceof AirlockDoorBlock) doors.add(imm);
                                 if (b instanceof RestraintArmBlock) arms.add(imm);

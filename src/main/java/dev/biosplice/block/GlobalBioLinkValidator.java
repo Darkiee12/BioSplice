@@ -168,7 +168,7 @@ public final class GlobalBioLinkValidator {
                 ? !routerSlot.isPresent()
                 : (!routerSlot.isPresent() || !analyzerSlot.isPresent() || !grinderSlot.isPresent());
         if (needLocalFallback) {
-            NodeSlot[] found = new NodeSlot[] { routerSlot, analyzerSlot, grinderSlot };
+            LocalNodeAccumulator acc = new LocalNodeAccumulator(routerSlot, analyzerSlot, grinderSlot, uplinkOnly);
             Predicate<BlockState> filter = uplinkOnly ? ROUTER_FILTER : LOCAL_NODE_FILTER;
             ChunkSectionScanner.scanMatchingBlocks(
                     level,
@@ -179,26 +179,11 @@ public final class GlobalBioLinkValidator {
                     originY + 7,
                     originZ + LOCAL_RADIUS,
                     filter,
-                    (x, y, z, state) -> {
-                        Block b = state.getBlock();
-                        if (b instanceof BioLinkRouterBlock && found[0] instanceof NodeSlot.Missing) {
-                            found[0] = new NodeSlot.Located(new BlockPos(x, y, z));
-                        } else if (!uplinkOnly && b instanceof DnaAnalyzerBlock && found[1] instanceof NodeSlot.Missing) {
-                            found[1] = new NodeSlot.Located(new BlockPos(x, y, z));
-                        } else if (!uplinkOnly && b instanceof BioIntakePortBlock && found[2] instanceof NodeSlot.Missing) {
-                            found[2] = new NodeSlot.Located(new BlockPos(x, y, z));
-                        }
-                        if (uplinkOnly) {
-                            return !(found[0] instanceof NodeSlot.Located);
-                        }
-                        return !(found[0] instanceof NodeSlot.Located
-                                && found[1] instanceof NodeSlot.Located
-                                && found[2] instanceof NodeSlot.Located);
-                    }
+                    (x, y, z, state) -> acc.record(state.getBlock(), x, y, z)
             );
-            routerSlot = found[0];
-            analyzerSlot = found[1];
-            grinderSlot = found[2];
+            routerSlot = acc.router();
+            analyzerSlot = acc.analyzer();
+            grinderSlot = acc.grinder();
         }
 
         if (routerSlot instanceof NodeSlot.Located(BlockPos routerPos) && !dishHasSky) {
@@ -254,11 +239,74 @@ public final class GlobalBioLinkValidator {
                 || block instanceof ContainmentGlassCubeBlock;
     }
 
-    private record DishSearchResult(NodeSlot slot, boolean hasSky) {}
+    record DishSearchResult(NodeSlot slot, boolean hasSky) {}
+
+    static final class LocalNodeAccumulator {
+        private NodeSlot router;
+        private NodeSlot analyzer;
+        private NodeSlot grinder;
+        private final boolean uplinkOnly;
+
+        LocalNodeAccumulator(NodeSlot router, NodeSlot analyzer, NodeSlot grinder, boolean uplinkOnly) {
+            this.router = router;
+            this.analyzer = analyzer;
+            this.grinder = grinder;
+            this.uplinkOnly = uplinkOnly;
+        }
+
+        boolean record(Block block, int x, int y, int z) {
+            if (block instanceof BioLinkRouterBlock && this.router instanceof NodeSlot.Missing) {
+                this.router = new NodeSlot.Located(new BlockPos(x, y, z));
+            } else if (!this.uplinkOnly && block instanceof DnaAnalyzerBlock && this.analyzer instanceof NodeSlot.Missing) {
+                this.analyzer = new NodeSlot.Located(new BlockPos(x, y, z));
+            } else if (!this.uplinkOnly && block instanceof BioIntakePortBlock && this.grinder instanceof NodeSlot.Missing) {
+                this.grinder = new NodeSlot.Located(new BlockPos(x, y, z));
+            }
+            return !isComplete();
+        }
+
+        boolean isComplete() {
+            return this.uplinkOnly
+                    ? this.router.isPresent()
+                    : (this.router.isPresent() && this.analyzer.isPresent() && this.grinder.isPresent());
+        }
+
+        NodeSlot router() {
+            return this.router;
+        }
+
+        NodeSlot analyzer() {
+            return this.analyzer;
+        }
+
+        NodeSlot grinder() {
+            return this.grinder;
+        }
+    }
+
+    static final class DishSearchAccumulator {
+        private NodeSlot best = NodeSlot.Missing.INSTANCE;
+        private boolean hasSky = false;
+
+        boolean recordCandidate(BlockPos pos, boolean seesSky) {
+            if (seesSky) {
+                this.best = new NodeSlot.Located(pos.immutable());
+                this.hasSky = true;
+                return false;
+            }
+            if (this.best instanceof NodeSlot.Missing) {
+                this.best = new NodeSlot.Located(pos.immutable());
+            }
+            return true;
+        }
+
+        DishSearchResult result() {
+            return new DishSearchResult(this.best, this.hasSky);
+        }
+    }
 
     private static DishSearchResult findSkyDishNear(Level level, BlockPos routerPos) {
-        NodeSlot[] best = new NodeSlot[] { NodeSlot.Missing.INSTANCE };
-        boolean[] foundSky = new boolean[] { false };
+        DishSearchAccumulator acc = new DishSearchAccumulator();
         BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
         int rx = routerPos.getX();
         int ry = routerPos.getY();
@@ -274,17 +322,9 @@ public final class GlobalBioLinkValidator {
                 DISH_FILTER,
                 (x, y, z, state) -> {
                     scratch.set(x, y, z);
-                    if (UplinkDishBlock.hasSkyAccess(level, scratch)) {
-                        best[0] = new NodeSlot.Located(new BlockPos(x, y, z));
-                        foundSky[0] = true;
-                        return false;
-                    }
-                    if (best[0] instanceof NodeSlot.Missing) {
-                        best[0] = new NodeSlot.Located(new BlockPos(x, y, z));
-                    }
-                    return true;
+                    return acc.recordCandidate(scratch, UplinkDishBlock.hasSkyAccess(level, scratch));
                 }
         );
-        return new DishSearchResult(best[0], foundSky[0]);
+        return acc.result();
     }
 }

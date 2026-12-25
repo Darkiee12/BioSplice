@@ -10,7 +10,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -45,6 +44,11 @@ public final class TraitChamberStructureScanner {
             boolean sealedWall,
             String gapHint
     ) {}
+
+    private sealed interface BestScan permits BestScan.None, BestScan.Found {
+        enum None implements BestScan { INSTANCE }
+        record Found(RawScan scan, int score) implements BestScan {}
+    }
 
     private TraitChamberStructureScanner() {}
 
@@ -101,8 +105,7 @@ public final class TraitChamberStructureScanner {
             }
         }
 
-        @Nullable RawScan best = null;
-        int bestScore = -1;
+        BestScan best = BestScan.None.INSTANCE;
         LongOpenHashSet exploredAir = new LongOpenHashSet(256);
 
         for (int i = 0; i < candCount; i++) {
@@ -117,15 +120,18 @@ public final class TraitChamberStructureScanner {
                 return materialize(reader, controllerPos, attempt);
             }
             int score = scoreScan(attempt);
-            if (score > bestScore) {
-                bestScore = score;
-                best = attempt;
+            boolean better = switch (best) {
+                case BestScan.None _ -> true;
+                case BestScan.Found(_, int bestScore) -> score > bestScore;
+            };
+            if (better) {
+                best = new BestScan.Found(attempt, score);
             }
         }
-        if (best == null) {
-            return new ChamberScan(Set.of(), Set.of(), List.of(), new AABB(controllerPos), 0, 0, false, false, "", Set.of(), List.of());
-        }
-        return materialize(reader, controllerPos, best);
+        return switch (best) {
+            case BestScan.None _ -> new ChamberScan(Set.of(), Set.of(), List.of(), new AABB(controllerPos), 0, 0, false, false, "", Set.of(), List.of());
+            case BestScan.Found(RawScan winner, _) -> materialize(reader, controllerPos, winner);
+        };
     }
 
     private static ChamberScan materialize(ChunkSectionScanner.FastBlockReader reader, BlockPos controllerPos, RawScan raw) {
