@@ -3,8 +3,10 @@ package dev.biosplice.trait;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.domain.trait.BuiltInTraits;
 import dev.biosplice.domain.trait.MilkFilterRules;
+import dev.biosplice.domain.trait.PlayerCooldownTable;
 import dev.biosplice.domain.trait.PlayerTraitProfile;
 import dev.biosplice.domain.trait.TraitBehavior;
+import dev.biosplice.domain.trait.TraitBehaviorIndex;
 import dev.biosplice.domain.trait.TraitDefinition;
 import dev.biosplice.domain.trait.TraitEcologyRules;
 import dev.biosplice.domain.trait.TraitRegistry;
@@ -90,7 +92,21 @@ public final class TraitRuntimeHandler {
         record Loaded(Set<Holder<MobEffect>> effects) implements ManagedEffectsCache {}
     }
 
+    private sealed interface AttributeBehaviorsCache permits AttributeBehaviorsCache.Uninitialized, AttributeBehaviorsCache.Loaded {
+        enum Uninitialized implements AttributeBehaviorsCache { INSTANCE }
+        record Loaded(List<TraitBehavior.AttributeBehavior> attributes) implements AttributeBehaviorsCache {}
+    }
+
+    private enum TimedWindow {
+        SCALE_TRANSITION,
+        SHELL_GUARD,
+        CHARGED_OVERDRIVE
+    }
+
+    private record CachedBehaviorIndex(PlayerTraitProfile profile, boolean morphed, TraitBehaviorIndex index) {}
+
     private static ManagedEffectsCache managedEffectsCache = ManagedEffectsCache.Uninitialized.INSTANCE;
+    private static AttributeBehaviorsCache attributeBehaviorsCache = AttributeBehaviorsCache.Uninitialized.INSTANCE;
 
     public enum MilkRemovalResult {
         NOT_HANDLED,
@@ -103,21 +119,19 @@ public final class TraitRuntimeHandler {
     private static final Map<PlayerTraitKey, Long> ON_HIT_COOLDOWNS = new HashMap<>();
     private static final Map<PlayerTraitKey, Long> PACK_AGGRO_COOLDOWNS = new HashMap<>();
     private static final Map<PlayerTraitKey, Long> REACTIVE_COOLDOWNS = new HashMap<>();
+    private static final PlayerCooldownTable<TimedWindow> WINDOWS = new PlayerCooldownTable<>(TimedWindow.class);
+    private static final Map<UUID, CachedBehaviorIndex> BEHAVIOR_INDEX_CACHE = new HashMap<>();
     private static final Map<UUID, Integer> LAND_DRY_TICKS = new HashMap<>();
-    private static final Map<UUID, Long> SCALE_TRANSITION_UNTIL_TICK = new HashMap<>();
-    private static final Map<UUID, Long> SHELL_GUARD_UNTIL = new HashMap<>();
-    private static final Map<UUID, Long> CHARGED_OVERDRIVE_UNTIL = new HashMap<>();
     private static final Map<UUID, Integer> OXIDATION_TICKS = new HashMap<>();
     private static final Set<UUID> WAXED_OXIDATION = new HashSet<>();
     private static final Map<UUID, Double> PREV_FALL_SPEED = new HashMap<>();
 
     public static void markShellGuard(UUID playerId, long untilTick) {
-        SHELL_GUARD_UNTIL.put(playerId, untilTick);
+        WINDOWS.setUntil(playerId, TimedWindow.SHELL_GUARD, untilTick);
     }
 
     public static boolean consumeChargedOverdrive(UUID playerId, long now) {
-        Long until = CHARGED_OVERDRIVE_UNTIL.remove(playerId);
-        return until != null && now <= until;
+        return WINDOWS.consumeActiveWindow(playerId, TimedWindow.CHARGED_OVERDRIVE, now);
     }
 
     public static boolean scrapeOrWaxOxidation(UUID playerId, boolean wax) {
@@ -141,10 +155,9 @@ public final class TraitRuntimeHandler {
             ON_HIT_COOLDOWNS.clear();
             PACK_AGGRO_COOLDOWNS.clear();
             REACTIVE_COOLDOWNS.clear();
+            WINDOWS.clearAll();
+            BEHAVIOR_INDEX_CACHE.clear();
             LAND_DRY_TICKS.clear();
-            SCALE_TRANSITION_UNTIL_TICK.clear();
-            SHELL_GUARD_UNTIL.clear();
-            CHARGED_OVERDRIVE_UNTIL.clear();
             OXIDATION_TICKS.clear();
             WAXED_OXIDATION.clear();
             PREV_FALL_SPEED.clear();
@@ -159,10 +172,9 @@ public final class TraitRuntimeHandler {
             ON_HIT_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
             PACK_AGGRO_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
             REACTIVE_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
+            WINDOWS.clearPlayer(playerId);
+            BEHAVIOR_INDEX_CACHE.remove(playerId);
             LAND_DRY_TICKS.remove(playerId);
-            SCALE_TRANSITION_UNTIL_TICK.remove(playerId);
-            SHELL_GUARD_UNTIL.remove(playerId);
-            CHARGED_OVERDRIVE_UNTIL.remove(playerId);
             OXIDATION_TICKS.remove(playerId);
             WAXED_OXIDATION.remove(playerId);
             PREV_FALL_SPEED.remove(playerId);
@@ -225,8 +237,7 @@ public final class TraitRuntimeHandler {
                 return false;
             }
             long now = victim.level().getGameTime();
-            Long shellUntil = SHELL_GUARD_UNTIL.get(victim.getUUID());
-            if (shellUntil != null && now <= shellUntil && source.is(DamageTypeTags.IS_PROJECTILE)) {
+            if (WINDOWS.isActiveWindow(victim.getUUID(), TimedWindow.SHELL_GUARD, now) && source.is(DamageTypeTags.IS_PROJECTILE)) {
                 return false;
             }
             List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
@@ -317,7 +328,7 @@ public final class TraitRuntimeHandler {
                     }
                     case "charged_overdrive" -> {
                         if (source.is(DamageTypeTags.IS_LIGHTNING)) {
-                            CHARGED_OVERDRIVE_UNTIL.put(victim.getUUID(), now + 600L);
+                            WINDOWS.setUntil(victim.getUUID(), TimedWindow.CHARGED_OVERDRIVE, now + 600L);
                             victim.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 600, 1));
                             victim.heal(damageTaken * 0.75f);
                         }
@@ -387,24 +398,19 @@ public final class TraitRuntimeHandler {
     }
 
     public static boolean hasPassiveBehaviorKind(Player player, String kind) {
-        return activePassiveKinds(player).contains(kind);
+        return behaviorIndexFor(player).passiveKinds().contains(kind);
     }
 
     public static boolean hasDamageBehaviorKind(Player player, String kind) {
-        for (TraitBehavior.DamageModifierBehavior mod : activeDamageModifiers(player)) {
-            if (mod.kind().equals(kind)) {
-                return true;
-            }
-        }
-        return false;
+        return behaviorIndexFor(player).damageKinds().contains(kind);
     }
 
     public static boolean hasSocialBehaviorKind(Player player, String kind) {
-        return activeSocialKinds(player).contains(kind);
+        return behaviorIndexFor(player).socialKinds().contains(kind);
     }
 
     static Set<String> activeSocialKindsFor(Player player) {
-        return activeSocialKinds(player);
+        return behaviorIndexFor(player).socialKinds();
     }
 
     public static void handleFoodConsumed(ServerPlayer player, ItemStack stack, FoodProperties food) {
@@ -435,71 +441,43 @@ public final class TraitRuntimeHandler {
         }
     }
 
-    private static Set<Identifier> activeTraitsFor(Player player) {
+    private static TraitBehaviorIndex behaviorIndexFor(Player player) {
         PlayerTraitProfile profile = TraitAttachments.get(player);
         boolean morphed = player.level().isClientSide()
                 ? PlayerShape.getCurrentShape(player) instanceof LivingEntity
                 : MorphManager.activeMorphDna(player.getUUID()).isPresent();
-        return profile.activeTraitsDuringMorph(morphed);
+        return behaviorIndexFor(player.getUUID(), profile, morphed, TraitRegistry.instance());
+    }
+
+    private static TraitBehaviorIndex behaviorIndexFor(
+            UUID playerId,
+            PlayerTraitProfile profile,
+            boolean morphed,
+            TraitRegistry registry
+    ) {
+        CachedBehaviorIndex cached = BEHAVIOR_INDEX_CACHE.get(playerId);
+        if (cached != null && cached.morphed() == morphed && cached.profile().equals(profile)) {
+            return cached.index();
+        }
+        TraitBehaviorIndex built = TraitBehaviorIndex.build(profile, morphed, registry);
+        BEHAVIOR_INDEX_CACHE.put(playerId, new CachedBehaviorIndex(profile, morphed, built));
+        return built;
+    }
+
+    private static Set<Identifier> activeTraitsFor(Player player) {
+        return behaviorIndexFor(player).activeTraits();
     }
 
     private static List<TraitBehavior.DamageModifierBehavior> activeDamageModifiers(Player player) {
-        TraitRegistry registry = TraitRegistry.instance();
-        List<TraitBehavior.DamageModifierBehavior> out = new ArrayList<>();
-        for (Identifier traitId : activeTraitsFor(player)) {
-            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
-            if (defOpt.isEmpty()) continue;
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
-                if (behavior instanceof TraitBehavior.DamageModifierBehavior mod) {
-                    out.add(mod);
-                }
-            }
-        }
-        return out;
-    }
-
-    private static Set<String> activePassiveKinds(Player player) {
-        TraitRegistry registry = TraitRegistry.instance();
-        Set<String> kinds = new HashSet<>();
-        for (Identifier traitId : activeTraitsFor(player)) {
-            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
-            if (defOpt.isEmpty()) continue;
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
-                if (behavior instanceof TraitBehavior.PassiveTickBehavior passive) {
-                    kinds.add(passive.kind());
-                }
-            }
-        }
-        return kinds;
+        return behaviorIndexFor(player).damageModifiers();
     }
 
     private static Set<String> activeSocialKinds(Player player) {
-        TraitRegistry registry = TraitRegistry.instance();
-        Set<String> kinds = new HashSet<>();
-        for (Identifier traitId : activeTraitsFor(player)) {
-            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
-            if (defOpt.isEmpty()) continue;
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
-                if (behavior instanceof TraitBehavior.SocialReactionBehavior social) {
-                    kinds.add(social.kind());
-                }
-            }
-        }
-        return kinds;
+        return behaviorIndexFor(player).socialKinds();
     }
 
     private static boolean hasActiveAbilityKind(Player player, String kind) {
-        TraitRegistry registry = TraitRegistry.instance();
-        for (Identifier traitId : activeTraitsFor(player)) {
-            Optional<TraitDefinition> defOpt = registry.getTrait(traitId);
-            if (defOpt.isEmpty()) continue;
-            for (TraitBehavior behavior : defOpt.get().behaviors()) {
-                if (behavior instanceof TraitBehavior.ActiveAbilityBehavior act && act.kind().equals(kind)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return behaviorIndexFor(player).activeAbilityKinds().contains(kind);
     }
 
     private static void handleOnHit(ServerPlayer attacker, LivingEntity target, long now, boolean arrowHit) {
@@ -670,37 +648,36 @@ public final class TraitRuntimeHandler {
         for (ServerPlayer player : players) {
             PlayerTraitProfile profile = TraitAttachments.get(player);
             boolean morphed = MorphManager.activeMorphDna(player.getUUID()).isPresent();
-            Set<Identifier> active = profile.activeTraitsDuringMorph(morphed);
-            Set<String> passiveKinds = activePassiveKinds(player);
+            TraitBehaviorIndex index = behaviorIndexFor(player.getUUID(), profile, morphed, registry);
 
-            if (passiveKinds.contains("wall_climb") && player.horizontalCollision && !player.onGround()) {
+            if (index.wallClimb() && player.horizontalCollision && !player.onGround()) {
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x, Math.max(v.y, 0.2), v.z);
                 player.needsSync = true;
             }
-            if ((passiveKinds.contains("heavy_sink") || hasDamageBehaviorKind(player, "heavy_sink")) && player.isInWater() && !player.isCreative() && !player.isSpectator()) {
+            if (index.heavySink() && player.isInWater() && !player.isCreative() && !player.isSpectator()) {
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x, v.y - 0.035, v.z);
                 player.needsSync = true;
             }
-            if (passiveKinds.contains("lava_walker") && player.isInLava()) {
+            if (index.lavaWalker() && player.isInLava()) {
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x, Math.max(v.y, 0.08), v.z);
                 player.needsSync = true;
             }
-            if (passiveKinds.contains("lava_swim_speed") && player.isInLava()) {
+            if (index.lavaSwimSpeed() && player.isInLava()) {
                 Vec3 look = player.getLookAngle().normalize();
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x * 0.6 + look.x * 0.24, Math.max(v.y, 0.12), v.z * 0.6 + look.z * 0.24);
                 player.needsSync = true;
             }
-            if (passiveKinds.contains("ghast_hover_glide") && !player.onGround() && !player.isInWater() && player.isShiftKeyDown()) {
+            if (index.ghastHoverGlide() && !player.onGround() && !player.isInWater() && player.isShiftKeyDown()) {
                 Vec3 v = player.getDeltaMovement();
                 player.setDeltaMovement(v.x * 1.03, Math.max(v.y, 0.02), v.z * 1.03);
                 player.resetFallDistance();
                 player.needsSync = true;
             }
-            if (passiveKinds.contains("slime_bounce")) {
+            if (index.slimeBounce()) {
                 if (!player.onGround()) {
                     PREV_FALL_SPEED.put(player.getUUID(), player.getDeltaMovement().y);
                 } else {
@@ -716,24 +693,23 @@ public final class TraitRuntimeHandler {
             } else {
                 PREV_FALL_SPEED.remove(player.getUUID());
             }
-            Long shellUntil = SHELL_GUARD_UNTIL.get(player.getUUID());
-            boolean shellActive = shellUntil != null && player.level().getGameTime() <= shellUntil;
-            if (passiveKinds.contains("projectile_deflection") || shellActive) {
+            boolean shellActive = WINDOWS.isActiveWindow(player.getUUID(), TimedWindow.SHELL_GUARD, player.level().getGameTime());
+            if (index.projectileDeflection() || shellActive) {
                 for (Projectile proj : player.level().getEntitiesOfClass(Projectile.class, AABB.ofSize(player.position().add(0, 1.0, 0), 3.2, 3.2, 3.2))) {
                     if (proj.getOwner() != player && proj.getDeltaMovement().lengthSqr() > 0.02) {
                         proj.setDeltaMovement(proj.getDeltaMovement().scale(-1.0));
                     }
                 }
             }
-            TraitEcologyRuntime.tickContinuous(player, profile, activeSocialKinds(player), morphed, tick);
+            TraitEcologyRuntime.tickContinuous(player, profile, index, morphed, tick);
 
             if (tick % 20L != 0L) {
                 continue;
             }
 
-            syncAttributes(player, profile, active, registry);
+            syncAttributes(player, profile, index.activeTraits(), registry);
             syncVisionPostEffect(player, profile, registry);
-            applyPeriodicBehaviors(player, players, profile, active, passiveKinds, morphed, registry, tick);
+            applyPeriodicBehaviors(player, players, profile, index, morphed, registry, tick);
         }
     }
 
@@ -744,7 +720,7 @@ public final class TraitRuntimeHandler {
         TraitRegistry registry = TraitRegistry.instance();
         PlayerTraitProfile current = TraitAttachments.get(player);
         if (committed) {
-            SCALE_TRANSITION_UNTIL_TICK.remove(player.getUUID());
+            WINDOWS.clear(player.getUUID(), TimedWindow.SCALE_TRANSITION);
             double finalDelta = resolveBodyScaleDelta(current.activeTraitsDuringMorph(false), registry);
             applyBodyScaleModifier(player, Math.abs(finalDelta) > 1.0e-6, finalDelta);
             return;
@@ -758,7 +734,7 @@ public final class TraitRuntimeHandler {
         float u = Math.clamp((progress01 - 0.18f) / 0.67f, 0.0f, 1.0f);
         float smooth = u * u * (3.0f - 2.0f * u);
         double currentDelta = startDelta + (targetDelta - startDelta) * smooth;
-        SCALE_TRANSITION_UNTIL_TICK.put(player.getUUID(), player.level().getGameTime() + 4L);
+        WINDOWS.setUntil(player.getUUID(), TimedWindow.SCALE_TRANSITION, player.level().getGameTime() + 4L);
         applyBodyScaleModifier(player, Math.abs(currentDelta) > 1.0e-6, currentDelta);
     }
 
@@ -839,27 +815,39 @@ public final class TraitRuntimeHandler {
             }
         }
 
-        Long transitionUntil = SCALE_TRANSITION_UNTIL_TICK.get(player.getUUID());
-        boolean animatingScale = transitionUntil != null && player.level().getGameTime() <= transitionUntil;
+        boolean animatingScale = WINDOWS.isActiveWindow(player.getUUID(), TimedWindow.SCALE_TRANSITION, player.level().getGameTime());
         if (!animatingScale) {
-            if (transitionUntil != null) {
-                SCALE_TRANSITION_UNTIL_TICK.remove(player.getUUID());
-            }
+            WINDOWS.clear(player.getUUID(), TimedWindow.SCALE_TRANSITION);
             applyBodyScaleModifier(player, hasBodyScale, desiredScaleDelta);
         }
 
+        for (TraitBehavior.AttributeBehavior attr : allAttributeBehaviors(registry)) {
+            if (!desiredModifiers.contains(attr.modifierId())) {
+                BuiltInRegistries.ATTRIBUTE.get(attr.attributeId()).ifPresent(holder -> {
+                    AttributeInstance inst = player.getAttribute(holder);
+                    if (inst != null && inst.hasModifier(attr.modifierId())) {
+                        inst.removeModifier(attr.modifierId());
+                    }
+                });
+            }
+        }
+    }
+
+    private static List<TraitBehavior.AttributeBehavior> allAttributeBehaviors(TraitRegistry registry) {
+        if (attributeBehaviorsCache instanceof AttributeBehaviorsCache.Loaded(var attrs)) {
+            return attrs;
+        }
+        List<TraitBehavior.AttributeBehavior> collected = new ArrayList<>();
         for (TraitDefinition def : registry.allTraits()) {
             for (TraitBehavior behavior : def.behaviors()) {
-                if (behavior instanceof TraitBehavior.AttributeBehavior attr && !desiredModifiers.contains(attr.modifierId())) {
-                    BuiltInRegistries.ATTRIBUTE.get(attr.attributeId()).ifPresent(holder -> {
-                        AttributeInstance inst = player.getAttribute(holder);
-                        if (inst != null && inst.hasModifier(attr.modifierId())) {
-                            inst.removeModifier(attr.modifierId());
-                        }
-                    });
+                if (behavior instanceof TraitBehavior.AttributeBehavior attr) {
+                    collected.add(attr);
                 }
             }
         }
+        List<TraitBehavior.AttributeBehavior> frozen = List.copyOf(collected);
+        attributeBehaviorsCache = new AttributeBehaviorsCache.Loaded(frozen);
+        return frozen;
     }
 
     private static void syncVisionPostEffect(ServerPlayer player, PlayerTraitProfile profile, TraitRegistry registry) {
@@ -877,14 +865,15 @@ public final class TraitRuntimeHandler {
             ServerPlayer player,
             List<ServerPlayer> allPlayers,
             PlayerTraitProfile profile,
-            Set<Identifier> active,
-            Set<String> passiveKinds,
+            TraitBehaviorIndex index,
             boolean morphed,
             TraitRegistry registry,
             long tick
     ) {
-        Set<String> damageKinds = new HashSet<>();
-        Set<String> socialKinds = new HashSet<>();
+        Set<Identifier> active = index.activeTraits();
+        Set<String> passiveKinds = index.passiveKinds();
+        Set<String> damageKinds = index.damageKinds();
+        Set<String> socialKinds = index.socialKinds();
         Map<Holder<MobEffect>, Integer> desiredEffects = new HashMap<>();
 
         for (Identifier traitId : active) {
@@ -897,10 +886,6 @@ public final class TraitRuntimeHandler {
                     BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(holder ->
                             desiredEffects.merge(holder, eff.amplifier() + bonusAmp, Math::max)
                     );
-                } else if (behavior instanceof TraitBehavior.DamageModifierBehavior mod) {
-                    damageKinds.add(mod.kind());
-                } else if (behavior instanceof TraitBehavior.SocialReactionBehavior social) {
-                    socialKinds.add(social.kind());
                 }
             }
         }

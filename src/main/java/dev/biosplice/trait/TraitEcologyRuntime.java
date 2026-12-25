@@ -1,10 +1,13 @@
 package dev.biosplice.trait;
 
 import dev.biosplice.domain.trait.BuiltInTraits;
+import dev.biosplice.domain.trait.PlayerCooldownTable;
 import dev.biosplice.domain.trait.PlayerTraitProfile;
+import dev.biosplice.domain.trait.TraitBehaviorIndex;
 import dev.biosplice.domain.trait.TraitEcologyRules;
 import dev.biosplice.morph.MorphManager;
 import dev.biosplice.morph.PhobiaRule;
+import dev.biosplice.util.PlayerItemDelivery;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -47,15 +50,19 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class TraitEcologyRuntime {
-    private static final Map<UUID, Long> PREDATOR_HIT_COOLDOWNS = new HashMap<>();
-    private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
-    private static final Map<UUID, Long> STEW_COOLDOWNS = new HashMap<>();
-    private static final Map<UUID, Long> SCUTE_COOLDOWNS = new HashMap<>();
-    private static final Map<UUID, Long> MUSHROOM_SHEAR_COOLDOWNS = new HashMap<>();
-    private static final Map<UUID, Long> BARTER_COOLDOWNS = new HashMap<>();
+    private enum EcologyCooldown {
+        PREDATOR_HIT,
+        MILK,
+        STEW,
+        SCUTE,
+        MUSHROOM_SHEAR,
+        BARTER,
+        RAM_CHARGE
+    }
+
+    private static final PlayerCooldownTable<EcologyCooldown> COOLDOWNS = new PlayerCooldownTable<>(EcologyCooldown.class);
     private static final Map<UUID, Integer> EGG_TICKS = new HashMap<>();
     private static final Set<UUID> SHEARED_WOOL = new HashSet<>();
-    private static final Map<UUID, Long> RAM_CHARGE_UNTIL = new HashMap<>();
     private static final Item[] PIGLIN_BARTER_ITEMS = {
             Items.ENDER_PEARL,
             Items.OBSIDIAN,
@@ -74,52 +81,36 @@ public final class TraitEcologyRuntime {
     private TraitEcologyRuntime() {}
 
     public static void clearAll() {
-        PREDATOR_HIT_COOLDOWNS.clear();
-        MILK_COOLDOWNS.clear();
-        STEW_COOLDOWNS.clear();
-        SCUTE_COOLDOWNS.clear();
-        MUSHROOM_SHEAR_COOLDOWNS.clear();
-        BARTER_COOLDOWNS.clear();
+        COOLDOWNS.clearAll();
         EGG_TICKS.clear();
         SHEARED_WOOL.clear();
-        RAM_CHARGE_UNTIL.clear();
     }
 
     public static void clearPlayer(UUID playerId) {
-        PREDATOR_HIT_COOLDOWNS.remove(playerId);
-        MILK_COOLDOWNS.remove(playerId);
-        STEW_COOLDOWNS.remove(playerId);
-        SCUTE_COOLDOWNS.remove(playerId);
-        MUSHROOM_SHEAR_COOLDOWNS.remove(playerId);
-        BARTER_COOLDOWNS.remove(playerId);
+        COOLDOWNS.clearPlayer(playerId);
         EGG_TICKS.remove(playerId);
         SHEARED_WOOL.remove(playerId);
-        RAM_CHARGE_UNTIL.remove(playerId);
     }
 
     public static void markRamCharge(UUID playerId, long untilTick) {
-        RAM_CHARGE_UNTIL.put(playerId, untilTick);
+        COOLDOWNS.setUntil(playerId, EcologyCooldown.RAM_CHARGE, untilTick);
     }
 
     public static void tickContinuous(
             ServerPlayer player,
             PlayerTraitProfile profile,
-            Set<String> socialKinds,
+            TraitBehaviorIndex index,
             boolean morphed,
             long tick
     ) {
-        boolean repelSpiders = socialKinds.contains("spider_repellent");
-        boolean repelCreepers = socialKinds.contains("creeper_repellent");
-        boolean repelIllagers = socialKinds.contains("illager_repellent") || profile.hasTrait(BuiltInTraits.ILLAGER_REPELLENT);
-        boolean repelPhantoms = socialKinds.contains("phantom_repellent") || profile.hasTrait(BuiltInTraits.PHANTOM_REPELLENT);
-        if (repelSpiders || repelCreepers || repelIllagers || repelPhantoms) {
-            applyMobRepellents(player, repelSpiders, repelCreepers, repelIllagers, repelPhantoms, tick);
+        if (index.hasAnyRepellent()) {
+            applyMobRepellents(player, index.repelSpiders(), index.repelCreepers(), index.repelIllagers(), index.repelPhantoms(), tick);
         }
         if ((tick % 4L) == 0L) {
             tickSummonedVexes(player);
         }
         if (!player.isCreative() && !player.isSpectator() && !player.isPassenger()) {
-            PhobiaRule phobia = TraitEcologyRules.phobiaRuleFor(socialKinds);
+            PhobiaRule phobia = index.phobiaRule();
             if (phobia.isActive()) {
                 applyMagneticPhobia(player, phobia);
             }
@@ -135,8 +126,7 @@ public final class TraitEcologyRuntime {
                     player.level().playSound(null, player.blockPosition(), SoundEvents.COD_FLOP, SoundSource.PLAYERS, 0.45f, 1.05f);
                 }
             }
-            Long ramUntil = RAM_CHARGE_UNTIL.get(player.getUUID());
-            boolean ramCharging = ramUntil != null && tick <= ramUntil;
+            boolean ramCharging = COOLDOWNS.isActiveWindow(player.getUUID(), EcologyCooldown.RAM_CHARGE, tick);
             if (tick % 2L == 0L && TraitEcologyRules.shouldTrampleFoliage(
                     profile.hasTrait(BuiltInTraits.RAVAGER_TRAMPLE),
                     player.isSprinting(),
@@ -453,8 +443,7 @@ public final class TraitEcologyRuntime {
     }
 
     public static void handlePredatorAndRivalryHit(ServerPlayer attacker, LivingEntity target, Set<String> socialKinds, long now) {
-        Long until = PREDATOR_HIT_COOLDOWNS.get(attacker.getUUID());
-        if (until != null && now < until) {
+        if (COOLDOWNS.status(attacker.getUUID(), EcologyCooldown.PREDATOR_HIT, now) instanceof PlayerCooldownTable.CooldownStatus.CoolingDown) {
             return;
         }
         String targetPath = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
@@ -464,7 +453,7 @@ public final class TraitEcologyRuntime {
         if (bonus <= 0.0f) {
             return;
         }
-        PREDATOR_HIT_COOLDOWNS.put(attacker.getUUID(), now + 8L);
+        COOLDOWNS.startCooldown(attacker.getUUID(), EcologyCooldown.PREDATOR_HIT, now, 8L);
         if (attacker.level() instanceof ServerLevel sl) {
             target.hurtServer(sl, sl.damageSources().playerAttack(attacker), bonus);
         }
@@ -532,21 +521,20 @@ public final class TraitEcologyRuntime {
         return InteractionResult.PASS;
     }
 
+    private static void notifyCooldown(ServerPlayer actor, PlayerCooldownTable.CooldownStatus.CoolingDown cd, String action) {
+        actor.sendOverlayMessage(Component.literal("Wait " + cd.remainingSeconds() + "s before " + action + " again").withStyle(ChatFormatting.YELLOW));
+    }
+
     private static InteractionResult tryStewMilkPlayer(ServerPlayer actor, ServerPlayer target, ItemStack held) {
         long now = actor.level().getGameTime();
-        long until = STEW_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
-        if (now < until) {
-            long sec = Math.max(1L, (until - now + 19L) / 20L);
-            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before milking stew again").withStyle(ChatFormatting.YELLOW));
+        if (COOLDOWNS.status(target.getUUID(), EcologyCooldown.STEW, now) instanceof PlayerCooldownTable.CooldownStatus.CoolingDown cd) {
+            notifyCooldown(actor, cd, "milking stew");
             return InteractionResult.SUCCESS;
         }
-        STEW_COOLDOWNS.put(target.getUUID(), now + 600L);
-        if (!actor.isCreative()) {
-            held.shrink(1);
-        }
-        ItemStack stew = new ItemStack(Items.MUSHROOM_STEW);
-        if (!actor.getInventory().add(stew) && actor.level() instanceof ServerLevel sl) {
-            actor.spawnAtLocation(sl, stew);
+        COOLDOWNS.startCooldown(target.getUUID(), EcologyCooldown.STEW, now, 600L);
+        PlayerItemDelivery.consumeOneIfNotCreative(actor, held);
+        if (actor.level() instanceof ServerLevel sl) {
+            PlayerItemDelivery.giveOrDrop(sl, actor, new ItemStack(Items.MUSHROOM_STEW));
         }
         actor.level().playSound(null, target.blockPosition(), SoundEvents.MOOSHROOM_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
         return InteractionResult.SUCCESS;
@@ -554,42 +542,32 @@ public final class TraitEcologyRuntime {
 
     private static InteractionResult tryShearMushrooms(ServerPlayer actor, ServerPlayer target, InteractionHand hand, ItemStack held) {
         long now = actor.level().getGameTime();
-        long until = MUSHROOM_SHEAR_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
-        if (now < until) {
-            long sec = Math.max(1L, (until - now + 19L) / 20L);
-            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before shearing mushrooms again").withStyle(ChatFormatting.YELLOW));
+        if (COOLDOWNS.status(target.getUUID(), EcologyCooldown.MUSHROOM_SHEAR, now) instanceof PlayerCooldownTable.CooldownStatus.CoolingDown cd) {
+            notifyCooldown(actor, cd, "shearing mushrooms");
             return InteractionResult.SUCCESS;
         }
-        MUSHROOM_SHEAR_COOLDOWNS.put(target.getUUID(), now + 600L);
+        COOLDOWNS.startCooldown(target.getUUID(), EcologyCooldown.MUSHROOM_SHEAR, now, 600L);
         if (target.level() instanceof ServerLevel sl) {
             Item mushroom = target.getRandom().nextBoolean() ? Items.RED_MUSHROOM : Items.BROWN_MUSHROOM;
             target.spawnAtLocation(sl, new ItemStack(mushroom, 2));
             sl.playSound(null, target.blockPosition(), SoundEvents.MOOSHROOM_SHEAR, SoundSource.PLAYERS, 1.0f, 1.0f);
         }
-        if (!actor.isCreative()) {
-            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
-            held.hurtAndBreak(1, actor, slot);
-        }
+        PlayerItemDelivery.damageToolIfNotCreative(actor, hand, held, 1);
         return InteractionResult.SUCCESS;
     }
 
     private static InteractionResult tryBrushScute(ServerPlayer actor, ServerPlayer target, InteractionHand hand, ItemStack held) {
         long now = actor.level().getGameTime();
-        long until = SCUTE_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
-        if (now < until) {
-            long sec = Math.max(1L, (until - now + 19L) / 20L);
-            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before brushing scutes again").withStyle(ChatFormatting.YELLOW));
+        if (COOLDOWNS.status(target.getUUID(), EcologyCooldown.SCUTE, now) instanceof PlayerCooldownTable.CooldownStatus.CoolingDown cd) {
+            notifyCooldown(actor, cd, "brushing scutes");
             return InteractionResult.SUCCESS;
         }
-        SCUTE_COOLDOWNS.put(target.getUUID(), now + 600L);
+        COOLDOWNS.startCooldown(target.getUUID(), EcologyCooldown.SCUTE, now, 600L);
         if (target.level() instanceof ServerLevel sl) {
             target.spawnAtLocation(sl, new ItemStack(Items.ARMADILLO_SCUTE, 1));
             sl.playSound(null, target.blockPosition(), SoundEvents.ARMADILLO_BRUSH, SoundSource.PLAYERS, 1.0f, 1.0f);
         }
-        if (!actor.isCreative()) {
-            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
-            held.hurtAndBreak(1, actor, slot);
-        }
+        PlayerItemDelivery.damageToolIfNotCreative(actor, hand, held, 1);
         return InteractionResult.SUCCESS;
     }
 
@@ -597,9 +575,7 @@ public final class TraitEcologyRuntime {
         if (target.getHealth() >= target.getMaxHealth()) {
             return InteractionResult.PASS;
         }
-        if (!actor.isCreative()) {
-            held.shrink(1);
-        }
+        PlayerItemDelivery.consumeOneIfNotCreative(actor, held);
         target.heal(10.0f);
         actor.level().playSound(null, target.blockPosition(), SoundEvents.IRON_GOLEM_REPAIR, SoundSource.PLAYERS, 1.0f, 1.0f);
         actor.sendOverlayMessage(Component.literal("Repaired with iron ingot (+10 HP)").withStyle(ChatFormatting.GREEN));
@@ -610,16 +586,11 @@ public final class TraitEcologyRuntime {
         boolean wax = held.is(Items.HONEYCOMB);
         TraitRuntimeHandler.scrapeOrWaxOxidation(target.getUUID(), wax);
         if (wax) {
-            if (!actor.isCreative()) {
-                held.shrink(1);
-            }
+            PlayerItemDelivery.consumeOneIfNotCreative(actor, held);
             actor.level().playSound(null, target.blockPosition(), SoundEvents.HONEYCOMB_WAX_ON, SoundSource.PLAYERS, 1.0f, 1.0f);
             actor.sendOverlayMessage(Component.literal("Copper patina waxed!").withStyle(ChatFormatting.GOLD));
         } else {
-            if (!actor.isCreative()) {
-                EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
-                held.hurtAndBreak(1, actor, slot);
-            }
+            PlayerItemDelivery.damageToolIfNotCreative(actor, hand, held, 1);
             actor.level().playSound(null, target.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
             actor.sendOverlayMessage(Component.literal("Copper oxidation scraped clean!").withStyle(ChatFormatting.AQUA));
         }
@@ -628,23 +599,19 @@ public final class TraitEcologyRuntime {
 
     private static InteractionResult tryPiglinBarter(ServerPlayer player, ItemStack held) {
         long now = player.level().getGameTime();
-        long until = BARTER_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
-        if (now < until) {
-            long sec = Math.max(1L, (until - now + 19L) / 20L);
-            player.sendOverlayMessage(Component.literal("Wait " + sec + "s before bartering again").withStyle(ChatFormatting.YELLOW));
+        if (COOLDOWNS.status(player.getUUID(), EcologyCooldown.BARTER, now) instanceof PlayerCooldownTable.CooldownStatus.CoolingDown cd) {
+            notifyCooldown(player, cd, "bartering");
             return InteractionResult.SUCCESS;
         }
-        BARTER_COOLDOWNS.put(player.getUUID(), now + 100L);
-        if (!player.isCreative()) {
-            held.shrink(1);
-        }
+        COOLDOWNS.startCooldown(player.getUUID(), EcologyCooldown.BARTER, now, 100L);
+        PlayerItemDelivery.consumeOneIfNotCreative(player, held);
         Item reward = PIGLIN_BARTER_ITEMS[player.getRandom().nextInt(PIGLIN_BARTER_ITEMS.length)];
         int count = (reward == Items.ENDER_PEARL || reward == Items.OBSIDIAN || reward == Items.CRYING_OBSIDIAN || reward == Items.FIRE_CHARGE)
                 ? 1 + player.getRandom().nextInt(2)
                 : 2 + player.getRandom().nextInt(5);
         ItemStack stack = new ItemStack(reward, count);
-        if (!player.getInventory().add(stack) && player.level() instanceof ServerLevel sl) {
-            player.spawnAtLocation(sl, stack);
+        if (player.level() instanceof ServerLevel sl) {
+            PlayerItemDelivery.giveOrDrop(sl, player, stack);
         }
         player.level().playSound(null, player.blockPosition(), SoundEvents.PIGLIN_ADMIRING_ITEM, SoundSource.PLAYERS, 1.0f, 1.0f);
         player.sendOverlayMessage(Component.literal("Bartered gold for " + count + "x " + stack.getHoverName().getString()).withStyle(ChatFormatting.GOLD));
@@ -653,19 +620,14 @@ public final class TraitEcologyRuntime {
 
     private static InteractionResult tryMilkPlayer(ServerPlayer actor, ServerPlayer target, ItemStack held) {
         long now = actor.level().getGameTime();
-        long until = MILK_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
-        if (now < until) {
-            long sec = Math.max(1L, (until - now + 19L) / 20L);
-            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before milking again").withStyle(ChatFormatting.YELLOW));
+        if (COOLDOWNS.status(target.getUUID(), EcologyCooldown.MILK, now) instanceof PlayerCooldownTable.CooldownStatus.CoolingDown cd) {
+            notifyCooldown(actor, cd, "milking");
             return InteractionResult.SUCCESS;
         }
-        MILK_COOLDOWNS.put(target.getUUID(), now + TraitEcologyRules.MILK_COOLDOWN_TICKS);
-        if (!actor.isCreative()) {
-            held.shrink(1);
-        }
-        ItemStack milk = new ItemStack(Items.MILK_BUCKET);
-        if (!actor.getInventory().add(milk) && actor.level() instanceof ServerLevel sl) {
-            actor.spawnAtLocation(sl, milk);
+        COOLDOWNS.startCooldown(target.getUUID(), EcologyCooldown.MILK, now, TraitEcologyRules.MILK_COOLDOWN_TICKS);
+        PlayerItemDelivery.consumeOneIfNotCreative(actor, held);
+        if (actor.level() instanceof ServerLevel sl) {
+            PlayerItemDelivery.giveOrDrop(sl, actor, new ItemStack(Items.MILK_BUCKET));
         }
         actor.level().playSound(null, target.blockPosition(), SoundEvents.COW_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
         return InteractionResult.SUCCESS;
@@ -682,10 +644,7 @@ public final class TraitEcologyRuntime {
             target.spawnAtLocation(sl, new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("white_wool")), count));
             sl.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 1.0f, 1.0f);
         }
-        if (!actor.isCreative()) {
-            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
-            held.hurtAndBreak(1, actor, slot);
-        }
+        PlayerItemDelivery.damageToolIfNotCreative(actor, hand, held, 1);
         return InteractionResult.SUCCESS;
     }
 

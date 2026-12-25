@@ -30,6 +30,7 @@ import dev.biosplice.network.ForceCloseChamberGuiS2CPayload;
 import dev.biosplice.network.TraitSplicerActionPayload;
 import dev.biosplice.registry.BioSpliceRegistries;
 import dev.biosplice.trait.TraitAttachments;
+import dev.biosplice.util.PlayerItemDelivery;
 import dev.biosplice.util.WorldAudio;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -104,7 +105,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
             if (!level.isLoaded(pos)) continue;
             if (level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity bay
                     && bay.chamberState.phase().isRigDeployed()
-                    && subjectId.equals(bay.activeSubjectId)) {
+                    && bay.activeSubject instanceof ActiveSubject.Bound bound
+                    && subjectId.equals(bound.id())) {
                 return bay.armClampProgress01();
             }
         }
@@ -120,7 +122,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
             if (level.getBlockEntity(pos) instanceof GeneSculptorBlockEntity bay
                     && bay.chamberState.phase().isActiveRun()
                     && bay.activeSpineTransition != 0
-                    && subjectId.equals(bay.activeSubjectId)) {
+                    && bay.activeSubject instanceof ActiveSubject.Bound bound
+                    && subjectId.equals(bound.id())) {
                 return bay.spineTiltProgress();
             }
         }
@@ -135,11 +138,35 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     private final ChamberLogBuffer logBuffer = new ChamberLogBuffer();
     private TraitChamberState chamberState = TraitChamberState.Idle.INSTANCE;
 
+    private sealed interface ActiveSubject permits ActiveSubject.None, ActiveSubject.Bound {
+        enum None implements ActiveSubject { INSTANCE }
+        record Bound(UUID id, String name) implements ActiveSubject {}
+    }
+
+    private sealed interface ChamberBounds permits ChamberBounds.Unbound, ChamberBounds.Measured {
+        enum Unbound implements ChamberBounds { INSTANCE }
+        record Measured(AABB bounds) implements ChamberBounds {}
+    }
+
+    private sealed interface DetectedSubject permits DetectedSubject.None, DetectedSubject.Present {
+        enum None implements DetectedSubject { INSTANCE }
+        record Present(UUID id) implements DetectedSubject {}
+    }
+
+    private sealed interface SyncedTrait permits SyncedTrait.None, SyncedTrait.Selected {
+        enum None implements SyncedTrait { INSTANCE }
+        record Selected(Identifier id) implements SyncedTrait {}
+    }
+
+    private sealed interface ReagentReturnTarget permits ReagentReturnTarget.ToPlayer, ReagentReturnTarget.DropAtBlock {
+        record ToPlayer(ServerPlayer player) implements ReagentReturnTarget {}
+        enum DropAtBlock implements ReagentReturnTarget { INSTANCE }
+    }
+
     private int activeSpineTransition = 0;
-    private @Nullable UUID activeSubjectId = null;
-    private String activeSubjectName = "";
+    private ActiveSubject activeSubject = ActiveSubject.None.INSTANCE;
     private List<BlockPos> activeAirlocks = List.of();
-    private @Nullable AABB activeInteriorBounds = null;
+    private ChamberBounds activeInteriorBounds = ChamberBounds.Unbound.INSTANCE;
     private double activeHelmetY = 0.0;
     private sealed interface LockedScanCache permits LockedScanCache.Empty, LockedScanCache.Cached {
         enum Empty implements LockedScanCache { INSTANCE }
@@ -148,13 +175,13 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
 
     private boolean cachedChamberValid = false;
     private LockedScanCache lockedScanCache = LockedScanCache.Empty.INSTANCE;
-    private @Nullable UUID lastDetectedSubjectId = null;
+    private DetectedSubject lastDetectedSubject = DetectedSubject.None.INSTANCE;
     private int syncTicker = 0;
 
     private int syncedFluidColorRgb = ChamberColorPalette.SCAN_CYAN;
     private String syncedMobId = "";
     private boolean syncedBabyVial = false;
-    private @Nullable Identifier syncedTraitId = null;
+    private SyncedTrait syncedTrait = SyncedTrait.None.INSTANCE;
     private int syncedElapsedTicks = 0;
     private int syncedTotalTicks = 200;
     private dev.biosplice.domain.trait.ReagentDockState syncedDockState = dev.biosplice.domain.trait.ReagentDockState.Empty.INSTANCE;
@@ -231,8 +258,12 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                 getBlockState().getValue(GeneSculptorBlock.LOCKED),
                 cachedChamberValid,
                 opSummary,
-                activeSubjectName
+                activeSubjectName()
         );
+    }
+
+    private String activeSubjectName() {
+        return activeSubject instanceof ActiveSubject.Bound bound ? bound.name() : "";
     }
 
     public ChamberLogBuffer logBuffer() {
@@ -279,27 +310,27 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                 BioSpliceConfig.get().effectiveTraitSpliceSpeed()
         );
         activeAirlocks = scan.airlockDoors();
-        activeInteriorBounds = scan.interiorBounds();
+        activeInteriorBounds = new ChamberBounds.Measured(scan.interiorBounds());
         activeHelmetY = scan.interiorBounds().maxY - 0.1;
         syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
         syncedDockState = GeneSculptorReagentCodec.resolveDockState(slots.get(0), TraitChamberState.Phase.ANALYZING, "", false, ChamberColorPalette.BLOOD_CRIMSON_PRIMARY);
-        activeSubjectId = subject.getUUID();
-        activeSubjectName = subject.getGameProfile().name();
+        String subjectName = subject.getGameProfile().name();
+        activeSubject = new ActiveSubject.Bound(subject.getUUID(), subjectName);
         activeSpineTransition = 0;
         syncedFluidColorRgb = ChamberColorPalette.BLOOD_CRIMSON_PRIMARY;
         syncedMobId = "";
         syncedBabyVial = false;
-        syncedTraitId = null;
+        syncedTrait = SyncedTrait.None.INSTANCE;
         syncedElapsedTicks = 0;
         syncedTotalTicks = totalTicks;
-        chamberState = new TraitChamberState.Analyzing(subject.getUUID(), activeSubjectName, 0, totalTicks);
+        chamberState = new TraitChamberState.Analyzing(subject.getUUID(), subjectName, 0, totalTicks);
 
         ACTIVE_TRAIT_BAYS.add(worldPosition.immutable());
         setAirlocksSealed(sl, true);
         if (subject.containerMenu instanceof TraitSplicerMenu menu && menu.controllerPos().equals(worldPosition)) {
             ServerPlayNetworking.send(subject, new ForceCloseChamberGuiS2CPayload(worldPosition));
         }
-        appendLog(sl, ChamberLogBuffer.EventType.ANALYSIS_STARTED, "Analyzing subject " + activeSubjectName + " (" + totalTicks + "t).");
+        appendLog(sl, ChamberLogBuffer.EventType.ANALYSIS_STARTED, "Analyzing subject " + subjectName + " (" + totalTicks + "t).");
         sl.playSound(null, worldPosition, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0f, 0.85f);
         markDirtyAndSync(sl);
     }
@@ -355,23 +386,23 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         );
 
         activeAirlocks = scan.airlockDoors();
-        activeInteriorBounds = scan.interiorBounds();
+        activeInteriorBounds = new ChamberBounds.Measured(scan.interiorBounds());
         activeHelmetY = scan.interiorBounds().maxY - 0.1;
-        activeSubjectId = subject.getUUID();
-        activeSubjectName = subject.getGameProfile().name();
+        String subjectName = subject.getGameProfile().name();
+        activeSubject = new ActiveSubject.Bound(subject.getUUID(), subjectName);
         activeSpineTransition = def.id().equals(BuiltInTraits.HORIZONTAL_SPINE) ? 1
                 : (def.id().equals(BuiltInTraits.UPRIGHT_SPINE) ? -1 : 0);
         syncedFluidColorRgb = primaryRgb;
         syncedMobId = mobId;
         syncedBabyVial = babyVial;
-        syncedTraitId = def.id();
+        syncedTrait = new SyncedTrait.Selected(def.id());
         syncedElapsedTicks = 0;
         syncedTotalTicks = totalTicks;
         syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
         syncedDockState = new dev.biosplice.domain.trait.ReagentDockState.DnaVial(mobId, babyVial, primaryRgb);
 
         chamberState = new TraitChamberState.Training(
-                subject.getUUID(), activeSubjectName, def.id(), replaced,
+                subject.getUUID(), subjectName, def.id(), replaced,
                 mobId, babyVial, primaryRgb, secondaryRgb, 0, totalTicks, false
         );
 
@@ -385,7 +416,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                     "Conflict override confirmed for " + def.displayNameText() + " replacing " + replaced.size() + " trait(s).");
         }
         appendLog(sl, ChamberLogBuffer.EventType.TRAINING_STARTED,
-                "Training " + def.displayNameText() + " on " + activeSubjectName + " (" + totalTicks + "t).");
+                "Training " + def.displayNameText() + " on " + subjectName + " (" + totalTicks + "t).");
         sl.playSound(null, worldPosition, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0f, 0.8f);
         markDirtyAndSync(sl);
     }
@@ -416,7 +447,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         syncedTotalTicks = 40;
         syncedFeedPipes = List.copyOf(scan.feedPipeBlocks());
         syncedDockState = dev.biosplice.domain.trait.ReagentDockState.MilkBucket.INSTANCE;
-        chamberState = new TraitChamberState.Purging(subject.getUUID(), activeSubjectName, 0xF2EFE6, 0, 40);
+        chamberState = new TraitChamberState.Purging(subject.getUUID(), activeSubjectName(), 0xF2EFE6, 0, 40);
         String name = registry.getTrait(payload.traitId()).map(TraitDefinition::displayNameText).orElse(payload.traitId().getPath());
         appendLog(sl, ChamberLogBuffer.EventType.TRAIT_PURGED, "Purged trait " + name + " from " + subject.getGameProfile().name() + " using Milk Bucket.");
         sl.playSound(null, worldPosition, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.9f, 1.05f);
@@ -432,7 +463,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
             actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
             return;
         }
-        ejectDockedReagent(sl, actor);
+        ejectDockedReagent(sl, new ReagentReturnTarget.ToPlayer(actor));
         triggerAbort(sl, TraitChamberState.AbortReason.OPERATOR_ABORT, "Aborted by " + actor.getGameProfile().name() + ".");
     }
 
@@ -442,7 +473,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         if (be.chamberState.phase().isDoorSealed() && be.activeAirlocks.isEmpty()) {
             TraitChamberStructureScanner.ChamberScan scan = be.scanChamber(sl);
             be.activeAirlocks = scan.airlockDoors();
-            be.activeInteriorBounds = scan.interiorBounds();
+            be.activeInteriorBounds = new ChamberBounds.Measured(scan.interiorBounds());
             be.activeHelmetY = scan.interiorBounds().maxY - 0.1;
             be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
             be.setAirlocksSealed(sl, true);
@@ -456,18 +487,22 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
                 TraitChamberStructureScanner.ChamberScan scan = be.scanChamber(sl);
                 be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
                 Optional<ServerPlayer> detected = be.findSingleSubject(sl, scan.interiorBounds());
-                UUID detectedId = detected.map(ServerPlayer::getUUID).orElse(null);
-                boolean subjectChanged = !java.util.Objects.equals(detectedId, be.lastDetectedSubjectId);
+                DetectedSubject nextDetected = detected.<DetectedSubject>map(p -> new DetectedSubject.Present(p.getUUID()))
+                        .orElse(DetectedSubject.None.INSTANCE);
+                boolean subjectChanged = !nextDetected.equals(be.lastDetectedSubject);
                 if (subjectChanged) {
-                    if (detectedId != null) {
+                    if (detected.isPresent()) {
+                        ServerPlayer found = detected.get();
                         be.appendLog(sl, ChamberLogBuffer.EventType.SUBJECT_ENTERED,
-                                "Subject detected: " + detected.get().getGameProfile().name() + ".");
-                    } else if (be.lastDetectedSubjectId != null) {
+                                "Subject detected: " + found.getGameProfile().name() + ".");
+                        be.activeSubject = new ActiveSubject.Bound(found.getUUID(), found.getGameProfile().name());
+                    } else if (be.lastDetectedSubject instanceof DetectedSubject.Present) {
                         be.appendLog(sl, ChamberLogBuffer.EventType.SUBJECT_LEFT, "Subject exited chamber.");
+                        be.activeSubject = ActiveSubject.None.INSTANCE;
+                    } else {
+                        be.activeSubject = ActiveSubject.None.INSTANCE;
                     }
-                    be.lastDetectedSubjectId = detectedId;
-                    be.activeSubjectId = detectedId;
-                    be.activeSubjectName = detected.map(p -> p.getGameProfile().name()).orElse("");
+                    be.lastDetectedSubject = nextDetected;
                 }
                 if (subjectChanged || prevValid != be.cachedChamberValid) {
                     be.broadcastState(sl);
@@ -480,13 +515,15 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
             TraitChamberStructureScanner.ChamberScan scan = be.syncTicker % 20 == 0 ? be.scanChamber(sl) : null;
             if (scan != null) {
                 be.cachedChamberValid = TraitChamberStructureScanner.validate(scan) instanceof TraitBayValidator.Verdict.Valid;
-                be.activeInteriorBounds = scan.interiorBounds();
+                be.activeInteriorBounds = new ChamberBounds.Measured(scan.interiorBounds());
             }
             if (!be.cachedChamberValid) {
                 be.triggerAbort(sl, TraitChamberState.AbortReason.CHAMBER_BROKEN, "Analysis invalidated: chamber integrity lost.");
                 return;
             }
-            AABB bounds = be.activeInteriorBounds != null ? be.activeInteriorBounds : new AABB(pos).inflate(2.0);
+            AABB bounds = be.activeInteriorBounds instanceof ChamberBounds.Measured(var measured)
+                    ? measured
+                    : new AABB(pos).inflate(2.0);
             List<ServerPlayer> inside = sl.getEntitiesOfClass(ServerPlayer.class, bounds, p -> p.isAlive() && !p.isSpectator());
             boolean exactSubjectPresent = inside.size() == 1 && inside.getFirst().getUUID().equals(ready.subjectUuid());
             boolean secondPlayerEntered = inside.size() > 1 || (inside.size() == 1 && !inside.getFirst().getUUID().equals(ready.subjectUuid()));
@@ -626,7 +663,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     }
 
     private void triggerAbort(ServerLevel sl, TraitChamberState.AbortReason reason, String message) {
-        ejectDockedReagent(sl, null);
+        ejectDockedReagent(sl, ReagentReturnTarget.DropAtBlock.INSTANCE);
         clearSyncedVialState();
         syncedDockState = dev.biosplice.domain.trait.ReagentDockState.Empty.INSTANCE;
         chamberState = TraitChamberState.Aborting.create(reason);
@@ -636,28 +673,28 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         markDirtyAndSync(sl);
     }
 
-    private void ejectDockedReagent(ServerLevel sl, @Nullable ServerPlayer receiver) {
+    private void ejectDockedReagent(ServerLevel sl, ReagentReturnTarget target) {
         ItemStack leftover = slots.get(0);
         if (leftover.isEmpty()) {
             return;
         }
         slots.set(0, ItemStack.EMPTY);
         syncedDockState = dev.biosplice.domain.trait.ReagentDockState.Empty.INSTANCE;
-        if (receiver != null && receiver.isAlive() && !receiver.hasDisconnected()) {
-            if (!receiver.getInventory().add(leftover)) {
-                receiver.spawnAtLocation(sl, leftover);
-            }
+        if (target instanceof ReagentReturnTarget.ToPlayer(var receiver)
+                && receiver.isAlive()
+                && !receiver.hasDisconnected()) {
+            PlayerItemDelivery.giveOrDrop(sl, receiver, leftover);
         } else {
             Containers.dropItemStack(sl, worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5, leftover);
         }
     }
 
-    private void clearSyncedVialState() { syncedMobId = ""; syncedBabyVial = false; syncedTraitId = null; syncedFluidColorRgb = ChamberColorPalette.SCAN_CYAN; }
+    private void clearSyncedVialState() { syncedMobId = ""; syncedBabyVial = false; syncedTrait = SyncedTrait.None.INSTANCE; syncedFluidColorRgb = ChamberColorPalette.SCAN_CYAN; }
 
     private void holdSubjectCentered(ServerPlayer subject) {
-        if (activeInteriorBounds == null) return;
-        double cx = (activeInteriorBounds.minX + activeInteriorBounds.maxX) * 0.5;
-        double cz = (activeInteriorBounds.minZ + activeInteriorBounds.maxZ) * 0.5;
+        if (!(activeInteriorBounds instanceof ChamberBounds.Measured(var bounds))) return;
+        double cx = (bounds.minX + bounds.maxX) * 0.5;
+        double cz = (bounds.minZ + bounds.maxZ) * 0.5;
         double dx = cx - subject.getX();
         double dz = cz - subject.getZ();
         if (dx * dx + dz * dz > 0.04) {
@@ -729,14 +766,14 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     }
 
     private ChamberStateSyncS2CPayload buildStatePayload(ServerLevel sl) {
-        Optional<UUID> subjId = Optional.ofNullable(activeSubjectId);
+        Optional<UUID> subjId = activeSubject instanceof ActiveSubject.Bound bound ? Optional.of(bound.id()) : Optional.empty();
         List<Identifier> subjTraits = List.of();
         java.util.Map<Identifier, dev.biosplice.domain.trait.TraitLevel> subjLevels = java.util.Map.of();
         boolean spineHoriz = false;
         boolean allowSaddle = false;
         boolean allowLeash = false;
-        if (activeSubjectId != null) {
-            ServerPlayer subj = sl.getServer().getPlayerList().getPlayer(activeSubjectId);
+        if (activeSubject instanceof ActiveSubject.Bound bound) {
+            ServerPlayer subj = sl.getServer().getPlayerList().getPlayer(bound.id());
             if (subj != null) {
                 PlayerTraitProfile prof = TraitAttachments.get(subj);
                 subjTraits = new ArrayList<>(prof.traits());
@@ -750,16 +787,17 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         boolean liveVial = chamberState.phase() == TraitChamberState.Phase.ANALYZED_READY || syncedMobId.isEmpty();
         Optional<String> mobOpt = liveVial ? extractMobIdFromStack(slots.get(0)) : Optional.of(syncedMobId);
         boolean baby = liveVial ? isBabyVial(slots.get(0)) : syncedBabyVial;
+        Optional<Identifier> traitOpt = syncedTrait instanceof SyncedTrait.Selected(var id) ? Optional.of(id) : Optional.empty();
         return new ChamberStateSyncS2CPayload(
                 worldPosition,
                 chamberState.phase(),
                 syncedElapsedTicks,
                 Math.max(1, syncedTotalTicks),
                 subjId,
-                activeSubjectName,
+                activeSubjectName(),
                 cachedChamberValid,
                 chamberState.phase().locksVialSlot(),
-                Optional.ofNullable(syncedTraitId),
+                traitOpt,
                 mobOpt,
                 baby,
                 syncedFluidColorRgb,
@@ -813,8 +851,8 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     public int elapsedTicks() { return syncedElapsedTicks; }
     public float progressTicks() { return normalizedProgress01() * 200.0f; }
     public int activeSpineTransition() { return activeSpineTransition; }
-    public @Nullable UUID activeSubjectId() { return activeSubjectId; }
-    public @Nullable AABB activeInteriorBounds() { return activeInteriorBounds; }
+    public @Nullable UUID activeSubjectId() { return activeSubject instanceof ActiveSubject.Bound bound ? bound.id() : null; }
+    public @Nullable AABB activeInteriorBounds() { return activeInteriorBounds instanceof ChamberBounds.Measured(var bounds) ? bounds : null; }
     public double activeHelmetY() { return activeHelmetY; }
     public dev.biosplice.domain.trait.ReagentDockState dockState() { return syncedDockState; }
     public List<BlockPos> feedPipes() { return syncedFeedPipes; }
@@ -886,10 +924,10 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         output.putInt("FluidRgb", syncedFluidColorRgb);
         output.putString("MobId", syncedMobId);
         output.putBoolean("BabyVial", syncedBabyVial);
-        output.putString("SubjectUuid", activeSubjectId != null ? activeSubjectId.toString() : "");
-        output.putString("SubjectName", activeSubjectName);
+        output.putString("SubjectUuid", activeSubject instanceof ActiveSubject.Bound bound ? bound.id().toString() : "");
+        output.putString("SubjectName", activeSubjectName());
         output.putDouble("HelmetY", activeHelmetY);
-        GeneSculptorReagentCodec.writeBounds(output, activeInteriorBounds);
+        GeneSculptorReagentCodec.writeBounds(output, activeInteriorBounds());
         output.store("ChamberLog", CompoundTag.CODEC, logBuffer.toNbt());
         GeneSculptorReagentCodec.writeDockAndPipes(output, syncedDockState, syncedFeedPipes);
     }
@@ -905,37 +943,45 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
         syncedFluidColorRgb = input.getIntOr("FluidRgb", ChamberColorPalette.SCAN_CYAN);
         syncedMobId = input.getStringOr("MobId", "");
         syncedBabyVial = input.getBooleanOr("BabyVial", false);
-        activeSubjectId = GeneSculptorReagentCodec.parseUuid(input.getStringOr("SubjectUuid", ""));
-        activeSubjectName = input.getStringOr("SubjectName", "");
+        UUID parsedSubjectId = GeneSculptorReagentCodec.parseUuid(input.getStringOr("SubjectUuid", ""));
+        String parsedSubjectName = input.getStringOr("SubjectName", "");
+        activeSubject = parsedSubjectId != null
+                ? new ActiveSubject.Bound(parsedSubjectId, parsedSubjectName)
+                : ActiveSubject.None.INSTANCE;
         activeHelmetY = input.getDoubleOr("HelmetY", 0.0);
-        activeInteriorBounds = GeneSculptorReagentCodec.readBounds(input);
+        AABB parsedBounds = GeneSculptorReagentCodec.readBounds(input);
+        activeInteriorBounds = parsedBounds != null
+                ? new ChamberBounds.Measured(parsedBounds)
+                : ChamberBounds.Unbound.INSTANCE;
         input.read("ChamberLog", CompoundTag.CODEC).ifPresent(logBuffer::fromNbt);
         syncedDockState = GeneSculptorReagentCodec.readDock(input);
         syncedFeedPipes = GeneSculptorReagentCodec.readFeedPipes(input);
 
         if (loadedPhase == TraitChamberState.Phase.ANALYZING || loadedPhase == TraitChamberState.Phase.TRAINING) {
             if (level == null || !level.isClientSide()) {
-                chamberState = activeSubjectId != null
-                        ? new TraitChamberState.AnalyzedReady(activeSubjectId, activeSubjectName, 0, 0)
+                chamberState = activeSubject instanceof ActiveSubject.Bound bound
+                        ? new TraitChamberState.AnalyzedReady(bound.id(), bound.name(), 0, 0)
                         : TraitChamberState.Aborting.create(TraitChamberState.AbortReason.CHUNK_RELOAD);
             } else {
+                UUID clientId = activeSubject instanceof ActiveSubject.Bound bound ? bound.id() : new UUID(0, 0);
+                String clientName = activeSubjectName();
                 chamberState = loadedPhase == TraitChamberState.Phase.ANALYZING
-                        ? new TraitChamberState.Analyzing(activeSubjectId != null ? activeSubjectId : new UUID(0, 0), activeSubjectName, syncedElapsedTicks, syncedTotalTicks)
-                        : new TraitChamberState.Training(activeSubjectId != null ? activeSubjectId : new UUID(0, 0), activeSubjectName, BuiltInTraits.UPRIGHT_SPINE, List.of(), syncedMobId, syncedBabyVial, syncedFluidColorRgb, syncedFluidColorRgb, syncedElapsedTicks, syncedTotalTicks, false);
+                        ? new TraitChamberState.Analyzing(clientId, clientName, syncedElapsedTicks, syncedTotalTicks)
+                        : new TraitChamberState.Training(clientId, clientName, BuiltInTraits.UPRIGHT_SPINE, List.of(), syncedMobId, syncedBabyVial, syncedFluidColorRgb, syncedFluidColorRgb, syncedElapsedTicks, syncedTotalTicks, false);
             }
         } else if (loadedPhase == TraitChamberState.Phase.PURGING) {
-            chamberState = activeSubjectId != null
-                    ? new TraitChamberState.Purging(activeSubjectId, activeSubjectName, syncedFluidColorRgb, syncedElapsedTicks, syncedTotalTicks)
+            chamberState = activeSubject instanceof ActiveSubject.Bound bound
+                    ? new TraitChamberState.Purging(bound.id(), bound.name(), syncedFluidColorRgb, syncedElapsedTicks, syncedTotalTicks)
                     : TraitChamberState.Aborting.create(TraitChamberState.AbortReason.CHUNK_RELOAD);
         } else if (loadedPhase == TraitChamberState.Phase.ABORTING) {
             chamberState = new TraitChamberState.Aborting(TraitChamberState.AbortReason.OPERATOR_ABORT, syncedElapsedTicks, syncedTotalTicks);
-        } else if (loadedPhase == TraitChamberState.Phase.ANALYZED_READY && activeSubjectId != null) {
-            chamberState = new TraitChamberState.AnalyzedReady(activeSubjectId, activeSubjectName, 0, 0);
+        } else if (loadedPhase == TraitChamberState.Phase.ANALYZED_READY && activeSubject instanceof ActiveSubject.Bound bound) {
+            chamberState = new TraitChamberState.AnalyzedReady(bound.id(), bound.name(), 0, 0);
         } else {
             chamberState = TraitChamberState.Idle.INSTANCE;
         }
 
-        if (chamberState.phase().isRigDeployed() && activeInteriorBounds != null) {
+        if (chamberState.phase().isRigDeployed() && activeInteriorBounds instanceof ChamberBounds.Measured) {
             ACTIVE_TRAIT_BAYS.add(this.worldPosition.immutable());
         } else {
             ACTIVE_TRAIT_BAYS.remove(this.worldPosition);
