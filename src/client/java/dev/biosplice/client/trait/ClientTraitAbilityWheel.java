@@ -26,6 +26,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.sdl.SDLMouse;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -86,11 +87,13 @@ public final class ClientTraitAbilityWheel {
             return InputConstants.isKeyDown(bound.getValue());
         }
         if (bound.getType() == InputConstants.Type.MOUSE) {
-            Minecraft mc = Minecraft.getInstance();
+            int buttons = SDLMouse.SDL_GetMouseState(null, null);
             return switch (bound.getValue()) {
-                case InputConstants.MOUSE_BUTTON_LEFT -> mc.mouseHandler.isLeftPressed();
-                case InputConstants.MOUSE_BUTTON_MIDDLE -> mc.mouseHandler.isMiddlePressed();
-                case InputConstants.MOUSE_BUTTON_RIGHT -> mc.mouseHandler.isRightPressed();
+                case InputConstants.MOUSE_BUTTON_LEFT -> (buttons & SDLMouse.SDL_BUTTON_LMASK) != 0;
+                case InputConstants.MOUSE_BUTTON_RIGHT -> (buttons & SDLMouse.SDL_BUTTON_RMASK) != 0;
+                case InputConstants.MOUSE_BUTTON_MIDDLE -> (buttons & SDLMouse.SDL_BUTTON_MMASK) != 0;
+                case SDLMouse.SDL_BUTTON_X1 -> (buttons & SDLMouse.SDL_BUTTON_X1MASK) != 0;
+                case SDLMouse.SDL_BUTTON_X2 -> (buttons & SDLMouse.SDL_BUTTON_X2MASK) != 0;
                 default -> mapping.isDown();
             };
         }
@@ -136,6 +139,14 @@ public final class ClientTraitAbilityWheel {
         }
         InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(openSkillsKey);
         return bound.getType() == InputConstants.Type.MOUSE && bound.getValue() == button;
+    }
+
+    public static boolean isOpenSkillsBoundToKey(int keyCode) {
+        if (openSkillsKey == null) {
+            return false;
+        }
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(openSkillsKey);
+        return bound.getType() == InputConstants.Type.KEYBOARD && bound.getValue() == keyCode;
     }
 
     public static String boundKeyLabel() {

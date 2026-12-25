@@ -46,11 +46,7 @@ public final class TraitAbilityWheelScreen extends Screen {
         boolean down = ClientTraitAbilityWheel.isKeyDown();
         if (!toggleMode) {
             if (!down) {
-                if (focusedIndex >= 0 || (System.currentTimeMillis() - openedAtMs) >= HOLD_SELECT_MS) {
-                    commitAndClose();
-                } else {
-                    toggleMode = true;
-                }
+                handleHoldRelease();
             }
         } else if (down && !prevKeyDown) {
             commitAndClose();
@@ -87,6 +83,39 @@ public final class TraitAbilityWheelScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean keyReleased(KeyEvent event) {
+        if (!toggleMode && ClientTraitAbilityWheel.isOpenSkillsBoundToKey(event.key())) {
+            handleHoldRelease();
+            return true;
+        }
+        return super.keyReleased(event);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (!toggleMode && ClientTraitAbilityWheel.isOpenSkillsBoundToMouseButton(event.button())) {
+            int cx = this.width / 2;
+            int cy = this.height / 2;
+            int idx = RadialWheelMath.sliceIndexForCursor(event.x() - cx, event.y() - cy, abilities.size(), DEADZONE_RADIUS);
+            if (idx >= 0) {
+                focusedIndex = idx;
+            }
+            handleHoldRelease();
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    private void handleHoldRelease() {
+        prevKeyDown = false;
+        if (focusedIndex >= 0 || (System.currentTimeMillis() - openedAtMs) >= HOLD_SELECT_MS) {
+            commitAndClose();
+        } else {
+            toggleMode = true;
+        }
     }
 
     @Override
