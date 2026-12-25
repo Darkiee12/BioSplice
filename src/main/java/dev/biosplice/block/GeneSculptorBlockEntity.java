@@ -432,6 +432,7 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
             actor.sendSystemMessage(Component.literal(denied.reason()).withStyle(ChatFormatting.RED));
             return;
         }
+        ejectDockedReagent(sl, actor);
         triggerAbort(sl, TraitChamberState.AbortReason.OPERATOR_ABORT, "Aborted by " + actor.getGameProfile().name() + ".");
     }
 
@@ -625,12 +626,30 @@ public final class GeneSculptorBlockEntity extends BlockEntity implements Worldl
     }
 
     private void triggerAbort(ServerLevel sl, TraitChamberState.AbortReason reason, String message) {
+        ejectDockedReagent(sl, null);
         clearSyncedVialState();
+        syncedDockState = dev.biosplice.domain.trait.ReagentDockState.Empty.INSTANCE;
         chamberState = TraitChamberState.Aborting.create(reason);
         syncedElapsedTicks = 0;
         syncedTotalTicks = TraitChamberState.ABORTING_DURATION_TICKS;
         appendLog(sl, ChamberLogBuffer.EventType.PROCESS_ABORTED, message);
         markDirtyAndSync(sl);
+    }
+
+    private void ejectDockedReagent(ServerLevel sl, @Nullable ServerPlayer receiver) {
+        ItemStack leftover = slots.get(0);
+        if (leftover.isEmpty()) {
+            return;
+        }
+        slots.set(0, ItemStack.EMPTY);
+        syncedDockState = dev.biosplice.domain.trait.ReagentDockState.Empty.INSTANCE;
+        if (receiver != null && receiver.isAlive() && !receiver.hasDisconnected()) {
+            if (!receiver.getInventory().add(leftover)) {
+                receiver.spawnAtLocation(sl, leftover);
+            }
+        } else {
+            Containers.dropItemStack(sl, worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5, leftover);
+        }
     }
 
     private void clearSyncedVialState() { syncedMobId = ""; syncedBabyVial = false; syncedTraitId = null; syncedFluidColorRgb = ChamberColorPalette.SCAN_CYAN; }
