@@ -15,13 +15,31 @@ import java.util.List;
 
 @SuppressWarnings("NullAway.Init")
 public final class TraitAbilityWheelScreen extends Screen {
-    private static final double DEADZONE_RADIUS = 16.0;
-    private static final double RING_RADIUS = 56.0;
+    private static final double DEADZONE_RADIUS = 20.0;
+    private static final double MIN_RING_RADIUS = 56.0;
     private static final int TILE_SIZE = 28;
+    private static final int MIN_TILE_GAP = 10;
     private static final long HOLD_SELECT_MS = 180L;
+    private static final int PAGER_BTN_W = 14;
+    private static final int PAGER_BTN_H = 12;
+    private static final int PAGER_HALF_SPAN = 24;
+    private static final int PAGER_Y_OFFSET = 14;
+
+    private sealed interface DisplayedAbility permits DisplayedAbility.None, DisplayedAbility.Shown {
+        enum None implements DisplayedAbility { INSTANCE }
+        record Shown(TraitDefinition definition) implements DisplayedAbility {}
+    }
+
+    private enum PagerHit {
+        NONE,
+        PREV,
+        NEXT
+    }
 
     private final List<TraitDefinition> abilities;
+    private final int totalPages;
     private final long openedAtMs;
+    private int currentPage;
     private int focusedIndex = -1;
     private boolean keyboardNavigation = false;
     private boolean toggleMode = false;
@@ -32,6 +50,8 @@ public final class TraitAbilityWheelScreen extends Screen {
     public TraitAbilityWheelScreen(List<TraitDefinition> abilities) {
         super(Component.literal("Skills"));
         this.abilities = List.copyOf(abilities);
+        this.totalPages = RadialWheelMath.pageCount(this.abilities.size());
+        this.currentPage = RadialWheelMath.pageForIndex(currentEquippedIndex());
         this.openedAtMs = System.currentTimeMillis();
     }
 
@@ -68,6 +88,16 @@ public final class TraitAbilityWheelScreen extends Screen {
         if (abilities.isEmpty()) {
             return super.keyPressed(event);
         }
+        if (totalPages > 1) {
+            if (key == InputConstants.KEY_Q || key == InputConstants.KEY_PAGEUP) {
+                stepPage(-1);
+                return true;
+            }
+            if (key == InputConstants.KEY_E || key == InputConstants.KEY_PAGEDOWN || key == InputConstants.KEY_TAB) {
+                stepPage(1);
+                return true;
+            }
+        }
         int step = switch (key) {
             case InputConstants.KEY_RIGHT, InputConstants.KEY_DOWN -> 1;
             case InputConstants.KEY_LEFT, InputConstants.KEY_UP -> -1;
@@ -80,9 +110,19 @@ public final class TraitAbilityWheelScreen extends Screen {
             } else {
                 focusedIndex = Math.floorMod(focusedIndex + step, abilities.size());
             }
+            currentPage = RadialWheelMath.pageForIndex(focusedIndex);
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (totalPages > 1 && scrollY != 0.0) {
+            stepPage(scrollY < 0.0 ? 1 : -1);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
@@ -99,7 +139,7 @@ public final class TraitAbilityWheelScreen extends Screen {
         if (!toggleMode && ClientTraitAbilityWheel.isOpenSkillsBoundToMouseButton(event.button())) {
             int cx = this.width / 2;
             int cy = this.height / 2;
-            int idx = RadialWheelMath.sliceIndexForCursor(event.x() - cx, event.y() - cy, abilities.size(), DEADZONE_RADIUS);
+            int idx = globalIndexForCursor(event.x() - cx, event.y() - cy);
             if (idx >= 0) {
                 focusedIndex = idx;
             }
@@ -125,7 +165,16 @@ public final class TraitAbilityWheelScreen extends Screen {
         }
         int cx = this.width / 2;
         int cy = this.height / 2;
-        int idx = RadialWheelMath.sliceIndexForCursor(event.x() - cx, event.y() - cy, abilities.size(), DEADZONE_RADIUS);
+        PagerHit pagerHit = hitTestPager(event.x(), event.y(), cx, cy);
+        if (pagerHit == PagerHit.PREV) {
+            stepPage(-1);
+            return true;
+        }
+        if (pagerHit == PagerHit.NEXT) {
+            stepPage(1);
+            return true;
+        }
+        int idx = globalIndexForCursor(event.x() - cx, event.y() - cy);
         if (idx >= 0 && idx < abilities.size()) {
             ClientTraitAbilityWheel.selectTrait(abilities.get(idx).id());
             onClose();
@@ -139,6 +188,43 @@ public final class TraitAbilityWheelScreen extends Screen {
         return true;
     }
 
+    private void stepPage(int delta) {
+        if (totalPages <= 1) {
+            return;
+        }
+        currentPage = Math.floorMod(currentPage + delta, totalPages);
+        if (keyboardNavigation) {
+            focusedIndex = RadialWheelMath.pageStartIndex(currentPage, abilities.size());
+        } else {
+            focusedIndex = -1;
+        }
+    }
+
+    private int globalIndexForCursor(double dx, double dy) {
+        int start = RadialWheelMath.pageStartIndex(currentPage, abilities.size());
+        int visible = RadialWheelMath.pageItemCount(currentPage, abilities.size());
+        int local = RadialWheelMath.sliceIndexForCursor(dx, dy, visible, DEADZONE_RADIUS);
+        return local >= 0 ? start + local : -1;
+    }
+
+    private PagerHit hitTestPager(double mouseX, double mouseY, int cx, int cy) {
+        if (totalPages <= 1) {
+            return PagerHit.NONE;
+        }
+        int py = cy + PAGER_Y_OFFSET;
+        int prevX = cx - PAGER_HALF_SPAN - PAGER_BTN_W;
+        int nextX = cx + PAGER_HALF_SPAN;
+        if (mouseY >= py && mouseY < py + PAGER_BTN_H) {
+            if (mouseX >= prevX && mouseX < prevX + PAGER_BTN_W) {
+                return PagerHit.PREV;
+            }
+            if (mouseX >= nextX && mouseX < nextX + PAGER_BTN_W) {
+                return PagerHit.NEXT;
+            }
+        }
+        return PagerHit.NONE;
+    }
+
     private int currentEquippedIndex() {
         if (ClientTraitAbilityWheel.selectedTrait() instanceof ClientTraitAbilityWheel.SelectedTrait.Selected(Identifier current)) {
             for (int i = 0; i < abilities.size(); i++) {
@@ -148,6 +234,20 @@ public final class TraitAbilityWheelScreen extends Screen {
             }
         }
         return 0;
+    }
+
+    private DisplayedAbility resolveDisplayedAbility(ClientTraitAbilityWheel.SelectedTrait currentSelected) {
+        if (focusedIndex >= 0 && focusedIndex < abilities.size()) {
+            return new DisplayedAbility.Shown(abilities.get(focusedIndex));
+        }
+        if (currentSelected instanceof ClientTraitAbilityWheel.SelectedTrait.Selected(Identifier selectedId)) {
+            for (TraitDefinition def : abilities) {
+                if (def.id().equals(selectedId)) {
+                    return new DisplayedAbility.Shown(def);
+                }
+            }
+        }
+        return DisplayedAbility.None.INSTANCE;
     }
 
     private void commitAndClose() {
@@ -161,7 +261,11 @@ public final class TraitAbilityWheelScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         int cx = this.width / 2;
         int cy = this.height / 2;
-        int count = abilities.size();
+        int total = abilities.size();
+        int pageStart = RadialWheelMath.pageStartIndex(currentPage, total);
+        int visibleCount = RadialWheelMath.pageItemCount(currentPage, total);
+        double ringRadius = RadialWheelMath.ringRadius(visibleCount, TILE_SIZE, MIN_TILE_GAP, MIN_RING_RADIUS);
+        PagerHit hoveredPager = hitTestPager(mouseX, mouseY, cx, cy);
 
         if (lastMouseX == Integer.MIN_VALUE) {
             lastMouseX = mouseX;
@@ -171,33 +275,37 @@ public final class TraitAbilityWheelScreen extends Screen {
         if (mouseMoved) {
             lastMouseX = mouseX;
             lastMouseY = mouseY;
-            int cursorIdx = RadialWheelMath.sliceIndexForCursor(mouseX - cx, mouseY - cy, count, DEADZONE_RADIUS);
+            int cursorIdx = hoveredPager != PagerHit.NONE ? -1 : globalIndexForCursor(mouseX - cx, mouseY - cy);
             if (cursorIdx >= 0 || !keyboardNavigation) {
                 keyboardNavigation = false;
                 focusedIndex = cursorIdx;
             }
         } else if (!keyboardNavigation) {
-            focusedIndex = RadialWheelMath.sliceIndexForCursor(mouseX - cx, mouseY - cy, count, DEADZONE_RADIUS);
+            focusedIndex = hoveredPager != PagerHit.NONE ? -1 : globalIndexForCursor(mouseX - cx, mouseY - cy);
         }
 
-        g.fill(0, 0, this.width, this.height, 0x55000000);
+        g.fill(0, 0, this.width, this.height, 0x52000000);
 
         ClientTraitAbilityWheel.SelectedTrait currentSelected = ClientTraitAbilityWheel.selectedTrait();
         int half = TILE_SIZE / 2;
-        for (int i = 0; i < count; i++) {
-            TraitDefinition def = abilities.get(i);
-            double angle = RadialWheelMath.sliceCenterAngleRad(i, count);
-            int sx = cx + (int) Math.round(Math.cos(angle) * RING_RADIUS);
-            int sy = cy + (int) Math.round(Math.sin(angle) * RING_RADIUS);
-            boolean focused = i == focusedIndex;
+        for (int local = 0; local < visibleCount; local++) {
+            int globalIdx = pageStart + local;
+            TraitDefinition def = abilities.get(globalIdx);
+            RadialWheelMath.SlotCenter pos = RadialWheelMath.slotCenter(cx, cy, local, visibleCount, ringRadius);
+            int sx = pos.x();
+            int sy = pos.y();
+            boolean focused = globalIdx == focusedIndex;
             boolean equipped = currentSelected instanceof ClientTraitAbilityWheel.SelectedTrait.Selected(Identifier selectedId)
                     && def.id().equals(selectedId);
             float cd = ClientTraitAbilityWheel.cooldownRemaining01(def.id());
 
-            int bg = focused ? 0xEE1E3A5F : (equipped ? 0xDD13241D : 0xCC0B1220);
+            int bg = focused ? 0xEE1B3554 : (equipped ? 0xD811241E : 0xCC0D131F);
             g.fill(sx - half, sy - half, sx + half, sy + half, bg);
             if (focused) {
                 g.outline(sx - half, sy - half, TILE_SIZE, TILE_SIZE, 0xFF38BDF8);
+                if (equipped) {
+                    g.fill(sx - half + 1, sy + half - 2, sx + half - 1, sy + half - 1, 0xFF34D399);
+                }
             } else if (equipped) {
                 g.outline(sx - half, sy - half, TILE_SIZE, TILE_SIZE, 0xFF34D399);
             }
@@ -211,18 +319,29 @@ public final class TraitAbilityWheelScreen extends Screen {
             }
         }
 
-        TraitDefinition focused = (focusedIndex >= 0 && focusedIndex < count)
-                ? abilities.get(focusedIndex)
-                : abilities.stream().filter(d -> d.id().equals(currentSelected)).findFirst().orElse(null);
-
-        if (focused != null) {
-            long remMs = ClientTraitAbilityWheel.cooldownRemainingMs(focused.id());
+        int labelY = totalPages > 1 ? cy - 12 : cy - 6;
+        if (resolveDisplayedAbility(currentSelected) instanceof DisplayedAbility.Shown(TraitDefinition shown)) {
+            g.centeredText(this.font, shown.displayNameText(), cx, labelY, 0xFFF8FAFC);
+            long remMs = ClientTraitAbilityWheel.cooldownRemainingMs(shown.id());
             if (remMs > 0L) {
-                g.centeredText(this.font, focused.displayNameText(), cx, cy - 9, 0xFFF8FAFC);
-                g.centeredText(this.font, String.format("%.1fs", remMs / 1000.0), cx, cy + 2, 0xFFFBBF24);
-            } else {
-                g.centeredText(this.font, focused.displayNameText(), cx, cy - 4, 0xFFF8FAFC);
+                g.centeredText(this.font, String.format("%.1fs", remMs / 1000.0), cx, labelY + 11, 0xFFFBBF24);
             }
+        }
+
+        if (totalPages > 1) {
+            int py = cy + PAGER_Y_OFFSET;
+            int prevX = cx - PAGER_HALF_SPAN - PAGER_BTN_W;
+            int nextX = cx + PAGER_HALF_SPAN;
+
+            if (hoveredPager == PagerHit.PREV) {
+                g.fill(prevX, py, prevX + PAGER_BTN_W, py + PAGER_BTN_H, 0xAA1E293B);
+            }
+            if (hoveredPager == PagerHit.NEXT) {
+                g.fill(nextX, py, nextX + PAGER_BTN_W, py + PAGER_BTN_H, 0xAA1E293B);
+            }
+            g.centeredText(this.font, "<", prevX + PAGER_BTN_W / 2, py + 2, hoveredPager == PagerHit.PREV ? 0xFFF8FAFC : 0xFF94A3B8);
+            g.centeredText(this.font, (currentPage + 1) + " / " + totalPages, cx, py + 2, 0xFF94A3B8);
+            g.centeredText(this.font, ">", nextX + PAGER_BTN_W / 2, py + 2, hoveredPager == PagerHit.NEXT ? 0xFFF8FAFC : 0xFF94A3B8);
         }
     }
 }
