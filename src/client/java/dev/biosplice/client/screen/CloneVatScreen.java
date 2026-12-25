@@ -742,26 +742,6 @@ public class CloneVatScreen extends AbstractContainerScreen<CloneVatMenu> {
         g.centeredText(this.font, percent + "% " + fit(stageName, w - 28), x + w / 2, y + 5, 0xFFFFFFFF);
     }
 
-    private void drawStatusBanner(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        boolean isError = status instanceof VatStatus.Error;
-        int bg = isError ? 0xFF450A0A : 0xFF09101D;
-        int border = isError ? 0xFFF87171 : 0xFF1E293B;
-        int textCol = isError ? 0xFFFCA5A5 : 0xFF94A3B8;
-        g.fill(x, y, x + w, y + h, bg);
-        g.outline(x, y, w, h, border);
-        String msg = switch (status) {
-            case VatStatus.None ignored -> "Add Bones, Raw Meat, Blood, Water, and 16 Empty Vials.";
-            case VatStatus.Info info -> info.message();
-            case VatStatus.Error error -> error.message();
-        };
-        g.text(this.font, fit(msg, w - 8), x + 4, y + 4, textCol);
-    }
-
-    private void drawSlotFrame(GuiGraphicsExtractor g, int x, int y) {
-        g.fill(x, y, x + 18, y + 18, 0xFF0F172A);
-        g.outline(x, y, 18, 18, 0xFF38BDF8);
-    }
-
     private void drawPlayerInventoryGrid(GuiGraphicsExtractor g, int x, int y) {
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {

@@ -25,7 +25,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
-import org.jspecify.annotations.Nullable;
 import org.lwjgl.sdl.SDLMouse;
 
 import java.util.ArrayList;
@@ -38,9 +37,24 @@ import java.util.Set;
 public final class ClientTraitAbilityWheel {
     private static final long TOAST_DURATION_MS = 1600L;
 
-    private static @Nullable KeyMapping openSkillsKey = null;
-    private static @Nullable KeyMapping useSkillKey = null;
-    private static @Nullable Identifier selectedTraitId = null;
+    private sealed interface KeyBindingSlot permits KeyBindingSlot.Unbound, KeyBindingSlot.Bound {
+        enum Unbound implements KeyBindingSlot { INSTANCE }
+        record Bound(KeyMapping mapping) implements KeyBindingSlot {}
+    }
+
+    public sealed interface SelectedTrait permits SelectedTrait.None, SelectedTrait.Selected {
+        enum None implements SelectedTrait { INSTANCE }
+        record Selected(Identifier id) implements SelectedTrait {}
+    }
+
+    public sealed interface ResolvedAbility permits ResolvedAbility.None, ResolvedAbility.Ready {
+        enum None implements ResolvedAbility { INSTANCE }
+        record Ready(TraitDefinition definition) implements ResolvedAbility {}
+    }
+
+    private static KeyBindingSlot openSkillsKey = KeyBindingSlot.Unbound.INSTANCE;
+    private static KeyBindingSlot useSkillKey = KeyBindingSlot.Unbound.INSTANCE;
+    private static SelectedTrait selectedTrait = SelectedTrait.None.INSTANCE;
     private static boolean openSkillsWasDown = false;
     private static boolean useSkillWasDown = false;
     private static long selectToastUntilMs = 0L;
@@ -52,22 +66,22 @@ public final class ClientTraitAbilityWheel {
 
     public static void init() {
         KeyMapping.Category category = KeyMapping.Category.register(BioSpliceRegistries.id("biosplice"));
-        useSkillKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        useSkillKey = new KeyBindingSlot.Bound(KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.biosplice.use_skill",
                 InputConstants.Type.MOUSE,
                 InputConstants.MOUSE_BUTTON_RIGHT,
                 category
-        ));
-        openSkillsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        )));
+        openSkillsKey = new KeyBindingSlot.Bound(KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.biosplice.trait_ability",
                 InputConstants.Type.MOUSE,
                 InputConstants.MOUSE_BUTTON_MIDDLE,
                 category
-        ));
+        )));
     }
 
     public static void reset() {
-        selectedTraitId = null;
+        selectedTrait = SelectedTrait.None.INSTANCE;
         openSkillsWasDown = false;
         useSkillWasDown = false;
         selectToastUntilMs = 0L;
@@ -75,8 +89,8 @@ public final class ClientTraitAbilityWheel {
         COOLDOWN_DURATION_MS.clear();
     }
 
-    private static boolean isMappingPhysicallyDown(@Nullable KeyMapping mapping) {
-        if (mapping == null) {
+    private static boolean isMappingPhysicallyDown(KeyBindingSlot slot) {
+        if (!(slot instanceof KeyBindingSlot.Bound(KeyMapping mapping))) {
             return false;
         }
         InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
@@ -100,8 +114,8 @@ public final class ClientTraitAbilityWheel {
         return mapping.isDown();
     }
 
-    private static String shortKeyLabel(@Nullable KeyMapping mapping, String fallback) {
-        if (mapping == null) {
+    private static String shortKeyLabel(KeyBindingSlot slot, String fallback) {
+        if (!(slot instanceof KeyBindingSlot.Bound(KeyMapping mapping))) {
             return fallback;
         }
         InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
@@ -125,27 +139,27 @@ public final class ClientTraitAbilityWheel {
     }
 
     public static boolean isUseSkillBoundToRightClick() {
-        if (useSkillKey == null) {
+        if (!(useSkillKey instanceof KeyBindingSlot.Bound(KeyMapping mapping))) {
             return true;
         }
-        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(useSkillKey);
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
         return bound.getType() == InputConstants.Type.MOUSE
                 && bound.getValue() == InputConstants.MOUSE_BUTTON_RIGHT;
     }
 
     public static boolean isOpenSkillsBoundToMouseButton(int button) {
-        if (openSkillsKey == null) {
+        if (!(openSkillsKey instanceof KeyBindingSlot.Bound(KeyMapping mapping))) {
             return false;
         }
-        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(openSkillsKey);
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
         return bound.getType() == InputConstants.Type.MOUSE && bound.getValue() == button;
     }
 
     public static boolean isOpenSkillsBoundToKey(int keyCode) {
-        if (openSkillsKey == null) {
+        if (!(openSkillsKey instanceof KeyBindingSlot.Bound(KeyMapping mapping))) {
             return false;
         }
-        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(openSkillsKey);
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(mapping);
         return bound.getType() == InputConstants.Type.KEYBOARD && bound.getValue() == keyCode;
     }
 
@@ -178,12 +192,12 @@ public final class ClientTraitAbilityWheel {
         return Math.max(0L, end - System.currentTimeMillis());
     }
 
-    public static @Nullable Identifier selectedTraitId() {
-        return selectedTraitId;
+    public static SelectedTrait selectedTrait() {
+        return selectedTrait;
     }
 
     public static void selectTrait(Identifier traitId) {
-        selectedTraitId = traitId;
+        selectedTrait = new SelectedTrait.Selected(traitId);
         selectToastUntilMs = System.currentTimeMillis() + TOAST_DURATION_MS;
     }
 
@@ -208,22 +222,25 @@ public final class ClientTraitAbilityWheel {
         return result;
     }
 
-    public static @Nullable TraitDefinition resolveSelected(LocalPlayer player) {
-        List<TraitDefinition> actives = ownedCastableActives(player);
+    public static ResolvedAbility resolveSelected(LocalPlayer player) {
+        return resolveSelected(ownedCastableActives(player));
+    }
+
+    private static ResolvedAbility resolveSelected(List<TraitDefinition> actives) {
         if (actives.isEmpty()) {
-            selectedTraitId = null;
-            return null;
+            selectedTrait = SelectedTrait.None.INSTANCE;
+            return ResolvedAbility.None.INSTANCE;
         }
-        if (selectedTraitId != null) {
+        if (selectedTrait instanceof SelectedTrait.Selected(Identifier currentId)) {
             for (TraitDefinition def : actives) {
-                if (def.id().equals(selectedTraitId)) {
-                    return def;
+                if (def.id().equals(currentId)) {
+                    return new ResolvedAbility.Ready(def);
                 }
             }
         }
         TraitDefinition first = actives.getFirst();
-        selectedTraitId = first.id();
-        return first;
+        selectedTrait = new SelectedTrait.Selected(first.id());
+        return new ResolvedAbility.Ready(first);
     }
 
     public static boolean tryCastSelected(Minecraft client) {
@@ -233,8 +250,8 @@ public final class ClientTraitAbilityWheel {
         if (ClientMorphState.isInsideChamber() || ClientCctvController.isActive()) {
             return false;
         }
-        TraitDefinition selected = resolveSelected(player);
-        if (selected == null || cooldownRemainingMs(selected.id()) > 0L) {
+        if (!(resolveSelected(player) instanceof ResolvedAbility.Ready(TraitDefinition selected))
+                || cooldownRemainingMs(selected.id()) > 0L) {
             return false;
         }
         ClientPlayNetworking.send(new TriggerTraitActiveC2SPayload(selected.id()));
@@ -281,11 +298,7 @@ public final class ClientTraitAbilityWheel {
             return;
         }
         List<TraitDefinition> actives = ownedCastableActives(player);
-        if (actives.isEmpty()) {
-            return;
-        }
-        TraitDefinition selected = resolveSelected(player);
-        if (selected == null) {
+        if (!(resolveSelected(actives) instanceof ResolvedAbility.Ready(TraitDefinition selected))) {
             return;
         }
 

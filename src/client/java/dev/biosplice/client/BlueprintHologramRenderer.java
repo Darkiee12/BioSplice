@@ -811,10 +811,6 @@ public final class BlueprintHologramRenderer {
         }
     }
 
-    private static float clamp01(float v) {
-        return Math.max(0.0f, Math.min(1.0f, v));
-    }
-
     private static boolean matches(BlockState state, char code) {
         Block b = state.getBlock();
         return switch (code) {

@@ -1,21 +1,18 @@
 package dev.biosplice.block;
 
 import dev.biosplice.vat.CloneVatStage;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
-import java.util.ArrayDeque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Queue;
-import java.util.Set;
-
 public final class PipeFlowAnalyzer {
     private static final int MAX_STEPS = 64;
+    private static final Direction[] DIRECTIONS = Direction.values();
 
     public sealed interface FlowDirection permits FlowDirection.None, FlowDirection.Toward {
         enum None implements FlowDirection { INSTANCE }
@@ -31,58 +28,70 @@ public final class PipeFlowAnalyzer {
 
     private sealed interface SourceMatch permits SourceMatch.None, SourceMatch.Found {
         enum None implements SourceMatch { INSTANCE }
-        record Found(BlockPos pos, String label, PerfusionTubingBlock.FluidType fluid) implements SourceMatch {}
+        record Found(long posLong, String label, PerfusionTubingBlock.FluidType fluid) implements SourceMatch {}
     }
 
     private sealed interface SinkMatch permits SinkMatch.None, SinkMatch.Found {
         enum None implements SinkMatch { INSTANCE }
-        record Found(BlockPos pos, String label) implements SinkMatch {}
+        record Found(long posLong, String label) implements SinkMatch {}
     }
 
     private PipeFlowAnalyzer() {}
 
     public static FlowInfo analyze(Level level, BlockPos pipePos) {
-        Map<BlockPos, BlockPos> parent = new HashMap<>();
-        Queue<BlockPos> queue = new ArrayDeque<>();
-        Set<BlockPos> visited = new HashSet<>();
-        queue.add(pipePos);
-        visited.add(pipePos);
+        ChunkSectionScanner.FastBlockReader reader = new ChunkSectionScanner.FastBlockReader(level);
+        Long2LongOpenHashMap parent = new Long2LongOpenHashMap(64);
+        LongArrayFIFOQueue queue = new LongArrayFIFOQueue(64);
+        LongOpenHashSet visited = new LongOpenHashSet(64);
+        long startLong = pipePos.asLong();
+        queue.enqueue(startLong);
+        visited.add(startLong);
 
         SourceMatch nearestSource = SourceMatch.None.INSTANCE;
         SinkMatch nearestSink = SinkMatch.None.INSTANCE;
+        BlockPos.MutableBlockPos curPos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos nextPos = new BlockPos.MutableBlockPos();
 
         int steps = 0;
         while (!queue.isEmpty() && steps < MAX_STEPS) {
-            BlockPos cur = queue.poll();
-            if (!cur.equals(pipePos)) {
+            long curLong = queue.dequeueLong();
+            if (curLong != startLong) {
                 steps++;
             }
-            for (Direction dir : Direction.values()) {
-                if (!PipeNetwork.canTraverse(level, cur, dir)) {
+            curPos.set(curLong);
+            int cx = curPos.getX();
+            int cy = curPos.getY();
+            int cz = curPos.getZ();
+            for (Direction dir : DIRECTIONS) {
+                if (!PipeNetwork.canTraverse(level, curPos, dir)) {
                     continue;
                 }
-                BlockPos next = cur.relative(dir);
-                if (!visited.add(next) || !level.isLoaded(next)) {
+                int nx = cx + dir.getStepX();
+                int ny = cy + dir.getStepY();
+                int nz = cz + dir.getStepZ();
+                long nextLong = BlockPos.asLong(nx, ny, nz);
+                if (!visited.add(nextLong) || !reader.isLoaded(nx, ny, nz)) {
                     continue;
                 }
-                Block b = level.getBlockState(next).getBlock();
+                Block b = reader.getBlockState(nx, ny, nz).getBlock();
                 if (b instanceof PerfusionTubingBlock || b instanceof BioPipeBlock) {
-                    parent.put(next, cur);
-                    queue.add(next);
+                    parent.put(nextLong, curLong);
+                    queue.enqueue(nextLong);
                     continue;
                 }
                 if (nearestSource instanceof SourceMatch.None) {
-                    SourceMatch src = classifySource(level, next, b);
+                    nextPos.set(nx, ny, nz);
+                    SourceMatch src = classifySource(level, reader, nextPos, nextLong, b);
                     if (src instanceof SourceMatch.Found) {
                         nearestSource = src;
-                        parent.put(next, cur);
+                        parent.put(nextLong, curLong);
                     }
                 }
                 if (nearestSink instanceof SinkMatch.None) {
-                    SinkMatch sink = classifySink(next, b);
+                    SinkMatch sink = classifySink(nextLong, b);
                     if (sink instanceof SinkMatch.Found) {
                         nearestSink = sink;
-                        parent.put(next, cur);
+                        parent.put(nextLong, curLong);
                     }
                 }
             }
@@ -93,37 +102,40 @@ public final class PipeFlowAnalyzer {
             case SinkMatch.Found(_, String label) -> label;
         };
 
-        if (!(nearestSource instanceof SourceMatch.Found(BlockPos sourcePos, String sourceLabel, PerfusionTubingBlock.FluidType fluid))) {
+        if (!(nearestSource instanceof SourceMatch.Found(long sourceLong, String sourceLabel, PerfusionTubingBlock.FluidType fluid))) {
             return new FlowInfo(PerfusionTubingBlock.FluidType.EMPTY, FlowDirection.None.INSTANCE, "", sinkLabel);
         }
 
-        FlowDirection flowStep = nearestSink instanceof SinkMatch.Found(BlockPos sinkPos, _)
-                ? firstStepToward(pipePos, sinkPos, parent)
+        FlowDirection flowStep = nearestSink instanceof SinkMatch.Found(long sinkLong, _)
+                ? firstStepToward(startLong, sinkLong, parent)
                 : FlowDirection.None.INSTANCE;
 
         if (flowStep instanceof FlowDirection.None) {
-            if (firstStepToward(pipePos, sourcePos, parent) instanceof FlowDirection.Toward(Direction towardSource)) {
-                flowStep = new FlowDirection.Toward(pickDownstreamDirection(level, pipePos, towardSource));
+            if (firstStepToward(startLong, sourceLong, parent) instanceof FlowDirection.Toward(Direction towardSource)) {
+                flowStep = new FlowDirection.Toward(pickDownstreamDirection(reader, pipePos, towardSource));
             }
         }
 
         return new FlowInfo(fluid, flowStep, sourceLabel, sinkLabel);
     }
 
-    private static FlowDirection firstStepToward(BlockPos start, BlockPos target, Map<BlockPos, BlockPos> parent) {
-        BlockPos cur = target;
-        BlockPos prev = parent.get(cur);
-        while (prev instanceof BlockPos && !prev.equals(start)) {
-            cur = prev;
-            prev = parent.get(cur);
-        }
-        if (!(prev instanceof BlockPos)) {
+    private static FlowDirection firstStepToward(long startLong, long targetLong, Long2LongOpenHashMap parent) {
+        long cur = targetLong;
+        if (!parent.containsKey(cur)) {
             return FlowDirection.None.INSTANCE;
         }
-        int dx = cur.getX() - start.getX();
-        int dy = cur.getY() - start.getY();
-        int dz = cur.getZ() - start.getZ();
-        for (Direction dir : Direction.values()) {
+        long prev = parent.get(cur);
+        while (prev != startLong) {
+            cur = prev;
+            if (!parent.containsKey(cur)) {
+                return FlowDirection.None.INSTANCE;
+            }
+            prev = parent.get(cur);
+        }
+        int dx = BlockPos.getX(cur) - BlockPos.getX(startLong);
+        int dy = BlockPos.getY(cur) - BlockPos.getY(startLong);
+        int dz = BlockPos.getZ(cur) - BlockPos.getZ(startLong);
+        for (Direction dir : DIRECTIONS) {
             if (dir.getStepX() == dx && dir.getStepY() == dy && dir.getStepZ() == dz) {
                 return new FlowDirection.Toward(dir);
             }
@@ -131,99 +143,103 @@ public final class PipeFlowAnalyzer {
         return FlowDirection.None.INSTANCE;
     }
 
-    private static Direction pickDownstreamDirection(Level level, BlockPos pos, Direction towardSource) {
+    private static Direction pickDownstreamDirection(ChunkSectionScanner.FastBlockReader reader, BlockPos pos, Direction towardSource) {
         Direction opposite = towardSource.getOpposite();
-        if (isPipeOrMachine(level, pos.relative(opposite))) {
+        if (isPipeOrMachine(reader, pos.getX() + opposite.getStepX(), pos.getY() + opposite.getStepY(), pos.getZ() + opposite.getStepZ())) {
             return opposite;
         }
-        for (Direction dir : Direction.values()) {
-            if (dir != towardSource && isPipeOrMachine(level, pos.relative(dir))) {
+        for (Direction dir : DIRECTIONS) {
+            if (dir != towardSource
+                    && isPipeOrMachine(reader, pos.getX() + dir.getStepX(), pos.getY() + dir.getStepY(), pos.getZ() + dir.getStepZ())) {
                 return dir;
             }
         }
         return opposite;
     }
 
-    private static boolean isPipeOrMachine(Level level, BlockPos pos) {
-        if (!level.isLoaded(pos)) {
+    private static boolean isPipeOrMachine(ChunkSectionScanner.FastBlockReader reader, int x, int y, int z) {
+        if (!reader.isLoaded(x, y, z)) {
             return false;
         }
-        Block b = level.getBlockState(pos).getBlock();
+        Block b = reader.getBlockState(x, y, z).getBlock();
         return b instanceof PerfusionTubingBlock
                 || b instanceof BioPipeBlock
-                || classifySink(pos, b) instanceof SinkMatch.Found;
+                || classifySink(BlockPos.asLong(x, y, z), b) instanceof SinkMatch.Found;
     }
 
-    private static SourceMatch classifySource(Level level, BlockPos pos, Block b) {
+    private static SourceMatch classifySource(Level level, ChunkSectionScanner.FastBlockReader reader, BlockPos pos, long posLong, Block b) {
         if (b instanceof BioFluidPumpBlock) {
-            for (Direction d : Direction.values()) {
-                var adj = level.getBlockState(pos.relative(d));
+            int px = pos.getX();
+            int py = pos.getY();
+            int pz = pos.getZ();
+            for (Direction d : DIRECTIONS) {
+                var adj = reader.getBlockState(px + d.getStepX(), py + d.getStepY(), pz + d.getStepZ());
                 if (adj.is(net.minecraft.world.level.block.Blocks.WATER)
                         || adj.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
-                    return new SourceMatch.Found(pos, "Bio-Fluid Pump", PerfusionTubingBlock.FluidType.SALINE);
+                    return new SourceMatch.Found(posLong, "Bio-Fluid Pump", PerfusionTubingBlock.FluidType.SALINE);
                 }
             }
             return SourceMatch.None.INSTANCE;
         }
-        if (b instanceof BloodExtractorBlock) {
-            if (level.getBlockEntity(pos) instanceof BloodExtractorBlockEntity extractor
-                    && (extractor.isLocked() || (extractor.hasVial() && extractor.currentPurity() > 0))) {
-                return new SourceMatch.Found(pos, "Blood Extractor", PerfusionTubingBlock.FluidType.BLOOD);
+            if (b instanceof BloodExtractorBlock) {
+                if (level.getBlockEntity(pos) instanceof BloodExtractorBlockEntity extractor
+                        && (extractor.isLocked() || (extractor.hasVial() && extractor.currentPurity() > 0))) {
+                    return new SourceMatch.Found(posLong, "Blood Extractor", PerfusionTubingBlock.FluidType.BLOOD);
+                }
+                return SourceMatch.None.INSTANCE;
+            }
+            if (b instanceof TissueAutoclaveBlock) {
+                if (level.getBlockEntity(pos) instanceof TissueAutoclaveBlockEntity autoclave && !autoclave.isEmpty()) {
+                    return new SourceMatch.Found(posLong, "Tissue Autoclave", PerfusionTubingBlock.FluidType.LYSATE);
+                }
+                return SourceMatch.None.INSTANCE;
+            }
+            if (b instanceof WaterDeionizerBlock) {
+                BlockEntity be = level.getBlockEntity(pos);
+                if (be instanceof WaterDeionizerBlockEntity deionizer && deionizer.salineUnits() > 0) {
+                    return new SourceMatch.Found(posLong, "Water Deionizer", PerfusionTubingBlock.FluidType.SALINE);
+                }
+                return SourceMatch.None.INSTANCE;
+            }
+            if (b instanceof PerfusionReservoirBlock) {
+                BlockEntity be = level.getBlockEntity(pos);
+                if (be instanceof PerfusionReservoirBlockEntity reservoir && reservoir.units() > 0) {
+                    return switch (reservoir.fluid()) {
+                        case SALINE -> new SourceMatch.Found(posLong, "Perfusion Reservoir", PerfusionTubingBlock.FluidType.SALINE);
+                        case BLOOD -> new SourceMatch.Found(posLong, "Perfusion Reservoir", PerfusionTubingBlock.FluidType.BLOOD);
+                        case EMPTY -> SourceMatch.None.INSTANCE;
+                    };
+                }
+                return SourceMatch.None.INSTANCE;
+            }
+            if (b instanceof CloneVatControllerBlock) {
+                BlockEntity be = level.getBlockEntity(pos);
+                if (be instanceof CloneVatControllerBlockEntity vat && vat.stage() == CloneVatStage.LYSING) {
+                    return new SourceMatch.Found(posLong, "Bio-Replicator", PerfusionTubingBlock.FluidType.LYSATE);
+                }
             }
             return SourceMatch.None.INSTANCE;
         }
-        if (b instanceof TissueAutoclaveBlock) {
-            if (level.getBlockEntity(pos) instanceof TissueAutoclaveBlockEntity autoclave && !autoclave.isEmpty()) {
-                return new SourceMatch.Found(pos, "Tissue Autoclave", PerfusionTubingBlock.FluidType.LYSATE);
-            }
-            return SourceMatch.None.INSTANCE;
-        }
-        if (b instanceof WaterDeionizerBlock) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof WaterDeionizerBlockEntity deionizer && deionizer.salineUnits() > 0) {
-                return new SourceMatch.Found(pos, "Water Deionizer", PerfusionTubingBlock.FluidType.SALINE);
-            }
-            return SourceMatch.None.INSTANCE;
-        }
-        if (b instanceof PerfusionReservoirBlock) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof PerfusionReservoirBlockEntity reservoir && reservoir.units() > 0) {
-                return switch (reservoir.fluid()) {
-                    case SALINE -> new SourceMatch.Found(pos, "Perfusion Reservoir", PerfusionTubingBlock.FluidType.SALINE);
-                    case BLOOD -> new SourceMatch.Found(pos, "Perfusion Reservoir", PerfusionTubingBlock.FluidType.BLOOD);
-                    case EMPTY -> SourceMatch.None.INSTANCE;
-                };
-            }
-            return SourceMatch.None.INSTANCE;
-        }
-        if (b instanceof CloneVatControllerBlock) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof CloneVatControllerBlockEntity vat && vat.stage() == CloneVatStage.LYSING) {
-                return new SourceMatch.Found(pos, "Bio-Replicator", PerfusionTubingBlock.FluidType.LYSATE);
-            }
-        }
-        return SourceMatch.None.INSTANCE;
-    }
 
-    private static SinkMatch classifySink(BlockPos pos, Block b) {
-        if (b instanceof CloneVatControllerBlock || b instanceof CloneVatIntakeBlock) {
-            return new SinkMatch.Found(pos, "Bio-Replicator");
+        private static SinkMatch classifySink(long posLong, Block b) {
+            if (b instanceof CloneVatControllerBlock || b instanceof CloneVatIntakeBlock) {
+                return new SinkMatch.Found(posLong, "Bio-Replicator");
+            }
+            if (b instanceof SampleExtractorBlock) {
+                return new SinkMatch.Found(posLong, "Sample Extractor");
+            }
+            if (b instanceof PerfusionReservoirBlock) {
+                return new SinkMatch.Found(posLong, "Perfusion Reservoir");
+            }
+            if (b instanceof WaterDeionizerBlock) {
+                return new SinkMatch.Found(posLong, "Water Deionizer");
+            }
+            if (b instanceof VialPurifierBlock) {
+                return new SinkMatch.Found(posLong, "Vial Purifier");
+            }
+            if (b instanceof DnaAnalyzerBlock) {
+                return new SinkMatch.Found(posLong, "DNA Extractor");
+            }
+            return SinkMatch.None.INSTANCE;
         }
-        if (b instanceof SampleExtractorBlock) {
-            return new SinkMatch.Found(pos, "Sample Extractor");
-        }
-        if (b instanceof PerfusionReservoirBlock) {
-            return new SinkMatch.Found(pos, "Perfusion Reservoir");
-        }
-        if (b instanceof WaterDeionizerBlock) {
-            return new SinkMatch.Found(pos, "Water Deionizer");
-        }
-        if (b instanceof VialPurifierBlock) {
-            return new SinkMatch.Found(pos, "Vial Purifier");
-        }
-        if (b instanceof DnaAnalyzerBlock) {
-            return new SinkMatch.Found(pos, "DNA Extractor");
-        }
-        return SinkMatch.None.INSTANCE;
-    }
 }

@@ -78,6 +78,13 @@ public final class TraitRuntimeHandler {
     private static final double DOLPHIN_AURA_RANGE_SQR = 144.0;
     private static final Identifier BODY_SCALE_MODIFIER_ID = Identifier.fromNamespaceAndPath("biosplice", "trait_body_scale");
 
+    private sealed interface ManagedEffectsCache permits ManagedEffectsCache.Uninitialized, ManagedEffectsCache.Loaded {
+        enum Uninitialized implements ManagedEffectsCache { INSTANCE }
+        record Loaded(Set<Holder<MobEffect>> effects) implements ManagedEffectsCache {}
+    }
+
+    private static ManagedEffectsCache managedEffectsCache = ManagedEffectsCache.Uninitialized.INSTANCE;
+
     public enum MilkRemovalResult {
         NOT_HANDLED,
         HANDLED_NOOP,
@@ -801,37 +808,65 @@ public final class TraitRuntimeHandler {
                 && player.level().canSeeSky(BlockPos.containing(player.getX(), player.getEyeY(), player.getZ()))) {
             player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
         }
-        if (socialKinds.contains("iron_golem_hostility") && !player.isCreative() && !player.isSpectator()) {
-            for (IronGolem golem : player.level().getEntitiesOfClass(IronGolem.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0))) {
-                if (golem.getTarget() == null) {
+        boolean survival = !player.isCreative() && !player.isSpectator();
+        boolean ironGolemHostility = survival && socialKinds.contains("iron_golem_hostility");
+        boolean villagerFear = socialKinds.contains("villager_fear");
+        boolean armadilloSpook = socialKinds.contains("armadillo_spook");
+        boolean undeadNeutrality = socialKinds.contains("undead_neutrality");
+        boolean needsNearbyMobs = ironGolemHostility
+                || villagerFear
+                || armadilloSpook
+                || undeadNeutrality
+                || TraitEcologyRuntime.needsNearbyMobs(survival, socialKinds);
+
+        List<Mob> nearbyMobs = needsNearbyMobs
+                ? player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)
+                : List.of();
+
+        if (!nearbyMobs.isEmpty() && (ironGolemHostility || villagerFear || armadilloSpook || undeadNeutrality)) {
+            AABB nearBox = (villagerFear || armadilloSpook)
+                    ? AABB.ofSize(player.position(), 10.0, 6.0, 10.0)
+                    : AABB.ofSize(player.position(), 0.0, 0.0, 0.0);
+            for (Mob mob : nearbyMobs) {
+                if (ironGolemHostility && mob instanceof IronGolem golem && golem.getTarget() == null) {
                     golem.setTarget(player);
                 }
-            }
-        }
-        if (socialKinds.contains("villager_fear")) {
-            for (Villager villager : player.level().getEntitiesOfClass(Villager.class, AABB.ofSize(player.position(), 10.0, 6.0, 10.0))) {
-                Vec3 away = villager.position().subtract(player.position()).normalize().scale(0.28);
-                villager.setDeltaMovement(away.x, villager.getDeltaMovement().y, away.z);
-            }
-        }
-        if (socialKinds.contains("armadillo_spook")) {
-            for (Armadillo armadillo : player.level().getEntitiesOfClass(Armadillo.class, AABB.ofSize(player.position(), 10.0, 6.0, 10.0))) {
-                armadillo.rollUp();
-            }
-        }
-        TraitEcologyRuntime.tickPeriodic(player, passiveKinds, socialKinds);
-        if (socialKinds.contains("undead_neutrality")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0))) {
-                if (mob.isInvertedHealAndHarm() && mob.getTarget() == player && mob.getLastHurtByMob() != player) {
+                if (villagerFear && mob instanceof Villager villager && villager.getBoundingBox().intersects(nearBox)) {
+                    Vec3 away = villager.position().subtract(player.position());
+                    Vec3 dir = away.lengthSqr() > 0.01 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
+                    villager.setDeltaMovement(dir.x * 0.28, villager.getDeltaMovement().y, dir.z * 0.28);
+                }
+                if (armadilloSpook && mob instanceof Armadillo armadillo && armadillo.getBoundingBox().intersects(nearBox)) {
+                    armadillo.rollUp();
+                }
+                if (undeadNeutrality && mob.isInvertedHealAndHarm() && mob.getTarget() == player && mob.getLastHurtByMob() != player) {
                     mob.setTarget(null);
                 }
             }
         }
+        TraitEcologyRuntime.tickPeriodic(player, passiveKinds, socialKinds, nearbyMobs);
         if (!player.getPassengers().isEmpty()
                 && profile.hasTrait(BuiltInTraits.SADDLEABLE_BACK)
                 && (!profile.isSaddleMountable() || morphed)) {
             player.ejectPassengers();
         }
+    }
+
+    private static Set<Holder<MobEffect>> managedEffects(TraitRegistry registry) {
+        if (managedEffectsCache instanceof ManagedEffectsCache.Loaded(Set<Holder<MobEffect>> cached)) {
+            return cached;
+        }
+        Set<Holder<MobEffect>> managed = new HashSet<>();
+        for (TraitDefinition def : registry.allTraits()) {
+            for (TraitBehavior behavior : def.behaviors()) {
+                if (behavior instanceof TraitBehavior.MobEffectBehavior eff) {
+                    BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(managed::add);
+                }
+            }
+        }
+        Set<Holder<MobEffect>> frozen = Set.copyOf(managed);
+        managedEffectsCache = new ManagedEffectsCache.Loaded(frozen);
+        return frozen;
     }
 
     private static void reconcileRemovedTraitEffects(
@@ -842,14 +877,7 @@ public final class TraitRuntimeHandler {
         if (player.getActiveEffects().isEmpty()) {
             return;
         }
-        Set<Holder<MobEffect>> managedEffects = new HashSet<>();
-        for (TraitDefinition def : registry.allTraits()) {
-            for (TraitBehavior behavior : def.behaviors()) {
-                if (behavior instanceof TraitBehavior.MobEffectBehavior eff) {
-                    BuiltInRegistries.MOB_EFFECT.get(eff.effectId()).ifPresent(managedEffects::add);
-                }
-            }
-        }
+        Set<Holder<MobEffect>> managedEffects = managedEffects(registry);
         for (MobEffectInstance inst : List.copyOf(player.getActiveEffects())) {
             Holder<MobEffect> holder = inst.getEffect();
             if (inst.isInfiniteDuration()

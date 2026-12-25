@@ -318,69 +318,65 @@ public final class TraitEcologyRuntime {
         }
     }
 
+    public static boolean needsNearbyMobs(boolean survival, Set<String> socialKinds) {
+        if (socialKinds.isEmpty()) {
+            return false;
+        }
+        if (socialKinds.contains("hostile_neutrality") || socialKinds.contains("polar_bear_kinship")) {
+            return true;
+        }
+        return survival && (socialKinds.contains("piglin_rivalry")
+                || socialKinds.contains("wither_rivalry")
+                || socialKinds.contains("enderman_hostility"));
+    }
+
     public static void tickPeriodic(
             ServerPlayer player,
             Set<String> passiveKinds,
-            Set<String> socialKinds
+            Set<String> socialKinds,
+            List<Mob> nearbyMobs
     ) {
         boolean survival = !player.isCreative() && !player.isSpectator();
+        boolean piglinRivalry = survival && socialKinds.contains("piglin_rivalry");
+        boolean witherRivalry = survival && socialKinds.contains("wither_rivalry");
+        boolean endermanHostility = survival && socialKinds.contains("enderman_hostility");
+        boolean hostileNeutrality = socialKinds.contains("hostile_neutrality");
+        boolean polarBearKinship = socialKinds.contains("polar_bear_kinship");
 
-        if (survival && socialKinds.contains("piglin_rivalry")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
-                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                if (TraitEcologyRules.isPiglinRival(path) && mob.getTarget() == null) {
+        if (!nearbyMobs.isEmpty()
+                && (piglinRivalry || witherRivalry || endermanHostility || hostileNeutrality || polarBearKinship)) {
+            boolean needsPath = piglinRivalry || witherRivalry || endermanHostility || hostileNeutrality || polarBearKinship;
+            AABB nearBox = hostileNeutrality
+                    ? AABB.ofSize(player.position(), 10.0, 6.0, 10.0)
+                    : AABB.ofSize(player.position(), 0.0, 0.0, 0.0);
+            for (Mob mob : nearbyMobs) {
+                String path = needsPath ? BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath() : "";
+                if (piglinRivalry && TraitEcologyRules.isPiglinRival(path) && mob.getTarget() == null) {
                     mob.setTarget(player);
                 }
-            }
-        }
-
-        if (survival && socialKinds.contains("wither_rivalry")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
-                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                if (TraitEcologyRules.isWitherRival(path) && mob.getTarget() == null) {
+                if (witherRivalry && TraitEcologyRules.isWitherRival(path) && mob.getTarget() == null) {
                     mob.setTarget(player);
                 }
-            }
-        }
-
-        if (survival && socialKinds.contains("enderman_hostility")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
-                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                if ("enderman".equals(path) && mob.getTarget() == null) {
+                if (endermanHostility && "enderman".equals(path) && mob.getTarget() == null) {
                     mob.setTarget(player);
                 }
-            }
-        }
-
-        if (socialKinds.contains("hostile_neutrality")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
-                if (mob.getType().getCategory() == MobCategory.MONSTER
-                        && mob.getTarget() == player
-                        && mob.getLastHurtByMob() != player) {
-                    String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                    if (!TraitEcologyRules.isBossMob(path)) {
+                if (hostileNeutrality) {
+                    if (mob.getType().getCategory() == MobCategory.MONSTER
+                            && mob.getTarget() == player
+                            && mob.getLastHurtByMob() != player
+                            && !TraitEcologyRules.isBossMob(path)) {
                         mob.setTarget(null);
                     }
-                }
-            }
-            if (survival) {
-                for (IronGolem golem : player.level().getEntitiesOfClass(IronGolem.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), IronGolem::isAlive)) {
-                    if (golem.getTarget() == null) {
+                    if (survival && mob instanceof IronGolem golem && golem.getTarget() == null) {
                         golem.setTarget(player);
                     }
+                    if (mob instanceof Villager villager && villager.getBoundingBox().intersects(nearBox)) {
+                        Vec3 away = villager.position().subtract(player.position());
+                        Vec3 dir = away.lengthSqr() > 0.01 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
+                        villager.setDeltaMovement(dir.x * 0.28, villager.getDeltaMovement().y, dir.z * 0.28);
+                    }
                 }
-            }
-            for (Villager villager : player.level().getEntitiesOfClass(Villager.class, AABB.ofSize(player.position(), 10.0, 6.0, 10.0), Villager::isAlive)) {
-                Vec3 away = villager.position().subtract(player.position());
-                Vec3 dir = away.lengthSqr() > 0.01 ? away.normalize() : new Vec3(1.0, 0.0, 0.0);
-                villager.setDeltaMovement(dir.x * 0.28, villager.getDeltaMovement().y, dir.z * 0.28);
-            }
-        }
-
-        if (socialKinds.contains("polar_bear_kinship")) {
-            for (Mob mob : player.level().getEntitiesOfClass(Mob.class, AABB.ofSize(player.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
-                String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                if ("polar_bear".equals(path) && mob.getTarget() == player && mob.getLastHurtByMob() != player) {
+                if (polarBearKinship && "polar_bear".equals(path) && mob.getTarget() == player && mob.getLastHurtByMob() != player) {
                     mob.setTarget(null);
                     if (mob instanceof NeutralMob neutral) {
                         neutral.stopBeingAngry();

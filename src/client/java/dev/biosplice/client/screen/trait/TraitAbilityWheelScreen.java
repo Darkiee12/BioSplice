@@ -140,10 +140,11 @@ public final class TraitAbilityWheelScreen extends Screen {
     }
 
     private int currentEquippedIndex() {
-        Identifier current = ClientTraitAbilityWheel.selectedTraitId();
-        for (int i = 0; i < abilities.size(); i++) {
-            if (abilities.get(i).id().equals(current)) {
-                return i;
+        if (ClientTraitAbilityWheel.selectedTrait() instanceof ClientTraitAbilityWheel.SelectedTrait.Selected(Identifier current)) {
+            for (int i = 0; i < abilities.size(); i++) {
+                if (abilities.get(i).id().equals(current)) {
+                    return i;
+                }
             }
         }
         return 0;
@@ -181,7 +182,7 @@ public final class TraitAbilityWheelScreen extends Screen {
 
         g.fill(0, 0, this.width, this.height, 0x55000000);
 
-        Identifier currentSelected = ClientTraitAbilityWheel.selectedTraitId();
+        ClientTraitAbilityWheel.SelectedTrait currentSelected = ClientTraitAbilityWheel.selectedTrait();
         int half = TILE_SIZE / 2;
         for (int i = 0; i < count; i++) {
             TraitDefinition def = abilities.get(i);
@@ -189,7 +190,8 @@ public final class TraitAbilityWheelScreen extends Screen {
             int sx = cx + (int) Math.round(Math.cos(angle) * RING_RADIUS);
             int sy = cy + (int) Math.round(Math.sin(angle) * RING_RADIUS);
             boolean focused = i == focusedIndex;
-            boolean equipped = def.id().equals(currentSelected);
+            boolean equipped = currentSelected instanceof ClientTraitAbilityWheel.SelectedTrait.Selected(Identifier selectedId)
+                    && def.id().equals(selectedId);
             float cd = ClientTraitAbilityWheel.cooldownRemaining01(def.id());
 
             int bg = focused ? 0xEE1E3A5F : (equipped ? 0xDD13241D : 0xCC0B1220);

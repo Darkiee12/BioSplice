@@ -426,8 +426,7 @@ public final class EggIncubationHandler {
     }
 
     private static boolean handleBeforeBlockBreak(ServerLevel level, @Nullable ServerPlayer breaker, BlockPos pos) {
-        UUID boundId = findBoundPlayerAt(level.dimension(), pos);
-        if (boundId == null) {
+        if (!(findBoundPlayerAt(level.dimension(), pos) instanceof BoundPlayer.Found(UUID boundId))) {
             return true;
         }
         ActiveIncubation active = ACTIVE.get(boundId);
@@ -991,14 +990,19 @@ public final class EggIncubationHandler {
                 .orElse(false);
     }
 
-    private static @Nullable UUID findBoundPlayerAt(ResourceKey<Level> dimension, BlockPos pos) {
+    private sealed interface BoundPlayer permits BoundPlayer.None, BoundPlayer.Found {
+        enum None implements BoundPlayer { INSTANCE }
+        record Found(UUID playerId) implements BoundPlayer {}
+    }
+
+    private static BoundPlayer findBoundPlayerAt(ResourceKey<Level> dimension, BlockPos pos) {
         for (Map.Entry<UUID, ActiveIncubation> entry : ACTIVE.entrySet()) {
             ActiveIncubation active = entry.getValue();
             if (active.dimension().equals(dimension) && active.pos().equals(pos)) {
-                return entry.getKey();
+                return new BoundPlayer.Found(entry.getKey());
             }
         }
-        return null;
+        return BoundPlayer.None.INSTANCE;
     }
 
     private static void notifyPodReset(ServerLevel level, @Nullable BlockPos controllerPos) {
