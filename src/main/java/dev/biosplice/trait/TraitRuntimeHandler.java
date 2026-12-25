@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -34,6 +35,7 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ConversionParams;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -49,6 +51,8 @@ import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Silverfish;
 import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.entity.monster.zombie.ZombifiedPiglin;
 import net.minecraft.world.entity.npc.villager.Villager;
@@ -58,7 +62,10 @@ import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -95,8 +102,36 @@ public final class TraitRuntimeHandler {
 
     private static final Map<PlayerTraitKey, Long> ON_HIT_COOLDOWNS = new HashMap<>();
     private static final Map<PlayerTraitKey, Long> PACK_AGGRO_COOLDOWNS = new HashMap<>();
+    private static final Map<PlayerTraitKey, Long> REACTIVE_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> LAND_DRY_TICKS = new HashMap<>();
     private static final Map<UUID, Long> SCALE_TRANSITION_UNTIL_TICK = new HashMap<>();
+    private static final Map<UUID, Long> SHELL_GUARD_UNTIL = new HashMap<>();
+    private static final Map<UUID, Long> CHARGED_OVERDRIVE_UNTIL = new HashMap<>();
+    private static final Map<UUID, Integer> OXIDATION_TICKS = new HashMap<>();
+    private static final Set<UUID> WAXED_OXIDATION = new HashSet<>();
+    private static final Map<UUID, Double> PREV_FALL_SPEED = new HashMap<>();
+
+    public static void markShellGuard(UUID playerId, long untilTick) {
+        SHELL_GUARD_UNTIL.put(playerId, untilTick);
+    }
+
+    public static boolean consumeChargedOverdrive(UUID playerId, long now) {
+        Long until = CHARGED_OVERDRIVE_UNTIL.remove(playerId);
+        return until != null && now <= until;
+    }
+
+    public static boolean scrapeOrWaxOxidation(UUID playerId, boolean wax) {
+        if (wax) {
+            return WAXED_OXIDATION.add(playerId);
+        }
+        WAXED_OXIDATION.remove(playerId);
+        int cur = OXIDATION_TICKS.getOrDefault(playerId, 0);
+        if (cur <= 0) {
+            return false;
+        }
+        OXIDATION_TICKS.put(playerId, Math.max(0, cur - 600));
+        return true;
+    }
 
     private TraitRuntimeHandler() {}
 
@@ -105,8 +140,14 @@ public final class TraitRuntimeHandler {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             ON_HIT_COOLDOWNS.clear();
             PACK_AGGRO_COOLDOWNS.clear();
+            REACTIVE_COOLDOWNS.clear();
             LAND_DRY_TICKS.clear();
             SCALE_TRANSITION_UNTIL_TICK.clear();
+            SHELL_GUARD_UNTIL.clear();
+            CHARGED_OVERDRIVE_UNTIL.clear();
+            OXIDATION_TICKS.clear();
+            WAXED_OXIDATION.clear();
+            PREV_FALL_SPEED.clear();
             TraitActiveAbilityHandler.clearAll();
             TraitEcologyRuntime.clearAll();
         });
@@ -117,8 +158,14 @@ public final class TraitRuntimeHandler {
             TraitAttachments.setLastAppliedPostEffect(player, Optional.empty());
             ON_HIT_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
             PACK_AGGRO_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
+            REACTIVE_COOLDOWNS.keySet().removeIf(k -> k.playerId().equals(playerId));
             LAND_DRY_TICKS.remove(playerId);
             SCALE_TRANSITION_UNTIL_TICK.remove(playerId);
+            SHELL_GUARD_UNTIL.remove(playerId);
+            CHARGED_OVERDRIVE_UNTIL.remove(playerId);
+            OXIDATION_TICKS.remove(playerId);
+            WAXED_OXIDATION.remove(playerId);
+            PREV_FALL_SPEED.remove(playerId);
             TraitActiveAbilityHandler.clearPlayer(playerId);
             TraitEcologyRuntime.clearPlayer(playerId);
         });
@@ -177,8 +224,26 @@ public final class TraitRuntimeHandler {
             if ("sweetBerryBush".equals(source.getMsgId()) && hasPassiveBehaviorKind(victim, "sweet_berry_immunity")) {
                 return false;
             }
+            long now = victim.level().getGameTime();
+            Long shellUntil = SHELL_GUARD_UNTIL.get(victim.getUUID());
+            if (shellUntil != null && now <= shellUntil && source.is(DamageTypeTags.IS_PROJECTILE)) {
+                return false;
+            }
             List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
             for (TraitBehavior.DamageModifierBehavior mod : damageMods) {
+                if ("wither_armor_phase".equals(mod.kind())
+                        && victim.getHealth() <= victim.getMaxHealth() * 0.5f
+                        && source.is(DamageTypeTags.IS_PROJECTILE)) {
+                    return false;
+                }
+                if ("projectile_dodge_blink".equals(mod.kind())
+                        && source.is(DamageTypeTags.IS_PROJECTILE)
+                        && isReactiveReady(victim.getUUID(), BuiltInTraits.PROJECTILE_DODGE_BLINK, now, 60L)) {
+                    if (tryRandomBlink(victim, (ServerLevel) victim.level(), 5)) {
+                        recordReactive(victim.getUUID(), BuiltInTraits.PROJECTILE_DODGE_BLINK, now + 60L);
+                        return false;
+                    }
+                }
                 if (mod.multiplier() <= 0.0f) {
                     boolean blocked = switch (mod.kind()) {
                         case "no_fall_damage" -> source.is(DamageTypeTags.IS_FALL);
@@ -196,6 +261,16 @@ public final class TraitRuntimeHandler {
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
             if (blocked) return;
+            if (source.getDirectEntity() instanceof Snowball iceBall
+                    && iceBall.entityTags().contains("biosplice_ice_ball")
+                    && entity instanceof LivingEntity iceTarget
+                    && iceTarget.isAlive()
+                    && !iceTarget.isInvulnerable()
+                    && iceTarget.level() instanceof ServerLevel iceLevel) {
+                iceTarget.setTicksFrozen(Math.min(iceTarget.getTicksRequiredToFreeze() + 100, iceTarget.getTicksFrozen() + 120));
+                iceTarget.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 0));
+                iceTarget.hurtServer(iceLevel, iceLevel.damageSources().freeze(), 2.5f);
+            }
             if (damageTaken > 0.0f
                     && source.is(DamageTypes.ARROW)
                     && entity instanceof LivingEntity target
@@ -212,6 +287,7 @@ public final class TraitRuntimeHandler {
                 TraitEcologyRuntime.commandSummonedVexes(victim, attacker);
             }
             ServerLevel level = (ServerLevel) victim.level();
+            long now = level.getGameTime();
             List<TraitBehavior.DamageModifierBehavior> damageMods = activeDamageModifiers(victim);
 
             if (source.getDirectEntity() instanceof Snowball && !victim.isCreative() && !victim.isSpectator()) {
@@ -231,6 +307,60 @@ public final class TraitRuntimeHandler {
                         if (source.is(DamageTypeTags.WITCH_RESISTANT_TO) && mod.multiplier() < 1.0f) {
                             float healRatio = Math.max(0.0f, Math.min(1.0f, 1.0f - mod.multiplier()));
                             victim.heal(damageTaken * healRatio);
+                        }
+                    }
+                    case "powder_snow_vulnerability" -> {
+                        if (source.is(DamageTypeTags.IS_FREEZING) && !victim.isCreative() && !victim.isSpectator()) {
+                            float bonus = mod.flatBonus() > 0.0f ? mod.flatBonus() : 3.0f;
+                            victim.hurtServer(level, level.damageSources().generic(), bonus);
+                        }
+                    }
+                    case "charged_overdrive" -> {
+                        if (source.is(DamageTypeTags.IS_LIGHTNING)) {
+                            CHARGED_OVERDRIVE_UNTIL.put(victim.getUUID(), now + 600L);
+                            victim.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 600, 1));
+                            victim.heal(damageTaken * 0.75f);
+                        }
+                    }
+                    case "resin_on_hit" -> {
+                        if (source.getEntity() instanceof LivingEntity
+                                && isReactiveReady(victim.getUUID(), BuiltInTraits.RESIN_ON_HIT, now, 120L)) {
+                            recordReactive(victim.getUUID(), BuiltInTraits.RESIN_ON_HIT, now + 120L);
+                            var resin = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("resin_clump"));
+                            if (resin != Items.AIR) {
+                                victim.spawnAtLocation(level, new ItemStack(resin));
+                            }
+                        }
+                    }
+                    case "damage_teleport_escape" -> {
+                        if (victim.getHealth() <= victim.getMaxHealth() * 0.5f
+                                && victim.getRandom().nextInt(4) == 0
+                                && isReactiveReady(victim.getUUID(), BuiltInTraits.DAMAGE_TELEPORT_ESCAPE, now, 100L)) {
+                            if (tryRandomBlink(victim, level, 8)) {
+                                recordReactive(victim.getUUID(), BuiltInTraits.DAMAGE_TELEPORT_ESCAPE, now + 100L);
+                            }
+                        }
+                    }
+                    case "silverfish_swarm_call" -> {
+                        if (source.getEntity() instanceof LivingEntity attacker
+                                && !attacker.equals(victim)
+                                && isReactiveReady(victim.getUUID(), BuiltInTraits.SILVERFISH_SWARM_CALL, now, 200L)) {
+                            recordReactive(victim.getUUID(), BuiltInTraits.SILVERFISH_SWARM_CALL, now + 200L);
+                            spawnAlliedSilverfish(victim, attacker, level);
+                        }
+                    }
+                    case "play_dead_regen" -> {
+                        if (victim.isInWater()
+                                && victim.getHealth() <= victim.getMaxHealth() * 0.5f
+                                && isReactiveReady(victim.getUUID(), BuiltInTraits.PLAY_DEAD_REGEN, now, 240L)) {
+                            recordReactive(victim.getUUID(), BuiltInTraits.PLAY_DEAD_REGEN, now + 240L);
+                            victim.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 120, 1));
+                            victim.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 80, 0));
+                            for (Mob mob : level.getEntitiesOfClass(Mob.class, AABB.ofSize(victim.position(), 16.0, 8.0, 16.0), Mob::isAlive)) {
+                                if (mob.getTarget() == victim) {
+                                    mob.setTarget(null);
+                                }
+                            }
                         }
                     }
                     case "thorns" -> {
@@ -279,6 +409,9 @@ public final class TraitRuntimeHandler {
 
     public static void handleFoodConsumed(ServerPlayer player, ItemStack stack, FoodProperties food) {
         Set<String> social = activeSocialKinds(player);
+        if (social.contains("cookie_lethality") && stack.is(Items.COOKIE)) {
+            player.addEffect(new MobEffectInstance(MobEffects.POISON, 200, 3, true, true, true));
+        }
         boolean herbivore = social.contains("herbivore_diet");
         boolean carnivore = social.contains("carnivore_diet");
         if (!herbivore && !carnivore) {
@@ -424,6 +557,27 @@ public final class TraitRuntimeHandler {
                         }
                         yield false;
                     }
+                    case "axe_shield_cleave" -> {
+                        if (attacker.level() instanceof ServerLevel sl) {
+                            target.hurtServer(sl, sl.damageSources().playerAttack(attacker), 3.0f);
+                        }
+                        if (target instanceof Player tp && tp.isBlocking()) {
+                            tp.getCooldowns().addCooldown(tp.getUseItem(), onHit.durationTicks());
+                            tp.stopUsingItem();
+                        }
+                        yield true;
+                    }
+                    case "upward_fling_strike" -> {
+                        target.push(0.0, 0.55, 0.0);
+                        yield true;
+                    }
+                    case "burning_touch" -> {
+                        if (attacker.isOnFire()) {
+                            target.igniteForSeconds(4.0f);
+                            yield true;
+                        }
+                        yield false;
+                    }
                     default -> false;
                 };
                 if (applied) {
@@ -534,7 +688,37 @@ public final class TraitRuntimeHandler {
                 player.setDeltaMovement(v.x, Math.max(v.y, 0.08), v.z);
                 player.needsSync = true;
             }
-            if (passiveKinds.contains("projectile_deflection")) {
+            if (passiveKinds.contains("lava_swim_speed") && player.isInLava()) {
+                Vec3 look = player.getLookAngle().normalize();
+                Vec3 v = player.getDeltaMovement();
+                player.setDeltaMovement(v.x * 0.6 + look.x * 0.24, Math.max(v.y, 0.12), v.z * 0.6 + look.z * 0.24);
+                player.needsSync = true;
+            }
+            if (passiveKinds.contains("ghast_hover_glide") && !player.onGround() && !player.isInWater() && player.isShiftKeyDown()) {
+                Vec3 v = player.getDeltaMovement();
+                player.setDeltaMovement(v.x * 1.03, Math.max(v.y, 0.02), v.z * 1.03);
+                player.resetFallDistance();
+                player.needsSync = true;
+            }
+            if (passiveKinds.contains("slime_bounce")) {
+                if (!player.onGround()) {
+                    PREV_FALL_SPEED.put(player.getUUID(), player.getDeltaMovement().y);
+                } else {
+                    Double prevVy = PREV_FALL_SPEED.remove(player.getUUID());
+                    if (prevVy != null && prevVy < -0.45 && !player.isShiftKeyDown()) {
+                        Vec3 v = player.getDeltaMovement();
+                        player.setDeltaMovement(v.x, Math.min(1.05, -prevVy * 0.82), v.z);
+                        player.resetFallDistance();
+                        player.needsSync = true;
+                        player.level().playSound(null, player.blockPosition(), SoundEvents.SLIME_JUMP, SoundSource.PLAYERS, 0.8f, 1.0f);
+                    }
+                }
+            } else {
+                PREV_FALL_SPEED.remove(player.getUUID());
+            }
+            Long shellUntil = SHELL_GUARD_UNTIL.get(player.getUUID());
+            boolean shellActive = shellUntil != null && player.level().getGameTime() <= shellUntil;
+            if (passiveKinds.contains("projectile_deflection") || shellActive) {
                 for (Projectile proj : player.level().getEntitiesOfClass(Projectile.class, AABB.ofSize(player.position().add(0, 1.0, 0), 3.2, 3.2, 3.2))) {
                     if (proj.getOwner() != player && proj.getDeltaMovement().lengthSqr() > 0.02) {
                         proj.setDeltaMovement(proj.getDeltaMovement().scale(-1.0));
@@ -741,6 +925,85 @@ public final class TraitRuntimeHandler {
         if (passiveKinds.contains("passive_regen") && tick % 60L == 0L && player.getHealth() < player.getMaxHealth()) {
             player.heal(profile.levelOrOne(BuiltInTraits.PASSIVE_REGEN).value());
         }
+        if (passiveKinds.contains("weather_altitude_regen")
+                && tick % 40L == 0L
+                && player.getHealth() < player.getMaxHealth()
+                && (player.isInWaterOrRain() || player.getY() >= 128.0)) {
+            player.heal(1.0f);
+        }
+        if (passiveKinds.contains("weeping_angel_freeze") && !player.isCreative() && !player.isSpectator()) {
+            boolean observed = isObservedByOtherPlayer(player, allPlayers);
+            if (observed) {
+                player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 35, 2, true, false, true));
+                player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 35, 4, true, false, true));
+                Vec3 v = player.getDeltaMovement();
+                player.setDeltaMovement(0.0, v.y, 0.0);
+                player.needsSync = true;
+            } else {
+                player.addEffect(new MobEffectInstance(MobEffects.SPEED, 35, 0, true, false, true));
+            }
+        }
+        if (passiveKinds.contains("copper_oxidation_shell") && !player.isCreative() && !player.isSpectator()) {
+            int ox = WAXED_OXIDATION.contains(player.getUUID())
+                    ? OXIDATION_TICKS.getOrDefault(player.getUUID(), 0)
+                    : OXIDATION_TICKS.merge(player.getUUID(), player.isInWaterOrRain() ? 40 : 20, (a, b) -> Math.min(2400, a + b));
+            if (ox >= 1800) {
+                player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 35, 1, true, false, true));
+                player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 35, 1, true, false, true));
+            } else if (ox >= 900) {
+                player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 35, 0, true, false, true));
+            }
+        } else {
+            OXIDATION_TICKS.remove(player.getUUID());
+            WAXED_OXIDATION.remove(player.getUUID());
+        }
+        if (passiveKinds.contains("breath_of_nautilus_aura") && player.isUnderWater()) {
+            player.setAirSupply(player.getMaxAirSupply());
+            for (ServerPlayer ally : allPlayers) {
+                if (!ally.equals(player)
+                        && ally.level() == player.level()
+                        && ally.isUnderWater()
+                        && ally.distanceToSqr(player) <= 100.0) {
+                    ally.setAirSupply(ally.getMaxAirSupply());
+                }
+            }
+        }
+        if (passiveKinds.contains("status_effect_immunity") && !player.getActiveEffects().isEmpty()) {
+            for (MobEffectInstance inst : List.copyOf(player.getActiveEffects())) {
+                if (!inst.isInfiniteDuration() && !inst.getEffect().value().isBeneficial()) {
+                    player.removeEffect(inst.getEffect());
+                }
+            }
+        }
+        if (passiveKinds.contains("warped_fungus_phobia") && !player.isCreative() && !player.isSpectator()) {
+            if (hasBlockNearby(player, 4, state -> state.is(Blocks.WARPED_FUNGUS) || state.is(Blocks.POTTED_WARPED_FUNGUS))) {
+                player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
+            }
+        }
+        if (passiveKinds.contains("soul_fire_phobia") && !player.isCreative() && !player.isSpectator()) {
+            if (hasBlockNearby(player, 5, state -> state.is(Blocks.SOUL_FIRE)
+                    || state.is(Blocks.SOUL_TORCH)
+                    || state.is(Blocks.SOUL_WALL_TORCH)
+                    || state.is(Blocks.SOUL_LANTERN)
+                    || state.is(Blocks.SOUL_CAMPFIRE))) {
+                player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 40, 0, true, false, true));
+                player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 40, 0, true, false, true));
+            }
+        }
+        if (passiveKinds.contains("bee_pollination_aura") && tick % 40L == 0L && player.level() instanceof ServerLevel sl) {
+            pollinateNearbyCrops(player, sl);
+        }
+        if (passiveKinds.contains("mob_radar_mimic") && tick % 80L == 0L) {
+            LivingEntity nearestHostile = player.level().getEntitiesOfClass(
+                    LivingEntity.class,
+                    AABB.ofSize(player.position(), 40.0, 16.0, 40.0),
+                    e -> e != player && e.isAlive() && e instanceof Enemy
+            ).stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
+            if (nearestHostile != null) {
+                nearestHostile.addEffect(new MobEffectInstance(MobEffects.GLOWING, 40, 0, true, false, false));
+                player.level().playSound(null, player.blockPosition(), SoundEvents.PARROT_AMBIENT, SoundSource.PLAYERS, 0.5f, 1.25f);
+            }
+        }
         if (passiveKinds.contains("dolphins_grace_aura") && tick % 40L == 0L && player.isUnderWater()) {
             int dolphinAmp = profile.levelOrOne(BuiltInTraits.DOLPHINS_GRACE_AURA).amplifier();
             for (ServerPlayer ally : allPlayers) {
@@ -900,6 +1163,99 @@ public final class TraitRuntimeHandler {
             player.addEffect(new MobEffectInstance(effect, INFINITE_DURATION, amplifier, true, false, true));
         } else if (!inst.isInfiniteDuration() && inst.getAmplifier() <= amplifier) {
             player.addEffect(new MobEffectInstance(effect, INFINITE_DURATION, amplifier, true, false, true));
+        }
+    }
+
+    private static boolean isReactiveReady(UUID playerId, Identifier traitId, long now, long cooldownTicks) {
+        long readyAt = REACTIVE_COOLDOWNS.getOrDefault(new PlayerTraitKey(playerId, traitId), 0L);
+        return now >= readyAt || now < readyAt - cooldownTicks;
+    }
+
+    private static void recordReactive(UUID playerId, Identifier traitId, long readyAt) {
+        REACTIVE_COOLDOWNS.put(new PlayerTraitKey(playerId, traitId), readyAt);
+    }
+
+    private static boolean tryRandomBlink(ServerPlayer player, ServerLevel level, int radius) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            double dx = (player.getRandom().nextDouble() * 2.0 - 1.0) * radius;
+            double dz = (player.getRandom().nextDouble() * 2.0 - 1.0) * radius;
+            BlockPos dest = BlockPos.containing(player.getX() + dx, player.getY(), player.getZ() + dz);
+            if (level.getBlockState(dest).getCollisionShape(level, dest).isEmpty()
+                    && level.getBlockState(dest.above()).getCollisionShape(level, dest.above()).isEmpty()) {
+                player.teleportTo(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5);
+                level.sendParticles(ParticleTypes.PORTAL, dest.getX() + 0.5, dest.getY() + 0.8, dest.getZ() + 0.5, 14, 0.3, 0.4, 0.3, 0.08);
+                level.playSound(null, dest, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.9f, 1.1f);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void spawnAlliedSilverfish(ServerPlayer victim, LivingEntity attacker, ServerLevel level) {
+        String summonTag = "biosplice_summon:" + victim.getUUID();
+        var sfType = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("silverfish"));
+        for (int i = 0; i < 2; i++) {
+            if (sfType != null && sfType.create(level, EntitySpawnReason.MOB_SUMMONED) instanceof Silverfish sf) {
+                sf.setPos(victim.getX() + (i == 0 ? 0.8 : -0.8), victim.getY() + 0.2, victim.getZ());
+                sf.addTag(summonTag);
+                sf.setTarget(attacker);
+                level.addFreshEntity(sf);
+            }
+        }
+        level.playSound(null, victim.blockPosition(), SoundEvents.SILVERFISH_AMBIENT, SoundSource.PLAYERS, 1.0f, 1.0f);
+    }
+
+    private static boolean isObservedByOtherPlayer(ServerPlayer subject, List<ServerPlayer> allPlayers) {
+        Vec3 subjectEye = subject.getEyePosition();
+        for (ServerPlayer other : allPlayers) {
+            if (other == subject || other.level() != subject.level() || other.isSpectator()) {
+                continue;
+            }
+            if (other.distanceToSqr(subject) > 576.0) {
+                continue;
+            }
+            Vec3 toSubject = subjectEye.subtract(other.getEyePosition());
+            if (toSubject.lengthSqr() < 1e-4) {
+                continue;
+            }
+            if (other.getLookAngle().normalize().dot(toSubject.normalize()) > 0.92 && other.hasLineOfSight(subject)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasBlockNearby(ServerPlayer player, int radius, java.util.function.Predicate<BlockState> predicate) {
+        BlockPos center = player.blockPosition();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
+                    if (predicate.test(player.level().getBlockState(cursor))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void pollinateNearbyCrops(ServerPlayer player, ServerLevel level) {
+        BlockPos center = player.blockPosition();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
+                    BlockState state = level.getBlockState(cursor);
+                    if (state.getBlock() instanceof CropBlock crop && !crop.isMaxAge(state)) {
+                        level.setBlock(cursor, crop.getStateForAge(crop.getAge(state) + 1), 2);
+                        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, cursor.getX() + 0.5, cursor.getY() + 0.6, cursor.getZ() + 0.5, 3, 0.25, 0.2, 0.25, 0.02);
+                        return;
+                    }
+                }
+            }
         }
     }
 }

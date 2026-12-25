@@ -122,6 +122,66 @@ public final class BuiltInTraits {
     public static final Identifier HERBIVORE_DIET = id("herbivore_diet");
     public static final Identifier CARNIVORE_DIET = id("carnivore_diet");
 
+    public static final Identifier WEEPING_ANGEL_FREEZE = id("weeping_angel_freeze");
+    public static final Identifier ILLAGER_REPELLENT = id("illager_repellent");
+    public static final Identifier RESIN_ON_HIT = id("resin_on_hit");
+    public static final Identifier GHAST_HOVER_GLIDE = id("ghast_hover_glide");
+    public static final Identifier WEATHER_ALTITUDE_REGEN = id("weather_altitude_regen");
+    public static final Identifier COPPER_OXIDATION_SHELL = id("copper_oxidation_shell");
+    public static final Identifier BREATH_OF_NAUTILUS_AURA = id("breath_of_nautilus_aura");
+    public static final Identifier UNDERWATER_DASH = id("underwater_dash");
+    public static final Identifier CAMEL_DASH = id("camel_dash");
+    public static final Identifier HIGH_STEP_UP = id("high_step_up");
+    public static final Identifier ICE_BALL_THROW = id("ice_ball_throw");
+    public static final Identifier POWDER_SNOW_VULNERABILITY = id("powder_snow_vulnerability");
+    public static final Identifier GUARDIAN_LASER_BEAM = id("guardian_laser_beam");
+    public static final Identifier EVOKER_FANG_WAVE = id("evoker_fang_wave");
+    public static final Identifier WITCH_SPLASH_ALCHEMY = id("witch_splash_alchemy");
+    public static final Identifier WITCH_SELF_BREW = id("witch_self_brew");
+    public static final Identifier RAVAGER_ROAR = id("ravager_roar");
+    public static final Identifier AXE_SHIELD_CLEAVE = id("axe_shield_cleave");
+    public static final Identifier WOODEN_DOOR_BREACH = id("wooden_door_breach");
+    public static final Identifier CLOSED_SHELL_GUARD = id("closed_shell_guard");
+    public static final Identifier DAMAGE_TELEPORT_ESCAPE = id("damage_teleport_escape");
+    public static final Identifier VEX_PHASE_DASH = id("vex_phase_dash");
+    public static final Identifier DARKNESS_PULSE_AURA = id("darkness_pulse_aura");
+    public static final Identifier SNIFF_STEALTH_TRACKING = id("sniff_stealth_tracking");
+    public static final Identifier DRAGON_BREATH_CLOUD = id("dragon_breath_cloud");
+    public static final Identifier WING_KNOCKBACK_GUST = id("wing_knockback_gust");
+    public static final Identifier STATUS_EFFECT_IMMUNITY = id("status_effect_immunity");
+    public static final Identifier WITHER_ARMOR_PHASE = id("wither_armor_phase");
+    public static final Identifier WITHER_SKULL_BARRAGE = id("wither_skull_barrage");
+    public static final Identifier FIREBALL_BURST_VOLLEY = id("fireball_burst_volley");
+    public static final Identifier GHAST_FIREBALL_BLAST = id("ghast_fireball_blast");
+    public static final Identifier CHARGED_OVERDRIVE = id("charged_overdrive");
+    public static final Identifier SLIME_BOUNCE = id("slime_bounce");
+    public static final Identifier LAVA_SWIM_SPEED = id("lava_swim_speed");
+    public static final Identifier SILVERFISH_SWARM_CALL = id("silverfish_swarm_call");
+    public static final Identifier PHANTOM_SWOOP = id("phantom_swoop");
+    public static final Identifier WARPED_FUNGUS_PHOBIA = id("warped_fungus_phobia");
+    public static final Identifier UPWARD_FLING_STRIKE = id("upward_fling_strike");
+    public static final Identifier ILLUSIONER_MIRROR_BLINK = id("illusioner_mirror_blink");
+    public static final Identifier TRIDENT_RIPTIDE_SURGE = id("trident_riptide_surge");
+    public static final Identifier BURNING_TOUCH = id("burning_touch");
+    public static final Identifier PROJECTILE_DODGE_BLINK = id("projectile_dodge_blink");
+    public static final Identifier IRON_INGOT_REPAIR = id("iron_ingot_repair");
+    public static final Identifier SOUL_FIRE_PHOBIA = id("soul_fire_phobia");
+    public static final Identifier PIGLIN_BARTER_LUCK = id("piglin_barter_luck");
+    public static final Identifier BEE_POLLINATION_AURA = id("bee_pollination_aura");
+    public static final Identifier FROG_TONGUE_PULL = id("frog_tongue_pull");
+    public static final Identifier PLAY_DEAD_REGEN = id("play_dead_regen");
+    public static final Identifier ARMADILLO_SHELL_ROLL = id("armadillo_shell_roll");
+    public static final Identifier SCUTE_SHED = id("scute_shed");
+    public static final Identifier PHANTOM_REPELLENT = id("phantom_repellent");
+    public static final Identifier MOB_RADAR_MIMIC = id("mob_radar_mimic");
+    public static final Identifier COOKIE_LETHALITY = id("cookie_lethality");
+    public static final Identifier PUFFERFISH_INFLATE = id("pufferfish_inflate");
+    public static final Identifier STEW_MILKING = id("stew_milking");
+    public static final Identifier SHEARABLE_MUSHROOMS = id("shearable_mushrooms");
+    public static final Identifier SNIFFER_SEED_FORAGE = id("sniffer_seed_forage");
+    public static final Identifier PANDA_SNEEZE = id("panda_sneeze");
+    public static final Identifier DOLPHIN_TREASURE_SENSE = id("dolphin_treasure_sense");
+
     private BuiltInTraits() {}
 
     public static Identifier id(String path) {
@@ -1036,6 +1096,544 @@ public final class BuiltInTraits {
                 true, true, true
         ));
 
+        put(map, new TraitDefinition(
+                WEEPING_ANGEL_FREEZE, "Creaking Stillness",
+                "Locks you in place with heavy resistance while another player looks straight at you; grants speed while unseen.",
+                TraitCategory.PHYSICAL, TraitPolarity.NEUTRAL,
+                new TraitIcon.ItemStackIcon(mc("pale_oak_log")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("weeping_angel_freeze")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ILLAGER_REPELLENT, "Illager Dread",
+                "Nearby Illagers recoil and flee from your eerie presence.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("pale_oak_sapling")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("illager_repellent")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                RESIN_ON_HIT, "Resin Bark",
+                "Taking melee damage sheds renewable Resin Clumps.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("resin_clump")),
+                0.95f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("resin_on_hit", 1.0f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                GHAST_HOVER_GLIDE, "Buoyant Drift",
+                "Hold sneak while airborne to hover smoothly and drift gently above terrain.",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("ghast_tear")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("ghast_hover_glide")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WEATHER_ALTITUDE_REGEN, "Skybound Recovery",
+                "Steadily regenerates health while in rain, snow, or high altitudes above Y=128.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("snowball")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("weather_altitude_regen")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                COPPER_OXIDATION_SHELL, "Oxidation Patina",
+                "Builds protective oxidation layers over time until stiffening; sneak-use an Axe or Honeycomb to scrape or wax.",
+                TraitCategory.PHYSICAL, TraitPolarity.NEUTRAL,
+                new TraitIcon.ItemStackIcon(mc("copper_block")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(
+                        new TraitBehavior.PassiveTickBehavior("copper_oxidation_shell"),
+                        new TraitBehavior.SocialReactionBehavior("copper_oxidation_shell")
+                ),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                BREATH_OF_NAUTILUS_AURA, "Breath of the Nautilus",
+                "Suspends oxygen loss underwater for you and nearby allies within 10 blocks.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("nautilus_shell")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("breath_of_nautilus_aura")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                UNDERWATER_DASH, "Nautilus Jet Dash",
+                "Propels forward underwater and rams enemies in your path via Trait Wheel [V].",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("nautilus_shell")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("underwater_dash", 40)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                CAMEL_DASH, "Camel Lunge",
+                "Surges forward across gaps and terrain from the ground via Trait Wheel [V].",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("cactus")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("camel_dash", 55)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                HIGH_STEP_UP, "High Stride",
+                "Automatically steps up 1.5-block obstacles such as fences and walls without jumping.",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("sandstone")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.AttributeBehavior(mc("step_height"), id("high_step_up"), 0.9, "add_value")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ICE_BALL_THROW, "Frostbite Ice Ball",
+                "Hurls a freezing ice ball that chills and knocks back targets via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("packed_ice")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("ice_ball_throw", 25)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                POWDER_SNOW_VULNERABILITY, "Thermal Chill Weakness",
+                "Takes sharply amplified freezing damage inside powder snow.",
+                TraitCategory.PHYSICAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("powder_snow_bucket")),
+                0.8f, Set.of(), List.of(FREEZE_IMMUNITY), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("powder_snow_vulnerability", 1.0f, 3.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                GUARDIAN_LASER_BEAM, "Guardian Beam",
+                "Fires an armor-piercing magic laser along your line of sight via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("prismarine_shard")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("guardian_laser_beam", 70)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                EVOKER_FANG_WAVE, "Evoker Fangs",
+                "Summons a snapping line of Evoker Fangs (or a defensive ring while sneaking) via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("totem_of_undying")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("evoker_fang_wave", 80)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WITCH_SPLASH_ALCHEMY, "Witch Alchemy Toss",
+                "Hurls a tactical splash potion (Slowness, Poison, Weakness, or Harming) via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("splash_potion")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("witch_splash_alchemy", 60)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WITCH_SELF_BREW, "Emergency Brew",
+                "Drinks an adaptive survival potion (Fire Resistance, Water Breathing, Healing, or Speed) via Trait Wheel [V].",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("potion")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("witch_self_brew", 100)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                RAVAGER_ROAR, "Ravager Roar",
+                "Unleashes a shockwave roar that damages and blasts back all nearby foes via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("shield")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("ravager_roar", 100)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                AXE_SHIELD_CLEAVE, "Vindicator Cleave",
+                "Heavy melee hits deal bonus damage and disable blocking shields.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("iron_axe")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.OnHitBehavior("axe_shield_cleave", 100, 0, 40)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WOODEN_DOOR_BREACH, "Door Breaker",
+                "Forces or smashes open wooden doors in front of you via Trait Wheel [V].",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("oak_door")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("wooden_door_breach", 40)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                CLOSED_SHELL_GUARD, "Shulker Shell Guard",
+                "Seals into an armored shell for 5 seconds, deflecting arrows and resisting damage via Trait Wheel [V].",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("shulker_shell")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("closed_shell_guard", 140)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                DAMAGE_TELEPORT_ESCAPE, "Panic Blink",
+                "Taking damage below half health can automatically teleport you to a nearby safe spot.",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("chorus_fruit")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("damage_teleport_escape", 1.0f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                VEX_PHASE_DASH, "Spectral Phase Dash",
+                "Phases forward through thin walls into open air on the other side via Trait Wheel [V].",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("iron_sword")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("vex_phase_dash", 90)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                DARKNESS_PULSE_AURA, "Deep Darkness Pulse",
+                "Shrouds nearby enemies in Darkness for 12 seconds via Trait Wheel [V].",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("sculk_shrieker")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("darkness_pulse_aura", 120)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SNIFF_STEALTH_TRACKING, "Warden Scent Track",
+                "Sniffs out and reveals all nearby entities through walls, even while sneaking, via Trait Wheel [V].",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("sculk_sensor")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("sniff_stealth_tracking", 100)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                DRAGON_BREATH_CLOUD, "Dragon's Breath",
+                "Unleashes a lingering Ender acid cloud at your target point via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("dragon_breath")),
+                1.3f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("dragon_breath_cloud", 120)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WING_KNOCKBACK_GUST, "Dragon Wing Gust",
+                "Sweeps nearby foes skyward with a violent wing beat via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("elytra")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("wing_knockback_gust", 80)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                STATUS_EFFECT_IMMUNITY, "Draconic Purity",
+                "Continuously purges harmful potion and status effects from your body.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("dragon_egg")),
+                1.35f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("status_effect_immunity")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WITHER_ARMOR_PHASE, "Wither Armor",
+                "Below half health, incoming arrows and tridents shatter harmlessly against your aura.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("nether_star")),
+                1.25f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("wither_armor_phase", 0.0f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WITHER_SKULL_BARRAGE, "Wither Skull",
+                "Launches an explosive Wither Skull (occasionally a high-impact blue skull) via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("wither_skeleton_skull")),
+                1.25f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("wither_skull_barrage", 50)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                FIREBALL_BURST_VOLLEY, "Blaze Volley",
+                "Fires a three-shot spread of blazing fireballs via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("blaze_rod")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("fireball_burst_volley", 70)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                GHAST_FIREBALL_BLAST, "Ghast Blast",
+                "Hurls a large explosive fireball that can be deflected via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("fire_charge")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("ghast_fireball_blast", 80)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                CHARGED_OVERDRIVE, "Charged Overdrive",
+                "Lightning strikes empower you for 30 seconds, supercharging your next Creeper Detonation.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("lightning_rod")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("charged_overdrive", 0.25f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SLIME_BOUNCE, "Slime Elasticity",
+                "Landing from a fall bounces you upward like a slime block.",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("slime_ball")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("slime_bounce")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                LAVA_SWIM_SPEED, "Magma Propulsion",
+                "Surges swiftly forward and upward while swimming through lava.",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("magma_cream")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("lava_swim_speed")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SILVERFISH_SWARM_CALL, "Infested Hive Call",
+                "When struck, awakens loyal Silverfish to swarm your attacker.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("cobblestone")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("silverfish_swarm_call", 1.0f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PHANTOM_SWOOP, "Phantom Dive Swoop",
+                "Launches an aerial dive-lunge that slashes targets in your path via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("phantom_membrane")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("phantom_swoop", 60)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                WARPED_FUNGUS_PHOBIA, "Warped Fungus Phobia",
+                "Nearby Warped Fungus repels you and saps your strength.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("warped_fungus")),
+                0.8f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("warped_fungus_phobia")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                UPWARD_FLING_STRIKE, "Uppercut Fling",
+                "Melee hits launch targets sharply upward into the air.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("porkchop")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.OnHitBehavior("upward_fling_strike", 40, 0, 40)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ILLUSIONER_MIRROR_BLINK, "Illusioner Veil",
+                "Blinds nearby foes, vanishes briefly, and sidesteps out of danger via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("amethyst_shard")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("illusioner_mirror_blink", 120)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                TRIDENT_RIPTIDE_SURGE, "Drowned Surge",
+                "Propels forward through water or rain and strikes enemies in your wake via Trait Wheel [V].",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("trident")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("trident_riptide_surge", 60)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                BURNING_TOUCH, "Scorching Grasp",
+                "Melee strikes ignite your target whenever you are on fire.",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("flint_and_steel")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.OnHitBehavior("burning_touch", 80, 0, 20)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PROJECTILE_DODGE_BLINK, "Ender Reflex Blink",
+                "Automatically blinks aside to evade incoming arrows and projectiles.",
+                TraitCategory.MOBILITY, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("ender_pearl")),
+                1.2f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("projectile_dodge_blink", 0.0f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                IRON_INGOT_REPAIR, "Iron Mend",
+                "Sneak-use an Iron Ingot to repair your frame for 5 hearts.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("iron_ingot")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("iron_ingot_repair")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SOUL_FIRE_PHOBIA, "Soul Fire Phobia",
+                "Soul fire, lanterns, and torches weaken and slow you when nearby.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("soul_lantern")),
+                0.8f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("soul_fire_phobia")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PIGLIN_BARTER_LUCK, "Piglin Barter Instinct",
+                "Boosts luck and lets you sneak-use Gold Ingots to barter for Nether goods.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("gold_ingot")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(
+                        new TraitBehavior.AttributeBehavior(mc("luck"), id("piglin_barter_luck"), 2.0, "add_value"),
+                        new TraitBehavior.SocialReactionBehavior("piglin_barter_luck")
+                ),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                BEE_POLLINATION_AURA, "Pollinator Drift",
+                "Passing over nearby farmland accelerates crop growth stages.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("honeycomb")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("bee_pollination_aura")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                FROG_TONGUE_PULL, "Frog Tongue Lash",
+                "Snaps a sticky tongue up to 8 blocks to yank enemies or items straight to you via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("ochre_froglight")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("frog_tongue_pull", 40)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PLAY_DEAD_REGEN, "Play Dead",
+                "When struck underwater below half health, drops mob aggro and triggers rapid regeneration.",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("tropical_fish_bucket")),
+                1.15f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.DamageModifierBehavior("play_dead_regen", 1.0f, 0.0f)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                ARMADILLO_SHELL_ROLL, "Armadillo Curl",
+                "Curls into a defensive shell for 4 seconds, granting heavy resistance via Trait Wheel [V].",
+                TraitCategory.PHYSICAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("armadillo_scute")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("armadillo_shell_roll", 100)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SCUTE_SHED, "Scute Shedding",
+                "Sneak-use a Brush to shed a renewable Armadillo Scute on cooldown.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("brush")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("scute_shed")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PHANTOM_REPELLENT, "Phantom Hiss",
+                "Phantoms recoil and break off swoops within 16 blocks of you.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("cod")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("phantom_repellent")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                MOB_RADAR_MIMIC, "Parrot Threat Radar",
+                "Periodically detects hidden hostile mobs within 20 blocks through walls and briefly pings them.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("feather")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.PassiveTickBehavior("mob_radar_mimic")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                COOKIE_LETHALITY, "Chocolate Intolerance",
+                "Eating cookies causes severe toxic poisoning.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.NERF,
+                new TraitIcon.ItemStackIcon(mc("cookie")),
+                0.75f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("cookie_lethality")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PUFFERFISH_INFLATE, "Pufferfish Swell",
+                "Inflates with venomous spines, poisoning and knocking back nearby foes via Trait Wheel [V].",
+                TraitCategory.COMBAT, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("pufferfish")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("pufferfish_inflate", 80)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                STEW_MILKING, "Mushroom Stew Gland",
+                "Sneak-use a Bowl (or let allies use one on you) to collect fresh Mushroom Stew.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("mushroom_stew")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("stew_milking")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SHEARABLE_MUSHROOMS, "Fungal Coat",
+                "Sneak-use Shears (or let allies shear you) to harvest red and brown mushrooms.",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("red_mushroom")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.SocialReactionBehavior("shearable_mushrooms")),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                SNIFFER_SEED_FORAGE, "Ancient Seed Forage",
+                "Digs into dirt, grass, or moss underfoot to unearth Torchflower Seeds or Pitcher Pods via Trait Wheel [V].",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("torchflower_seeds")),
+                1.05f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("sniffer_seed_forage", 600)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                PANDA_SNEEZE, "Panda Sneeze",
+                "Unleashes a startling sneeze that pops out a slimeball and pushes back nearby creatures via Trait Wheel [V].",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("bamboo")),
+                1.0f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("panda_sneeze", 120)),
+                true, true, true
+        ));
+        put(map, new TraitDefinition(
+                DOLPHIN_TREASURE_SENSE, "Abyssal Treasure Sense",
+                "Pulses underwater sonar to reveal nearby aquatic loot and grant brief Conduit Power via Trait Wheel [V].",
+                TraitCategory.SENSES_SOCIAL, TraitPolarity.BUFF,
+                new TraitIcon.ItemStackIcon(mc("heart_of_the_sea")),
+                1.1f, Set.of(), List.of(), Optional.empty(),
+                List.of(new TraitBehavior.ActiveAbilityBehavior("dolphin_treasure_sense", 160)),
+                true, true, true
+        ));
+
         setCap(map, VILLAGER_DISCOUNT, 5);
         setCap(map, NATURAL_ARMOR, 4);
         setCap(map, PACK_INVENTORY, 3);
@@ -1050,6 +1648,9 @@ public final class BuiltInTraits {
         setCap(map, FROSTBITE_STRIKE, 3);
         setCap(map, WEAKNESS_STRIKE, 3);
         setCap(map, THORNS_SPINES, 3);
+        setCap(map, GUARDIAN_LASER_BEAM, 3);
+        setCap(map, RAVAGER_ROAR, 3);
+        setCap(map, PIGLIN_BARTER_LUCK, 3);
 
         return map;
     }

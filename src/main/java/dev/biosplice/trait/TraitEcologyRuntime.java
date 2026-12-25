@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -29,6 +30,7 @@ import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -47,15 +49,37 @@ import java.util.UUID;
 public final class TraitEcologyRuntime {
     private static final Map<UUID, Long> PREDATOR_HIT_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> MILK_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> STEW_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> SCUTE_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> MUSHROOM_SHEAR_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> BARTER_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> EGG_TICKS = new HashMap<>();
     private static final Set<UUID> SHEARED_WOOL = new HashSet<>();
     private static final Map<UUID, Long> RAM_CHARGE_UNTIL = new HashMap<>();
+    private static final Item[] PIGLIN_BARTER_ITEMS = {
+            Items.ENDER_PEARL,
+            Items.OBSIDIAN,
+            Items.CRYING_OBSIDIAN,
+            Items.FIRE_CHARGE,
+            Items.LEATHER,
+            Items.STRING,
+            Items.SPECTRAL_ARROW,
+            Items.QUARTZ,
+            Items.SOUL_SAND,
+            Items.GRAVEL,
+            Items.IRON_NUGGET,
+            Items.GLOWSTONE_DUST
+    };
 
     private TraitEcologyRuntime() {}
 
     public static void clearAll() {
         PREDATOR_HIT_COOLDOWNS.clear();
         MILK_COOLDOWNS.clear();
+        STEW_COOLDOWNS.clear();
+        SCUTE_COOLDOWNS.clear();
+        MUSHROOM_SHEAR_COOLDOWNS.clear();
+        BARTER_COOLDOWNS.clear();
         EGG_TICKS.clear();
         SHEARED_WOOL.clear();
         RAM_CHARGE_UNTIL.clear();
@@ -64,6 +88,10 @@ public final class TraitEcologyRuntime {
     public static void clearPlayer(UUID playerId) {
         PREDATOR_HIT_COOLDOWNS.remove(playerId);
         MILK_COOLDOWNS.remove(playerId);
+        STEW_COOLDOWNS.remove(playerId);
+        SCUTE_COOLDOWNS.remove(playerId);
+        MUSHROOM_SHEAR_COOLDOWNS.remove(playerId);
+        BARTER_COOLDOWNS.remove(playerId);
         EGG_TICKS.remove(playerId);
         SHEARED_WOOL.remove(playerId);
         RAM_CHARGE_UNTIL.remove(playerId);
@@ -82,8 +110,10 @@ public final class TraitEcologyRuntime {
     ) {
         boolean repelSpiders = socialKinds.contains("spider_repellent");
         boolean repelCreepers = socialKinds.contains("creeper_repellent");
-        if (repelSpiders || repelCreepers) {
-            applyMobRepellents(player, repelSpiders, repelCreepers, tick);
+        boolean repelIllagers = socialKinds.contains("illager_repellent") || profile.hasTrait(BuiltInTraits.ILLAGER_REPELLENT);
+        boolean repelPhantoms = socialKinds.contains("phantom_repellent") || profile.hasTrait(BuiltInTraits.PHANTOM_REPELLENT);
+        if (repelSpiders || repelCreepers || repelIllagers || repelPhantoms) {
+            applyMobRepellents(player, repelSpiders, repelCreepers, repelIllagers, repelPhantoms, tick);
         }
         if ((tick % 4L) == 0L) {
             tickSummonedVexes(player);
@@ -195,14 +225,19 @@ public final class TraitEcologyRuntime {
             }
         }
         if (target instanceof ServerPlayer player) {
+            boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
             if (mob instanceof Creeper) {
-                boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
                 return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.CREEPER_REPELLENT);
             }
             String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
             if ("spider".equals(path) || "cave_spider".equals(path)) {
-                boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
                 return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.SPIDER_REPELLENT);
+            }
+            if (isIllagerPath(path)) {
+                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.ILLAGER_REPELLENT);
+            }
+            if ("phantom".equals(path)) {
+                return TraitAttachments.get(player).activeTraitsDuringMorph(morphed).contains(BuiltInTraits.PHANTOM_REPELLENT);
             }
         }
         return false;
@@ -267,22 +302,38 @@ public final class TraitEcologyRuntime {
         ).stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
     }
 
+    private static boolean isIllagerPath(String path) {
+        return "evoker".equals(path) || "vindicator".equals(path) || "pillager".equals(path) || "illusioner".equals(path);
+    }
+
     private static void applyMobRepellents(
             ServerPlayer player,
             boolean repelSpiders,
             boolean repelCreepers,
+            boolean repelIllagers,
+            boolean repelPhantoms,
             long tick
     ) {
-        AABB scan = AABB.ofSize(player.position(), 14.0, 6.0, 14.0);
+        double horizRange = repelPhantoms ? 16.0 : 14.0;
+        double vertRange = repelPhantoms ? 10.0 : 6.0;
+        AABB scan = AABB.ofSize(player.position(), horizRange, vertRange, horizRange);
         boolean updatePath = (tick % 4L) == 0L;
         for (Mob mob : player.level().getEntitiesOfClass(Mob.class, scan, Mob::isAlive)) {
             boolean match = false;
+            boolean isPhantom = false;
             if (repelCreepers && mob instanceof Creeper creeper) {
                 match = true;
                 creeper.setSwellDir(-1);
-            } else if (repelSpiders) {
+            } else {
                 String path = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath();
-                match = "spider".equals(path) || "cave_spider".equals(path);
+                if (repelSpiders && ("spider".equals(path) || "cave_spider".equals(path))) {
+                    match = true;
+                } else if (repelIllagers && isIllagerPath(path)) {
+                    match = true;
+                } else if (repelPhantoms && "phantom".equals(path)) {
+                    match = true;
+                    isPhantom = true;
+                }
             }
             if (!match) {
                 continue;
@@ -297,7 +348,7 @@ public final class TraitEcologyRuntime {
             Vec3 horiz = new Vec3(away.x, 0.0, away.z);
             double distSq = horiz.lengthSqr();
             Vec3 dir = distSq > 1e-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
-            if (updatePath || mob.getNavigation().isDone()) {
+            if (!isPhantom && (updatePath || mob.getNavigation().isDone())) {
                 mob.getNavigation().moveTo(
                         mob.getX() + dir.x * 7.0,
                         mob.getY(),
@@ -305,14 +356,16 @@ public final class TraitEcologyRuntime {
                         1.35
                 );
             }
-            if (distSq < 42.25) {
+            if (distSq < 42.25 || (isPhantom && distSq < 64.0)) {
                 double dist = Math.sqrt(distSq);
-                double proximity = Math.max(0.0, Math.min(1.0, (6.5 - dist) / 6.5));
+                double maxDist = isPhantom ? 8.0 : 6.5;
+                double proximity = Math.max(0.0, Math.min(1.0, (maxDist - dist) / maxDist));
                 double speed = 0.22 + 0.24 * proximity;
                 Vec3 vel = mob.getDeltaMovement();
                 double curAway = vel.x * dir.x + vel.z * dir.z;
                 if (curAway < speed) {
-                    mob.setDeltaMovement(dir.x * speed, vel.y, dir.z * speed);
+                    double vy = isPhantom ? Math.max(vel.y, 0.16) : vel.y;
+                    mob.setDeltaMovement(dir.x * speed, vy, dir.z * speed);
                 }
             }
         }
@@ -423,13 +476,9 @@ public final class TraitEcologyRuntime {
     public static InteractionResult handlePlayerEntityInteract(ServerPlayer actor, ServerPlayer target, InteractionHand hand) {
         ItemStack held = actor.getItemInHand(hand);
         Set<String> targetSocial = TraitRuntimeHandler.activeSocialKindsFor(target);
-        if (held.is(Items.BUCKET) && targetSocial.contains("milk_production")) {
-            return tryMilkPlayer(actor, target, held);
-        }
-        if (held.is(Items.SHEARS) && targetSocial.contains("wool_growth")) {
-            return tryShearPlayer(actor, target, hand, held);
-        }
-        return InteractionResult.PASS;
+        boolean targetMorphed = MorphManager.activeMorph(target.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
+        Set<Identifier> targetTraits = TraitAttachments.get(target).activeTraitsDuringMorph(targetMorphed);
+        return dispatchTraitItemInteract(actor, target, hand, held, targetSocial, targetTraits, false);
     }
 
     public static InteractionResult handleSelfItemUse(ServerPlayer player, InteractionHand hand) {
@@ -438,13 +487,168 @@ public final class TraitEcologyRuntime {
         }
         ItemStack held = player.getItemInHand(hand);
         Set<String> social = TraitRuntimeHandler.activeSocialKindsFor(player);
-        if (held.is(Items.BUCKET) && social.contains("milk_production")) {
-            return tryMilkPlayer(player, player, held);
+        boolean morphed = MorphManager.activeMorph(player.getUUID()) instanceof MorphManager.ActiveMorph.Morphed;
+        Set<Identifier> traits = TraitAttachments.get(player).activeTraitsDuringMorph(morphed);
+        return dispatchTraitItemInteract(player, player, hand, held, social, traits, true);
+    }
+
+    private static InteractionResult dispatchTraitItemInteract(
+            ServerPlayer actor,
+            ServerPlayer target,
+            InteractionHand hand,
+            ItemStack held,
+            Set<String> targetSocial,
+            Set<Identifier> targetTraits,
+            boolean selfUse
+    ) {
+        if (held.is(Items.BUCKET) && targetSocial.contains("milk_production")) {
+            return tryMilkPlayer(actor, target, held);
         }
-        if (held.is(Items.SHEARS) && social.contains("wool_growth")) {
-            return tryShearPlayer(player, player, hand, held);
+        if (held.is(Items.BOWL) && targetTraits.contains(BuiltInTraits.STEW_MILKING)) {
+            return tryStewMilkPlayer(actor, target, held);
+        }
+        if (held.is(Items.SHEARS)) {
+            boolean hasWool = targetSocial.contains("wool_growth");
+            boolean hasMushrooms = targetTraits.contains(BuiltInTraits.SHEARABLE_MUSHROOMS);
+            if (hasWool && (!SHEARED_WOOL.contains(target.getUUID()) || !hasMushrooms)) {
+                return tryShearPlayer(actor, target, hand, held);
+            }
+            if (hasMushrooms) {
+                return tryShearMushrooms(actor, target, hand, held);
+            }
+        }
+        if (held.is(Items.BRUSH) && targetTraits.contains(BuiltInTraits.SCUTE_SHED)) {
+            return tryBrushScute(actor, target, hand, held);
+        }
+        if (held.is(Items.IRON_INGOT) && targetTraits.contains(BuiltInTraits.IRON_INGOT_REPAIR)) {
+            return tryIronRepair(actor, target, held);
+        }
+        if ((held.is(ItemTags.AXES) || held.is(Items.HONEYCOMB)) && targetTraits.contains(BuiltInTraits.COPPER_OXIDATION_SHELL)) {
+            return tryOxidationInteract(actor, target, hand, held);
+        }
+        if (selfUse && held.is(Items.GOLD_INGOT) && targetTraits.contains(BuiltInTraits.PIGLIN_BARTER_LUCK)) {
+            return tryPiglinBarter(actor, held);
         }
         return InteractionResult.PASS;
+    }
+
+    private static InteractionResult tryStewMilkPlayer(ServerPlayer actor, ServerPlayer target, ItemStack held) {
+        long now = actor.level().getGameTime();
+        long until = STEW_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
+        if (now < until) {
+            long sec = Math.max(1L, (until - now + 19L) / 20L);
+            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before milking stew again").withStyle(ChatFormatting.YELLOW));
+            return InteractionResult.SUCCESS;
+        }
+        STEW_COOLDOWNS.put(target.getUUID(), now + 600L);
+        if (!actor.isCreative()) {
+            held.shrink(1);
+        }
+        ItemStack stew = new ItemStack(Items.MUSHROOM_STEW);
+        if (!actor.getInventory().add(stew) && actor.level() instanceof ServerLevel sl) {
+            actor.spawnAtLocation(sl, stew);
+        }
+        actor.level().playSound(null, target.blockPosition(), SoundEvents.MOOSHROOM_MILK, SoundSource.PLAYERS, 1.0f, 1.0f);
+        return InteractionResult.SUCCESS;
+    }
+
+    private static InteractionResult tryShearMushrooms(ServerPlayer actor, ServerPlayer target, InteractionHand hand, ItemStack held) {
+        long now = actor.level().getGameTime();
+        long until = MUSHROOM_SHEAR_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
+        if (now < until) {
+            long sec = Math.max(1L, (until - now + 19L) / 20L);
+            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before shearing mushrooms again").withStyle(ChatFormatting.YELLOW));
+            return InteractionResult.SUCCESS;
+        }
+        MUSHROOM_SHEAR_COOLDOWNS.put(target.getUUID(), now + 600L);
+        if (target.level() instanceof ServerLevel sl) {
+            Item mushroom = target.getRandom().nextBoolean() ? Items.RED_MUSHROOM : Items.BROWN_MUSHROOM;
+            target.spawnAtLocation(sl, new ItemStack(mushroom, 2));
+            sl.playSound(null, target.blockPosition(), SoundEvents.MOOSHROOM_SHEAR, SoundSource.PLAYERS, 1.0f, 1.0f);
+        }
+        if (!actor.isCreative()) {
+            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+            held.hurtAndBreak(1, actor, slot);
+        }
+        return InteractionResult.SUCCESS;
+    }
+
+    private static InteractionResult tryBrushScute(ServerPlayer actor, ServerPlayer target, InteractionHand hand, ItemStack held) {
+        long now = actor.level().getGameTime();
+        long until = SCUTE_COOLDOWNS.getOrDefault(target.getUUID(), 0L);
+        if (now < until) {
+            long sec = Math.max(1L, (until - now + 19L) / 20L);
+            actor.sendOverlayMessage(Component.literal("Wait " + sec + "s before brushing scutes again").withStyle(ChatFormatting.YELLOW));
+            return InteractionResult.SUCCESS;
+        }
+        SCUTE_COOLDOWNS.put(target.getUUID(), now + 600L);
+        if (target.level() instanceof ServerLevel sl) {
+            target.spawnAtLocation(sl, new ItemStack(Items.ARMADILLO_SCUTE, 1));
+            sl.playSound(null, target.blockPosition(), SoundEvents.ARMADILLO_BRUSH, SoundSource.PLAYERS, 1.0f, 1.0f);
+        }
+        if (!actor.isCreative()) {
+            EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+            held.hurtAndBreak(1, actor, slot);
+        }
+        return InteractionResult.SUCCESS;
+    }
+
+    private static InteractionResult tryIronRepair(ServerPlayer actor, ServerPlayer target, ItemStack held) {
+        if (target.getHealth() >= target.getMaxHealth()) {
+            return InteractionResult.PASS;
+        }
+        if (!actor.isCreative()) {
+            held.shrink(1);
+        }
+        target.heal(10.0f);
+        actor.level().playSound(null, target.blockPosition(), SoundEvents.IRON_GOLEM_REPAIR, SoundSource.PLAYERS, 1.0f, 1.0f);
+        actor.sendOverlayMessage(Component.literal("Repaired with iron ingot (+10 HP)").withStyle(ChatFormatting.GREEN));
+        return InteractionResult.SUCCESS;
+    }
+
+    private static InteractionResult tryOxidationInteract(ServerPlayer actor, ServerPlayer target, InteractionHand hand, ItemStack held) {
+        boolean wax = held.is(Items.HONEYCOMB);
+        TraitRuntimeHandler.scrapeOrWaxOxidation(target.getUUID(), wax);
+        if (wax) {
+            if (!actor.isCreative()) {
+                held.shrink(1);
+            }
+            actor.level().playSound(null, target.blockPosition(), SoundEvents.HONEYCOMB_WAX_ON, SoundSource.PLAYERS, 1.0f, 1.0f);
+            actor.sendOverlayMessage(Component.literal("Copper patina waxed!").withStyle(ChatFormatting.GOLD));
+        } else {
+            if (!actor.isCreative()) {
+                EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+                held.hurtAndBreak(1, actor, slot);
+            }
+            actor.level().playSound(null, target.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.PLAYERS, 1.0f, 1.0f);
+            actor.sendOverlayMessage(Component.literal("Copper oxidation scraped clean!").withStyle(ChatFormatting.AQUA));
+        }
+        return InteractionResult.SUCCESS;
+    }
+
+    private static InteractionResult tryPiglinBarter(ServerPlayer player, ItemStack held) {
+        long now = player.level().getGameTime();
+        long until = BARTER_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now < until) {
+            long sec = Math.max(1L, (until - now + 19L) / 20L);
+            player.sendOverlayMessage(Component.literal("Wait " + sec + "s before bartering again").withStyle(ChatFormatting.YELLOW));
+            return InteractionResult.SUCCESS;
+        }
+        BARTER_COOLDOWNS.put(player.getUUID(), now + 100L);
+        if (!player.isCreative()) {
+            held.shrink(1);
+        }
+        Item reward = PIGLIN_BARTER_ITEMS[player.getRandom().nextInt(PIGLIN_BARTER_ITEMS.length)];
+        int count = (reward == Items.ENDER_PEARL || reward == Items.OBSIDIAN || reward == Items.CRYING_OBSIDIAN || reward == Items.FIRE_CHARGE)
+                ? 1 + player.getRandom().nextInt(2)
+                : 2 + player.getRandom().nextInt(5);
+        ItemStack stack = new ItemStack(reward, count);
+        if (!player.getInventory().add(stack) && player.level() instanceof ServerLevel sl) {
+            player.spawnAtLocation(sl, stack);
+        }
+        player.level().playSound(null, player.blockPosition(), SoundEvents.PIGLIN_ADMIRING_ITEM, SoundSource.PLAYERS, 1.0f, 1.0f);
+        player.sendOverlayMessage(Component.literal("Bartered gold for " + count + "x " + stack.getHoverName().getString()).withStyle(ChatFormatting.GOLD));
+        return InteractionResult.SUCCESS;
     }
 
     private static InteractionResult tryMilkPlayer(ServerPlayer actor, ServerPlayer target, ItemStack held) {
