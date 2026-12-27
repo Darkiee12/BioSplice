@@ -36,7 +36,13 @@ public abstract class ModelFeatureRendererMixin {
             boolean visible,
             float xScale,
             float yScale,
-            float zScale
+            float zScale,
+            float x,
+            float y,
+            float z,
+            float xRot,
+            float yRot,
+            float zRot
     ) {}
 
     @Unique
@@ -78,6 +84,8 @@ public abstract class ModelFeatureRendererMixin {
     private static void biosplice$applyRecursivePartDissolve(
             net.minecraft.client.model.geom.ModelPart parent,
             UUID ownerUuid,
+            float timeTicks,
+            float shakeScale,
             java.util.List<PartSnapshot> snapshots
     ) {
         for (java.util.Map.Entry<String, net.minecraft.client.model.geom.ModelPart> entry : biosplice$modelPartChildren(parent).entrySet()) {
@@ -88,7 +96,19 @@ public abstract class ModelFeatureRendererMixin {
             }
             float vis = dev.biosplice.client.ClientEggState.activeDissolvePartVisibility(ownerUuid, name);
             if (vis < 0.995f) {
-                snapshots.add(new PartSnapshot(child, child.visible, child.xScale, child.yScale, child.zScale));
+                snapshots.add(new PartSnapshot(
+                        child,
+                        child.visible,
+                        child.xScale,
+                        child.yScale,
+                        child.zScale,
+                        child.x,
+                        child.y,
+                        child.z,
+                        child.xRot,
+                        child.yRot,
+                        child.zRot
+                ));
                 if (vis <= 0.03f) {
                     child.visible = false;
                 } else {
@@ -96,9 +116,21 @@ public abstract class ModelFeatureRendererMixin {
                     child.xScale *= s;
                     child.yScale *= s;
                     child.zScale *= s;
+                    if (shakeScale > 0.005f) {
+                        float envelope = (float) Math.sin(vis * Math.PI) * shakeScale;
+                        float phase = (name.hashCode() & 0xFF) * 0.137f;
+                        float posAmp = 0.42f * envelope;
+                        float rotAmp = 0.16f * envelope;
+                        child.x += (float) Math.sin(timeTicks * 2.35f + phase) * posAmp;
+                        child.y += (float) Math.cos(timeTicks * 2.91f + phase * 1.3f) * posAmp * 0.7f;
+                        child.z += (float) Math.sin(timeTicks * 2.63f + phase * 1.9f) * posAmp;
+                        child.xRot += (float) Math.sin(timeTicks * 2.75f + phase * 0.8f) * rotAmp;
+                        child.yRot += (float) Math.cos(timeTicks * 2.15f + phase * 1.5f) * rotAmp * 0.75f;
+                        child.zRot += (float) Math.sin(timeTicks * 3.05f + phase * 2.1f) * rotAmp;
+                    }
                 }
             } else {
-                biosplice$applyRecursivePartDissolve(child, ownerUuid, snapshots);
+                biosplice$applyRecursivePartDissolve(child, ownerUuid, timeTicks, shakeScale, snapshots);
             }
         }
     }
@@ -131,7 +163,10 @@ public abstract class ModelFeatureRendererMixin {
                 if (dev.biosplice.client.ClientEggState.activeDissolveProgress(ownerUuid) > 0.005f
                         && entityModel.root() instanceof net.minecraft.client.model.geom.ModelPart rootPart) {
                     java.util.List<PartSnapshot> snapshots = new java.util.ArrayList<>();
-                    biosplice$applyRecursivePartDissolve(rootPart, ownerUuid, snapshots);
+                    float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+                    float timeTicks = dev.biosplice.client.ClientEggState.timeTicks(partial);
+                    float shakeScale = Math.max(0.0f, Math.min(1.5f, dev.biosplice.config.BioSpliceConfig.get().bodyShakeIntensity / 100.0f));
+                    biosplice$applyRecursivePartDissolve(rootPart, ownerUuid, timeTicks, shakeScale, snapshots);
                     if (!snapshots.isEmpty()) {
                         this.biosplice$activeOverride = new ActiveOverride.MobDissolve(snapshots);
                     }
@@ -203,6 +238,12 @@ public abstract class ModelFeatureRendererMixin {
                     snap.part().xScale = snap.xScale();
                     snap.part().yScale = snap.yScale();
                     snap.part().zScale = snap.zScale();
+                    snap.part().x = snap.x();
+                    snap.part().y = snap.y();
+                    snap.part().z = snap.z();
+                    snap.part().xRot = snap.xRot();
+                    snap.part().yRot = snap.yRot();
+                    snap.part().zRot = snap.zRot();
                 }
             }
         }
