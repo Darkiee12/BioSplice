@@ -163,6 +163,18 @@ final class MorphShapeApplier {
         }
     }
 
+    static void applyBabyBaseScale(Entity entity, float baseScale, int tickDelay) {
+        float clamped = Math.max(0.15f, Math.min(2.0f, baseScale));
+        ScaleData base = ScaleTypes.BASE.getScaleData(entity);
+        base.setScaleTickDelay(Math.max(1, tickDelay));
+        base.setTargetScale(clamped);
+        for (ScaleType type : new ScaleType[]{ScaleTypes.HEIGHT, ScaleTypes.WIDTH, ScaleTypes.EYE_HEIGHT}) {
+            ScaleData data = type.getScaleData(entity);
+            data.setScaleTickDelay(1);
+            data.setTargetScale(1.0f);
+        }
+    }
+
     static void resetPehkui(Entity entity) {
         for (ScaleType type : new ScaleType[]{ScaleTypes.BASE, ScaleTypes.HEIGHT, ScaleTypes.WIDTH, ScaleTypes.EYE_HEIGHT}) {
             type.getScaleData(entity).resetScale(true);

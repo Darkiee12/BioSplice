@@ -1280,6 +1280,7 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
     public void preRemoveSideEffects(BlockPos pos, BlockState state) {
         if (this.level instanceof ServerLevel sl) {
             MorphManager.onPodRemoved(sl, pos);
+            EggIncubationHandler.onPodRemoved(sl, pos);
         }
         if (this.level instanceof Level) {
             Containers.dropContents(this.level, pos, this);

@@ -5,7 +5,10 @@ import dev.biosplice.client.ClientCctvController;
 import dev.biosplice.client.ClientEggState;
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.domain.eggchamber.EggChamberRenderMath;
+import dev.biosplice.domain.eggchamber.TransformationState;
 import dev.biosplice.morph.EggStageVisualMath;
+import java.util.Optional;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.PodCameraCinematics;
@@ -234,6 +237,10 @@ public abstract class CameraMixin {
 
     @Unique
     private void biosplice$applyEggCamera(ClientEggState.EggView.Active active, float partialTicks) {
+        if (!(active.chamberState() instanceof TransformationState.Idle)) {
+            biosplice$applyChamberEngineCamera(active, active.chamberState());
+            return;
+        }
         BioSpliceConfig cfg = BioSpliceConfig.get();
         float shakeScale = cfg.preset == BioSpliceConfig.Preset.COMFORT
                 ? 0.25f
@@ -344,5 +351,64 @@ public abstract class CameraMixin {
         if (Math.abs(shot.joltRollDeg()) > 0.001f) {
             this.rotation.rotateZ((float) Math.toRadians(shot.joltRollDeg() * 0.65f));
         }
+    }
+
+    @Unique
+    private void biosplice$applyChamberEngineCamera(
+            ClientEggState.EggView.Active active,
+            TransformationState state
+    ) {
+        float rawBlend = ClientEggState.activeCameraBlend();
+        float blend = EggChamberRenderMath.smoothstep(rawBlend);
+        if (blend <= 0.001f) {
+            return;
+        }
+        this.detached = true;
+        double sx = active.subjectPos().getX() + 0.5;
+        double sy = active.subjectPos().getY() + 1.15;
+        double sz = active.subjectPos().getZ() + 0.5;
+        double ex = active.eggPos().getX() + 0.5;
+        double ey = active.eggPos().getY() + 0.55;
+        double ez = active.eggPos().getZ() + 0.5;
+
+        double targetX = (sx + ex) * 0.5;
+        double targetY = (sy + ey) * 0.5 + 0.35;
+        double targetZ = (sz + ez) * 0.5;
+
+        double sepX = ex - sx;
+        double sepZ = ez - sz;
+        double sepLen = Math.sqrt(sepX * sepX + sepZ * sepZ);
+        double sideX = sepLen > 0.05 ? -sepZ / sepLen : 0.707;
+        double sideZ = sepLen > 0.05 ? sepX / sepLen : 0.707;
+        double dist = Math.max(3.6, sepLen * 1.45 + 2.4);
+
+        EggChamberRenderMath.Vec3d target = new EggChamberRenderMath.Vec3d(targetX, targetY, targetZ);
+        EggChamberRenderMath.Vec3d idealCam = new EggChamberRenderMath.Vec3d(
+                targetX + sideX * dist,
+                targetY + 1.15,
+                targetZ + sideZ * dist
+        );
+        Vec3 targetVec = new Vec3(target.x(), target.y(), target.z());
+        Vec3 desiredVec = new Vec3(idealCam.x(), idealCam.y(), idealCam.z());
+        HitResult hit = this.entity.level().clip(new ClipContext(
+                targetVec, desiredVec, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, this.entity
+        ));
+        Optional<EggChamberRenderMath.Vec3d> wallHit = hit.getType() != HitResult.Type.MISS
+                ? Optional.of(new EggChamberRenderMath.Vec3d(hit.getLocation().x, hit.getLocation().y, hit.getLocation().z))
+                : Optional.empty();
+        EggChamberRenderMath.Vec3d safeCam = EggChamberRenderMath.clampCameraPoint(target, idealCam, wallHit, 0.22, 0.55);
+
+        EggChamberRenderMath.Vec3d fpOrigin = new EggChamberRenderMath.Vec3d(this.position.x, this.position.y, this.position.z);
+        EggChamberRenderMath.Vec3d finalCam = fpOrigin.lerp(safeCam, blend);
+
+        double dx = target.x() - finalCam.x();
+        double dy = target.y() - finalCam.y();
+        double dz = target.z() - finalCam.z();
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        float lookYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        float lookPitch = (float) (-Math.toDegrees(Math.atan2(dy, horiz)));
+
+        this.setPosition(finalCam.x(), finalCam.y(), finalCam.z());
+        this.setRotation(lookYaw, lookPitch);
     }
 }

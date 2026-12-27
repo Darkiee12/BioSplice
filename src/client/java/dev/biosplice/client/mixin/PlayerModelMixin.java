@@ -53,7 +53,7 @@ public abstract class PlayerModelMixin {
                 } finally {
                     ClientMorphState.popRenderSubject();
                 }
-            } else {
+            } else if (!biosplice$applyEggChamberPartialMorph(mc, self, state)) {
                 biosplice$applyHorizontalSpineTraitPose(self, state);
             }
         }
@@ -1108,5 +1108,52 @@ public abstract class PlayerModelMixin {
         if (!owner.showsVanillaOuterLayer()) {
             outer.visible = false;
         }
+    }
+
+    @Unique
+    private static boolean biosplice$applyEggChamberPartialMorph(Minecraft mc, PlayerModel self, AvatarRenderState state) {
+        UUID uuid;
+        if (mc.level instanceof ClientLevel level && level.getEntity(state.id) instanceof Entity entity) {
+            uuid = entity.getUUID();
+        } else if (mc.player instanceof LocalPlayer lp && lp.getId() == state.id) {
+            uuid = lp.getUUID();
+        } else {
+            return false;
+        }
+        float m = dev.biosplice.client.ClientEggState.activeMorphFactor(uuid);
+        if (m <= 0.005f) {
+            return false;
+        }
+        var profileOpt = dev.biosplice.client.ClientEggState.activeMorphProfile(uuid);
+        if (profileOpt.isEmpty()) {
+            return false;
+        }
+        dev.biosplice.domain.eggchamber.SpineAndLimbPose pose = profileOpt.orElseThrow().pose();
+        biosplice$blendPart(self.head, self.hat, pose.head(), m);
+        biosplice$blendPart(self.body, self.jacket, pose.body(), m);
+        biosplice$blendPart(self.leftArm, self.leftSleeve, pose.leftArm(), m);
+        biosplice$blendPart(self.rightArm, self.rightSleeve, pose.rightArm(), m);
+        biosplice$blendPart(self.leftLeg, self.leftPants, pose.leftLeg(), m);
+        biosplice$blendPart(self.rightLeg, self.rightPants, pose.rightLeg(), m);
+        return true;
+    }
+
+    @Unique
+    private static void biosplice$blendPart(
+            net.minecraft.client.model.geom.ModelPart inner,
+            net.minecraft.client.model.geom.ModelPart outer,
+            dev.biosplice.domain.eggchamber.PartTransform t,
+            float m
+    ) {
+        inner.xRot += t.pitchRad() * m;
+        inner.zRot += t.rollRad() * m;
+        inner.xScale = 1.0f + (t.scaleX() - 1.0f) * m;
+        inner.yScale = 1.0f + (t.scaleY() - 1.0f) * m;
+        inner.zScale = 1.0f + (t.scaleZ() - 1.0f) * m;
+        outer.xRot = inner.xRot;
+        outer.zRot = inner.zRot;
+        outer.xScale = inner.xScale;
+        outer.yScale = inner.yScale;
+        outer.zScale = inner.zScale;
     }
 }

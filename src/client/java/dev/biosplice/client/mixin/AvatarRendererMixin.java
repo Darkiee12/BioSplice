@@ -128,6 +128,25 @@ public abstract class AvatarRendererMixin {
             return;
         }
         boolean appliedMorphTilt = false;
+        if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel eggLvl
+                && eggLvl.getEntity(state.id) instanceof net.minecraft.world.entity.player.Player eggPlayer) {
+            float eggMorph = dev.biosplice.client.ClientEggState.activeMorphFactor(eggPlayer.getUUID());
+            if (eggMorph > 0.005f) {
+                var profileOpt = dev.biosplice.client.ClientEggState.activeMorphProfile(eggPlayer.getUUID());
+                if (profileOpt.isPresent()) {
+                    var profile = profileOpt.orElseThrow();
+                    float s = profile.babyScaleRange().sample(dev.biosplice.domain.eggchamber.NormalizedProgress.ofClamped(eggMorph));
+                    poseStack.scale(s, s, s);
+                    float pitchDeg = (float) Math.toDegrees(profile.pose().body().pitchRad()) * eggMorph * 1.4f;
+                    if (Math.abs(pitchDeg) > 0.1f) {
+                        poseStack.translate(0.0, 0.55 * eggMorph, 0.0);
+                        dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, -pitchDeg);
+                        poseStack.translate(0.0, -0.42 * eggMorph, 0.0);
+                        appliedMorphTilt = true;
+                    }
+                }
+            }
+        }
         if (ClientMorphState.pushRenderSubject(state.id)) {
             try {
                 float babyP = ClientMorphState.babyScaleProgress();

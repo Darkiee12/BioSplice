@@ -1,12 +1,20 @@
 package dev.biosplice.client;
 
 import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.domain.eggchamber.EggChamberCodec;
+import dev.biosplice.domain.eggchamber.MobMorphProfile;
+import dev.biosplice.domain.eggchamber.MobMorphProfileRegistry;
+import dev.biosplice.domain.eggchamber.TargetMobId;
+import dev.biosplice.domain.eggchamber.TransformationState;
 import dev.biosplice.morph.EggStageVisualMath;
 import dev.biosplice.network.EggStageSyncPayload;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import org.jspecify.annotations.NullMarked;
+
+import java.util.Optional;
+import java.util.UUID;
 
 @NullMarked
 public final class ClientEggState {
@@ -28,7 +36,8 @@ public final class ClientEggState {
                 int crackStage,
                 int strainPercent,
                 boolean overheated,
-                int exertionPulse
+                int exertionPulse,
+                TransformationState chamberState
         ) implements EggView {
             public float phaseProgress(float partialTicks) {
                 if (phaseDuration <= 0) {
@@ -49,8 +58,7 @@ public final class ClientEggState {
     private static boolean autoSwitchedThirdPerson = false;
     private static boolean userCameraOverride = false;
 
-    private ClientEggState() {
-    }
+    private ClientEggState() {}
 
     public static void update(EggStageSyncPayload payload) {
         if (!payload.active()) {
@@ -61,6 +69,10 @@ public final class ClientEggState {
         int prevPulse = current instanceof EggView.Active active ? active.exertionPulse() : -1;
         boolean wasOverheated = current instanceof EggView.Active active && active.overheated();
         EggStageVisualMath.EggVisualPhase phase = EggStageVisualMath.EggVisualPhase.fromOrdinal(payload.phaseOrdinal());
+        TransformationState decoded = payload.stateBytes().length > 0
+                ? EggChamberCodec.decodeOrIdle(EggChamberCodec.decodeBytes(payload.stateBytes()))
+                : TransformationState.Idle.INSTANCE;
+
         current = new EggView.Active(
                 phase,
                 payload.speciesId(),
@@ -76,7 +88,8 @@ public final class ClientEggState {
                 Math.max(0, Math.min(2, payload.crackStage())),
                 Math.max(0, Math.min(100, payload.strainPercent())),
                 payload.overheated(),
-                payload.exertionPulse()
+                payload.exertionPulse(),
+                decoded
         );
         if (wasInactive && BioSpliceConfig.get().autoThirdPersonInPod) {
             Minecraft mc = Minecraft.getInstance();
@@ -137,7 +150,8 @@ public final class ClientEggState {
         } else {
             overheatFlash = Math.max(0.0f, overheatFlash * 0.84f - 0.02f);
         }
-        if (active.phase().isTransforming() || active.phase() == EggStageVisualMath.EggVisualPhase.HATCHING) {
+        if (active.chamberState() instanceof TransformationState.Idle
+                && (active.phase().isTransforming() || active.phase() == EggStageVisualMath.EggVisualPhase.HATCHING)) {
             int nextTicks = Math.min(active.phaseDuration(), active.phaseTicks() + 1);
             current = new EggView.Active(
                     active.phase(),
@@ -154,7 +168,8 @@ public final class ClientEggState {
                     active.crackStage(),
                     active.strainPercent(),
                     active.overheated(),
-                    active.exertionPulse()
+                    active.exertionPulse(),
+                    active.chamberState()
             );
         }
     }
@@ -179,12 +194,129 @@ public final class ClientEggState {
         return current;
     }
 
+    public static TransformationState chamberState() {
+        return current instanceof EggView.Active active
+                ? active.chamberState()
+                : TransformationState.Idle.INSTANCE;
+    }
+
+    public static boolean isChamberSequenceActive() {
+        return current instanceof EggView.Active active
+                && !(active.chamberState() instanceof TransformationState.Idle);
+    }
+
+    public static boolean isSubject(UUID playerUuid) {
+        if (!(current instanceof EggView.Active active)) {
+            return false;
+        }
+        return switch (active.chamberState()) {
+            case TransformationState.Idle _ -> false;
+            case TransformationState.LockIn s -> s.playerId().equals(playerUuid);
+            case TransformationState.Encapsulate s -> s.playerId().equals(playerUuid);
+            case TransformationState.BuildEgg s -> s.playerId().equals(playerUuid);
+            case TransformationState.SubmergeAndPartialMorph s -> s.playerId().equals(playerUuid);
+            case TransformationState.Dissolve s -> s.playerId().equals(playerUuid);
+            case TransformationState.PipeTransfer s -> s.playerId().equals(playerUuid);
+            case TransformationState.ArmInject s -> s.playerId().equals(playerUuid);
+            case TransformationState.IncubationDelay s -> s.playerId().equals(playerUuid);
+            case TransformationState.HatchComplete s -> s.playerId().equals(playerUuid);
+        };
+    }
+
+    public static float activeMorphFactor(UUID playerUuid) {
+        if (!isSubject(playerUuid)) {
+            return 0.0f;
+        }
+        return switch (chamberState()) {
+            case TransformationState.SubmergeAndPartialMorph s -> s.morphFactor().value();
+            case TransformationState.Dissolve _ -> 1.0f;
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _,
+                 TransformationState.HatchComplete _ -> 0.0f;
+        };
+    }
+
+    public static float activePlayerAlpha(UUID playerUuid) {
+        if (!isSubject(playerUuid)) {
+            return 1.0f;
+        }
+        return switch (chamberState()) {
+            case TransformationState.Dissolve s -> s.playerAlpha().value();
+            case TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _ -> 0.0f;
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.SubmergeAndPartialMorph _,
+                 TransformationState.HatchComplete _ -> 1.0f;
+        };
+    }
+
+    public static boolean shouldSuppressVanillaPlayerModel(UUID playerUuid) {
+        if (!isSubject(playerUuid)) {
+            return false;
+        }
+        return switch (chamberState()) {
+            case TransformationState.Dissolve s -> s.playerAlpha().value() <= 0.02f;
+            case TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _ -> true;
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.SubmergeAndPartialMorph _,
+                 TransformationState.HatchComplete _ -> false;
+        };
+    }
+
+    public static Optional<MobMorphProfile> activeMorphProfile(UUID playerUuid) {
+        if (!isSubject(playerUuid)) {
+            return Optional.empty();
+        }
+        return switch (chamberState()) {
+            case TransformationState.Idle _ -> Optional.empty();
+            case TransformationState.LockIn s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.Encapsulate s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.BuildEgg s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.SubmergeAndPartialMorph s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.Dissolve s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.PipeTransfer s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.ArmInject s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.IncubationDelay s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+            case TransformationState.HatchComplete s -> Optional.of(MobMorphProfileRegistry.resolveOrDefault(s.targetMob()));
+        };
+    }
+
+    public static float activeCameraBlend() {
+        return switch (chamberState()) {
+            case TransformationState.Idle _ -> 0.0f;
+            case TransformationState.LockIn s -> s.cameraBlend().value();
+            case TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.SubmergeAndPartialMorph _,
+                 TransformationState.Dissolve _,
+                 TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _ -> 1.0f;
+            case TransformationState.HatchComplete s -> 1.0f - s.cameraReturnBlend().value();
+        };
+    }
+
     public static boolean isActive() {
         return current instanceof EggView.Active;
     }
 
     public static boolean isIncubating() {
         return current instanceof EggView.Active active
+                && active.chamberState() instanceof TransformationState.Idle
                 && active.phase() == EggStageVisualMath.EggVisualPhase.INCUBATING;
     }
 
@@ -198,5 +330,11 @@ public final class ClientEggState {
 
     public static float timeTicks(float partialTicks) {
         return animTicks + partialTicks;
+    }
+
+    public static MobMorphProfile resolveProfileForSpecies(String speciesId) {
+        return TargetMobId.parse(speciesId)
+                .map(MobMorphProfileRegistry::resolveOrDefault)
+                .orElse(MobMorphProfileRegistry.BABY_TURTLE);
     }
 }

@@ -1,5 +1,7 @@
 package dev.biosplice.network;
 
+import dev.biosplice.domain.eggchamber.EggChamberCodec;
+import dev.biosplice.domain.eggchamber.TransformationState;
 import dev.biosplice.registry.BioSpliceRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -24,9 +26,12 @@ public record EggStageSyncPayload(
         int crackStage,
         int strainPercent,
         boolean overheated,
-        int exertionPulse
+        int exertionPulse,
+        byte[] stateBytes
 ) implements CustomPacketPayload {
     public static final Type<EggStageSyncPayload> TYPE = new Type<>(BioSpliceRegistries.id("egg_stage_sync"));
+    private static final byte[] EMPTY_BYTES = new byte[0];
+    private static final int MAX_STATE_BYTES = 1024;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, EggStageSyncPayload> STREAM_CODEC = StreamCodec.of(
             (buf, val) -> {
@@ -46,6 +51,7 @@ public record EggStageSyncPayload(
                 buf.writeVarInt(val.strainPercent);
                 buf.writeBoolean(val.overheated);
                 buf.writeVarInt(val.exertionPulse);
+                buf.writeByteArray(val.stateBytes);
             },
             buf -> new EggStageSyncPayload(
                     buf.readBoolean(),
@@ -63,14 +69,57 @@ public record EggStageSyncPayload(
                     buf.readVarInt(),
                     buf.readVarInt(),
                     buf.readBoolean(),
-                    buf.readVarInt()
+                    buf.readVarInt(),
+                    buf.readByteArray(MAX_STATE_BYTES)
             )
     );
 
     public static EggStageSyncPayload inactive() {
         return new EggStageSyncPayload(
                 false, 0, "", BlockPos.ZERO, BlockPos.ZERO, BlockPos.ZERO, false, BlockPos.ZERO, false,
-                0, 1, 0, 0, 0, false, 0
+                0, 1, 0, 0, 0, false, 0, EMPTY_BYTES
+        );
+    }
+
+    public static EggStageSyncPayload withChamberState(
+            int phaseOrdinal,
+            String speciesId,
+            BlockPos eggPos,
+            BlockPos subjectPos,
+            BlockPos helmetPos,
+            boolean hasHelmet,
+            BlockPos armPos,
+            boolean hasArm,
+            int phaseTicks,
+            int phaseDuration,
+            int crackPercent,
+            int crackStage,
+            int strainPercent,
+            boolean overheated,
+            int exertionPulse,
+            TransformationState chamberState
+    ) {
+        byte[] encoded = chamberState instanceof TransformationState.Idle
+                ? EMPTY_BYTES
+                : EggChamberCodec.encodeBytes(chamberState);
+        return new EggStageSyncPayload(
+                true,
+                phaseOrdinal,
+                speciesId,
+                eggPos,
+                subjectPos,
+                helmetPos,
+                hasHelmet,
+                armPos,
+                hasArm,
+                phaseTicks,
+                phaseDuration,
+                crackPercent,
+                crackStage,
+                strainPercent,
+                overheated,
+                exertionPulse,
+                encoded
         );
     }
 

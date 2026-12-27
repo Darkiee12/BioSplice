@@ -249,7 +249,54 @@ public final class RestraintBoxRenderer {
             float pinDepth,
             boolean retracting
     ) {
-        if (helmetP <= 0.01f) {
+        renderStasisHelmetAssembly(
+                pose,
+                vc,
+                ceilingY,
+                hx,
+                topY,
+                botY,
+                hz,
+                halfW,
+                halfD,
+                helmetP,
+                injecting,
+                pulsesEnabled,
+                pulsePos,
+                liquidPalette,
+                pulseCycle,
+                pinDepth,
+                retracting,
+                0.0f,
+                0.02f,
+                0.0f
+        );
+    }
+
+    public static void renderStasisHelmetAssembly(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float ceilingY,
+            float hx,
+            float topY,
+            float botY,
+            float hz,
+            float halfW,
+            float halfD,
+            float helmetP,
+            boolean injecting,
+            boolean pulsesEnabled,
+            float pulsePos,
+            int[] liquidPalette,
+            int pulseCycle,
+            float pinDepth,
+            boolean retracting,
+            float shroudExtend,
+            float floorY,
+            float rigResetProgress
+    ) {
+        float effectiveHelmetP = Math.max(0.0f, Math.min(1.0f, helmetP * (1.0f - Math.max(0.0f, Math.min(1.0f, rigResetProgress)))));
+        if (effectiveHelmetP <= 0.01f) {
             return;
         }
         int primaryFluid = TargetPaletteExtractor.colorAt(liquidPalette, pulseCycle);
@@ -257,7 +304,7 @@ public final class RestraintBoxRenderer {
         int blueGlass = 0x6622D3EE;
         int accent = injecting ? ((primaryFluid & 0x00FFFFFF) | 0xDD000000) : 0xCC22D3EE;
 
-        float hatchOpen = Math.max(0.0f, Math.min(1.0f, helmetP * 1.6f));
+        float hatchOpen = Math.max(0.0f, Math.min(1.0f, effectiveHelmetP * 1.6f));
         float hatchHalf = 0.34f;
         float frameTh = 0.045f;
         BioSpliceMorphLayer.drawBox(pose, vc, -hatchHalf, ceilingY - 0.05f, -hatchHalf, hatchHalf, ceilingY + 0.02f, -hatchHalf + frameTh, blackFrame);
@@ -306,6 +353,43 @@ public final class RestraintBoxRenderer {
             BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - corner, midVisY - 0.009f, hz - halfD - 0.008f, hx + halfW + 0.008f, midVisY + 0.009f, hz + halfD + 0.008f, accent);
         }
 
+        float effectiveShroud = Math.max(0.0f, Math.min(1.0f, shroudExtend * (1.0f - Math.max(0.0f, Math.min(1.0f, rigResetProgress)))));
+        if (effectiveShroud > 0.01f) {
+            float shroudTopY = botY;
+            float shroudBotY = shroudTopY + (floorY - shroudTopY) * effectiveShroud;
+            float minY = Math.min(shroudTopY, shroudBotY);
+            float maxY = Math.max(shroudTopY, shroudBotY);
+            if (maxY - minY > 0.02f) {
+                float rail = Math.max(0.024f, corner * 0.95f);
+                int railCol = 0xEE1E293B;
+                int sealGlass = 0x3822D3EE;
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, minY, hz - halfD, hx - halfW + rail, maxY, hz - halfD + rail, railCol);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - rail, minY, hz - halfD, hx + halfW, maxY, hz - halfD + rail, railCol);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, minY, hz + halfD - rail, hx - halfW + rail, maxY, hz + halfD, railCol);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - rail, minY, hz + halfD - rail, hx + halfW, maxY, hz + halfD, railCol);
+
+                float wt = 0.014f;
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW + rail, minY, hz - halfD, hx + halfW - rail, maxY, hz - halfD + wt, sealGlass);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW + rail, minY, hz + halfD - wt, hx + halfW - rail, maxY, hz + halfD, sealGlass);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW, minY, hz - halfD + rail, hx - halfW + wt, maxY, hz + halfD - rail, sealGlass);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - wt, minY, hz - halfD + rail, hx + halfW, maxY, hz + halfD - rail, sealGlass);
+
+                float collarH = 0.068f;
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW - 0.018f, minY, hz - halfD - 0.018f, hx + halfW + 0.018f, minY + collarH, hz - halfD + 0.036f, blackFrame);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW - 0.018f, minY, hz + halfD - 0.036f, hx + halfW + 0.018f, minY + collarH, hz + halfD + 0.018f, blackFrame);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx - halfW - 0.018f, minY, hz - halfD + 0.036f, hx - halfW + 0.036f, minY + collarH, hz + halfD - 0.036f, blackFrame);
+                BioSpliceMorphLayer.drawBox(pose, vc, hx + halfW - 0.036f, minY, hz - halfD + 0.036f, hx + halfW + 0.018f, minY + collarH, hz + halfD - 0.036f, blackFrame);
+
+                float nozzleY = topY + rim + 0.015f;
+                float nozOff = Math.min(halfW, halfD) * 0.56f;
+                float[][] nozzles = {{nozOff, nozOff}, {-nozOff, nozOff}, {nozOff, -nozOff}, {-nozOff, -nozOff}};
+                for (float[] n : nozzles) {
+                    BioSpliceMorphLayer.drawBox(pose, vc, hx + n[0] - 0.026f, nozzleY - 0.04f, hz + n[1] - 0.026f, hx + n[0] + 0.026f, nozzleY + 0.015f, hz + n[1] + 0.026f, 0xFF334155);
+                    BioSpliceMorphLayer.drawBox(pose, vc, hx + n[0] - 0.016f, nozzleY - 0.052f, hz + n[1] - 0.016f, hx + n[0] + 0.016f, nozzleY - 0.038f, hz + n[1] + 0.016f, accent);
+                }
+            }
+        }
+
         float crownY = topY - 0.02f;
         float tetherTop = Math.min(ceilingY, topY - 0.18f);
         float j1x = hx * 0.35f;
@@ -347,7 +431,7 @@ public final class RestraintBoxRenderer {
             prevPt = curPt;
         }
 
-        if (helmetP > 0.90f && pinDepth > 0.02f) {
+        if (effectiveHelmetP > 0.90f && pinDepth > 0.02f) {
             float pinLen = (0.065f + 0.065f * Math.min(1.0f, pinDepth)) * (retracting ? 0.7f : 1.0f);
             float pinY = topY + rim * 0.5f;
             float[][] dirs = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};

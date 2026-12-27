@@ -64,9 +64,12 @@ public abstract class LivingEntityRendererMixin {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (biosplice$resolveAvatarUuid(mc, avatarState.id) instanceof AvatarUuidLookup.Found(UUID playerUuid)
-                && ClientAvatarMorphController.shouldSuppressVanillaModelSubmit(avatarState.id, playerUuid)) {
-            cir.setReturnValue(null);
+        if (biosplice$resolveAvatarUuid(mc, avatarState.id) instanceof AvatarUuidLookup.Found(UUID playerUuid)) {
+            if (ClientAvatarMorphController.shouldSuppressVanillaModelSubmit(avatarState.id, playerUuid)
+                    || dev.biosplice.client.ClientEggState.shouldSuppressVanillaPlayerModel(playerUuid)
+                    || dev.biosplice.client.ClientEggState.activePlayerAlpha(playerUuid) < 0.99f) {
+                cir.setReturnValue(null);
+            }
         }
     }
 

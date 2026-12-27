@@ -59,7 +59,14 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float xRot
     ) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.player instanceof LocalPlayer) || !(mc.level instanceof ClientLevel) || state.id < 0 || !ClientMorphState.pushRenderSubject(state.id)) {
+        if (!(mc.player instanceof LocalPlayer) || !(mc.level instanceof ClientLevel) || state.id < 0) {
+            return;
+        }
+        Entity eggCandidate = mc.level.getEntity(state.id);
+        if (eggCandidate instanceof Player eggSubject && ClientEggState.isSubject(eggSubject.getUUID())) {
+            renderEggChamberSubjectOverlay(poseStack, collector, packedLight, state, eggSubject.getUUID());
+        }
+        if (!ClientMorphState.pushRenderSubject(state.id)) {
             return;
         }
         try {
@@ -1792,5 +1799,97 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         }
 
         record Active(dev.biosplice.domain.rig.FiguraStagedAnimationPlan.CoreRegionOwners owners) implements AvatarFrameOwners {}
+    }
+
+    private void renderEggChamberSubjectOverlay(
+            PoseStack poseStack,
+            SubmitNodeCollector collector,
+            int packedLight,
+            AvatarRenderState state,
+            java.util.UUID playerUuid
+    ) {
+        if (ClientEggState.shouldSuppressVanillaPlayerModel(playerUuid)) {
+            return;
+        }
+        var profileOpt = ClientEggState.activeMorphProfile(playerUuid);
+        if (profileOpt.isEmpty()) {
+            return;
+        }
+        dev.biosplice.domain.eggchamber.MobMorphProfile profile = profileOpt.orElseThrow();
+        float alpha = ClientEggState.activePlayerAlpha(playerUuid);
+        float morph = ClientEggState.activeMorphFactor(playerUuid);
+        PlayerModel pm = getParentModel();
+
+        if (alpha < 0.99f && alpha > 0.02f) {
+            int a = Math.max(8, Math.min(255, Math.round(alpha * 255.0f)));
+            int tint = (a << 24) | (profile.fluidPalette().foamArgb() & 0x00FFFFFF);
+            Identifier skinTex = state.skin.body().texturePath();
+            collector.submitModelPart(pm.head, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+            collector.submitModelPart(pm.body, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+            collector.submitModelPart(pm.leftArm, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+            collector.submitModelPart(pm.rightArm, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+            collector.submitModelPart(pm.leftLeg, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+            collector.submitModelPart(pm.rightLeg, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+        }
+
+        if (morph > 0.03f && alpha > 0.02f) {
+            EggOverlayTextureCache.resolveOverlayTexture(profile).ifPresent(overlayTex -> {
+                int a = Math.max(12, Math.min(230, Math.round(morph * alpha * 220.0f)));
+                int tint = (a << 24) | 0xFFFFFF;
+                poseStack.pushPose();
+                poseStack.scale(1.03f, 1.02f, 1.03f);
+                collector.submitModelPart(pm.head, poseStack, RenderTypes.entityTranslucent(overlayTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+                collector.submitModelPart(pm.body, poseStack, RenderTypes.entityTranslucent(overlayTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+                collector.submitModelPart(pm.leftArm, poseStack, RenderTypes.entityTranslucent(overlayTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+                collector.submitModelPart(pm.rightArm, poseStack, RenderTypes.entityTranslucent(overlayTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+                collector.submitModelPart(pm.leftLeg, poseStack, RenderTypes.entityTranslucent(overlayTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+                collector.submitModelPart(pm.rightLeg, poseStack, RenderTypes.entityTranslucent(overlayTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+                poseStack.popPose();
+            });
+
+            switch (profile.attachedPart()) {
+                case dev.biosplice.domain.eggchamber.AttachedMobPart.None _ -> {}
+                case dev.biosplice.domain.eggchamber.AttachedMobPart.GrowingPart(var partId, var curve) -> {
+                    float partScale = curve.sample(dev.biosplice.domain.eggchamber.MorphFactor.of(Math.max(0.0f, Math.min(1.0f, morph))));
+                    if (partScale > 0.02f) {
+                        int partAlpha = Math.max(20, Math.min(240, Math.round(alpha * 235.0f)));
+                        int primaryCol = (partAlpha << 24) | (profile.fluidPalette().secondaryArgb() & 0x00FFFFFF);
+                        int accentCol = (partAlpha << 24) | (profile.fluidPalette().foamArgb() & 0x00FFFFFF);
+                        poseStack.pushPose();
+                        pm.body.translateAndRotate(poseStack);
+                        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+                            switch (partId) {
+                                case TURTLE_CARAPACE -> {
+                                    float w = 0.28f * partScale;
+                                    float h = 0.36f * partScale;
+                                    float d = 0.16f * partScale;
+                                    drawBox(pose, vc, -w, 0.06f, 0.12f, w, 0.06f + h, 0.12f + d, primaryCol);
+                                    drawBox(pose, vc, -w * 0.78f, 0.11f, 0.12f + d, w * 0.78f, 0.06f + h * 0.85f, 0.12f + d * 1.45f, accentCol);
+                                }
+                                case SNIFFER_MOSS_BACK -> {
+                                    float w = 0.30f * partScale;
+                                    float h = 0.42f * partScale;
+                                    drawBox(pose, vc, -w, 0.04f, 0.10f, w, 0.04f + h, 0.24f, primaryCol);
+                                    drawBox(pose, vc, -w * 0.85f, 0.08f, 0.24f, w * 0.85f, 0.04f + h * 0.85f, 0.30f, accentCol);
+                                }
+                                case GHAST_TENTACLES -> {
+                                    float len = 0.44f * partScale;
+                                    for (int i = -1; i <= 1; i++) {
+                                        float ox = i * 0.14f;
+                                        drawBox(pose, vc, ox - 0.035f, 0.68f, -0.04f, ox + 0.035f, 0.68f + len, 0.04f, accentCol);
+                                    }
+                                }
+                                case TADPOLE_TAIL -> {
+                                    float len = 0.46f * partScale;
+                                    drawBox(pose, vc, -0.025f, 0.32f, 0.12f, 0.025f, 0.56f, 0.12f + len, primaryCol);
+                                    drawBox(pose, vc, -0.015f, 0.36f, 0.12f + len, 0.015f, 0.52f, 0.12f + len * 1.35f, accentCol);
+                                }
+                            }
+                        });
+                        poseStack.popPose();
+                    }
+                }
+            }
+        }
     }
 }
