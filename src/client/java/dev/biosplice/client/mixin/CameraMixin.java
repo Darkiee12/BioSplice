@@ -2,8 +2,10 @@ package dev.biosplice.client.mixin;
 
 import org.jspecify.annotations.Nullable;
 import dev.biosplice.client.ClientCctvController;
+import dev.biosplice.client.ClientEggState;
 import dev.biosplice.client.ClientMobModelMorpher;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.morph.EggStageVisualMath;
 import dev.biosplice.compat.MobCompatRegistry;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.PodCameraCinematics;
@@ -123,6 +125,10 @@ public abstract class CameraMixin {
             this.setRotation(ClientCctvController.currentYaw(), ClientCctvController.currentPitch());
             return;
         }
+        if (this.entity != null && ClientEggState.view() instanceof ClientEggState.EggView.Active eggActive) {
+            biosplice$applyEggCamera(eggActive, partialTicks);
+            return;
+        }
         if (!ClientMorphState.isInsideChamber() || this.entity == null) {
             if (this.entity != null && this.minecraft.options.getCameraType().isFirstPerson()) {
                 dev.biosplice.client.trait.HeadShakeController.ShakeOffsets traitShake =
@@ -223,6 +229,89 @@ public abstract class CameraMixin {
         this.setRotation(lookYaw, lookPitch);
         if (Math.abs(camSample.dutchRollDeg()) > 0.001f) {
             this.rotation.rotateZ((float) Math.toRadians(camSample.dutchRollDeg() * 0.55f));
+        }
+    }
+
+    @Unique
+    private void biosplice$applyEggCamera(ClientEggState.EggView.Active active, float partialTicks) {
+        BioSpliceConfig cfg = BioSpliceConfig.get();
+        float shakeScale = cfg.preset == BioSpliceConfig.Preset.COMFORT
+                ? 0.25f
+                : Math.max(0.0f, Math.min(1.0f, cfg.cameraShakeIntensity / 100.0f));
+        EggStageVisualMath.CameraFraming framing = EggStageVisualMath.evaluateCamera(
+                active.phase(),
+                active.phaseProgress(partialTicks),
+                ClientEggState.exertionImpulse(partialTicks),
+                ClientEggState.timeTicks(partialTicks),
+                active.overheated(),
+                active.crackStage(),
+                shakeScale
+        );
+
+        boolean itemized = active.phase() == EggStageVisualMath.EggVisualPhase.ITEMIZED;
+        double cx = itemized ? this.entity.getX() : active.eggPos().getX() + 0.5;
+        double baseY = itemized ? this.entity.getY() : active.eggPos().getY();
+        double cz = itemized ? this.entity.getZ() : active.eggPos().getZ() + 0.5;
+
+        CameraType type = this.minecraft.options.getCameraType();
+        if (type.isFirstPerson()) {
+            this.detached = false;
+            double camX = cx + framing.joltOffsetX();
+            double camY = baseY + framing.firstPersonEyeY() + framing.joltOffsetY();
+            double camZ = cz + framing.joltOffsetZ();
+            this.setPosition(camX, camY, camZ);
+            if (Math.abs(framing.joltPitchDeg()) > 0.001f) {
+                this.rotation.rotateX((float) Math.toRadians(framing.joltPitchDeg()));
+            }
+            if (Math.abs(framing.joltRollDeg()) > 0.001f) {
+                this.rotation.rotateZ((float) Math.toRadians(framing.joltRollDeg()));
+            }
+            return;
+        }
+
+        this.detached = true;
+        double targetY = baseY + framing.thirdPersonTargetY();
+        float viewYaw = this.entity.getYRot() + (type == CameraType.THIRD_PERSON_FRONT ? 180.0f : 0.0f);
+        float viewPitch = Math.max(-28.0f, Math.min(65.0f, this.entity.getXRot()));
+        double yawRad = Math.toRadians(viewYaw);
+        double pitchRad = Math.toRadians(viewPitch);
+        double dist = framing.thirdPersonDistance();
+        double horizDist = dist * Math.cos(pitchRad);
+        double camX = cx + Math.sin(yawRad) * horizDist;
+        double camY = targetY + Math.sin(pitchRad) * dist;
+        double camZ = cz - Math.cos(yawRad) * horizDist;
+
+        Vec3 targetVec = new Vec3(cx, targetY, cz);
+        Vec3 desiredVec = new Vec3(camX, camY, camZ);
+        HitResult hit = this.entity.level().clip(new ClipContext(
+                targetVec, desiredVec, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, this.entity));
+        if (hit.getType() != HitResult.Type.MISS) {
+            Vec3 hitPos = hit.getLocation();
+            Vec3 toCam = hitPos.subtract(targetVec);
+            double hitLen = toCam.length();
+            if (hitLen > 0.35) {
+                Vec3 pulled = targetVec.add(toCam.scale((hitLen - 0.22) / hitLen));
+                camX = pulled.x;
+                camY = pulled.y;
+                camZ = pulled.z;
+            }
+        }
+
+        camX += Math.cos(yawRad) * framing.joltOffsetX() - Math.sin(yawRad) * framing.joltOffsetZ();
+        camZ += Math.sin(yawRad) * framing.joltOffsetX() + Math.cos(yawRad) * framing.joltOffsetZ();
+        camY += framing.joltOffsetY();
+
+        double dx = cx - camX;
+        double dy = targetY - camY;
+        double dz = cz - camZ;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        float lookYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        float lookPitch = (float) (-Math.toDegrees(Math.atan2(dy, horiz)));
+
+        this.setPosition(camX, camY, camZ);
+        this.setRotation(lookYaw, lookPitch);
+        if (Math.abs(framing.joltRollDeg()) > 0.001f) {
+            this.rotation.rotateZ((float) Math.toRadians(framing.joltRollDeg() * 0.65f));
         }
     }
 }

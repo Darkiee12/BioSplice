@@ -472,6 +472,7 @@ public final class BioSpliceRegistries {
         PayloadTypeRegistry.clientboundPlay().register(dev.biosplice.network.AvatarBundleChunkS2CPayload.TYPE, dev.biosplice.network.AvatarBundleChunkS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PodStartPayload.TYPE, PodStartPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(EggCrackExertionPayload.TYPE, EggCrackExertionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(dev.biosplice.network.EggStageSyncPayload.TYPE, dev.biosplice.network.EggStageSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ChamberStateSyncS2CPayload.TYPE, ChamberStateSyncS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ForceCloseChamberGuiS2CPayload.TYPE, ForceCloseChamberGuiS2CPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ChamberLogSnapshotS2CPayload.TYPE, ChamberLogSnapshotS2CPayload.STREAM_CODEC);

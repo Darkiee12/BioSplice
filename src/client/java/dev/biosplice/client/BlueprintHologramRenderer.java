@@ -503,6 +503,7 @@ public final class BlueprintHologramRenderer {
         renderCustomLeashes(mc.level, cam, poseStack, collector);
         renderFallbackCustomRig(mc, cam, poseStack, collector);
         dev.biosplice.client.trait.TraitChamberRigRenderer.renderActiveChambers(mc, cam, poseStack, collector);
+        EggCocoonRenderer.render(mc, cam, poseStack, collector);
 
         if (toolState instanceof ToolState.Placed placed) {
             renderHologram(mc.level, cam, poseStack, collector, placed);

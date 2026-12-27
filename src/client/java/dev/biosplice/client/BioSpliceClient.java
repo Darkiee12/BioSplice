@@ -18,6 +18,7 @@ import dev.biosplice.client.screen.CreativeTraitControllerScreen;
 import dev.biosplice.client.screen.PodControllerScreen;
 import dev.biosplice.client.screen.TraitSplicerScreen;
 import dev.biosplice.network.EggCrackExertionPayload;
+import dev.biosplice.network.EggStageSyncPayload;
 import dev.biosplice.client.screen.VialPurifierScreen;
 import dev.biosplice.item.DnaVialItem;
 import dev.biosplice.item.LabManualItem;
@@ -110,9 +111,12 @@ public final class BioSpliceClient implements ClientModInitializer {
                 context.client().execute(() -> dev.biosplice.domain.trait.TraitRegistry.instance().applySyncedSnapshot(payload.traits(), payload.profiles())));
         ClientPlayNetworking.registerGlobalReceiver(dev.biosplice.network.TraitAbilityCooldownS2CPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> dev.biosplice.client.trait.ClientTraitAbilityWheel.onCooldownSync(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(EggStageSyncPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientEggState.update(payload)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
                     ClientMorphState.reset(client);
+                    ClientEggState.reset();
                     ClientAvatarMorphController.reset();
                     ClientDisguiseCache.reset();
                     ClientCctvController.exitFeed(client);
@@ -131,7 +135,11 @@ public final class BioSpliceClient implements ClientModInitializer {
 
         final int[] eggCrackTickCounter = {0};
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player != null && client.mouseHandler.isMouseGrabbed() && client.player.isInvisible() && client.player.isNoGravity()) {
+            boolean canExertEgg = client.player != null
+                    && client.mouseHandler.isMouseGrabbed()
+                    && (ClientEggState.isIncubating()
+                    || (!ClientEggState.isActive() && client.player.isInvisible() && client.player.isNoGravity()));
+            if (canExertEgg) {
                 eggCrackTickCounter[0]++;
                 if (eggCrackTickCounter[0] >= 4) {
                     boolean movePressed = client.options.keyUp.isDown()
@@ -142,9 +150,11 @@ public final class BioSpliceClient implements ClientModInitializer {
                     boolean hitPressed = client.options.keyAttack.isDown() || client.options.keyUse.isDown();
                     if (hitPressed) {
                         eggCrackTickCounter[0] = 0;
+                        ClientEggState.triggerLocalExertion(true);
                         ClientPlayNetworking.send(new EggCrackExertionPayload(EggCrackExertionPayload.ACTION_HIT));
                     } else if (movePressed) {
                         eggCrackTickCounter[0] = 0;
+                        ClientEggState.triggerLocalExertion(false);
                         ClientPlayNetworking.send(new EggCrackExertionPayload(EggCrackExertionPayload.ACTION_MOVE));
                     }
                 }
@@ -155,6 +165,7 @@ public final class BioSpliceClient implements ClientModInitializer {
                 return;
             }
             ClientMorphState.clientTick(client);
+            ClientEggState.clientTick(client);
             ClientAvatarMorphController.clientTick(client);
             ClientCctvController.clientTick(client);
             ClientMountSteering.clientTick(client);

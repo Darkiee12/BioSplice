@@ -13,6 +13,7 @@ import dev.biosplice.block.VialPurifierBlockEntity;
 import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.dna.MobDnaProfile;
+import dev.biosplice.morph.EggStageVisualMath;
 import dev.biosplice.morph.MorphPhase;
 import dev.biosplice.morph.TransformProgressEngine;
 import dev.biosplice.morph.TransformStage;
@@ -72,6 +73,107 @@ public final class BioSpliceHudOverlay implements HudElement {
         g.fill(0, band, band, h - band, argb);
         g.fill(w - band, band, w, h - band, argb);
     }
+
+    private static void renderEggStageOverlay(
+            GuiGraphicsExtractor g,
+            Font font,
+            Minecraft mc,
+            ClientEggState.EggView.Active active,
+            float partialTicks,
+            int w,
+            int h
+    ) {
+        EggStageVisualMath.SpeciesPalette palette = EggStageVisualMath.paletteFor(active.speciesId());
+        float progress = active.phaseProgress(partialTicks);
+        float impulse = ClientEggState.exertionImpulse(partialTicks);
+        float heatFlash = ClientEggState.overheatFlash();
+        boolean firstPerson = mc.options.getCameraType().isFirstPerson();
+
+        switch (active.phase()) {
+            case SEALING -> {
+                int band = Math.max(4, Math.round(12 * progress));
+                drawVignette(g, w, h, band, (Math.round(45 * progress) << 24) | (palette.fluidRgb() & 0x00FFFFFF));
+                int scanY = (int) (h * progress);
+                g.fill(0, scanY, w, scanY + 2, 0x8822D3EE);
+                renderMinimalEggBar(g, w, h, progress * 0.25f, palette.fluidRgb());
+            }
+            case LIQUEFYING -> {
+                int fluidTop = (int) (h * (1.0f - progress * 0.65f));
+                int fluidAlpha = Math.round(28 + progress * 44);
+                g.fill(0, fluidTop, w, h, (fluidAlpha << 24) | (palette.fluidRgb() & 0x00FFFFFF));
+                drawVignette(g, w, h, 14, (Math.round(55 + progress * 35) << 24) | (palette.fluidRgb() & 0x00FFFFFF));
+                renderMinimalEggBar(g, w, h, 0.25f + progress * 0.50f, palette.fluidRgb());
+            }
+            case MATERIALIZING -> {
+                int band = Math.round(14 + progress * 10);
+                int alpha = Math.round((80 - progress * 30));
+                drawVignette(g, w, h, band, (alpha << 24) | (palette.shellRgb() & 0x00FFFFFF));
+                if (progress > 0.72f) {
+                    float flash = 1.0f - (progress - 0.72f) / 0.28f;
+                    g.fill(0, 0, w, h, (Math.round(flash * 60) << 24) | (palette.coreRgb() & 0x00FFFFFF));
+                }
+                renderMinimalEggBar(g, w, h, 0.75f + progress * 0.25f, palette.shellRgb());
+            }
+            case INCUBATING -> {
+                if (firstPerson) {
+                    int edgeRgb = active.overheated() ? 0xEF4444 : palette.shellRgb();
+                    int edgeAlpha = Math.min(115, Math.round(30 + active.crackStage() * 10 + impulse * 42 + heatFlash * 45));
+                    int band = 10 + Math.round(impulse * 6);
+                    drawVignette(g, w, h, band, (edgeAlpha << 24) | (edgeRgb & 0x00FFFFFF));
+                } else if (heatFlash > 0.05f) {
+                    drawVignette(g, w, h, 8, (Math.round(heatFlash * 65) << 24) | 0xEF4444);
+                }
+
+                int barW = 112;
+                int barX = (w - barW) / 2;
+                int barY = h - 48;
+                g.fill(barX - 4, barY - 4, barX + barW + 4, barY + 12, 0x880B1220);
+
+                g.fill(barX, barY, barX + barW, barY + 4, 0xFF1E293B);
+                int crackFill = Math.round(barW * (active.crackPercent() / 100.0f));
+                if (crackFill > 0) {
+                    int fillColor = 0xFF000000 | (palette.shellRgb() & 0x00FFFFFF);
+                    g.fill(barX, barY, barX + crackFill, barY + 4, fillColor);
+                }
+                g.fill(barX + barW / 3, barY, barX + barW / 3 + 1, barY + 4, 0xAA0B1220);
+                g.fill(barX + (barW * 2) / 3, barY, barX + (barW * 2) / 3 + 1, barY + 4, 0xAA0B1220);
+
+                g.fill(barX, barY + 6, barX + barW, barY + 8, 0xFF1E293B);
+                int strainFill = Math.round(barW * (active.strainPercent() / 100.0f));
+                if (strainFill > 0) {
+                    int strainCol = active.overheated()
+                            ? 0xFFEF4444
+                            : (active.strainPercent() >= 70 ? 0xFFF97316 : 0xFFF59E0B);
+                    g.fill(barX, barY + 6, barX + strainFill, barY + 8, strainCol);
+                }
+
+                if (active.crackPercent() == 0 && !active.overheated()) {
+                    g.centeredText(font, "WASD / Click", w / 2, barY - 14, 0x99CBD5E1);
+                }
+            }
+            case ITEMIZED -> {
+                drawVignette(g, w, h, 10, 0x44F59E0B);
+                g.centeredText(font, "Carried", w / 2, h - 54, 0xCCFDE68A);
+            }
+            case HATCHING -> {
+                float peak = progress < 0.75f ? progress / 0.75f : 1.0f - (progress - 0.75f) / 0.25f;
+                int flashAlpha = Math.min(185, Math.round(peak * 175));
+                g.fill(0, 0, w, h, (flashAlpha << 24) | (palette.coreRgb() & 0x00FFFFFF));
+            }
+        }
+    }
+
+    private static void renderMinimalEggBar(GuiGraphicsExtractor g, int w, int h, float frac, int rgb) {
+        int barW = 104;
+        int barX = (w - barW) / 2;
+        int barY = h - 46;
+        g.fill(barX - 3, barY - 3, barX + barW + 3, barY + 6, 0x770B1220);
+        g.fill(barX, barY, barX + barW, barY + 3, 0xFF1E293B);
+        int fill = Math.round(barW * EggStageVisualMath.clamp01(frac));
+        if (fill > 0) {
+            g.fill(barX, barY, barX + fill, barY + 3, 0xFF000000 | (rgb & 0x00FFFFFF));
+        }
+    }
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
@@ -101,6 +203,11 @@ public final class BioSpliceHudOverlay implements HudElement {
         }
 
         renderEyeVisionOverlay(graphics, mc, w, h);
+
+        if (ClientEggState.view() instanceof ClientEggState.EggView.Active eggActive) {
+            renderEggStageOverlay(graphics, font, mc, eggActive, deltaTracker.getGameTimeDeltaPartialTick(false), w, h);
+            return;
+        }
 
         MorphPhase phase = ClientMorphState.phase();
         if (phase == MorphPhase.IDLE) {

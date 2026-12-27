@@ -47,6 +47,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
+import dev.biosplice.network.EggStageSyncPayload;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -106,11 +108,15 @@ public final class EggIncubationHandler {
     ) {}
 
     private static final Map<UUID, ActiveIncubation> ACTIVE = new HashMap<>();
+    private static final Map<UUID, Integer> EXERTION_PULSES = new HashMap<>();
 
     private EggIncubationHandler() {}
 
     public static void init() {
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> ACTIVE.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            ACTIVE.clear();
+            EXERTION_PULSES.clear();
+        });
 
         PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> {
             if (!(level instanceof ServerLevel serverLevel)) return true;
@@ -312,7 +318,7 @@ public final class EggIncubationHandler {
 
         if (runChamberAnimation) {
             sealChamberAirlocks(level, airlockDoors);
-            ACTIVE.put(player.getUUID(), new ActiveIncubation(
+            ActiveIncubation sealing = new ActiveIncubation(
                     level.dimension(),
                     eggPos.immutable(),
                     controllerPos != null ? controllerPos.immutable() : null,
@@ -325,10 +331,12 @@ public final class EggIncubationHandler {
                     0,
                     player.getScoreboardName(),
                     null
-            ));
+            );
+            ACTIVE.put(player.getUUID(), sealing);
+            EXERTION_PULSES.put(player.getUUID(), 0);
             holdPlayerVisibleAtCenter(player, eggPos);
             level.playSound(null, eggPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.7f);
-            player.sendOverlayMessage(Component.literal("Chamber sealed — initiating egg-stage liquefaction").withStyle(ChatFormatting.AQUA));
+            syncClientEggState(player, sealing, level.getGameTime());
             return new StartResult.Started(species, eggPos);
         }
 
@@ -355,8 +363,9 @@ public final class EggIncubationHandler {
         );
         placeEggBlockIfMissing(level, active);
         ACTIVE.put(player.getUUID(), active);
+        EXERTION_PULSES.put(player.getUUID(), 0);
         holdPlayerAtEgg(player, eggPos);
-        player.sendOverlayMessage(Component.literal("Bound inside egg — press movement or mouse keys to slowly crack out").withStyle(ChatFormatting.AQUA));
+        syncClientEggState(player, active, level.getGameTime());
         return new StartResult.Started(species, eggPos);
     }
 
@@ -372,14 +381,13 @@ public final class EggIncubationHandler {
         EggCrackRules.ExertionOutcome outcome = EggCrackRules.applyExertion(active.exertion(), tick);
         switch (outcome) {
             case EggCrackRules.ExertionOutcome.Cooldown _ -> {}
-            case EggCrackRules.ExertionOutcome.Overheated overheated -> {
-                player.sendOverlayMessage(
-                        Component.literal("Shell strain overheated — rest (" + (overheated.remainingLockoutTicks() / 20.0f) + "s)")
-                                .withStyle(ChatFormatting.GOLD)
-                );
+            case EggCrackRules.ExertionOutcome.Overheated _ -> {
+                level.playSound(null, active.pos(), SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 0.3f, 1.55f);
+                syncClientEggState(player, active, tick);
             }
             case EggCrackRules.ExertionOutcome.Accepted accepted -> {
                 BoundForm.IncubatingEgg prevEgg = active.egg();
+                int prevStage = prevEgg.crackStage();
                 int nextProgress = Math.min(prevEgg.requiredTicks(), prevEgg.progressTicks() + accepted.progressGain());
                 BoundForm.IncubatingEgg nextEgg = new BoundForm.IncubatingEgg(
                         prevEgg.species(),
@@ -389,6 +397,7 @@ public final class EggIncubationHandler {
                         prevEgg.onMoss()
                 );
                 syncEggBlockStage(level, active.pos(), nextEgg);
+                EXERTION_PULSES.merge(player.getUUID(), 1, Integer::sum);
                 level.playSound(
                         null,
                         active.pos(),
@@ -402,24 +411,37 @@ public final class EggIncubationHandler {
                         active.pos().getX() + 0.5,
                         active.pos().getY() + 0.35,
                         active.pos().getZ() + 0.5,
-                        4,
+                        5,
+                        0.2,
                         0.18,
-                        0.16,
-                        0.18,
-                        0.03
+                        0.2,
+                        0.04
                 );
-                if (nextEgg.isReadyToHatch()) {
-                    ACTIVE.put(player.getUUID(), withPhase(active, nextEgg, accepted.nextState(), SequencePhase.HATCHING, 0));
-                    level.playSound(null, active.pos(), SoundEvents.TURTLE_EGG_CRACK, SoundSource.BLOCKS, 1.0f, 1.15f);
-                    player.sendOverlayMessage(Component.literal("Shell fracturing — hatching!").withStyle(ChatFormatting.GOLD));
-                } else {
-                    ACTIVE.put(player.getUUID(), withPhase(active, nextEgg, accepted.nextState(), SequencePhase.INCUBATING, 0));
-                    String note = accepted.triggeredOverheat()
-                            ? "Crack: " + nextEgg.progressPercent() + "% | OVERHEATED — rest briefly"
-                            : "Crack: " + nextEgg.progressPercent() + "% | Strain: " + accepted.nextState().heat() + "%";
-                    player.sendOverlayMessage(
-                            Component.literal(note).withStyle(accepted.triggeredOverheat() ? ChatFormatting.GOLD : ChatFormatting.AQUA)
+                if (nextEgg.crackStage() > prevStage) {
+                    level.sendParticles(
+                            ParticleTypes.END_ROD,
+                            active.pos().getX() + 0.5,
+                            active.pos().getY() + 0.38,
+                            active.pos().getZ() + 0.5,
+                            10,
+                            0.24,
+                            0.2,
+                            0.24,
+                            0.04
                     );
+                }
+                if (accepted.triggeredOverheat()) {
+                    level.playSound(null, active.pos(), SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 0.45f, 1.35f);
+                }
+                if (nextEgg.isReadyToHatch()) {
+                    ActiveIncubation hatching = withPhase(active, nextEgg, accepted.nextState(), SequencePhase.HATCHING, 0);
+                    ACTIVE.put(player.getUUID(), hatching);
+                    level.playSound(null, active.pos(), SoundEvents.TURTLE_EGG_CRACK, SoundSource.BLOCKS, 1.0f, 1.15f);
+                    syncClientEggState(player, hatching, tick);
+                } else {
+                    ActiveIncubation updated = withPhase(active, nextEgg, accepted.nextState(), SequencePhase.INCUBATING, 0);
+                    ACTIVE.put(player.getUUID(), updated);
+                    syncClientEggState(player, updated, tick);
                 }
             }
         }
@@ -607,10 +629,15 @@ public final class EggIncubationHandler {
         }
         if (nextTick >= SEALING_TICKS) {
             level.playSound(null, active.pos(), SoundEvents.BUBBLE_COLUMN_WHIRLPOOL_INSIDE, SoundSource.BLOCKS, 0.9f, 1.1f);
-            player.sendOverlayMessage(Component.literal("Liquefying subject — siphoning through conduits").withStyle(ChatFormatting.AQUA));
-            entry.setValue(withPhase(active, active.egg(), active.exertion(), SequencePhase.LIQUEFYING, 0));
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.LIQUEFYING, 0);
+            entry.setValue(next);
+            syncClientEggState(player, next, level.getGameTime());
         } else {
-            entry.setValue(withPhase(active, active.egg(), active.exertion(), SequencePhase.SEALING, nextTick));
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.SEALING, nextTick);
+            entry.setValue(next);
+            if (nextTick % 2 == 0) {
+                syncClientEggState(player, next, level.getGameTime());
+            }
         }
     }
 
@@ -623,8 +650,7 @@ public final class EggIncubationHandler {
         holdPlayerVisibleAtCenter(player, active.pos());
         int nextTick = active.phaseTicks() + 1;
         float t = Math.min(1.0f, nextTick / (float) LIQUEFYING_TICKS);
-        float cubic = t * t * t;
-        float scale = Math.max(0.08f, 1.0f - (0.92f * cubic));
+        float scale = EggStageVisualMath.liquefyEntityScale(t);
         ScaleTypes.BASE.getScaleData(player).setTargetScale(scale);
 
         if (nextTick % 4 == 0) {
@@ -633,11 +659,22 @@ public final class EggIncubationHandler {
                     active.pos().getX() + 0.5,
                     active.pos().getY() + 0.4 + (1.0 - t),
                     active.pos().getZ() + 0.5,
-                    10,
+                    12,
                     0.28,
                     0.35,
                     0.28,
                     0.03
+            );
+            level.sendParticles(
+                    ParticleTypes.END_ROD,
+                    active.pos().getX() + 0.5,
+                    active.pos().getY() + 0.35 + (0.65 * (1.0 - t)),
+                    active.pos().getZ() + 0.5,
+                    4,
+                    0.24 * (1.0 - t * 0.4),
+                    0.25 * (1.0 - t * 0.4),
+                    0.24 * (1.0 - t * 0.4),
+                    0.015
             );
             for (BlockPos conduit : active.conduitBlocks()) {
                 level.sendParticles(
@@ -659,10 +696,15 @@ public final class EggIncubationHandler {
         if (nextTick >= LIQUEFYING_TICKS) {
             player.setInvisible(true);
             level.playSound(null, active.pos(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.85f, 1.1f);
-            player.sendOverlayMessage(Component.literal("Materializing embryonic shell...").withStyle(ChatFormatting.AQUA));
-            entry.setValue(withPhase(active, active.egg(), active.exertion(), SequencePhase.MATERIALIZING, 0));
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.MATERIALIZING, 0);
+            entry.setValue(next);
+            syncClientEggState(player, next, level.getGameTime());
         } else {
-            entry.setValue(withPhase(active, active.egg(), active.exertion(), SequencePhase.LIQUEFYING, nextTick));
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.LIQUEFYING, nextTick);
+            entry.setValue(next);
+            if (nextTick % 2 == 0) {
+                syncClientEggState(player, next, level.getGameTime());
+            }
         }
     }
 
@@ -675,7 +717,7 @@ public final class EggIncubationHandler {
     ) {
         holdPlayerAtEgg(player, active.pos());
         int nextTick = active.phaseTicks() + 1;
-        if (nextTick % 5 == 0) {
+        if (nextTick % 4 == 0) {
             level.sendParticles(
                     ParticleTypes.END_ROD,
                     active.pos().getX() + 0.5,
@@ -688,6 +730,11 @@ public final class EggIncubationHandler {
                     0.02
             );
         }
+        if (nextTick == 24) {
+            placeEggBlockIfMissing(level, active);
+            syncEggBlockStage(level, active.pos(), active.egg());
+            level.playSound(null, active.pos(), SoundEvents.AMETHYST_BLOCK_PLACE, SoundSource.BLOCKS, 0.75f, 1.25f);
+        }
         if (nextTick >= MATERIALIZING_TICKS) {
             BlockPos pos = active.pos();
             BlockPosKey key = new BlockPosKey(level.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ());
@@ -696,7 +743,7 @@ public final class EggIncubationHandler {
             if (bind instanceof ContainmentLedger.BindResult.Occupied) {
                 iter.remove();
                 releaseChamberAirlocks(level, active.airlockDoors());
-        notifyPodReset(level, active.controllerPos());
+                notifyPodReset(level, active.controllerPos());
                 restorePlayerBody(player);
                 player.sendOverlayMessage(Component.literal("Egg materialization failed — cradle occupied").withStyle(ChatFormatting.RED));
                 return;
@@ -704,12 +751,15 @@ public final class EggIncubationHandler {
             placeEggBlockIfMissing(level, active);
             syncEggBlockStage(level, pos, active.egg());
             level.playSound(null, pos, SoundEvents.TURTLE_EGG_CRACK, SoundSource.BLOCKS, 0.9f, 1.3f);
-            player.sendOverlayMessage(
-                    Component.literal("Egg formed — spam movement or mouse keys to slowly crack out!").withStyle(ChatFormatting.GREEN)
-            );
-            entry.setValue(withPhase(active, active.egg(), EggCrackRules.ExertionState.INITIAL, SequencePhase.INCUBATING, 0));
+            ActiveIncubation next = withPhase(active, active.egg(), EggCrackRules.ExertionState.INITIAL, SequencePhase.INCUBATING, 0);
+            entry.setValue(next);
+            syncClientEggState(player, next, level.getGameTime());
         } else {
-            entry.setValue(withPhase(active, active.egg(), active.exertion(), SequencePhase.MATERIALIZING, nextTick));
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.MATERIALIZING, nextTick);
+            entry.setValue(next);
+            if (nextTick % 2 == 0) {
+                syncClientEggState(player, next, level.getGameTime());
+            }
         }
     }
 
@@ -726,6 +776,10 @@ public final class EggIncubationHandler {
         EggCrackRules.ExertionState cooled = EggCrackRules.tickCool(active.exertion(), 1);
         ActiveIncubation updatedState = withPhase(active, active.egg(), cooled, SequencePhase.INCUBATING, 0);
         entry.setValue(updatedState);
+
+        if (tick % 5L == 0L && (active.exertion().heat() != cooled.heat() || active.exertion().lockoutTicks() != cooled.lockoutTicks())) {
+            syncClientEggState(player, updatedState, tick);
+        }
 
         if (tick % 20L != 0L) return;
 
@@ -759,17 +813,20 @@ public final class EggIncubationHandler {
         switch (outcome) {
             case IncubationRules.TickOutcome.Incubating incubating -> {
                 BoundForm.IncubatingEgg nextEgg = incubating.updated();
-                entry.setValue(withPhase(updatedState, nextEgg, cooled, SequencePhase.INCUBATING, 0));
+                ActiveIncubation next = withPhase(updatedState, nextEgg, cooled, SequencePhase.INCUBATING, 0);
+                entry.setValue(next);
                 if (nextEgg.crackStage() != prevStage) {
                     syncEggBlockStage(level, pos, nextEgg);
                     level.playSound(null, pos, SoundEvents.TURTLE_EGG_CRACK, SoundSource.BLOCKS, 0.9f, 1.0f);
                     level.sendParticles(ParticleTypes.WAX_ON, pos.getX() + 0.5, pos.getY() + 0.4, pos.getZ() + 0.5, 8, 0.25, 0.2, 0.25, 0.02);
                 }
+                syncClientEggState(player, next, tick);
             }
             case IncubationRules.TickOutcome.Hatched _ -> {
                 level.playSound(null, pos, SoundEvents.TURTLE_EGG_CRACK, SoundSource.BLOCKS, 1.0f, 1.0f);
-                player.sendOverlayMessage(Component.literal("Shell fracturing — hatching!").withStyle(ChatFormatting.GOLD));
-                entry.setValue(withPhase(updatedState, updatedState.egg(), cooled, SequencePhase.HATCHING, 0));
+                ActiveIncubation hatching = withPhase(updatedState, updatedState.egg(), cooled, SequencePhase.HATCHING, 0);
+                entry.setValue(hatching);
+                syncClientEggState(player, hatching, tick);
             }
         }
     }
@@ -859,7 +916,11 @@ public final class EggIncubationHandler {
             iter.remove();
             finishHatch(level, player, active);
         } else {
-            entry.setValue(withPhase(active, active.egg(), active.exertion(), SequencePhase.HATCHING, nextTick));
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.HATCHING, nextTick);
+            entry.setValue(next);
+            if (nextTick % 2 == 0) {
+                syncClientEggState(player, next, level.getGameTime());
+            }
         }
     }
 
@@ -924,10 +985,6 @@ public final class EggIncubationHandler {
         level.playSound(null, pos, SoundEvents.TURTLE_EGG_HATCH, SoundSource.PLAYERS, 1.0f, 1.0f);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, pos.getX() + 0.5, pos.getY() + 0.4, pos.getZ() + 0.5, 22, 0.4, 0.4, 0.4, 0.06);
         level.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 14, 0.35, 0.35, 0.35, 0.05);
-        player.sendOverlayMessage(
-                Component.literal("Hatched into baby " + mobId.getPath().replace('_', ' ') + " — Airlock unsealed!")
-                        .withStyle(ChatFormatting.GREEN)
-        );
     }
 
     private static void placeEggBlockIfMissing(ServerLevel level, ActiveIncubation active) {
@@ -1094,6 +1151,36 @@ public final class EggIncubationHandler {
         MorphShapeApplier.resetPehkui(player);
         player.setNoGravity(false);
         player.setInvisible(false);
+        EXERTION_PULSES.remove(player.getUUID());
+        clearClientEggState(player);
+    }
+
+    private static void syncClientEggState(ServerPlayer player, ActiveIncubation active, long tick) {
+        int duration = switch (active.phase()) {
+            case SEALING -> SEALING_TICKS;
+            case LIQUEFYING -> LIQUEFYING_TICKS;
+            case MATERIALIZING -> MATERIALIZING_TICKS;
+            case HATCHING -> HATCHING_TICKS;
+            case INCUBATING, ITEMIZED -> 1;
+        };
+        int pulse = EXERTION_PULSES.getOrDefault(player.getUUID(), 0);
+        ServerPlayNetworking.send(player, new EggStageSyncPayload(
+                true,
+                active.phase().ordinal(),
+                active.egg().species().hatchedMobId(),
+                active.pos(),
+                active.phaseTicks(),
+                duration,
+                active.egg().progressPercent(),
+                active.egg().crackStage(),
+                active.exertion().heat(),
+                active.exertion().lockoutTicks() > 0,
+                pulse
+        ));
+    }
+
+    private static void clearClientEggState(ServerPlayer player) {
+        ServerPlayNetworking.send(player, EggStageSyncPayload.inactive());
     }
 
     private static BlockPos resolvePlacementPos(ServerLevel level, BlockPos origin, IncubationSpecies species) {
