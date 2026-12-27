@@ -310,6 +310,55 @@ public final class ClientEggState {
         };
     }
 
+    public static float chamberOverallProgress(float partialTicks) {
+        TransformationState state = chamberState();
+        if (state instanceof TransformationState.Idle) {
+            return 0.0f;
+        }
+        int pipeDur = state instanceof TransformationState.PipeTransfer p
+                ? p.duration().value()
+                : TransformationState.PIPE_TRANSFER_DURATION.value();
+        int d1 = TransformationState.LOCK_IN_DURATION.value();
+        int d2 = TransformationState.ENCAPSULATE_DURATION.value();
+        int d3 = TransformationState.BUILD_EGG_DURATION.value();
+        int d4 = TransformationState.SUBMERGE_DURATION.value();
+        int d5 = TransformationState.DISSOLVE_DURATION.value();
+        int d6 = pipeDur;
+        int d7 = TransformationState.ARM_INJECT_DURATION.value();
+        int d8 = TransformationState.INCUBATION_DELAY_DURATION.value();
+        int d9 = TransformationState.HATCH_COMPLETE_DURATION.value();
+        int total = Math.max(1, d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8 + d9);
+        int prior = switch (state) {
+            case TransformationState.Idle _ -> 0;
+            case TransformationState.LockIn _ -> 0;
+            case TransformationState.Encapsulate _ -> d1;
+            case TransformationState.BuildEgg _ -> d1 + d2;
+            case TransformationState.SubmergeAndPartialMorph _ -> d1 + d2 + d3;
+            case TransformationState.Dissolve _ -> d1 + d2 + d3 + d4;
+            case TransformationState.PipeTransfer _ -> d1 + d2 + d3 + d4 + d5;
+            case TransformationState.ArmInject _ -> d1 + d2 + d3 + d4 + d5 + d6;
+            case TransformationState.IncubationDelay _ -> d1 + d2 + d3 + d4 + d5 + d6 + d7;
+            case TransformationState.HatchComplete _ -> d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8;
+        };
+        float inState = Math.min(state.stateDuration().value(), state.stateTicks().value() + partialTicks);
+        return EggStageVisualMath.clamp01((prior + inState) / (float) total);
+    }
+
+    public static String chamberStageLabel() {
+        return switch (chamberState()) {
+            case TransformationState.Idle _ -> "";
+            case TransformationState.LockIn _ -> "Locking Chamber";
+            case TransformationState.Encapsulate _ -> "Encapsulating";
+            case TransformationState.BuildEgg _ -> "Printing Egg";
+            case TransformationState.SubmergeAndPartialMorph _ -> "Submerging";
+            case TransformationState.Dissolve _ -> "Dissolving";
+            case TransformationState.PipeTransfer _ -> "Siphoning Bio-Fluid";
+            case TransformationState.ArmInject _ -> "Injecting Egg";
+            case TransformationState.IncubationDelay _ -> "Incubating";
+            case TransformationState.HatchComplete _ -> "Hatching";
+        };
+    }
+
     public static boolean isActive() {
         return current instanceof EggView.Active;
     }

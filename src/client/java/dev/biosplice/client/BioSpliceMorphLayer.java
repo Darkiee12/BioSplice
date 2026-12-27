@@ -1821,15 +1821,30 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         PlayerModel pm = getParentModel();
 
         if (alpha < 0.99f && alpha > 0.02f) {
-            int a = Math.max(8, Math.min(255, Math.round(alpha * 255.0f)));
-            int tint = (a << 24) | (profile.fluidPalette().foamArgb() & 0x00FFFFFF);
+            float dissolve = 1.0f - alpha;
+            float legVis = Math.max(0.0f, Math.min(1.0f, 1.0f - dissolve / 0.48f));
+            float torsoVis = Math.max(0.0f, Math.min(1.0f, 1.0f - (dissolve - 0.26f) / 0.52f));
+            float headVis = Math.max(0.0f, Math.min(1.0f, 1.0f - (dissolve - 0.54f) / 0.46f));
             Identifier skinTex = state.skin.body().texturePath();
-            collector.submitModelPart(pm.head, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
-            collector.submitModelPart(pm.body, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
-            collector.submitModelPart(pm.leftArm, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
-            collector.submitModelPart(pm.rightArm, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
-            collector.submitModelPart(pm.leftLeg, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
-            collector.submitModelPart(pm.rightLeg, poseStack, RenderTypes.entityTranslucent(skinTex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+            int acidTintRgb = profile.fluidPalette().foamArgb() & 0x00FFFFFF;
+            submitAcidDissolvingPart(collector, poseStack, skinTex, packedLight, pm.leftLeg, legVis, acidTintRgb);
+            submitAcidDissolvingPart(collector, poseStack, skinTex, packedLight, pm.rightLeg, legVis, acidTintRgb);
+            submitAcidDissolvingPart(collector, poseStack, skinTex, packedLight, pm.body, torsoVis, acidTintRgb);
+            submitAcidDissolvingPart(collector, poseStack, skinTex, packedLight, pm.leftArm, torsoVis, acidTintRgb);
+            submitAcidDissolvingPart(collector, poseStack, skinTex, packedLight, pm.rightArm, torsoVis, acidTintRgb);
+            submitAcidDissolvingPart(collector, poseStack, skinTex, packedLight, pm.head, headVis, acidTintRgb);
+
+            float frontY = 1.46f - dissolve * 1.96f;
+            int fizzCol = 0xE6000000 | acidTintRgb;
+            int coreCol = 0xCC000000 | (profile.fluidPalette().primaryArgb() & 0x00FFFFFF);
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+                float r = 0.34f * (1.0f - dissolve * 0.32f);
+                drawBox(pose, vc, -r, frontY - 0.035f, -r, r, frontY + 0.035f, -r + 0.04f, fizzCol);
+                drawBox(pose, vc, -r, frontY - 0.035f, r - 0.04f, r, frontY + 0.035f, r, fizzCol);
+                drawBox(pose, vc, -r, frontY - 0.035f, -r + 0.04f, -r + 0.04f, frontY + 0.035f, r - 0.04f, fizzCol);
+                drawBox(pose, vc, r - 0.04f, frontY - 0.035f, -r + 0.04f, r, frontY + 0.035f, r - 0.04f, fizzCol);
+                drawBox(pose, vc, -r * 0.72f, frontY - 0.015f, -r * 0.72f, r * 0.72f, frontY + 0.055f, r * 0.72f, coreCol);
+            });
         }
 
         if (morph > 0.03f && alpha > 0.02f) {
@@ -1891,5 +1906,26 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 }
             }
         }
+    }
+
+    private static void submitAcidDissolvingPart(
+            SubmitNodeCollector collector,
+            PoseStack poseStack,
+            Identifier tex,
+            int packedLight,
+            net.minecraft.client.model.geom.ModelPart part,
+            float vis,
+            int acidTintRgb
+    ) {
+        if (!part.visible || vis <= 0.02f) {
+            return;
+        }
+        int a = Math.max(12, Math.min(255, Math.round(vis * 255.0f)));
+        int tint = (a << 24) | acidTintRgb;
+        float erodeScale = 0.78f + 0.22f * vis;
+        poseStack.pushPose();
+        poseStack.scale(erodeScale, erodeScale, erodeScale);
+        collector.submitModelPart(part, poseStack, RenderTypes.entityTranslucent(tex), packedLight, OverlayTexture.NO_OVERLAY, null, tint);
+        poseStack.popPose();
     }
 }

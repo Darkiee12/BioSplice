@@ -40,7 +40,7 @@ public final class TransformationEngine {
             case TransformationState.Encapsulate state -> stepEncapsulate(state);
             case TransformationState.BuildEgg state -> stepBuildEgg(state);
             case TransformationState.SubmergeAndPartialMorph state -> stepSubmerge(state);
-            case TransformationState.Dissolve state -> stepDissolve(state);
+            case TransformationState.Dissolve state -> stepDissolve(state, ctx.pipeTransferDuration());
             case TransformationState.PipeTransfer state -> stepPipeTransfer(state);
             case TransformationState.ArmInject state -> stepArmInject(state);
             case TransformationState.IncubationDelay state -> stepIncubationDelay(state);
@@ -288,7 +288,7 @@ public final class TransformationEngine {
         return new StepOutcome(next, effects);
     }
 
-    private static StepOutcome stepDissolve(TransformationState.Dissolve state) {
+    private static StepOutcome stepDissolve(TransformationState.Dissolve state, DurationTicks pipeDuration) {
         TickCount nextTick = state.elapsed().next();
         List<ChamberEffect> effects = new ArrayList<>();
         effects.add(new ChamberEffect.LockPlayerAtCenter(state.playerId(), state.anchor()));
@@ -303,7 +303,8 @@ public final class TransformationEngine {
                     state.anchor(),
                     TickCount.ZERO,
                     FluidLevel.FULL,
-                    ConduitFlowProgress.ZERO
+                    ConduitFlowProgress.ZERO,
+                    pipeDuration
             );
             effects.add(new ChamberEffect.PlaySound(state.anchor().centerPos(), ChamberSoundId.CONDUIT_SUCTION, 0.9f, 1.05f));
             effects.add(new ChamberEffect.BroadcastState(state.playerId(), next));
@@ -330,7 +331,8 @@ public final class TransformationEngine {
         TickCount nextTick = state.elapsed().next();
         List<ChamberEffect> effects = new ArrayList<>();
         effects.add(new ChamberEffect.LockPlayerAtCenter(state.playerId(), state.anchor()));
-        if (nextTick.isAtLeast(TransformationState.PIPE_TRANSFER_DURATION)) {
+        DurationTicks activeDuration = state.duration();
+        if (nextTick.isAtLeast(activeDuration)) {
             TransformationState.ArmInject next = new TransformationState.ArmInject(
                     state.playerId(),
                     state.targetMob(),
@@ -343,7 +345,7 @@ public final class TransformationEngine {
             effects.add(new ChamberEffect.BroadcastState(state.playerId(), next));
             return new StepOutcome(next, effects);
         }
-        NormalizedProgress flow = TransformationState.PIPE_TRANSFER_DURATION.fraction(nextTick);
+        NormalizedProgress flow = activeDuration.fraction(nextTick);
         FluidLevel remaining = new FluidLevel(flow.inverted());
         if (nextTick.value() % 6 == 0) {
             effects.add(new ChamberEffect.SpawnParticleBurst(state.anchor().centerPos(), ChamberParticleKind.CONDUIT_PULSE, 5));
@@ -354,7 +356,8 @@ public final class TransformationEngine {
                 state.anchor(),
                 nextTick,
                 remaining,
-                new ConduitFlowProgress(flow)
+                new ConduitFlowProgress(flow),
+                activeDuration
         );
         effects.add(new ChamberEffect.BroadcastState(state.playerId(), next));
         return new StepOutcome(next, effects);

@@ -8,7 +8,8 @@ public record MobMorphProfile(
         SpineAndLimbPose pose,
         BabyScaleRange babyScaleRange,
         AttachedMobPart attachedPart,
-        FluidPalette fluidPalette
+        FluidPalette fluidPalette,
+        EggDimensions eggDimensions
 ) {
     public MobMorphProfile {
         Objects.requireNonNull(targetMobId, "targetMobId");
@@ -20,5 +21,6 @@ public record MobMorphProfile(
         Objects.requireNonNull(babyScaleRange, "babyScaleRange");
         Objects.requireNonNull(attachedPart, "attachedPart");
         Objects.requireNonNull(fluidPalette, "fluidPalette");
+        Objects.requireNonNull(eggDimensions, "eggDimensions");
     }
 }

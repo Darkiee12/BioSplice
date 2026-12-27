@@ -84,6 +84,12 @@ public final class BioSpliceHudOverlay implements HudElement {
             int h
     ) {
         EggStageVisualMath.SpeciesPalette palette = EggStageVisualMath.paletteFor(active.speciesId());
+        if (!(active.chamberState() instanceof dev.biosplice.domain.eggchamber.TransformationState.Idle)) {
+            float overall = ClientEggState.chamberOverallProgress(partialTicks);
+            String stageLabel = ClientEggState.chamberStageLabel();
+            renderStandardTransformBar(g, font, w, h, overall, stageLabel);
+            return;
+        }
         float progress = active.phaseProgress(partialTicks);
         float impulse = ClientEggState.exertionImpulse(partialTicks);
         float heatFlash = ClientEggState.overheatFlash();
@@ -95,14 +101,14 @@ public final class BioSpliceHudOverlay implements HudElement {
                 drawVignette(g, w, h, band, (Math.round(45 * progress) << 24) | (palette.fluidRgb() & 0x00FFFFFF));
                 int scanY = (int) (h * progress);
                 g.fill(0, scanY, w, scanY + 2, 0x8822D3EE);
-                renderMinimalEggBar(g, w, h, progress * 0.25f, palette.fluidRgb());
+                renderStandardTransformBar(g, font, w, h, progress * 0.25f, "Sealing");
             }
             case LIQUEFYING -> {
                 int fluidTop = (int) (h * (1.0f - progress * 0.65f));
                 int fluidAlpha = Math.round(28 + progress * 44);
                 g.fill(0, fluidTop, w, h, (fluidAlpha << 24) | (palette.fluidRgb() & 0x00FFFFFF));
                 drawVignette(g, w, h, 14, (Math.round(55 + progress * 35) << 24) | (palette.fluidRgb() & 0x00FFFFFF));
-                renderMinimalEggBar(g, w, h, 0.25f + progress * 0.50f, palette.fluidRgb());
+                renderStandardTransformBar(g, font, w, h, 0.25f + progress * 0.50f, "Liquefying");
             }
             case MATERIALIZING -> {
                 int band = Math.round(14 + progress * 10);
@@ -112,7 +118,7 @@ public final class BioSpliceHudOverlay implements HudElement {
                     float flash = 1.0f - (progress - 0.72f) / 0.28f;
                     g.fill(0, 0, w, h, (Math.round(flash * 60) << 24) | (palette.coreRgb() & 0x00FFFFFF));
                 }
-                renderMinimalEggBar(g, w, h, 0.75f + progress * 0.25f, palette.shellRgb());
+                renderStandardTransformBar(g, font, w, h, 0.75f + progress * 0.25f, "Materializing");
             }
             case INCUBATING -> {
                 if (firstPerson) {
@@ -163,16 +169,26 @@ public final class BioSpliceHudOverlay implements HudElement {
         }
     }
 
-    private static void renderMinimalEggBar(GuiGraphicsExtractor g, int w, int h, float frac, int rgb) {
-        int barW = 104;
+    private static void renderStandardTransformBar(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            int w,
+            int h,
+            float overall,
+            String stageLabel
+    ) {
+        float clamped = EggStageVisualMath.clamp01(overall);
+        int barW = 200;
         int barX = (w - barW) / 2;
-        int barY = h - 46;
-        g.fill(barX - 3, barY - 3, barX + barW + 3, barY + 6, 0x770B1220);
-        g.fill(barX, barY, barX + barW, barY + 3, 0xFF1E293B);
-        int fill = Math.round(barW * EggStageVisualMath.clamp01(frac));
-        if (fill > 0) {
-            g.fill(barX, barY, barX + fill, barY + 3, 0xFF000000 | (rgb & 0x00FFFFFF));
-        }
+        int barY = h - 54;
+        int pct = Math.min(100, Math.round(clamped * 100.0f));
+        graphics.fill(barX - 6, barY - 14, barX + barW + 6, barY + 12, 0xAA0F172A);
+        graphics.fill(barX, barY, barX + barW, barY + 6, 0xFF1E293B);
+        graphics.fill(barX, barY, barX + (int) (barW * clamped), barY + 6, 0xFF22D3EE);
+        String label = BioSpliceConfig.get().showStageLabelInHud && !stageLabel.isEmpty()
+                ? String.format(Locale.ROOT, "%s  %d%%", stageLabel, pct)
+                : String.format(Locale.ROOT, "%d%%", pct);
+        graphics.centeredText(font, label, w / 2, barY - 11, 0xFFE0F2FE);
     }
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
@@ -309,13 +325,6 @@ public final class BioSpliceHudOverlay implements HudElement {
             renderNeuralSkillSwap(graphics, font, h, 36, 36, 1.0f - p);
         }
 
-        int barW = 200;
-        int barX = (w - barW) / 2;
-        int barY = h - 54;
-        int pct = Math.min(100, Math.round(overall * 100.0f));
-        graphics.fill(barX - 6, barY - 14, barX + barW + 6, barY + 12, 0xAA0F172A);
-        graphics.fill(barX, barY, barX + barW, barY + 6, 0xFF1E293B);
-        graphics.fill(barX, barY, barX + (int) (barW * overall), barY + 6, 0xFF22D3EE);
         String stageLabel = stage.displayLabel();
         if (stage == TransformStage.HEAD && dev.biosplice.morph.MorphProportionMath.isFusedBodySpecies(ClientMorphState.mobPath())) {
             stageLabel = "Fusing Cranium";
@@ -339,10 +348,7 @@ public final class BioSpliceHudOverlay implements HudElement {
             }
             stageLabel = stage.formatDisplayLabel(subjectLabel, targetScaleRatio);
         }
-        String label = BioSpliceConfig.get().showStageLabelInHud
-                ? String.format(Locale.ROOT, "%s  %d%%", stageLabel, pct)
-                : String.format(Locale.ROOT, "%d%%", pct);
-        graphics.centeredText(font, label, w / 2, barY - 11, 0xFFE0F2FE);
+        renderStandardTransformBar(graphics, font, w, h, overall, stageLabel);
     }
 
     private static void renderVisionRemapOverlay(

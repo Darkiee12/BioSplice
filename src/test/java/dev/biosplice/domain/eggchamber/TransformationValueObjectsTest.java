@@ -125,4 +125,15 @@ class TransformationValueObjectsTest {
                 TickCount.ZERO, 2.5f, NormalizedProgress.ZERO
         ));
     }
+
+    @Test
+    void eggDimensionsValidateBoundsAndScaleMicroPin() {
+        assertThrows(IllegalArgumentException.class, () -> new EggDimensions(0.0f, 0.36f));
+        assertThrows(IllegalArgumentException.class, () -> new EggDimensions(0.13f, -0.1f));
+        assertThrows(IllegalArgumentException.class, () -> new EggDimensions(Float.NaN, 0.36f));
+        EggDimensions turtle = MobMorphProfileRegistry.BABY_TURTLE.eggDimensions();
+        assertTrue(turtle.halfWidth() < 0.20f);
+        assertTrue(turtle.height() < 0.45f);
+        assertTrue(turtle.microPinRadius() >= 0.010f && turtle.microPinRadius() <= 0.020f);
+    }
 }

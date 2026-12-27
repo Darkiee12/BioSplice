@@ -19,6 +19,7 @@ import dev.biosplice.domain.eggchamber.AbortReason;
 import dev.biosplice.domain.eggchamber.BlockCoord;
 import dev.biosplice.domain.eggchamber.ChamberAnchor;
 import dev.biosplice.domain.eggchamber.ChamberContext;
+import dev.biosplice.domain.eggchamber.DurationTicks;
 import dev.biosplice.domain.eggchamber.ChamberEffect;
 import dev.biosplice.domain.eggchamber.ChamberParticleKind;
 import dev.biosplice.domain.eggchamber.ChamberSoundId;
@@ -730,12 +731,15 @@ public final class EggIncubationHandler {
                 boolean playerConnected = player != null;
                 boolean playerAlive = player != null && player.isAlive();
                 boolean sameDimension = player != null && player.level().dimension().equals(active.dimension());
+                double siphonSpeed = Math.max(BioSpliceConfig.MIN_EGG_SIPHON_SPEED, BioSpliceConfig.get().eggSiphonSpeedMultiplier);
+                DurationTicks siphonDuration = new DurationTicks(Math.max(20, (int) Math.round(TransformationState.PIPE_TRANSFER_DURATION.value() / siphonSpeed)));
                 ChamberContext ctx = new ChamberContext(
                         Optional.empty(),
                         multiblockIntact,
                         playerAlive,
                         playerConnected,
-                        sameDimension
+                        sameDimension,
+                        siphonDuration
                 );
                 StepOutcome outcome = TransformationEngine.step(active.chamberState(), ctx);
                 ActiveIncubation updated = withChamberState(active, outcome.nextState());

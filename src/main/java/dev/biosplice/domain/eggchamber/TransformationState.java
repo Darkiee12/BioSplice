@@ -20,7 +20,7 @@ public sealed interface TransformationState permits
     DurationTicks BUILD_EGG_DURATION = new DurationTicks(40);
     DurationTicks SUBMERGE_DURATION = new DurationTicks(130);
     DurationTicks DISSOLVE_DURATION = new DurationTicks(60);
-    DurationTicks PIPE_TRANSFER_DURATION = new DurationTicks(70);
+    DurationTicks PIPE_TRANSFER_DURATION = new DurationTicks(140);
     DurationTicks ARM_INJECT_DURATION = new DurationTicks(60);
     DurationTicks INCUBATION_DELAY_DURATION = new DurationTicks(40);
     DurationTicks HATCH_COMPLETE_DURATION = new DurationTicks(30);
@@ -230,7 +230,8 @@ public sealed interface TransformationState permits
             ChamberAnchor anchor,
             TickCount elapsed,
             FluidLevel remainingPodFluid,
-            ConduitFlowProgress conduitFlow
+            ConduitFlowProgress conduitFlow,
+            DurationTicks duration
     ) implements TransformationState {
         public PipeTransfer {
             Objects.requireNonNull(playerId, "playerId");
@@ -239,6 +240,18 @@ public sealed interface TransformationState permits
             Objects.requireNonNull(elapsed, "elapsed");
             Objects.requireNonNull(remainingPodFluid, "remainingPodFluid");
             Objects.requireNonNull(conduitFlow, "conduitFlow");
+            Objects.requireNonNull(duration, "duration");
+        }
+
+        public PipeTransfer(
+                UUID playerId,
+                TargetMobId targetMob,
+                ChamberAnchor anchor,
+                TickCount elapsed,
+                FluidLevel remainingPodFluid,
+                ConduitFlowProgress conduitFlow
+        ) {
+            this(playerId, targetMob, anchor, elapsed, remainingPodFluid, conduitFlow, PIPE_TRANSFER_DURATION);
         }
 
         @Override
@@ -253,7 +266,7 @@ public sealed interface TransformationState permits
 
         @Override
         public DurationTicks stateDuration() {
-            return PIPE_TRANSFER_DURATION;
+            return duration;
         }
     }
 

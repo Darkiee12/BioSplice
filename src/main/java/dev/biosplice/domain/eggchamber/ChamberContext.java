@@ -9,10 +9,22 @@ public record ChamberContext(
         boolean multiblockIntact,
         boolean playerAlive,
         boolean playerConnected,
-        boolean sameDimension
+        boolean sameDimension,
+        DurationTicks pipeTransferDuration
 ) {
     public ChamberContext {
         Objects.requireNonNull(startRequest, "startRequest");
+        Objects.requireNonNull(pipeTransferDuration, "pipeTransferDuration");
+    }
+
+    public ChamberContext(
+            Optional<StartRequest> startRequest,
+            boolean multiblockIntact,
+            boolean playerAlive,
+            boolean playerConnected,
+            boolean sameDimension
+    ) {
+        this(startRequest, multiblockIntact, playerAlive, playerConnected, sameDimension, TransformationState.PIPE_TRANSFER_DURATION);
     }
 
     public record StartRequest(UUID playerId, TargetMobId targetMob, ChamberAnchor anchor) {
@@ -24,7 +36,11 @@ public record ChamberContext(
     }
 
     public static ChamberContext activeHealthy() {
-        return new ChamberContext(Optional.empty(), true, true, true, true);
+        return new ChamberContext(Optional.empty(), true, true, true, true, TransformationState.PIPE_TRANSFER_DURATION);
+    }
+
+    public static ChamberContext activeHealthy(DurationTicks pipeTransferDuration) {
+        return new ChamberContext(Optional.empty(), true, true, true, true, pipeTransferDuration);
     }
 
     public static ChamberContext start(UUID playerId, TargetMobId targetMob, ChamberAnchor anchor) {
@@ -33,7 +49,8 @@ public record ChamberContext(
                 true,
                 true,
                 true,
-                true
+                true,
+                TransformationState.PIPE_TRANSFER_DURATION
         );
     }
 }

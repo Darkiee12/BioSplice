@@ -122,7 +122,7 @@ class TransformationEngineStateMachineTest {
         }
 
         assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 0), visitedOrder);
-        assertEquals(500, totalTicks);
+        assertEquals(570, totalTicks);
         assertTrue(sawValve);
         assertTrue(sawPoolRise);
         assertTrue(sawTopOff);
@@ -152,5 +152,34 @@ class TransformationEngineStateMachineTest {
         StepOutcome rejected = TransformationEngine.step(TransformationState.Idle.INSTANCE, brokenStart);
         assertInstanceOf(TransformationState.Idle.class, rejected.nextState());
         assertFalse(rejected.effects().stream().anyMatch(e -> e instanceof ChamberEffect.SealAirlocks));
+    }
+
+    @Test
+    void pipeTransferRespectsConfiguredDuration() {
+        UUID playerId = UUID.randomUUID();
+        TargetMobId mob = new TargetMobId("minecraft:turtle");
+        ChamberAnchor anchor = new ChamberAnchor("minecraft:overworld", new BlockCoord(0, 64, 0), new BlockCoord(2, 64, 0), new BlockCoord(0, 64, 2), PodRigMount.Absent.INSTANCE, PodRigMount.Absent.INSTANCE);
+        DurationTicks customDuration = new DurationTicks(240);
+        TransformationState.Dissolve endDissolve = new TransformationState.Dissolve(
+                playerId,
+                mob,
+                anchor,
+                new TickCount(TransformationState.DISSOLVE_DURATION.value() - 1),
+                EntityAlpha.TRANSPARENT,
+                NormalizedProgress.ONE
+        );
+        StepOutcome entered = TransformationEngine.step(endDissolve, ChamberContext.activeHealthy(customDuration));
+        assertInstanceOf(TransformationState.PipeTransfer.class, entered.nextState());
+        TransformationState.PipeTransfer pipe = (TransformationState.PipeTransfer) entered.nextState();
+        assertEquals(customDuration, pipe.duration());
+        assertEquals(customDuration, pipe.stateDuration());
+
+        TransformationState cur = pipe;
+        for (int i = 0; i < 239; i++) {
+            cur = TransformationEngine.step(cur, ChamberContext.activeHealthy(customDuration)).nextState();
+            assertInstanceOf(TransformationState.PipeTransfer.class, cur);
+        }
+        cur = TransformationEngine.step(cur, ChamberContext.activeHealthy(customDuration)).nextState();
+        assertInstanceOf(TransformationState.ArmInject.class, cur);
     }
 }

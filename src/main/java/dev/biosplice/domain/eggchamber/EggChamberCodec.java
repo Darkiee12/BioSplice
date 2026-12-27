@@ -113,6 +113,7 @@ public final class EggChamberCodec {
                 writeHeader(s.playerId(), s.targetMob(), s.anchor(), s.elapsed(), out);
                 out.putFloat("remaining_fluid", s.remainingPodFluid().value());
                 out.putFloat("conduit_flow", s.conduitFlow().value());
+                out.putInt("pipe_duration", s.duration().value());
             }
             case TransformationState.ArmInject s -> {
                 writeHeader(s.playerId(), s.targetMob(), s.anchor(), s.elapsed(), out);
@@ -197,9 +198,12 @@ public final class EggChamberCodec {
                     Optional<Float> flow = in.getFloat("conduit_flow");
                     if (rem.isEmpty()) yield Result.err(new CodecError.MissingRequiredField("remaining_fluid"));
                     if (flow.isEmpty()) yield Result.err(new CodecError.MissingRequiredField("conduit_flow"));
+                    DurationTicks pipeDur = in.getInt("pipe_duration")
+                            .map(DurationTicks::new)
+                            .orElse(TransformationState.PIPE_TRANSFER_DURATION);
                     yield Result.ok(new TransformationState.PipeTransfer(
                             h.playerId(), h.targetMob(), h.anchor(), h.elapsed(),
-                            FluidLevel.of(rem.orElseThrow()), ConduitFlowProgress.of(flow.orElseThrow())));
+                            FluidLevel.of(rem.orElseThrow()), ConduitFlowProgress.of(flow.orElseThrow()), pipeDur));
                 }
                 case 7 -> {
                     Optional<Float> dock = in.getFloat("arm_dock");
@@ -274,6 +278,7 @@ public final class EggChamberCodec {
                 writeBufferHeader(buf, s.playerId(), s.targetMob(), s.anchor(), s.elapsed());
                 buf.putFloat(s.remainingPodFluid().value());
                 buf.putFloat(s.conduitFlow().value());
+                buf.putInt(s.duration().value());
             }
             case TransformationState.ArmInject s -> {
                 writeBufferHeader(buf, s.playerId(), s.targetMob(), s.anchor(), s.elapsed());
@@ -353,10 +358,11 @@ public final class EggChamberCodec {
                             EntityAlpha.of(buf.getFloat()), new NormalizedProgress(buf.getFloat())));
                 }
                 case 6 -> {
-                    if (buf.remaining() < 8) yield Result.err(new CodecError.TruncatedBuffer(buf.remaining()));
+                    if (buf.remaining() < 12) yield Result.err(new CodecError.TruncatedBuffer(buf.remaining()));
                     yield Result.ok(new TransformationState.PipeTransfer(
                             h.playerId(), h.targetMob(), h.anchor(), h.elapsed(),
-                            FluidLevel.of(buf.getFloat()), ConduitFlowProgress.of(buf.getFloat())));
+                            FluidLevel.of(buf.getFloat()), ConduitFlowProgress.of(buf.getFloat()),
+                            new DurationTicks(buf.getInt())));
                 }
                 case 7 -> {
                     if (buf.remaining() < 8) yield Result.err(new CodecError.TruncatedBuffer(buf.remaining()));

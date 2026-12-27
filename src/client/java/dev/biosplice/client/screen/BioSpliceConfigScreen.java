@@ -332,6 +332,16 @@ public class BioSpliceConfigScreen extends Screen {
                         "Multiplier for egg incubation and crack-exertion progress speed (0.25x - 5.00x)."
                 );
 
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Egg Siphon Speed", "x",
+                        BioSpliceConfig.MIN_EGG_SIPHON_SPEED, BioSpliceConfig.MAX_EGG_SIPHON_SPEED, 0.25,
+                        () -> working.eggSiphonSpeedMultiplier,
+                        val -> working.eggSiphonSpeedMultiplier = val,
+                        "Speed multiplier for siphoning dissolved bio-fluid up the helical conduit into the egg (0.25x - 4.00x)."
+                );
+
                 y += rowH + sectionGap;
                 CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =
                         CycleButton.<BioSpliceConfig.FiguraRevealMode>builder(
