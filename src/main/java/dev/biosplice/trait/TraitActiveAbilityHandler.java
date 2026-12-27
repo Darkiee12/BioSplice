@@ -9,6 +9,8 @@ import dev.biosplice.morph.MorphManager;
 import dev.biosplice.network.TraitAbilityCooldownS2CPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -26,12 +28,19 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Vex;
 import net.minecraft.world.entity.projectile.EvokerFangs;
+import net.minecraft.world.entity.projectile.LlamaSpit;
+import net.minecraft.world.entity.projectile.ShulkerBullet;
+import net.minecraft.world.entity.projectile.hurtingprojectile.DragonFireball;
 import net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball;
 import net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball;
 import net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -166,18 +175,17 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerLlamaSpit(ServerPlayer player, ServerLevel level) {
-        Vec3 look = player.getLookAngle().normalize();
-        Vec3 eye = player.getEyePosition();
-        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(eye.add(look.scale(4.5)), 9.0, 4.0, 9.0))) {
-            if (target.equals(player) || !target.isAlive()) continue;
-            Vec3 toTarget = target.getEyePosition().subtract(eye);
-            if (toTarget.lengthSqr() <= 64.0 && toTarget.normalize().dot(look) > 0.85) {
-                target.hurtServer(level, level.damageSources().playerAttack(player), 2.0f);
-                target.push(look.x * 0.6, 0.25, look.z * 0.6);
-                break;
-            }
+        var spitType = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("llama_spit"));
+        if (spitType == null || !(spitType.create(level, EntitySpawnReason.MOB_SUMMONED) instanceof LlamaSpit spit)) {
+            return false;
         }
-        level.sendParticles(ParticleTypes.SPIT, eye.x + look.x, eye.y + look.y, eye.z + look.z, 8, 0.15, 0.15, 0.15, 0.2);
+        Vec3 look = player.getLookAngle().normalize();
+        Vec3 spawn = player.getEyePosition().add(look.scale(0.6));
+        spit.setOwner(player);
+        spit.setPos(spawn.x, spawn.y, spawn.z);
+        spit.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0f, 1.5f, 1.0f);
+        level.addFreshEntity(spit);
+        level.sendParticles(ParticleTypes.SPIT, spawn.x, spawn.y, spawn.z, 4, 0.08, 0.08, 0.08, 0.05);
         level.playSound(null, player.blockPosition(), SoundEvents.LLAMA_SPIT, SoundSource.PLAYERS, 1.0f, 1.0f);
         return true;
     }
@@ -284,19 +292,17 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerLevitationShot(ServerPlayer player, ServerLevel level) {
-        Vec3 look = player.getLookAngle().normalize();
-        Vec3 eye = player.getEyePosition();
-        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(eye.add(look.scale(8.0)), 16.0, 6.0, 16.0))) {
-            if (target.equals(player) || !target.isAlive()) continue;
-            Vec3 to = target.getEyePosition().subtract(eye);
-            if (to.lengthSqr() <= 256.0 && to.normalize().dot(look) > 0.88) {
-                target.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 100, 0));
-                level.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + 1.0, target.getZ(), 10, 0.3, 0.3, 0.3, 0.05);
-                level.playSound(null, player.blockPosition(), SoundEvents.SHULKER_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
-                return true;
-            }
+        LivingEntity target = findLookTarget(player, level, 16.0, "");
+        if (target == null || target.isSpectator() || target.isInvulnerable()) {
+            return false;
         }
-        return false;
+        if (target instanceof net.minecraft.world.entity.player.Player tp && (tp.isCreative() || tp.isSpectator())) {
+            return false;
+        }
+        ShulkerBullet bullet = new ShulkerBullet(level, player, target, Direction.Axis.Y);
+        level.addFreshEntity(bullet);
+        level.playSound(null, player.blockPosition(), SoundEvents.SHULKER_SHOOT, SoundSource.PLAYERS, 1.4f, 1.0f);
+        return true;
     }
 
     private static boolean triggerFireballSpit(ServerPlayer player, ServerLevel level) {
@@ -458,22 +464,23 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerWitchSplashAlchemy(ServerPlayer player, ServerLevel level) {
-        LivingEntity target = findLookTarget(player, level, 12.0, "");
-        if (target == null) {
-            return false;
+        LivingEntity target = findLookTarget(player, level, 14.0, "");
+        Holder<Potion> chosen = Potions.HARMING;
+        if (target != null) {
+            double distSqr = target.distanceToSqr(player);
+            if (distSqr > 36.0 && !target.hasEffect(MobEffects.SLOWNESS)) {
+                chosen = Potions.SLOWNESS;
+            } else if (!target.hasEffect(MobEffects.POISON) && !target.isInvertedHealAndHarm()) {
+                chosen = Potions.POISON;
+            } else if (!target.hasEffect(MobEffects.WEAKNESS)) {
+                chosen = Potions.WEAKNESS;
+            }
         }
-        double distSqr = target.distanceToSqr(player);
-        if (distSqr > 36.0 && !target.hasEffect(MobEffects.SLOWNESS)) {
-            target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 140, 1));
-        } else if (!target.hasEffect(MobEffects.POISON) && !target.isInvertedHealAndHarm()) {
-            target.addEffect(new MobEffectInstance(MobEffects.POISON, 120, 0));
-        } else if (!target.hasEffect(MobEffects.WEAKNESS)) {
-            target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 140, 0));
-        } else {
-            target.hurtServer(level, level.damageSources().indirectMagic(player, player), 6.0f);
-        }
-        level.sendParticles(ParticleTypes.WITCH, target.getX(), target.getY() + 1.0, target.getZ(), 18, 0.5, 0.5, 0.5, 0.08);
-        level.playSound(null, target.blockPosition(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.PLAYERS, 1.0f, 1.0f);
+        ItemStack stack = PotionContents.createItemStack(Items.SPLASH_POTION, chosen);
+        ThrownSplashPotion potion = new ThrownSplashPotion(level, player, stack);
+        potion.shootFromRotation(player, player.getXRot(), player.getYRot(), -8.0f, 0.85f, 1.0f);
+        level.addFreshEntity(potion);
+        level.playSound(null, player.blockPosition(), SoundEvents.WITCH_THROW, SoundSource.PLAYERS, 1.0f, 1.0f);
         return true;
     }
 
@@ -577,18 +584,12 @@ public final class TraitActiveAbilityHandler {
     }
 
     private static boolean triggerDragonBreathCloud(ServerPlayer player, ServerLevel level) {
-        Vec3 start = player.getEyePosition();
-        Vec3 end = start.add(player.getLookAngle().normalize().scale(16.0));
-        HitResult hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-        Vec3 loc = hit.getLocation();
-        AreaEffectCloud cloud = new AreaEffectCloud(level, loc.x, loc.y + 0.1, loc.z);
-        cloud.setOwner(player);
-        cloud.setRadius(3.0f);
-        cloud.setDuration(140);
-        cloud.setWaitTime(10);
-        cloud.addEffect(new MobEffectInstance(MobEffects.INSTANT_DAMAGE, 1, 0));
-        level.addFreshEntity(cloud);
-        level.playSound(null, BlockPos.containing(loc), SoundEvents.ENDER_DRAGON_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
+        Vec3 look = player.getLookAngle().normalize();
+        Vec3 spawn = player.getEyePosition().add(look.scale(0.9));
+        DragonFireball fireball = new DragonFireball(level, player, look);
+        fireball.setPos(spawn.x, spawn.y, spawn.z);
+        level.addFreshEntity(fireball);
+        level.playSound(null, player.blockPosition(), SoundEvents.ENDER_DRAGON_SHOOT, SoundSource.PLAYERS, 1.0f, 1.0f);
         return true;
     }
 
