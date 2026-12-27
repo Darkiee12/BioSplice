@@ -52,6 +52,49 @@ public abstract class ModelFeatureRendererMixin {
     private static boolean biosplice$childrenFieldResolved = false;
 
     @Unique
+    private static volatile java.lang.reflect.@org.jspecify.annotations.Nullable Field biosplice$cubesField;
+
+    @Unique
+    private static boolean biosplice$cubesFieldResolved = false;
+
+    @Unique
+    private record LocalBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ, boolean valid) {
+        static final LocalBounds EMPTY = new LocalBounds(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false);
+
+        float midX() {
+            return (minX + maxX) * 0.5f;
+        }
+
+        float midY() {
+            return (minY + maxY) * 0.5f;
+        }
+
+        float midZ() {
+            return (minZ + maxZ) * 0.5f;
+        }
+
+        float sizeX() {
+            return maxX - minX;
+        }
+
+        float sizeY() {
+            return maxY - minY;
+        }
+
+        float sizeZ() {
+            return maxZ - minZ;
+        }
+    }
+
+    @Unique
+    private record DissolveAnchors(
+            org.joml.Vector3f torsoCenter,
+            org.joml.Vector3f headCenter,
+            boolean hasTorso,
+            boolean hasHead
+    ) {}
+
+    @Unique
     @SuppressWarnings("unchecked")
     private static java.util.Map<String, net.minecraft.client.model.geom.ModelPart> biosplice$modelPartChildren(
             net.minecraft.client.model.geom.ModelPart part
@@ -81,17 +124,209 @@ public abstract class ModelFeatureRendererMixin {
     }
 
     @Unique
+    @SuppressWarnings("unchecked")
+    private static java.util.List<net.minecraft.client.model.geom.ModelPart.Cube> biosplice$modelPartCubes(
+            net.minecraft.client.model.geom.ModelPart part
+    ) {
+        if (!biosplice$cubesFieldResolved) {
+            biosplice$cubesFieldResolved = true;
+            try {
+                java.lang.reflect.Field f = net.minecraft.client.model.geom.ModelPart.class.getDeclaredField("cubes");
+                f.setAccessible(true);
+                biosplice$cubesField = f;
+            } catch (Throwable ignored) {
+                biosplice$cubesField = null;
+            }
+        }
+        java.lang.reflect.Field f = biosplice$cubesField;
+        if (f == null) {
+            return java.util.List.of();
+        }
+        try {
+            Object val = f.get(part);
+            if (val instanceof java.util.List<?> list) {
+                return (java.util.List<net.minecraft.client.model.geom.ModelPart.Cube>) list;
+            }
+        } catch (Throwable ignored) {
+        }
+        return java.util.List.of();
+    }
+
+    @Unique
+    private static LocalBounds biosplice$partLocalBounds(net.minecraft.client.model.geom.ModelPart part) {
+        java.util.List<net.minecraft.client.model.geom.ModelPart.Cube> cubes = biosplice$modelPartCubes(part);
+        if (cubes.isEmpty()) {
+            return LocalBounds.EMPTY;
+        }
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
+        float maxZ = Float.NEGATIVE_INFINITY;
+        for (net.minecraft.client.model.geom.ModelPart.Cube cube : cubes) {
+            if (cube == null) {
+                continue;
+            }
+            minX = Math.min(minX, cube.minX);
+            minY = Math.min(minY, cube.minY);
+            minZ = Math.min(minZ, cube.minZ);
+            maxX = Math.max(maxX, cube.maxX);
+            maxY = Math.max(maxY, cube.maxY);
+            maxZ = Math.max(maxZ, cube.maxZ);
+        }
+        if (!Float.isFinite(minX)) {
+            return LocalBounds.EMPTY;
+        }
+        return new LocalBounds(minX, minY, minZ, maxX, maxY, maxZ, true);
+    }
+
+    @Unique
+    private static org.joml.Vector3f biosplice$partParentCenter(
+            net.minecraft.client.model.geom.ModelPart part,
+            LocalBounds bounds
+    ) {
+        if (!bounds.valid()) {
+            return new org.joml.Vector3f(part.x, part.y, part.z);
+        }
+        org.joml.Quaternionf rot = new org.joml.Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot);
+        org.joml.Vector3f localMid = new org.joml.Vector3f(
+                bounds.midX() * part.xScale,
+                bounds.midY() * part.yScale,
+                bounds.midZ() * part.zScale
+        );
+        rot.transform(localMid);
+        return localMid.add(part.x, part.y, part.z);
+    }
+
+    @Unique
+    private static DissolveAnchors biosplice$computeDissolveAnchors(net.minecraft.client.model.geom.ModelPart parent) {
+        org.joml.Vector3f torsoSum = new org.joml.Vector3f();
+        int torsoCount = 0;
+        org.joml.Vector3f headSum = new org.joml.Vector3f();
+        int headCount = 0;
+        for (java.util.Map.Entry<String, net.minecraft.client.model.geom.ModelPart> entry : biosplice$modelPartChildren(parent).entrySet()) {
+            net.minecraft.client.model.geom.ModelPart child = entry.getValue();
+            if (child == null) {
+                continue;
+            }
+            LocalBounds bounds = biosplice$partLocalBounds(child);
+            org.joml.Vector3f center = biosplice$partParentCenter(child, bounds);
+            switch (dev.biosplice.client.ClientEggState.classifyDissolvePart(entry.getKey())) {
+                case TORSO -> {
+                    torsoSum.add(center);
+                    torsoCount++;
+                }
+                case HEAD -> {
+                    headSum.add(center);
+                    headCount++;
+                }
+                case LIMB -> {}
+            }
+        }
+        org.joml.Vector3f torsoCenter = torsoCount > 0 ? torsoSum.div(torsoCount) : new org.joml.Vector3f(0.0f, 12.0f, 0.0f);
+        org.joml.Vector3f headCenter = headCount > 0 ? headSum.div(headCount) : new org.joml.Vector3f(0.0f, 6.0f, -8.0f);
+        return new DissolveAnchors(torsoCenter, headCenter, torsoCount > 0, headCount > 0);
+    }
+
+    @Unique
+    private static void biosplice$applyDirectionalDissolve(
+            net.minecraft.client.model.geom.ModelPart child,
+            dev.biosplice.client.ClientEggState.DissolvePartRole role,
+            DissolveAnchors anchors,
+            float vis
+    ) {
+        LocalBounds bounds = biosplice$partLocalBounds(child);
+        if (!bounds.valid() || (bounds.sizeX() < 0.001f && bounds.sizeY() < 0.001f && bounds.sizeZ() < 0.001f)) {
+            float s = Math.max(0.05f, vis);
+            child.xScale *= s;
+            child.yScale *= s;
+            child.zScale *= s;
+            return;
+        }
+        org.joml.Vector3f partCenter = biosplice$partParentCenter(child, bounds);
+        org.joml.Vector3f parentDir = switch (role) {
+            case LIMB -> new org.joml.Vector3f(anchors.torsoCenter()).sub(partCenter);
+            case TORSO -> new org.joml.Vector3f(anchors.headCenter()).sub(partCenter);
+            case HEAD -> new org.joml.Vector3f(partCenter).sub(anchors.torsoCenter());
+        };
+        if (parentDir.lengthSquared() < 0.0004f) {
+            parentDir.set(0.0f, 0.0f, -1.0f);
+        }
+        org.joml.Quaternionf rot = new org.joml.Quaternionf().rotationZYX(child.zRot, child.yRot, child.xRot);
+        org.joml.Quaternionf invRot = new org.joml.Quaternionf(rot).conjugate();
+        org.joml.Vector3f localDir = invRot.transform(new org.joml.Vector3f(parentDir));
+
+        float wx = Math.abs(localDir.x) * (role == dev.biosplice.client.ClientEggState.DissolvePartRole.LIMB ? Math.max(1.0f, bounds.sizeX()) : 1.0f);
+        float wy = Math.abs(localDir.y) * (role == dev.biosplice.client.ClientEggState.DissolvePartRole.LIMB ? Math.max(1.0f, bounds.sizeY()) : 1.0f);
+        float wz = Math.abs(localDir.z) * (role == dev.biosplice.client.ClientEggState.DissolvePartRole.LIMB ? Math.max(1.0f, bounds.sizeZ()) : 1.0f);
+
+        int axis;
+        float dirSign;
+        if (wx >= wy && wx >= wz) {
+            axis = 0;
+            dirSign = localDir.x >= 0.0f ? 1.0f : -1.0f;
+        } else if (wy >= wx && wy >= wz) {
+            axis = 1;
+            dirSign = localDir.y >= 0.0f ? 1.0f : -1.0f;
+        } else {
+            axis = 2;
+            dirSign = localDir.z >= 0.0f ? 1.0f : -1.0f;
+        }
+
+        float axisScale = Math.max(0.02f, vis);
+        float crossScale = vis < 0.20f
+                ? 0.55f + 0.45f * (vis / 0.20f)
+                : 0.92f + 0.08f * vis;
+
+        float sx = axis == 0 ? axisScale : crossScale;
+        float sy = axis == 1 ? axisScale : crossScale;
+        float sz = axis == 2 ? axisScale : crossScale;
+
+        float ax = axis == 0 ? (dirSign > 0.0f ? bounds.maxX() : bounds.minX()) : bounds.midX();
+        float ay = axis == 1 ? (dirSign > 0.0f ? bounds.maxY() : bounds.minY()) : bounds.midY();
+        float az = axis == 2 ? (dirSign > 0.0f ? bounds.maxZ() : bounds.minZ()) : bounds.midZ();
+
+        float origXScale = child.xScale;
+        float origYScale = child.yScale;
+        float origZScale = child.zScale;
+
+        child.xScale = origXScale * sx;
+        child.yScale = origYScale * sy;
+        child.zScale = origZScale * sz;
+
+        org.joml.Vector3f deltaLocal = new org.joml.Vector3f(
+                origXScale * (1.0f - sx) * ax,
+                origYScale * (1.0f - sy) * ay,
+                origZScale * (1.0f - sz) * az
+        );
+        rot.transform(deltaLocal);
+        child.x += deltaLocal.x;
+        child.y += deltaLocal.y;
+        child.z += deltaLocal.z;
+    }
+
+    @Unique
     private static void biosplice$applyRecursivePartDissolve(
             net.minecraft.client.model.geom.ModelPart parent,
             UUID ownerUuid,
             float timeTicks,
             float shakeScale,
+            DissolveAnchors anchors,
             java.util.List<PartSnapshot> snapshots
     ) {
         for (java.util.Map.Entry<String, net.minecraft.client.model.geom.ModelPart> entry : biosplice$modelPartChildren(parent).entrySet()) {
             String name = entry.getKey();
             net.minecraft.client.model.geom.ModelPart child = entry.getValue();
             if (child == null) {
+                continue;
+            }
+            java.util.List<net.minecraft.client.model.geom.ModelPart.Cube> childCubes = biosplice$modelPartCubes(child);
+            java.util.Map<String, net.minecraft.client.model.geom.ModelPart> grandChildren = biosplice$modelPartChildren(child);
+            if (childCubes.isEmpty() && !grandChildren.isEmpty()) {
+                DissolveAnchors nestedAnchors = biosplice$computeDissolveAnchors(child);
+                DissolveAnchors effectiveAnchors = (nestedAnchors.hasTorso() || nestedAnchors.hasHead()) ? nestedAnchors : anchors;
+                biosplice$applyRecursivePartDissolve(child, ownerUuid, timeTicks, shakeScale, effectiveAnchors, snapshots);
                 continue;
             }
             float vis = dev.biosplice.client.ClientEggState.activeDissolvePartVisibility(ownerUuid, name);
@@ -112,10 +347,9 @@ public abstract class ModelFeatureRendererMixin {
                 if (vis <= 0.03f) {
                     child.visible = false;
                 } else {
-                    float s = Math.max(0.05f, vis);
-                    child.xScale *= s;
-                    child.yScale *= s;
-                    child.zScale *= s;
+                    dev.biosplice.client.ClientEggState.DissolvePartRole role =
+                            dev.biosplice.client.ClientEggState.classifyDissolvePart(name);
+                    biosplice$applyDirectionalDissolve(child, role, anchors, vis);
                     if (shakeScale > 0.005f) {
                         float envelope = (float) Math.sin(vis * Math.PI) * shakeScale;
                         float phase = (name.hashCode() & 0xFF) * 0.137f;
@@ -130,7 +364,7 @@ public abstract class ModelFeatureRendererMixin {
                     }
                 }
             } else {
-                biosplice$applyRecursivePartDissolve(child, ownerUuid, timeTicks, shakeScale, snapshots);
+                biosplice$applyRecursivePartDissolve(child, ownerUuid, timeTicks, shakeScale, anchors, snapshots);
             }
         }
     }
@@ -166,7 +400,8 @@ public abstract class ModelFeatureRendererMixin {
                     float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
                     float timeTicks = dev.biosplice.client.ClientEggState.timeTicks(partial);
                     float shakeScale = Math.max(0.0f, Math.min(1.5f, dev.biosplice.config.BioSpliceConfig.get().bodyShakeIntensity / 100.0f));
-                    biosplice$applyRecursivePartDissolve(rootPart, ownerUuid, timeTicks, shakeScale, snapshots);
+                    DissolveAnchors anchors = biosplice$computeDissolveAnchors(rootPart);
+                    biosplice$applyRecursivePartDissolve(rootPart, ownerUuid, timeTicks, shakeScale, anchors, snapshots);
                     if (!snapshots.isEmpty()) {
                         this.biosplice$activeOverride = new ActiveOverride.MobDissolve(snapshots);
                     }

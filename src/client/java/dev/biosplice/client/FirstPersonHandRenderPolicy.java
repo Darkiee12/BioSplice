@@ -65,7 +65,7 @@ public final class FirstPersonHandRenderPolicy {
     }
 
     public static FirstPersonHandDecision resolve(Minecraft mc, PlayerModel playerModel, ModelPart arm) {
-        if (ClientMorphState.isBloodExtractorLocked()) {
+        if (ClientMorphState.isBloodExtractorLocked() || ClientEggState.isActive()) {
             return FirstPersonHandDecision.Hidden.INSTANCE;
         }
         if (mc.player instanceof LocalPlayer lp) {

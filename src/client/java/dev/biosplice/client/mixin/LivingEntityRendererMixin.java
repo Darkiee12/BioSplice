@@ -80,6 +80,34 @@ public abstract class LivingEntityRendererMixin {
 
     @Inject(
             method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void biosplice$suppressHiddenEggSubject(
+            LivingEntityRenderState state,
+            PoseStack poseStack,
+            net.minecraft.client.renderer.SubmitNodeCollector collector,
+            net.minecraft.client.renderer.state.level.CameraRenderState cameraState,
+            CallbackInfo ci
+    ) {
+        Minecraft mc = Minecraft.getInstance();
+        if (state instanceof AvatarRenderState avatarState && avatarState.id >= 0) {
+            if (biosplice$resolveAvatarUuid(mc, avatarState.id) instanceof AvatarUuidLookup.Found(UUID playerUuid)) {
+                if (dev.biosplice.client.ClientEggState.shouldSuppressVanillaPlayerModel(playerUuid)) {
+                    ci.cancel();
+                }
+            }
+            return;
+        }
+        if (ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc) instanceof ClientMorphState.PlayerShapeLookup.Found(var matchedOwner, var ignoredShape)) {
+            if (dev.biosplice.client.ClientEggState.shouldSuppressVanillaPlayerModel(matchedOwner.getUUID())) {
+                ci.cancel();
+            }
+        }
+    }
+
+    @Inject(
+            method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;setupAnim(Ljava/lang/Object;)V", shift = At.Shift.BEFORE)
     )
     private void biosplice$beginLayerSetup(CallbackInfo ci) {

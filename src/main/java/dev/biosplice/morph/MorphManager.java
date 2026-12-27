@@ -1425,8 +1425,18 @@ public final class MorphManager {
                         session.eggStageHandoff = false;
                         session.phase = MorphPhase.MORPHED;
                         session.morphedTicks = 0;
+                        session.stability = UnitInterval.ONE;
                         session.progress.completeImmediately();
+                        MorphVisualEffects.emitChamberPressureEffects(level, chamber, c, lift, t, MorphVisualEffects.PressurePhase.PURGING, true);
+                        updatePod(level, podPos, MorphPhase.IDLE, 0, 1000, true);
+                        net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(session.targetDna.mobId())
+                                .ifPresent(entityType -> player.awardStat(
+                                        dev.biosplice.registry.BioSpliceRegistries.ENTITY_TRANSFORMED.get(entityType)
+                                ));
+                        recordCobblemonDna(player.getUUID(), session.targetDna);
+                        saveMorphedState(level.getServer(), player.getUUID(), session);
                         MorphNetworkSync.sync(player, session);
+                        MorphDisplayNameResolver.refreshTabListName(player);
                         handoffChamberToEggIncubation(level, player, podPos, chamber, eggSpeciesOpt.get());
                         return true;
                     }

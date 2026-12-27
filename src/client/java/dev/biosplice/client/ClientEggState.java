@@ -284,14 +284,14 @@ public final class ClientEggState {
         };
     }
 
-    public static float activeDissolvePartVisibility(UUID playerUuid, String partName) {
-        float dissolve = activeDissolveProgress(playerUuid);
-        if (dissolve <= 0.001f) {
-            return 1.0f;
-        }
+    public enum DissolvePartRole {
+        LIMB,
+        TORSO,
+        HEAD
+    }
+
+    public static DissolvePartRole classifyDissolvePart(String partName) {
         String lower = partName.toLowerCase(java.util.Locale.ROOT);
-        float start;
-        float end;
         if (lower.contains("leg")
                 || lower.contains("flipper")
                 || lower.contains("arm")
@@ -303,9 +303,9 @@ public final class ClientEggState {
                 || lower.contains("foot")
                 || lower.contains("paw")
                 || lower.contains("claw")) {
-            start = 0.00f;
-            end = 0.38f;
-        } else if (lower.contains("head")
+            return DissolvePartRole.LIMB;
+        }
+        if (lower.contains("head")
                 || lower.contains("neck")
                 || lower.contains("snout")
                 || lower.contains("beak")
@@ -315,12 +315,27 @@ public final class ClientEggState {
                 || lower.contains("mouth")
                 || lower.contains("crest")
                 || lower.contains("horn")) {
-            start = 0.66f;
-            end = 1.00f;
-        } else {
-            start = 0.33f;
-            end = 0.72f;
+            return DissolvePartRole.HEAD;
         }
+        return DissolvePartRole.TORSO;
+    }
+
+    public static float activeDissolvePartVisibility(UUID playerUuid, String partName) {
+        float dissolve = activeDissolveProgress(playerUuid);
+        if (dissolve <= 0.001f) {
+            return 1.0f;
+        }
+        DissolvePartRole role = classifyDissolvePart(partName);
+        float start = switch (role) {
+            case LIMB -> 0.00f;
+            case TORSO -> 0.33f;
+            case HEAD -> 0.66f;
+        };
+        float end = switch (role) {
+            case LIMB -> 0.38f;
+            case TORSO -> 0.72f;
+            case HEAD -> 1.00f;
+        };
         float local = (dissolve - start) / Math.max(0.01f, end - start);
         return Math.max(0.0f, Math.min(1.0f, 1.0f - local));
     }

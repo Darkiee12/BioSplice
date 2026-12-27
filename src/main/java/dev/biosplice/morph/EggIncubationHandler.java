@@ -1364,6 +1364,17 @@ public final class EggIncubationHandler {
         for (BlockPos doorPos : doors) {
             if (level.getBlockState(doorPos).getBlock() instanceof AirlockDoorBlock) {
                 AirlockDoorBlock.setDoorState(level, doorPos, true, false, false);
+                level.sendParticles(
+                        ParticleTypes.CLOUD,
+                        doorPos.getX() + 0.5,
+                        doorPos.getY() + 0.9,
+                        doorPos.getZ() + 0.5,
+                        10,
+                        0.35,
+                        0.45,
+                        0.35,
+                        0.04
+                );
             }
         }
     }

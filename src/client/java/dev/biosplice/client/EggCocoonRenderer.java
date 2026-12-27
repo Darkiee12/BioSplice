@@ -507,19 +507,78 @@ public final class EggCocoonRenderer {
             int foamArgb,
             float time
     ) {
-        int bands = 4;
-        float span = topY - floorY;
-        float bandH = span / bands;
-        for (int b = 0; b < bands; b++) {
-            float y0 = floorY + b * bandH;
-            float y1 = (b == bands - 1) ? topY : (y0 + bandH + 0.004f);
-            int targetBandCol = (mobPalette[(b + (int) (time * 0.08f)) % mobPalette.length] & 0x00FFFFFF) | 0x92000000;
-            int mixed = blendArgb(baseFluidArgb, targetBandCol, Math.max(0.0f, Math.min(1.0f, mobMix)));
-            float inset = 0.006f * (float) Math.sin(time * 0.35f + b * 1.4f);
-            float br = r - Math.abs(inset);
-            BlueprintHologramRenderer.drawBox(pose, vc, -br, y0, -br, br, y1, br, mixed);
-        }
-        BlueprintHologramRenderer.drawBox(pose, vc, -r, Math.max(floorY, topY - 0.032f), -r, r, topY + 0.010f, r, foamArgb);
+        float mix = Math.max(0.0f, Math.min(1.0f, mobMix));
+        float cycle = (time * 0.045f) % mobPalette.length;
+        int idx0 = ((int) cycle) % mobPalette.length;
+        int idx1 = (idx0 + 1) % mobPalette.length;
+        float frac = cycle - (float) Math.floor(cycle);
+        int cBotTarget = (blendArgb(mobPalette[idx0], mobPalette[idx1], frac) & 0x00FFFFFF) | 0x98000000;
+        int idx2 = (idx1 + 1) % mobPalette.length;
+        int cTopTarget = (blendArgb(mobPalette[idx1], mobPalette[idx2], frac) & 0x00FFFFFF) | 0x86000000;
+        int bottomCol = blendArgb(baseFluidArgb, cBotTarget, mix);
+        int topCol = blendArgb(baseFluidArgb, cTopTarget, mix);
+        int meniscusCol = blendArgb((foamArgb & 0x00FFFFFF) | 0x7A000000, topCol, 0.35f);
+
+        drawGradientFluidPrism(pose, vc, -r, floorY, -r, r, topY, r, bottomCol, topCol, meniscusCol);
+    }
+
+    private static void drawGradientFluidPrism(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float x0,
+            float y0,
+            float z0,
+            float x1,
+            float y1,
+            float z1,
+            int bottomCol,
+            int topCol,
+            int topCapCol
+    ) {
+        int ba = (bottomCol >>> 24) & 0xFF;
+        int br = (bottomCol >>> 16) & 0xFF;
+        int bg = (bottomCol >>> 8) & 0xFF;
+        int bb = bottomCol & 0xFF;
+        int ta = (topCol >>> 24) & 0xFF;
+        int tr = (topCol >>> 16) & 0xFF;
+        int tg = (topCol >>> 8) & 0xFF;
+        int tb = topCol & 0xFF;
+        int ca = (topCapCol >>> 24) & 0xFF;
+        int cr = (topCapCol >>> 16) & 0xFF;
+        int cg = (topCapCol >>> 8) & 0xFF;
+        int cb = topCapCol & 0xFF;
+        int light = 0x00F000F0;
+        int overlay = net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
+
+        vc.addVertex(pose, x0, y0, z0).setColor(br, bg, bb, ba).setUv(0.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, -1.0f);
+        vc.addVertex(pose, x0, y1, z0).setColor(tr, tg, tb, ta).setUv(0.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, -1.0f);
+        vc.addVertex(pose, x1, y1, z0).setColor(tr, tg, tb, ta).setUv(1.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, -1.0f);
+        vc.addVertex(pose, x1, y0, z0).setColor(br, bg, bb, ba).setUv(1.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, -1.0f);
+
+        vc.addVertex(pose, x1, y0, z1).setColor(br, bg, bb, ba).setUv(0.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, 1.0f);
+        vc.addVertex(pose, x1, y1, z1).setColor(tr, tg, tb, ta).setUv(0.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, 1.0f);
+        vc.addVertex(pose, x0, y1, z1).setColor(tr, tg, tb, ta).setUv(1.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, 1.0f);
+        vc.addVertex(pose, x0, y0, z1).setColor(br, bg, bb, ba).setUv(1.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 0.0f, 1.0f);
+
+        vc.addVertex(pose, x0, y0, z1).setColor(br, bg, bb, ba).setUv(0.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, -1.0f, 0.0f, 0.0f);
+        vc.addVertex(pose, x0, y1, z1).setColor(tr, tg, tb, ta).setUv(0.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, -1.0f, 0.0f, 0.0f);
+        vc.addVertex(pose, x0, y1, z0).setColor(tr, tg, tb, ta).setUv(1.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, -1.0f, 0.0f, 0.0f);
+        vc.addVertex(pose, x0, y0, z0).setColor(br, bg, bb, ba).setUv(1.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, -1.0f, 0.0f, 0.0f);
+
+        vc.addVertex(pose, x1, y0, z0).setColor(br, bg, bb, ba).setUv(0.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 1.0f, 0.0f, 0.0f);
+        vc.addVertex(pose, x1, y1, z0).setColor(tr, tg, tb, ta).setUv(0.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 1.0f, 0.0f, 0.0f);
+        vc.addVertex(pose, x1, y1, z1).setColor(tr, tg, tb, ta).setUv(1.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 1.0f, 0.0f, 0.0f);
+        vc.addVertex(pose, x1, y0, z1).setColor(br, bg, bb, ba).setUv(1.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 1.0f, 0.0f, 0.0f);
+
+        vc.addVertex(pose, x0, y0, z0).setColor(br, bg, bb, ba).setUv(0.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, -1.0f, 0.0f);
+        vc.addVertex(pose, x1, y0, z0).setColor(br, bg, bb, ba).setUv(1.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, -1.0f, 0.0f);
+        vc.addVertex(pose, x1, y0, z1).setColor(br, bg, bb, ba).setUv(1.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, -1.0f, 0.0f);
+        vc.addVertex(pose, x0, y0, z1).setColor(br, bg, bb, ba).setUv(0.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, -1.0f, 0.0f);
+
+        vc.addVertex(pose, x0, y1, z1).setColor(cr, cg, cb, ca).setUv(0.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 1.0f, 0.0f);
+        vc.addVertex(pose, x1, y1, z1).setColor(cr, cg, cb, ca).setUv(1.0f, 1.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 1.0f, 0.0f);
+        vc.addVertex(pose, x1, y1, z0).setColor(cr, cg, cb, ca).setUv(1.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 1.0f, 0.0f);
+        vc.addVertex(pose, x0, y1, z0).setColor(cr, cg, cb, ca).setUv(0.0f, 0.0f).setOverlay(overlay).setLight(light).setNormal(pose, 0.0f, 1.0f, 0.0f);
     }
 
     private static void renderEggPrinterArm(
