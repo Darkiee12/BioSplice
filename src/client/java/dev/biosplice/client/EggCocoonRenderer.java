@@ -189,12 +189,11 @@ public final class EggCocoonRenderer {
             case TransformationState.Dissolve s -> {
                 renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, 0.0f, true, false, 1.0f, mobFluidPalette, time);
                 renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, 0.0f, palette, mobFluidPalette, time);
-                float dissolveMix = 1.0f - s.playerAlpha().value();
-                renderDissolvePool(poseStack, collector, cam, sx, sy, sz, 1.0f, s.agitationLevel().value(), dissolveMix, false, mobFluidPalette, profile, time);
-                float armPreExtend = EggStageVisualMath.clamp01((dissolveMix - 0.35f) / 0.65f);
-                if (armPreExtend > 0.01f) {
+                renderDissolvePool(poseStack, collector, cam, sx, sy, sz, 1.0f, s.agitationLevel().value(), 1.0f, false, mobFluidPalette, profile, time);
+                float cuffExtend = EggChamberRenderMath.smoothstep(s.agitationLevel().value());
+                if (cuffExtend > 0.01f) {
                     renderConduitPipeTransfer(poseStack, collector, cam, hx, hy, hz, ax, ay, az, 0.0f, mobFluidPalette, time);
-                    renderRoboticArmInject(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, ArmDockProgress.of(armPreExtend * 0.45f), 0.0f, false, mobFluidPalette, time);
+                    renderRoboticArmEggCuffAndPin(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, ArmDockProgress.of(cuffExtend * 0.85f), 0.0f, 0.0f, false, mobFluidPalette, time);
                 }
             }
             case TransformationState.PipeTransfer s -> {
@@ -202,45 +201,31 @@ public final class EggCocoonRenderer {
                 float smoothRemaining = Math.max(0.0f, 1.0f - stepFrac);
                 float smoothFlow = stepFrac;
                 renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, 0.0f, false, true, smoothRemaining, mobFluidPalette, time);
-                renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, smoothFlow * 0.25f, palette, mobFluidPalette, time);
+                renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, smoothFlow * 0.30f, palette, mobFluidPalette, time);
                 if (smoothRemaining > 0.005f) {
                     renderDissolvePool(poseStack, collector, cam, sx, sy, sz, smoothRemaining, 0.72f, 1.0f, true, mobFluidPalette, profile, time);
                 }
                 renderConduitPipeTransfer(poseStack, collector, cam, hx, hy, hz, ax, ay, az, smoothFlow, mobFluidPalette, time);
-                ArmDockProgress prepDock = ArmDockProgress.of(0.45f + 0.45f * EggChamberRenderMath.smoothstep(smoothFlow));
-                renderRoboticArmInject(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, prepDock, smoothFlow * 0.25f, smoothFlow > 0.55f, mobFluidPalette, time);
+                float cuffDock = Math.min(1.0f, 0.85f + smoothFlow * 0.75f);
+                float pinExtend = EggChamberRenderMath.smoothstep(EggStageVisualMath.clamp01((smoothFlow - 0.12f) / 0.32f));
+                renderRoboticArmEggCuffAndPin(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, ArmDockProgress.of(cuffDock), pinExtend, smoothFlow * 0.30f, smoothFlow > 0.35f, mobFluidPalette, time);
             }
             case TransformationState.ArmInject s -> {
                 renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, 0.0f, false, false, 0.0f, mobFluidPalette, time);
-                float visualFill = 0.25f + 0.75f * s.eggFillLevel().value();
+                float visualFill = 0.30f + 0.70f * s.eggFillLevel().value();
                 renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, visualFill, palette, mobFluidPalette, time);
                 renderConduitPipeTransfer(poseStack, collector, cam, hx, hy, hz, ax, ay, az, 1.0f, mobFluidPalette, time);
-                ArmDockProgress fullDock = ArmDockProgress.of(0.90f + 0.10f * s.armDock().value());
-                renderRoboticArmInject(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, fullDock, visualFill, true, mobFluidPalette, time);
+                renderRoboticArmEggCuffAndPin(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, ArmDockProgress.DOCKED, 1.0f, visualFill, true, mobFluidPalette, time);
             }
             case TransformationState.IncubationDelay s -> {
-                renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, s.rigResetProgress().value(), false, false, 0.0f, mobFluidPalette, time);
+                float resetP = s.rigResetProgress().value();
+                renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, resetP, false, false, 0.0f, mobFluidPalette, time);
                 renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, 1.0f, palette, mobFluidPalette, time);
-                float armRetract = 1.0f - EggChamberRenderMath.smoothstep(s.rigResetProgress().value());
-                if (armRetract > 0.02f) {
-                    renderRoboticArmInject(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, ArmDockProgress.of(armRetract), 0.0f, false, mobFluidPalette, time);
+                float pinRetracted = 1.0f - EggChamberRenderMath.smoothstep(EggStageVisualMath.clamp01(resetP / 0.45f));
+                float cuffRetracted = 1.0f - EggChamberRenderMath.smoothstep(EggStageVisualMath.clamp01((resetP - 0.45f) / 0.55f));
+                if (cuffRetracted > 0.01f) {
+                    renderRoboticArmEggCuffAndPin(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, ArmDockProgress.of(cuffRetracted), pinRetracted, 0.0f, false, mobFluidPalette, time);
                 }
-                float pulseScale = profile.babyScaleRange().endScale() * (0.94f + 0.06f * (float) Math.sin(s.eggPulsePhase().value() * Math.PI * 2.0));
-                renderBabySpeciesEntity(
-                        mc,
-                        clientLevel,
-                        cameraState,
-                        poseStack,
-                        collector,
-                        active.speciesId(),
-                        ex - cam.x,
-                        ey + dims.height() * 0.22 - cam.y,
-                        ez - cam.z,
-                        pulseScale * 0.65f,
-                        (time * 0.9f) % 360.0f,
-                        0.0f,
-                        pt
-                );
             }
             case TransformationState.HatchComplete s -> {
                 float burst = s.hatchBreakProgress().value();
@@ -396,7 +381,9 @@ public final class EggCocoonRenderer {
                         }
                     }
                     if (fluidLevel > 0.005f) {
-                        drawMultiColorFluidColumn(pose, vc, POOL_HALF_EXTENT, floorY, liquidY, 0.35f * s.morphFactor().value(), mobPalette, profile.fluidPalette().primaryArgb(), glowCol, time);
+                        float dissolveMix = EggStageVisualMath.clamp01(fluidLevel * 1.15f);
+                        drawMultiColorFluidColumn(pose, vc, POOL_HALF_EXTENT, floorY, liquidY, dissolveMix, mobPalette, profile.fluidPalette().primaryArgb(), glowCol, time);
+                        drawPlayerWaterlineFoam(pose, vc, liquidY, fluidLevel, glowCol, mobPalette[2], time);
                     }
                 }
                 case PourSubPhase.TopOffAndShutoff t -> {
@@ -408,11 +395,37 @@ public final class EggCocoonRenderer {
                             }
                         }
                     }
-                    drawMultiColorFluidColumn(pose, vc, POOL_HALF_EXTENT, floorY, liquidY, 0.40f, mobPalette, profile.fluidPalette().primaryArgb(), glowCol, time);
+                    drawMultiColorFluidColumn(pose, vc, POOL_HALF_EXTENT, floorY, liquidY, 1.0f, mobPalette, profile.fluidPalette().primaryArgb(), glowCol, time);
+                    drawPlayerWaterlineFoam(pose, vc, liquidY, fluidLevel, glowCol, mobPalette[2], time);
                 }
             }
         });
         poseStack.popPose();
+    }
+
+    private static void drawPlayerWaterlineFoam(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float liquidY,
+            float fluidLevel,
+            int foamArgb,
+            int tintArgb,
+            float time
+    ) {
+        int whiteFoam = 0xE6F0FDFA;
+        float bodyRadius = Math.max(0.14f, 0.34f * (1.0f - fluidLevel * 0.45f));
+        drawHollowRing(pose, vc, bodyRadius + 0.06f, Math.max(0.04f, liquidY - 0.04f), liquidY + 0.055f, 0.065f, whiteFoam);
+        drawHollowRing(pose, vc, bodyRadius + 0.13f, Math.max(0.04f, liquidY - 0.02f), liquidY + 0.035f, 0.042f, (foamArgb & 0x00FFFFFF) | 0xCC000000);
+        for (int i = 0; i < 8; i++) {
+            float angle = time * 0.18f + i * (float) (Math.PI * 0.25);
+            float dist = bodyRadius * (0.65f + 0.35f * (float) Math.sin(time * 0.4f + i * 1.3f));
+            float fx = (float) Math.cos(angle) * dist;
+            float fz = (float) Math.sin(angle) * dist;
+            float bob = 0.03f * (float) Math.sin(time * 0.6f + i * 1.9f);
+            float sz = 0.032f + 0.014f * (float) Math.cos(time * 0.5f + i);
+            int col = (i % 2 == 0) ? whiteFoam : ((tintArgb & 0x00FFFFFF) | 0xDD000000);
+            BlueprintHologramRenderer.drawBox(pose, vc, fx - sz, liquidY - 0.02f + bob, fz - sz, fx + sz, liquidY + sz * 2.0f + bob, fz + sz, col);
+        }
     }
 
     private static void renderDissolvePool(
@@ -603,7 +616,7 @@ public final class EggCocoonRenderer {
         poseStack.popPose();
     }
 
-    private static void renderRoboticArmInject(
+    private static void renderRoboticArmEggCuffAndPin(
             PoseStack poseStack,
             SubmitNodeCollector collector,
             Vec3 cam,
@@ -614,19 +627,30 @@ public final class EggCocoonRenderer {
             double ey,
             double ez,
             EggDimensions dims,
-            ArmDockProgress armDock,
+            ArmDockProgress cuffDock,
+            float pinExtend,
             float eggFill,
             boolean wireFlowActive,
             int[] mobPalette,
             float time
     ) {
-        float pinR = dims.microPinRadius();
-        float pinLen = Math.max(0.08f, dims.height() * 0.34f);
+        float eggMidY = (float) (ey + dims.height() * 0.50);
+        double dx = ax - ex;
+        double dz = az - ez;
+        double horizLen = Math.hypot(dx, dz);
+        float dirX = horizLen > 1e-4 ? (float) (dx / horizLen) : 1.0f;
+        float dirZ = horizLen > 1e-4 ? (float) (dz / horizLen) : 0.0f;
+        float cuffHalf = dims.halfWidth() + 0.026f;
+
         EggChamberRenderMath.Vec3d shoulder = new EggChamberRenderMath.Vec3d(ax, ay, az);
-        EggChamberRenderMath.Vec3d retracted = new EggChamberRenderMath.Vec3d(ax, ay - 0.18, az);
-        EggChamberRenderMath.Vec3d eggSocket = new EggChamberRenderMath.Vec3d(ex, ey + dims.height() + pinLen, ez);
-        EggChamberRenderMath.Vec3d tipGoal = EggChamberRenderMath.computeArmTipForDock(retracted, eggSocket, armDock);
-        double span = shoulder.distanceTo(eggSocket);
+        EggChamberRenderMath.Vec3d retracted = new EggChamberRenderMath.Vec3d(ax, ay - 0.16, az);
+        EggChamberRenderMath.Vec3d cuffAnchor = new EggChamberRenderMath.Vec3d(
+                ex + dirX * (cuffHalf + 0.035),
+                eggMidY,
+                ez + dirZ * (cuffHalf + 0.035)
+        );
+        EggChamberRenderMath.Vec3d tipGoal = EggChamberRenderMath.computeArmTipForDock(retracted, cuffAnchor, cuffDock);
+        double span = shoulder.distanceTo(cuffAnchor);
         double linkLen = Math.max(0.75, span * 0.62);
         EggChamberRenderMath.ArmIKSolution ik = EggChamberRenderMath.solveTwoLinkArmIK(shoulder, tipGoal, linkLen, linkLen, true);
 
@@ -635,78 +659,135 @@ public final class EggCocoonRenderer {
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
             int armPrimary = argb(0.95f, TITANIUM_RGB);
             int armJoint = argb(0.95f, SLATE_RGB);
-            BioSpliceMorphLayer.drawBeam(
-                    pose, vc,
-                    (float) shoulder.x(), (float) shoulder.y(), (float) shoulder.z(),
-                    (float) ik.elbow().x(), (float) ik.elbow().y(), (float) ik.elbow().z(),
-                    0.046f, armPrimary
-            );
-            BioSpliceMorphLayer.drawBeam(
-                    pose, vc,
-                    (float) ik.elbow().x(), (float) ik.elbow().y(), (float) ik.elbow().z(),
-                    (float) ik.tip().x(), (float) ik.tip().y(), (float) ik.tip().z(),
-                    0.034f, armPrimary
-            );
-            float jh = 0.056f;
-            BlueprintHologramRenderer.drawBox(
-                    pose, vc,
-                    (float) ik.elbow().x() - jh, (float) ik.elbow().y() - jh, (float) ik.elbow().z() - jh,
-                    (float) ik.elbow().x() + jh, (float) ik.elbow().y() + jh, (float) ik.elbow().z() + jh,
-                    armJoint
-            );
-            float nh = Math.max(0.022f, pinR * 1.9f);
-            BlueprintHologramRenderer.drawBox(
-                    pose, vc,
-                    (float) ik.tip().x() - nh, (float) ik.tip().y() - nh, (float) ik.tip().z() - nh,
-                    (float) ik.tip().x() + nh, (float) ik.tip().y() + nh, (float) ik.tip().z() + nh,
-                    armJoint
-            );
+            int accentCol = (mobPalette[(int) (time * 0.2f) % mobPalette.length] & 0x00FFFFFF) | 0xEE000000;
 
-            float wireOffY = 0.048f;
-            BioSpliceMorphLayer.drawBeam(
-                    pose, vc,
-                    (float) shoulder.x(), (float) shoulder.y() + wireOffY, (float) shoulder.z(),
-                    (float) ik.elbow().x(), (float) ik.elbow().y() + wireOffY, (float) ik.elbow().z(),
-                    0.014f, 0x99CBD5E1
-            );
-            BioSpliceMorphLayer.drawBeam(
-                    pose, vc,
-                    (float) ik.elbow().x(), (float) ik.elbow().y() + wireOffY, (float) ik.elbow().z(),
-                    (float) ik.tip().x(), (float) ik.tip().y() + wireOffY * 0.6f, (float) ik.tip().z(),
-                    0.012f, 0x99CBD5E1
-            );
-            if (wireFlowActive) {
-                float u = (time * 0.06f) % 1.0f;
-                int wCol = (mobPalette[(int) (time * 0.2f) % mobPalette.length] & 0x00FFFFFF) | 0xF0000000;
-                float wx0 = EggStageVisualMath.lerp((float) shoulder.x(), (float) ik.elbow().x(), u);
-                float wy0 = EggStageVisualMath.lerp((float) shoulder.y() + wireOffY, (float) ik.elbow().y() + wireOffY, u);
-                float wz0 = EggStageVisualMath.lerp((float) shoulder.z(), (float) ik.elbow().z(), u);
-                float wx1 = EggStageVisualMath.lerp((float) ik.elbow().x(), (float) ik.tip().x(), u);
-                float wy1 = EggStageVisualMath.lerp((float) ik.elbow().y() + wireOffY, (float) ik.tip().y() + wireOffY * 0.6f, u);
-                float wz1 = EggStageVisualMath.lerp((float) ik.elbow().z(), (float) ik.tip().z(), u);
-                BioSpliceMorphLayer.drawBeam(pose, vc, (float) shoulder.x(), (float) shoulder.y() + wireOffY, (float) shoulder.z(), wx0, wy0, wz0, 0.018f, wCol);
-                BioSpliceMorphLayer.drawBeam(pose, vc, (float) ik.elbow().x(), (float) ik.elbow().y() + wireOffY, (float) ik.elbow().z(), wx1, wy1, wz1, 0.016f, wCol);
+            float sx0 = (float) shoulder.x();
+            float sy0 = (float) shoulder.y();
+            float sz0 = (float) shoulder.z();
+            float elx = (float) ik.elbow().x();
+            float ely = (float) ik.elbow().y();
+            float elz = (float) ik.elbow().z();
+            float tx = (float) ik.tip().x();
+            float ty = (float) ik.tip().y();
+            float tz = (float) ik.tip().z();
+
+            BioSpliceMorphLayer.drawBeam(pose, vc, sx0, sy0, sz0, elx, ely, elz, 0.044f, armPrimary);
+            BioSpliceMorphLayer.drawBeam(pose, vc, elx, ely, elz, tx, ty, tz, 0.032f, armPrimary);
+
+            float jh = 0.054f;
+            BlueprintHologramRenderer.drawBox(pose, vc, elx - jh, ely - jh, elz - jh, elx + jh, ely + jh, elz + jh, armJoint);
+
+            drawHelicalArmWire(pose, vc, sx0, sy0, sz0, elx, ely, elz, 0.060f, 12, wireFlowActive, mobPalette, time);
+            drawHelicalArmWire(pose, vc, elx, ely, elz, tx, ty, tz, 0.048f, 12, wireFlowActive, mobPalette, time + 4.0f);
+
+            float latchP = EggStageVisualMath.clamp01((cuffDock.value() - 0.55f) / 0.45f);
+            float openGap = (1.0f - latchP) * 0.09f;
+            float cx = EggStageVisualMath.lerp(tx - dirX * (cuffHalf + 0.035f), (float) ex, latchP);
+            float cy = EggStageVisualMath.lerp(ty, eggMidY, latchP);
+            float cz = EggStageVisualMath.lerp(tz - dirZ * (cuffHalf + 0.035f), (float) ez, latchP);
+            float ch = Math.max(0.024f, dims.height() * 0.14f);
+            float band = 0.022f;
+            float cr = cuffHalf + openGap;
+            BlueprintHologramRenderer.drawBox(pose, vc, cx - cr, cy - ch, cz - cr, cx + cr, cy + ch, cz - cr + band, armJoint);
+            BlueprintHologramRenderer.drawBox(pose, vc, cx - cr, cy - ch, cz + cr - band, cx + cr, cy + ch, cz + cr, armJoint);
+            BlueprintHologramRenderer.drawBox(pose, vc, cx - cr, cy - ch, cz - cr + band, cx - cr + band, cy + ch, cz + cr - band, armJoint);
+            BlueprintHologramRenderer.drawBox(pose, vc, cx + cr - band, cy - ch, cz - cr + band, cx + cr, cy + ch, cz + cr - band, armJoint);
+            if (latchP > 0.35f) {
+                float glowH = ch * 0.45f;
+                BlueprintHologramRenderer.drawBox(pose, vc, cx - cr - 0.008f, cy - glowH, cz - cr - 0.008f, cx + cr + 0.008f, cy + glowH, cz - cr + 0.008f, accentCol);
+                BlueprintHologramRenderer.drawBox(pose, vc, cx - cr - 0.008f, cy - glowH, cz + cr - 0.008f, cx + cr + 0.008f, cy + glowH, cz + cr + 0.008f, accentCol);
             }
 
-            float needleTipY = (float) ik.tip().y() - pinLen;
-            BioSpliceMorphLayer.drawBeam(
-                    pose, vc,
-                    (float) ik.tip().x(), (float) ik.tip().y() - nh, (float) ik.tip().z(),
-                    (float) ik.tip().x(), needleTipY, (float) ik.tip().z(),
-                    pinR, 0xFFE2E8F0
-            );
-            if (eggFill > 0.01f && armDock.value() > 0.85f) {
-                float pulseR = pinR * (1.25f + 0.35f * (float) Math.sin(time * 0.7f));
-                int injCol = (mobPalette[(int) (time * 0.25f) % mobPalette.length] & 0x00FFFFFF) | 0xEE000000;
-                BioSpliceMorphLayer.drawBeam(
-                        pose, vc,
-                        (float) ik.tip().x(), needleTipY, (float) ik.tip().z(),
-                        (float) ex, (float) (ey + Math.min(dims.height() * 0.85f, 0.04f + eggFill * dims.height() * 0.75f)), (float) ez,
-                        pulseR, injCol
-                );
+            if (pinExtend > 0.01f && latchP > 0.5f) {
+                float pinR = dims.microPinRadius();
+                float cosA = 0.788f;
+                float sinA = 0.616f;
+                float entryX = (float) ex + dirX * (dims.halfWidth() * 0.72f);
+                float entryY = (float) ey + dims.height() * 0.72f;
+                float entryZ = (float) ez + dirZ * (dims.halfWidth() * 0.72f);
+                float baseDist = 0.16f;
+                float collarX = entryX + dirX * (baseDist * cosA);
+                float collarY = entryY + baseDist * sinA;
+                float collarZ = entryZ + dirZ * (baseDist * cosA);
+                float tipX = EggStageVisualMath.lerp(collarX, entryX - dirX * 0.02f * cosA, pinExtend);
+                float tipY = EggStageVisualMath.lerp(collarY, entryY - 0.02f * sinA, pinExtend);
+                float tipZ = EggStageVisualMath.lerp(collarZ, entryZ - dirZ * 0.02f * cosA, pinExtend);
+
+                BioSpliceMorphLayer.drawBeam(pose, vc, tx, ty, tz, collarX, collarY, collarZ, 0.016f, 0x99CBD5E1);
+                float nh = Math.max(0.020f, pinR * 1.7f);
+                BlueprintHologramRenderer.drawBox(pose, vc, collarX - nh, collarY - nh, collarZ - nh, collarX + nh, collarY + nh, collarZ + nh, armJoint);
+                BioSpliceMorphLayer.drawBeam(pose, vc, collarX, collarY, collarZ, tipX, tipY, tipZ, pinR, 0xFFE2E8F0);
+                if (wireFlowActive && pinExtend > 0.75f && eggFill > 0.01f) {
+                    BioSpliceMorphLayer.drawBeam(pose, vc, collarX, collarY, collarZ, tipX, tipY, tipZ, pinR * 1.45f, accentCol);
+                }
             }
         });
         poseStack.popPose();
+    }
+
+    private static void drawHelicalArmWire(
+            PoseStack.Pose pose,
+            VertexConsumer vc,
+            float x0, float y0, float z0,
+            float x1, float y1, float z1,
+            float radius,
+            int steps,
+            boolean flowActive,
+            int[] mobPalette,
+            float time
+    ) {
+        float dx = x1 - x0;
+        float dy = y1 - y0;
+        float dz = z1 - z0;
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (len < 1e-4f) {
+            return;
+        }
+        float ux = dx / len;
+        float uy = dy / len;
+        float uz = dz / len;
+        float rx = Math.abs(uy) < 0.9f ? 0.0f : 1.0f;
+        float ry = Math.abs(uy) < 0.9f ? 1.0f : 0.0f;
+        float rz = 0.0f;
+        float vx = uy * rz - uz * ry;
+        float vy = uz * rx - ux * rz;
+        float vz = ux * ry - uy * rx;
+        float vLen = (float) Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (vLen < 1e-4f) {
+            return;
+        }
+        vx /= vLen;
+        vy /= vLen;
+        vz /= vLen;
+        float wx = vy * uz - vz * uy;
+        float wy = vz * ux - vx * uz;
+        float wz = vx * uy - vy * ux;
+
+        float pulseHead = (time * 0.06f) % 1.0f;
+        float px = x0 + vx * radius;
+        float py = y0 + vy * radius;
+        float pz = z0 + vz * radius;
+        for (int i = 1; i <= steps; i++) {
+            float t = i / (float) steps;
+            float angle = t * (float) (Math.PI * 5.0);
+            float ca = (float) Math.cos(angle) * radius;
+            float sa = (float) Math.sin(angle) * radius;
+            float cx = x0 + dx * t + vx * ca + wx * sa;
+            float cy = y0 + dy * t + vy * ca + wy * sa;
+            float cz = z0 + dz * t + vz * ca + wz * sa;
+            BioSpliceMorphLayer.drawBeam(pose, vc, px, py, pz, cx, cy, cz, 0.011f, 0x99CBD5E1);
+            if (flowActive) {
+                float d0 = Math.abs(t - pulseHead);
+                float d1 = Math.abs(t - ((pulseHead + 0.5f) % 1.0f));
+                if (d0 < 0.16f || d1 < 0.16f) {
+                    int pCol = (mobPalette[(i + (int) (time * 0.2f)) % mobPalette.length] & 0x00FFFFFF) | 0xF0000000;
+                    BioSpliceMorphLayer.drawBeam(pose, vc, px, py, pz, cx, cy, cz, 0.019f, pCol);
+                }
+            }
+            px = cx;
+            py = cy;
+            pz = cz;
+        }
     }
 
     private static void renderExtrudedEggShell(

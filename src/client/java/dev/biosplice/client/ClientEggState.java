@@ -246,17 +246,22 @@ public final class ClientEggState {
             return 1.0f;
         }
         return switch (chamberState()) {
-            case TransformationState.Dissolve s -> s.playerAlpha().value();
-            case TransformationState.PipeTransfer _,
+            case TransformationState.SubmergeAndPartialMorph s ->
+                    Math.max(0.0f, Math.min(1.0f, 1.0f - s.fluidLevel().value() * 1.04f));
+            case TransformationState.Dissolve _,
+                 TransformationState.PipeTransfer _,
                  TransformationState.ArmInject _,
                  TransformationState.IncubationDelay _ -> 0.0f;
             case TransformationState.Idle _,
                  TransformationState.LockIn _,
                  TransformationState.Encapsulate _,
                  TransformationState.BuildEgg _,
-                 TransformationState.SubmergeAndPartialMorph _,
                  TransformationState.HatchComplete _ -> 1.0f;
         };
+    }
+
+    public static float activeSubmergeDissolveVisibility(UUID playerUuid) {
+        return activePlayerAlpha(playerUuid);
     }
 
     public static boolean shouldSuppressVanillaPlayerModel(UUID playerUuid) {
@@ -264,15 +269,15 @@ public final class ClientEggState {
             return false;
         }
         return switch (chamberState()) {
-            case TransformationState.Dissolve s -> s.playerAlpha().value() <= 0.02f;
-            case TransformationState.PipeTransfer _,
+            case TransformationState.SubmergeAndPartialMorph s -> s.fluidLevel().value() >= 0.96f;
+            case TransformationState.Dissolve _,
+                 TransformationState.PipeTransfer _,
                  TransformationState.ArmInject _,
                  TransformationState.IncubationDelay _ -> true;
             case TransformationState.Idle _,
                  TransformationState.LockIn _,
                  TransformationState.Encapsulate _,
                  TransformationState.BuildEgg _,
-                 TransformationState.SubmergeAndPartialMorph _,
                  TransformationState.HatchComplete _ -> false;
         };
     }
@@ -347,15 +352,15 @@ public final class ClientEggState {
     public static String chamberStageLabel() {
         return switch (chamberState()) {
             case TransformationState.Idle _ -> "";
-            case TransformationState.LockIn _ -> "Locking Chamber";
-            case TransformationState.Encapsulate _ -> "Encapsulating";
-            case TransformationState.BuildEgg _ -> "Printing Egg";
-            case TransformationState.SubmergeAndPartialMorph _ -> "Submerging";
-            case TransformationState.Dissolve _ -> "Dissolving";
-            case TransformationState.PipeTransfer _ -> "Siphoning Bio-Fluid";
-            case TransformationState.ArmInject _ -> "Injecting Egg";
-            case TransformationState.IncubationDelay _ -> "Incubating";
-            case TransformationState.HatchComplete _ -> "Hatching";
+            case TransformationState.LockIn _ -> "Chamber Containment";
+            case TransformationState.Encapsulate _ -> "Bio-Encapsulation";
+            case TransformationState.BuildEgg _ -> "Calcifying Shell";
+            case TransformationState.SubmergeAndPartialMorph _ -> "Cellular Dissolution";
+            case TransformationState.Dissolve _ -> "Bio-Homogenization";
+            case TransformationState.PipeTransfer _ -> "Helical Siphoning";
+            case TransformationState.ArmInject _ -> "Embryonic Infusion";
+            case TransformationState.IncubationDelay _ -> "Decoupling Rig";
+            case TransformationState.HatchComplete _ -> "Eclosion";
         };
     }
 

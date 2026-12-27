@@ -603,9 +603,11 @@ public final class RestraintBoxRenderer {
 
         if (suctionMode && fluidLevel > 0.005f) {
             float strawTop = helmetTopY - 0.04f;
-            float strawBot = floorY + 0.05f;
-            BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, strawBot, 0.0f, 0.0f, strawTop, 0.0f, 0.042f, 0x77CBD5E1);
+            float strawBot = floorY + 0.015f;
+            BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, strawBot, 0.0f, 0.0f, strawTop, 0.0f, 0.044f, 0x77CBD5E1);
             BioSpliceMorphLayer.drawBeam(pose, vc, 0.0f, strawBot, 0.0f, 0.0f, strawTop, 0.0f, 0.024f, (primaryFluid & 0x00FFFFFF) | 0xBB000000);
+            BioSpliceMorphLayer.drawBox(pose, vc, -0.075f, floorY + 0.005f, -0.075f, 0.075f, floorY + 0.065f, 0.075f, 0xFF1E293B);
+            BioSpliceMorphLayer.drawBox(pose, vc, -0.052f, floorY + 0.002f, -0.052f, 0.052f, floorY + 0.035f, 0.052f, accent);
             for (int k = 0; k < 4; k++) {
                 float u = (pulsePos + k * 0.25f) % 1.0f;
                 float slugY0 = strawBot + (strawTop - strawBot) * Math.max(0.0f, u - 0.07f);

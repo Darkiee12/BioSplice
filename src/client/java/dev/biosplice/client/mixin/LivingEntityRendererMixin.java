@@ -60,14 +60,19 @@ public abstract class LivingEntityRendererMixin {
             boolean glowing,
             CallbackInfoReturnable<@Nullable RenderType> cir
     ) {
-        if (!(state instanceof AvatarRenderState avatarState) || avatarState.id < 0) {
+        Minecraft mc = Minecraft.getInstance();
+        if (state instanceof AvatarRenderState avatarState && avatarState.id >= 0) {
+            if (biosplice$resolveAvatarUuid(mc, avatarState.id) instanceof AvatarUuidLookup.Found(UUID playerUuid)) {
+                if (ClientAvatarMorphController.shouldSuppressVanillaModelSubmit(avatarState.id, playerUuid)
+                        || dev.biosplice.client.ClientEggState.shouldSuppressVanillaPlayerModel(playerUuid)
+                        || dev.biosplice.client.ClientEggState.activePlayerAlpha(playerUuid) < 0.99f) {
+                    cir.setReturnValue(null);
+                }
+            }
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
-        if (biosplice$resolveAvatarUuid(mc, avatarState.id) instanceof AvatarUuidLookup.Found(UUID playerUuid)) {
-            if (ClientAvatarMorphController.shouldSuppressVanillaModelSubmit(avatarState.id, playerUuid)
-                    || dev.biosplice.client.ClientEggState.shouldSuppressVanillaPlayerModel(playerUuid)
-                    || dev.biosplice.client.ClientEggState.activePlayerAlpha(playerUuid) < 0.99f) {
+        if (ClientMorphState.matchAnyPlayerShapeForRenderState(state, mc) instanceof ClientMorphState.PlayerShapeLookup.Found(var matchedOwner, var ignoredShape)) {
+            if (dev.biosplice.client.ClientEggState.shouldSuppressVanillaPlayerModel(matchedOwner.getUUID())) {
                 cir.setReturnValue(null);
             }
         }
@@ -148,6 +153,10 @@ public abstract class LivingEntityRendererMixin {
                 float relH = playerH / shapeH;
                 if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
                     poseStack.scale(relW, relH, relW);
+                }
+                float dissolveVis = dev.biosplice.client.ClientEggState.activeSubmergeDissolveVisibility(matchedOwner.getUUID());
+                if (dissolveVis < 0.99f && dissolveVis > 0.01f) {
+                    poseStack.scale(dissolveVis, dissolveVis, dissolveVis);
                 }
                 growth = ClientMorphState.spineTiltProgress();
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);

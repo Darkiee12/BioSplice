@@ -362,94 +362,31 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                 return false;
             }
         }
-        if (eggStageMode) {
-            java.util.Optional<IncubationSpecies> eggSpeciesOpt = IncubationSpecies.forMobId(vial.target().mobId().toString());
-            if (eggSpeciesOpt.isPresent()) {
-                java.util.List<BlockPos> airlocks = new java.util.ArrayList<>();
-                java.util.List<BlockPos> conduits = new java.util.ArrayList<>();
-                java.util.List<BlockPos> arms = new java.util.ArrayList<>();
-                @Nullable BlockPos helmetPos = null;
-                for (BlockPos sp : chamber.structureBlocks()) {
-                    Block sb = sl.getBlockState(sp).getBlock();
-                    if (sb instanceof AirlockDoorBlock) {
-                        airlocks.add(sp.immutable());
-                    } else if (sb instanceof StasisHelmetRigBlock && helmetPos == null) {
-                        helmetPos = sp.immutable();
-                    } else if (sb instanceof RestraintArmBlock || sb instanceof BioEmitterArmBlock) {
-                        arms.add(sp.immutable());
-                    }
-                    for (Direction d : Direction.values()) {
-                        BlockPos adj = sp.relative(d);
-                        if (sl.getBlockState(adj).getBlock() instanceof BioPipeBlock && !conduits.contains(adj)) {
-                            conduits.add(adj.immutable());
-                        }
-                    }
-                }
-                AABB bounds = chamber.interiorBounds();
-                int floorY = (int) Math.floor(bounds.minY);
-                BlockPos subjectPos = helmetPos != null
-                        && helmetPos.getX() >= Math.floor(bounds.minX) && helmetPos.getX() < Math.ceil(bounds.maxX)
-                        && helmetPos.getZ() >= Math.floor(bounds.minZ) && helmetPos.getZ() < Math.ceil(bounds.maxZ)
-                        ? new BlockPos(helmetPos.getX(), floorY, helmetPos.getZ())
-                        : BlockPos.containing(bounds.getCenter().x, bounds.minY, bounds.getCenter().z);
-                BlockPos eggPos = subjectPos;
-                int[][] offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
-                for (int[] off : offsets) {
-                    BlockPos cand = subjectPos.offset(off[0], 0, off[1]);
-                    if (cand.getX() >= Math.floor(bounds.minX) && cand.getX() < Math.ceil(bounds.maxX)
-                            && cand.getZ() >= Math.floor(bounds.minZ) && cand.getZ() < Math.ceil(bounds.maxZ)
-                            && sl.getBlockState(cand).canBeReplaced()
-                            && !sl.getBlockState(cand.below()).isAir()) {
-                        eggPos = cand.immutable();
-                        break;
-                    }
-                }
-                @Nullable BlockPos bestArm = null;
-                double bestArmDist = Double.MAX_VALUE;
-                for (BlockPos arm : arms) {
-                    double d = arm.distSqr(eggPos);
-                    if (d < bestArmDist) {
-                        bestArmDist = d;
-                        bestArm = arm;
-                    }
-                }
-                EggIncubationHandler.StartResult eggRes = EggIncubationHandler.startChamberEggSequence(
-                        subject,
-                        eggSpeciesOpt.get(),
-                        this.worldPosition,
-                        airlocks,
-                        conduits,
-                        subjectPos,
-                        eggPos,
-                        helmetPos,
-                        bestArm
-                );
-                if (eggRes instanceof EggIncubationHandler.StartResult.Started) {
-                    if (!subject.isCreative()) {
-                        this.slots.set(0, ItemStack.EMPTY);
-                        syncFromSlot();
-                    }
-                    this.statusText = "EGG STAGE";
-                    this.status = PodStatus.TRANSFORMING;
-                    setChanged();
-                    sl.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), 3);
-                    return true;
-                }
-                if (eggRes instanceof EggIncubationHandler.StartResult.Rejected rejected) {
-                    failStart(rejected.reason().toUpperCase(java.util.Locale.ROOT), PodStatus.STANDBY, 0.5f);
-                    return false;
-                }
-            }
-        }
+        boolean eggHandoff = eggStageMode
+                && IncubationSpecies.forMobId(vial.target().mobId().toString()).isPresent();
+        DnaVialComponent targetDnaForSequence = eggHandoff
+                ? new DnaVialComponent(
+                        vial.target().mobId(),
+                        vial.target().sampleUnits(),
+                        vial.target().purity(),
+                        vial.target().variant(),
+                        dev.biosplice.dna.DnaLifeStage.BABY,
+                        vial.target().extractedAtTick(),
+                        vial.target().ownerName(),
+                        vial.target().extraData(),
+                        vial.target().avatarTarget()
+                )
+                : vial.target();
         int effectivePurity = vial.combinedPurity(sl.getGameTime());
         boolean started = MorphManager.startPodSequence(
                 subject,
                 this.worldPosition,
                 chamber,
                 vial.source(),
-                vial.target(),
+                targetDnaForSequence,
                 effectivePurity,
-                subjectName
+                subjectName,
+                eggHandoff
         );
         if (started) {
             this.activePhase = MorphPhase.LOCKING;

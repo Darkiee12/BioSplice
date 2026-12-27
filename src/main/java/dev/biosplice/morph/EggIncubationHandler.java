@@ -742,6 +742,37 @@ public final class EggIncubationHandler {
                         siphonDuration
                 );
                 StepOutcome outcome = TransformationEngine.step(active.chamberState(), ctx);
+                if (active.chamberState() instanceof TransformationState.IncubationDelay
+                        && outcome.nextState() instanceof TransformationState.HatchComplete) {
+                    ActiveIncubation incubating = new ActiveIncubation(
+                            active.dimension(),
+                            active.pos(),
+                            active.subjectPos(),
+                            active.helmetPos(),
+                            active.armPos(),
+                            active.controllerPos(),
+                            active.airlockDoors(),
+                            active.conduitBlocks(),
+                            active.expectedBlock(),
+                            active.egg(),
+                            EggCrackRules.ExertionState.INITIAL,
+                            SequencePhase.INCUBATING,
+                            0,
+                            active.playerName(),
+                            active.carrierPlayerId(),
+                            TransformationState.Idle.INSTANCE
+                    );
+                    entry.setValue(incubating);
+                    placeEggBlockIfMissing(dim, incubating);
+                    syncEggBlockStage(dim, incubating.pos(), incubating.egg());
+                    releaseChamberAirlocks(dim, incubating.airlockDoors());
+                    notifyPodReset(dim, incubating.controllerPos());
+                    if (player != null) {
+                        holdPlayerAtEgg(player, incubating.pos());
+                        syncClientEggState(player, incubating, dim.getGameTime());
+                    }
+                    continue;
+                }
                 ActiveIncubation updated = withChamberState(active, outcome.nextState());
                 if (outcome.nextState() instanceof TransformationState.Idle) {
                     iter.remove();

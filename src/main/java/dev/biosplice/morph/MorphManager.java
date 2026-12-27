@@ -661,6 +661,19 @@ public final class MorphManager {
             int purity,
             SubjectName subjectName
     ) {
+        return startPodSequence(player, podPos, chamber, sourceDna, targetDna, purity, subjectName, false);
+    }
+
+    public static boolean startPodSequence(
+            ServerPlayer player,
+            BlockPos podPos,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            DnaVialComponent sourceDna,
+            DnaVialComponent targetDna,
+            int purity,
+            SubjectName subjectName,
+            boolean eggStageHandoff
+    ) {
         UUID playerId = player.getUUID();
         if (isSubjectActive(playerId)
                 || BioFusionControllerBlockEntity.isSubjectActive(playerId)
@@ -675,6 +688,7 @@ public final class MorphManager {
 
         MorphInteractionManager.onPlayerUnmorphed(player);
         MorphSession session = new MorphSession(podPos, chamber, sourceDna, targetDna, Purity.clamped(purity), subjectName);
+        session.eggStageHandoff = eggStageHandoff;
         if (SESSIONS.get(playerId) instanceof MorphSession previous && previous.phase == MorphPhase.MORPHED) {
             session.previousSession = new MorphSession.PriorSession.Recorded(previous);
         }
@@ -1404,6 +1418,19 @@ public final class MorphManager {
             if (session.phase == MorphPhase.NEURAL_LOCK && t % 4 == 0) {
                 MorphVisualEffects.emitConduitFluidParticles(level, chamber, c, lift, t, false);
             } else if (session.phase == MorphPhase.STABILIZING) {
+                if (session.eggStageHandoff) {
+                    java.util.Optional<dev.biosplice.domain.containment.IncubationSpecies> eggSpeciesOpt =
+                            dev.biosplice.domain.containment.IncubationSpecies.forMobId(session.targetDna.mobId().toString());
+                    if (eggSpeciesOpt.isPresent()) {
+                        session.eggStageHandoff = false;
+                        session.phase = MorphPhase.MORPHED;
+                        session.morphedTicks = 0;
+                        session.progress.completeImmediately();
+                        MorphNetworkSync.sync(player, session);
+                        handoffChamberToEggIncubation(level, player, podPos, chamber, eggSpeciesOpt.get());
+                        return true;
+                    }
+                }
                 if (session.milestones.triggerOnce(SequenceMilestones.Milestone.STABILIZE_ENTERED)) {
                     player.setNoGravity(false);
                     stabilizeJustEntered = true;
@@ -1650,6 +1677,74 @@ public final class MorphManager {
                 session.copperOxidation.toLegacyNextTick(),
                 session.subjectName
         ));
+    }
+
+    private static void handoffChamberToEggIncubation(
+            ServerLevel sl,
+            ServerPlayer subject,
+            BlockPos controllerPos,
+            TransformationPodBlockEntity.ChamberLayout chamber,
+            dev.biosplice.domain.containment.IncubationSpecies species
+    ) {
+        java.util.List<BlockPos> airlocks = new java.util.ArrayList<>();
+        java.util.List<BlockPos> conduits = new java.util.ArrayList<>();
+        java.util.List<BlockPos> arms = new java.util.ArrayList<>();
+        @Nullable BlockPos helmetPos = null;
+        for (BlockPos sp : chamber.structureBlocks()) {
+            net.minecraft.world.level.block.Block sb = sl.getBlockState(sp).getBlock();
+            if (sb instanceof dev.biosplice.block.AirlockDoorBlock) {
+                airlocks.add(sp.immutable());
+            } else if (sb instanceof dev.biosplice.block.StasisHelmetRigBlock && helmetPos == null) {
+                helmetPos = sp.immutable();
+            } else if (sb instanceof dev.biosplice.block.RestraintArmBlock || sb instanceof dev.biosplice.block.BioEmitterArmBlock) {
+                arms.add(sp.immutable());
+            }
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+                BlockPos adj = sp.relative(d);
+                if (sl.getBlockState(adj).getBlock() instanceof dev.biosplice.block.BioPipeBlock && !conduits.contains(adj)) {
+                    conduits.add(adj.immutable());
+                }
+            }
+        }
+        net.minecraft.world.phys.AABB bounds = chamber.interiorBounds();
+        int floorY = (int) Math.floor(bounds.minY);
+        BlockPos subjectPos = helmetPos != null
+                && helmetPos.getX() >= Math.floor(bounds.minX) && helmetPos.getX() < Math.ceil(bounds.maxX)
+                && helmetPos.getZ() >= Math.floor(bounds.minZ) && helmetPos.getZ() < Math.ceil(bounds.maxZ)
+                ? new BlockPos(helmetPos.getX(), floorY, helmetPos.getZ())
+                : BlockPos.containing(bounds.getCenter().x, bounds.minY, bounds.getCenter().z);
+        BlockPos eggPos = subjectPos;
+        int[][] offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        for (int[] off : offsets) {
+            BlockPos cand = subjectPos.offset(off[0], 0, off[1]);
+            if (cand.getX() >= Math.floor(bounds.minX) && cand.getX() < Math.ceil(bounds.maxX)
+                    && cand.getZ() >= Math.floor(bounds.minZ) && cand.getZ() < Math.ceil(bounds.maxZ)
+                    && sl.getBlockState(cand).canBeReplaced()
+                    && !sl.getBlockState(cand.below()).isAir()) {
+                eggPos = cand.immutable();
+                break;
+            }
+        }
+        @Nullable BlockPos bestArm = null;
+        double bestArmDist = Double.MAX_VALUE;
+        for (BlockPos arm : arms) {
+            double d = arm.distSqr(eggPos);
+            if (d < bestArmDist) {
+                bestArmDist = d;
+                bestArm = arm;
+            }
+        }
+        EggIncubationHandler.startChamberEggSequence(
+                subject,
+                species,
+                controllerPos,
+                airlocks,
+                conduits,
+                subjectPos,
+                eggPos,
+                helmetPos,
+                bestArm
+        );
     }
 
     private static void playWorldSound(ServerLevel level, BlockPos pos, net.minecraft.sounds.SoundEvent sound, SoundSource source, float volume, float pitch) {

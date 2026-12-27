@@ -112,6 +112,7 @@ final class MorphSession {
     CopperOxidation copperOxidation;
     CopperStatuePose copperStatuePose = CopperStatuePose.STANDING;
     boolean pendingShapeRestore = false;
+    boolean eggStageHandoff = false;
     final TransformProgressEngine progress;
     final SequenceMilestones milestones = new SequenceMilestones();
     MorphPhase phase = MorphPhase.LOCKING;
