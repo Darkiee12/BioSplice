@@ -39,7 +39,7 @@ public final class TransformationEngine {
             case TransformationState.LockIn state -> stepLockIn(state);
             case TransformationState.Encapsulate state -> stepEncapsulate(state);
             case TransformationState.BuildEgg state -> stepBuildEgg(state);
-            case TransformationState.SubmergeAndPartialMorph state -> stepSubmerge(state);
+            case TransformationState.SubmergeAndPartialMorph state -> stepSubmerge(state, ctx.dissolveDuration());
             case TransformationState.Dissolve state -> stepDissolve(state, ctx.pipeTransferDuration());
             case TransformationState.PipeTransfer state -> stepPipeTransfer(state);
             case TransformationState.ArmInject state -> stepArmInject(state);
@@ -211,7 +211,7 @@ public final class TransformationEngine {
         return new StepOutcome(next, effects);
     }
 
-    private static StepOutcome stepSubmerge(TransformationState.SubmergeAndPartialMorph state) {
+    private static StepOutcome stepSubmerge(TransformationState.SubmergeAndPartialMorph state, DurationTicks dissolveDuration) {
         TickCount nextTick = state.elapsed().next();
         List<ChamberEffect> effects = new ArrayList<>();
         effects.add(new ChamberEffect.LockPlayerAtCenter(state.playerId(), state.anchor()));
@@ -222,7 +222,8 @@ public final class TransformationEngine {
                     state.anchor(),
                     TickCount.ZERO,
                     EntityAlpha.OPAQUE,
-                    NormalizedProgress.ZERO
+                    NormalizedProgress.ZERO,
+                    dissolveDuration
             );
             effects.add(new ChamberEffect.PlaySound(state.anchor().centerPos(), ChamberSoundId.DISSOLVE_HUM, 0.95f, 1.0f));
             effects.add(new ChamberEffect.BroadcastState(state.playerId(), next));
@@ -292,8 +293,9 @@ public final class TransformationEngine {
         TickCount nextTick = state.elapsed().next();
         List<ChamberEffect> effects = new ArrayList<>();
         effects.add(new ChamberEffect.LockPlayerAtCenter(state.playerId(), state.anchor()));
-        if (nextTick.isAtLeast(TransformationState.DISSOLVE_DURATION)) {
-            if (!state.playerAlpha().isFullyHidden() && state.elapsed().value() + 1 < TransformationState.DISSOLVE_DURATION.value()) {
+        DurationTicks activeDuration = state.duration();
+        if (nextTick.isAtLeast(activeDuration)) {
+            if (!state.playerAlpha().isFullyHidden() && state.elapsed().value() + 1 < activeDuration.value()) {
                 throw new IllegalStateException("Cannot enter PipeTransfer before EntityAlpha reaches 0.0");
             }
             effects.add(new ChamberEffect.HidePlayerEntity(state.playerId()));
@@ -310,9 +312,9 @@ public final class TransformationEngine {
             effects.add(new ChamberEffect.BroadcastState(state.playerId(), next));
             return new StepOutcome(next, effects);
         }
-        NormalizedProgress frac = TransformationState.DISSOLVE_DURATION.fraction(nextTick);
+        NormalizedProgress frac = activeDuration.fraction(nextTick);
         EntityAlpha alpha = new EntityAlpha(frac.inverted());
-        if (nextTick.value() % 8 == 0) {
+        if (nextTick.value() % 12 == 0) {
             effects.add(new ChamberEffect.SpawnParticleBurst(state.anchor().centerPos(), ChamberParticleKind.DISSOLVE_VORTEX, 10));
         }
         TransformationState.Dissolve next = new TransformationState.Dissolve(
@@ -321,7 +323,8 @@ public final class TransformationEngine {
                 state.anchor(),
                 nextTick,
                 alpha,
-                frac
+                frac,
+                activeDuration
         );
         effects.add(new ChamberEffect.BroadcastState(state.playerId(), next));
         return new StepOutcome(next, effects);

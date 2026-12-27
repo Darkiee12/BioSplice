@@ -55,7 +55,7 @@ class TransformationEngineStateMachineTest {
             TransformationState before = state;
             StepOutcome outcome = TransformationEngine.step(state, healthy);
             totalTicks++;
-            assertTrue(totalTicks <= 600, "Sequence did not terminate within expected tick budget");
+            assertTrue(totalTicks <= 1800, "Sequence did not terminate within expected tick budget");
 
             for (ChamberEffect effect : outcome.effects()) {
                 if (effect instanceof ChamberEffect.HidePlayerEntity) {
@@ -122,7 +122,7 @@ class TransformationEngineStateMachineTest {
         }
 
         assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 0), visitedOrder);
-        assertEquals(570, totalTicks);
+        assertEquals(1710, totalTicks);
         assertTrue(sawValve);
         assertTrue(sawPoolRise);
         assertTrue(sawTopOff);

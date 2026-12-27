@@ -342,6 +342,16 @@ public class BioSpliceConfigScreen extends Screen {
                         "Speed multiplier for siphoning dissolved bio-fluid up the helical conduit into the egg (0.25x - 4.00x)."
                 );
 
+                y += rowH;
+                addDoubleControl(
+                        leftX, y, sliderW, boxW, boxGap, widgetH,
+                        "Egg Dissolve Speed", "x",
+                        BioSpliceConfig.MIN_EGG_DISSOLVE_SPEED, BioSpliceConfig.MAX_EGG_DISSOLVE_SPEED, 0.25,
+                        () -> working.eggDissolveSpeedMultiplier,
+                        val -> working.eggDissolveSpeedMultiplier = val,
+                        "Speed multiplier for part-by-part cellular dissolution in the chamber (default 1.0x = 60s, range 0.25x - 10.00x)."
+                );
+
                 y += rowH + sectionGap;
                 CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =
                         CycleButton.<BioSpliceConfig.FiguraRevealMode>builder(

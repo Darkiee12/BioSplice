@@ -10,11 +10,24 @@ public record ChamberContext(
         boolean playerAlive,
         boolean playerConnected,
         boolean sameDimension,
-        DurationTicks pipeTransferDuration
+        DurationTicks pipeTransferDuration,
+        DurationTicks dissolveDuration
 ) {
     public ChamberContext {
         Objects.requireNonNull(startRequest, "startRequest");
         Objects.requireNonNull(pipeTransferDuration, "pipeTransferDuration");
+        Objects.requireNonNull(dissolveDuration, "dissolveDuration");
+    }
+
+    public ChamberContext(
+            Optional<StartRequest> startRequest,
+            boolean multiblockIntact,
+            boolean playerAlive,
+            boolean playerConnected,
+            boolean sameDimension,
+            DurationTicks pipeTransferDuration
+    ) {
+        this(startRequest, multiblockIntact, playerAlive, playerConnected, sameDimension, pipeTransferDuration, TransformationState.DISSOLVE_DURATION);
     }
 
     public ChamberContext(
@@ -24,7 +37,7 @@ public record ChamberContext(
             boolean playerConnected,
             boolean sameDimension
     ) {
-        this(startRequest, multiblockIntact, playerAlive, playerConnected, sameDimension, TransformationState.PIPE_TRANSFER_DURATION);
+        this(startRequest, multiblockIntact, playerAlive, playerConnected, sameDimension, TransformationState.PIPE_TRANSFER_DURATION, TransformationState.DISSOLVE_DURATION);
     }
 
     public record StartRequest(UUID playerId, TargetMobId targetMob, ChamberAnchor anchor) {
@@ -36,11 +49,15 @@ public record ChamberContext(
     }
 
     public static ChamberContext activeHealthy() {
-        return new ChamberContext(Optional.empty(), true, true, true, true, TransformationState.PIPE_TRANSFER_DURATION);
+        return new ChamberContext(Optional.empty(), true, true, true, true, TransformationState.PIPE_TRANSFER_DURATION, TransformationState.DISSOLVE_DURATION);
     }
 
     public static ChamberContext activeHealthy(DurationTicks pipeTransferDuration) {
-        return new ChamberContext(Optional.empty(), true, true, true, true, pipeTransferDuration);
+        return new ChamberContext(Optional.empty(), true, true, true, true, pipeTransferDuration, TransformationState.DISSOLVE_DURATION);
+    }
+
+    public static ChamberContext activeHealthy(DurationTicks pipeTransferDuration, DurationTicks dissolveDuration) {
+        return new ChamberContext(Optional.empty(), true, true, true, true, pipeTransferDuration, dissolveDuration);
     }
 
     public static ChamberContext start(UUID playerId, TargetMobId targetMob, ChamberAnchor anchor) {
@@ -50,7 +67,8 @@ public record ChamberContext(
                 true,
                 true,
                 true,
-                TransformationState.PIPE_TRANSFER_DURATION
+                TransformationState.PIPE_TRANSFER_DURATION,
+                TransformationState.DISSOLVE_DURATION
         );
     }
 }

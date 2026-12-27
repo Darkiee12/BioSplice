@@ -11,6 +11,6 @@ public record EggDimensions(float halfWidth, float height) {
     }
 
     public float microPinRadius() {
-        return Math.max(0.010f, Math.min(0.022f, halfWidth * 0.11f));
+        return Math.max(0.010f, Math.min(0.020f, halfWidth * 0.10f));
     }
 }

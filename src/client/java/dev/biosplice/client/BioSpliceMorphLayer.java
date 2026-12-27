@@ -1811,6 +1811,12 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         if (ClientEggState.shouldSuppressVanillaPlayerModel(playerUuid)) {
             return;
         }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level instanceof net.minecraft.client.multiplayer.ClientLevel clientLevel
+                && clientLevel.getPlayerByUUID(playerUuid) instanceof net.minecraft.world.entity.player.Player subjectPlayer
+                && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(subjectPlayer) instanceof net.minecraft.world.entity.LivingEntity) {
+            return;
+        }
         var profileOpt = ClientEggState.activeMorphProfile(playerUuid);
         if (profileOpt.isEmpty()) {
             return;

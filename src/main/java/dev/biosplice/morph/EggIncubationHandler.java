@@ -733,13 +733,16 @@ public final class EggIncubationHandler {
                 boolean sameDimension = player != null && player.level().dimension().equals(active.dimension());
                 double siphonSpeed = Math.max(BioSpliceConfig.MIN_EGG_SIPHON_SPEED, BioSpliceConfig.get().eggSiphonSpeedMultiplier);
                 DurationTicks siphonDuration = new DurationTicks(Math.max(20, (int) Math.round(TransformationState.PIPE_TRANSFER_DURATION.value() / siphonSpeed)));
+                double dissolveSpeed = Math.max(BioSpliceConfig.MIN_EGG_DISSOLVE_SPEED, BioSpliceConfig.get().eggDissolveSpeedMultiplier);
+                DurationTicks dissolveDuration = new DurationTicks(Math.max(40, (int) Math.round(TransformationState.DISSOLVE_DURATION.value() / dissolveSpeed)));
                 ChamberContext ctx = new ChamberContext(
                         Optional.empty(),
                         multiblockIntact,
                         playerAlive,
                         playerConnected,
                         sameDimension,
-                        siphonDuration
+                        siphonDuration,
+                        dissolveDuration
                 );
                 StepOutcome outcome = TransformationEngine.step(active.chamberState(), ctx);
                 if (active.chamberState() instanceof TransformationState.IncubationDelay

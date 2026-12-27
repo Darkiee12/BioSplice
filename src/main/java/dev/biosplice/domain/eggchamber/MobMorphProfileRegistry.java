@@ -22,7 +22,7 @@ public final class MobMorphProfileRegistry {
                     new ScaleCurve(0.18f, 0.95f, 0.12f, 1.00f, 0.85f)
             ),
             new FluidPalette(0xD93B8E94, 0xCC245E63, 0xEE89D6CF),
-            new EggDimensions(0.13f, 0.36f)
+            new EggDimensions(0.1875f, 0.4375f)
     );
 
     public static final MobMorphProfile BABY_SNIFFER = new MobMorphProfile(

@@ -245,17 +245,19 @@ public final class ClientEggState {
         if (!isSubject(playerUuid)) {
             return 1.0f;
         }
+        if (isIncubating()) {
+            return 0.0f;
+        }
         return switch (chamberState()) {
-            case TransformationState.SubmergeAndPartialMorph s ->
-                    Math.max(0.0f, Math.min(1.0f, 1.0f - s.fluidLevel().value() * 1.04f));
-            case TransformationState.Dissolve _,
-                 TransformationState.PipeTransfer _,
+            case TransformationState.Dissolve s -> s.playerAlpha().value();
+            case TransformationState.PipeTransfer _,
                  TransformationState.ArmInject _,
                  TransformationState.IncubationDelay _ -> 0.0f;
             case TransformationState.Idle _,
                  TransformationState.LockIn _,
                  TransformationState.Encapsulate _,
                  TransformationState.BuildEgg _,
+                 TransformationState.SubmergeAndPartialMorph _,
                  TransformationState.HatchComplete _ -> 1.0f;
         };
     }
@@ -264,20 +266,124 @@ public final class ClientEggState {
         return activePlayerAlpha(playerUuid);
     }
 
+    public static float activeDissolveProgress(UUID playerUuid) {
+        if (!isSubject(playerUuid)) {
+            return 0.0f;
+        }
+        return switch (chamberState()) {
+            case TransformationState.Dissolve s -> Math.max(0.0f, Math.min(1.0f, 1.0f - s.playerAlpha().value()));
+            case TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _ -> 1.0f;
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.SubmergeAndPartialMorph _,
+                 TransformationState.HatchComplete _ -> 0.0f;
+        };
+    }
+
+    public static float activeDissolvePartVisibility(UUID playerUuid, String partName) {
+        float dissolve = activeDissolveProgress(playerUuid);
+        if (dissolve <= 0.001f) {
+            return 1.0f;
+        }
+        String lower = partName.toLowerCase(java.util.Locale.ROOT);
+        float start;
+        float end;
+        if (lower.contains("leg")
+                || lower.contains("flipper")
+                || lower.contains("arm")
+                || lower.contains("wing")
+                || lower.contains("tail")
+                || lower.contains("fin")
+                || lower.contains("hind")
+                || lower.contains("front")
+                || lower.contains("foot")
+                || lower.contains("paw")
+                || lower.contains("claw")) {
+            start = 0.00f;
+            end = 0.38f;
+        } else if (lower.contains("head")
+                || lower.contains("neck")
+                || lower.contains("snout")
+                || lower.contains("beak")
+                || lower.contains("jaw")
+                || lower.contains("ear")
+                || lower.contains("eye")
+                || lower.contains("mouth")
+                || lower.contains("crest")
+                || lower.contains("horn")) {
+            start = 0.66f;
+            end = 1.00f;
+        } else {
+            start = 0.33f;
+            end = 0.72f;
+        }
+        float local = (dissolve - start) / Math.max(0.01f, end - start);
+        return Math.max(0.0f, Math.min(1.0f, 1.0f - local));
+    }
+
+    public static float activeBuoyancyFloatOffset(UUID playerUuid, float partialTicks) {
+        if (!isSubject(playerUuid)) {
+            return 0.0f;
+        }
+        float t = timeTicks(partialTicks);
+        return switch (chamberState()) {
+            case TransformationState.SubmergeAndPartialMorph s -> {
+                float lvl = s.fluidLevel().value();
+                float lift = Math.max(0.0f, (lvl - 0.10f) / 0.90f);
+                yield lift * 0.74f + lift * 0.055f * (float) Math.sin(t * 0.14f);
+            }
+            case TransformationState.Dissolve _ -> 0.74f + 0.075f * (float) Math.sin(t * 0.15f);
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _,
+                 TransformationState.HatchComplete _ -> 0.0f;
+        };
+    }
+
+    public static float activeBuoyancySwayDegrees(UUID playerUuid, float partialTicks) {
+        if (!isSubject(playerUuid)) {
+            return 0.0f;
+        }
+        float t = timeTicks(partialTicks);
+        return switch (chamberState()) {
+            case TransformationState.SubmergeAndPartialMorph s -> s.fluidLevel().value() * 8.0f * (float) Math.sin(t * 0.11f);
+            case TransformationState.Dissolve _ -> 10.0f * (float) Math.sin(t * 0.13f);
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _,
+                 TransformationState.HatchComplete _ -> 0.0f;
+        };
+    }
+
     public static boolean shouldSuppressVanillaPlayerModel(UUID playerUuid) {
         if (!isSubject(playerUuid)) {
             return false;
         }
+        if (isIncubating()) {
+            return true;
+        }
         return switch (chamberState()) {
-            case TransformationState.SubmergeAndPartialMorph s -> s.fluidLevel().value() >= 0.96f;
-            case TransformationState.Dissolve _,
-                 TransformationState.PipeTransfer _,
+            case TransformationState.Dissolve s -> s.playerAlpha().value() <= 0.02f;
+            case TransformationState.PipeTransfer _,
                  TransformationState.ArmInject _,
                  TransformationState.IncubationDelay _ -> true;
             case TransformationState.Idle _,
                  TransformationState.LockIn _,
                  TransformationState.Encapsulate _,
                  TransformationState.BuildEgg _,
+                 TransformationState.SubmergeAndPartialMorph _,
                  TransformationState.HatchComplete _ -> false;
         };
     }

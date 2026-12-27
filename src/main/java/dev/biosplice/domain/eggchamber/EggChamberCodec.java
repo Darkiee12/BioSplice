@@ -108,6 +108,7 @@ public final class EggChamberCodec {
                 writeHeader(s.playerId(), s.targetMob(), s.anchor(), s.elapsed(), out);
                 out.putFloat("player_alpha", s.playerAlpha().value());
                 out.putFloat("agitation", s.agitationLevel().value());
+                out.putInt("dissolve_duration", s.duration().value());
             }
             case TransformationState.PipeTransfer s -> {
                 writeHeader(s.playerId(), s.targetMob(), s.anchor(), s.elapsed(), out);
@@ -189,9 +190,12 @@ public final class EggChamberCodec {
                     Optional<Float> agit = in.getFloat("agitation");
                     if (alpha.isEmpty()) yield Result.err(new CodecError.MissingRequiredField("player_alpha"));
                     if (agit.isEmpty()) yield Result.err(new CodecError.MissingRequiredField("agitation"));
+                    DurationTicks dur = in.getInt("dissolve_duration")
+                            .map(DurationTicks::new)
+                            .orElse(TransformationState.DISSOLVE_DURATION);
                     yield Result.ok(new TransformationState.Dissolve(
                             h.playerId(), h.targetMob(), h.anchor(), h.elapsed(),
-                            EntityAlpha.of(alpha.orElseThrow()), new NormalizedProgress(agit.orElseThrow())));
+                            EntityAlpha.of(alpha.orElseThrow()), new NormalizedProgress(agit.orElseThrow()), dur));
                 }
                 case 6 -> {
                     Optional<Float> rem = in.getFloat("remaining_fluid");

@@ -154,9 +154,12 @@ public abstract class LivingEntityRendererMixin {
                 if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
                     poseStack.scale(relW, relH, relW);
                 }
-                float dissolveVis = dev.biosplice.client.ClientEggState.activeSubmergeDissolveVisibility(matchedOwner.getUUID());
-                if (dissolveVis < 0.99f && dissolveVis > 0.01f) {
-                    poseStack.scale(dissolveVis, dissolveVis, dissolveVis);
+                float floatLift = dev.biosplice.client.ClientEggState.activeBuoyancyFloatOffset(matchedOwner.getUUID(), delta);
+                if (floatLift > 0.005f) {
+                    poseStack.translate(0.0, floatLift, 0.0);
+                    float sway = dev.biosplice.client.ClientEggState.activeBuoyancySwayDegrees(matchedOwner.getUUID(), delta);
+                    dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, sway);
+                    dev.biosplice.client.ClientRenderMath.rotateZDeg(poseStack, sway * 0.65f);
                 }
                 growth = ClientMorphState.spineTiltProgress();
                 MobArchetype srcArch = MobCompatRegistry.inferArchetype(shape);

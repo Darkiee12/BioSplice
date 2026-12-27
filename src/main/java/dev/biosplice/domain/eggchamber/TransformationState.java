@@ -19,7 +19,7 @@ public sealed interface TransformationState permits
     DurationTicks ENCAPSULATE_DURATION = new DurationTicks(50);
     DurationTicks BUILD_EGG_DURATION = new DurationTicks(40);
     DurationTicks SUBMERGE_DURATION = new DurationTicks(130);
-    DurationTicks DISSOLVE_DURATION = new DurationTicks(60);
+    DurationTicks DISSOLVE_DURATION = new DurationTicks(1200);
     DurationTicks PIPE_TRANSFER_DURATION = new DurationTicks(140);
     DurationTicks ARM_INJECT_DURATION = new DurationTicks(60);
     DurationTicks INCUBATION_DELAY_DURATION = new DurationTicks(40);
@@ -197,7 +197,8 @@ public sealed interface TransformationState permits
             ChamberAnchor anchor,
             TickCount elapsed,
             EntityAlpha playerAlpha,
-            NormalizedProgress agitationLevel
+            NormalizedProgress agitationLevel,
+            DurationTicks duration
     ) implements TransformationState {
         public Dissolve {
             Objects.requireNonNull(playerId, "playerId");
@@ -206,6 +207,18 @@ public sealed interface TransformationState permits
             Objects.requireNonNull(elapsed, "elapsed");
             Objects.requireNonNull(playerAlpha, "playerAlpha");
             Objects.requireNonNull(agitationLevel, "agitationLevel");
+            Objects.requireNonNull(duration, "duration");
+        }
+
+        public Dissolve(
+                UUID playerId,
+                TargetMobId targetMob,
+                ChamberAnchor anchor,
+                TickCount elapsed,
+                EntityAlpha playerAlpha,
+                NormalizedProgress agitationLevel
+        ) {
+            this(playerId, targetMob, anchor, elapsed, playerAlpha, agitationLevel, DISSOLVE_DURATION);
         }
 
         @Override
@@ -220,7 +233,7 @@ public sealed interface TransformationState permits
 
         @Override
         public DurationTicks stateDuration() {
-            return DISSOLVE_DURATION;
+            return duration;
         }
     }
 
