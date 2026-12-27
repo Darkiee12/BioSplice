@@ -154,10 +154,8 @@ public abstract class LivingEntityRendererMixin {
                 if (Math.abs(relW - 1.0f) > 0.005f || Math.abs(relH - 1.0f) > 0.005f) {
                     poseStack.scale(relW, relH, relW);
                 }
-                float floatLift = dev.biosplice.client.ClientEggState.activeBuoyancyFloatOffset(matchedOwner.getUUID(), delta);
-                if (floatLift > 0.005f) {
-                    poseStack.translate(0.0, floatLift, 0.0);
-                    float sway = dev.biosplice.client.ClientEggState.activeBuoyancySwayDegrees(matchedOwner.getUUID(), delta);
+                float sway = dev.biosplice.client.ClientEggState.activeBuoyancySwayDegrees(matchedOwner.getUUID(), delta);
+                if (Math.abs(sway) > 0.05f) {
                     dev.biosplice.client.ClientRenderMath.rotateXDeg(poseStack, sway);
                     dev.biosplice.client.ClientRenderMath.rotateZDeg(poseStack, sway * 0.65f);
                 }

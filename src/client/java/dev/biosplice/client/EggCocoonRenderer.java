@@ -169,20 +169,20 @@ public final class EggCocoonRenderer {
                 if (s.earlyEggProgress().value() > 0.005f) {
                     float eggP = s.earlyEggProgress().value();
                     renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, eggP, 0.0f, active.speciesId(), palette, mobFluidPalette, time);
-                    renderEggPrinterTube(poseStack, collector, cam, ex, ey, ez, dims, eggP, 0.0f, palette, time);
+                    renderEggPrinterArm(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, eggP, 0.0f, palette, time);
                 }
             }
             case TransformationState.BuildEgg s -> {
                 renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, 0.0f, false, false, 0.0f, mobFluidPalette, time);
                 renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, s.eggProgress().value(), 0.0f, active.speciesId(), palette, mobFluidPalette, time);
-                renderEggPrinterTube(poseStack, collector, cam, ex, ey, ez, dims, s.eggProgress().value(), 0.0f, palette, time);
+                renderEggPrinterArm(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, s.eggProgress().value(), 0.0f, palette, time);
             }
             case TransformationState.SubmergeAndPartialMorph s -> {
                 renderArticulatedHelmetRig(poseStack, collector, cam, sx, sy, sz, hy, 1.0f, 1.0f, 0.0f, true, false, s.fluidLevel().value(), mobFluidPalette, time);
                 renderExtrudedEggShell(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, 0.0f, active.speciesId(), palette, mobFluidPalette, time);
                 float printerRetract = EggStageVisualMath.clamp01((s.elapsed().value() + pt) / PRINTER_RETRACT_TICKS);
                 if (printerRetract < 0.995f) {
-                    renderEggPrinterTube(poseStack, collector, cam, ex, ey, ez, dims, 1.0f, EggChamberRenderMath.smoothstep(printerRetract), palette, time);
+                    renderEggPrinterArm(poseStack, collector, cam, ax, ay, az, ex, ey, ez, dims, 1.0f, EggChamberRenderMath.smoothstep(printerRetract), palette, time);
                 }
                 renderTopFedFluidAndPool(poseStack, collector, cam, sx, sy, sz, s, mobFluidPalette, profile, time);
             }
@@ -350,9 +350,9 @@ public final class EggCocoonRenderer {
         poseStack.pushPose();
         poseStack.translate(sx - cam.x, sy - cam.y, sz - cam.z);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            int clearSolvent = 0x7A48C6E6;
-            int streamCore = 0xB89EEBF7;
-            int glowCol = 0xD8E8FCFF;
+            int clearSolvent = 0x3658D6F0;
+            int streamCore = 0x88AEEFF9;
+            int glowCol = 0xB8E8FCFF;
 
             switch (s.pourPhase()) {
                 case PourSubPhase.ValveOpenAndPour v -> {
@@ -441,7 +441,7 @@ public final class EggCocoonRenderer {
         poseStack.pushPose();
         poseStack.translate(sx - cam.x, sy - cam.y, sz - cam.z);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
-            int clearSolvent = 0x7A48C6E6;
+            int clearSolvent = 0x3658D6F0;
             drawMultiColorFluidColumn(pose, vc, POOL_HALF_EXTENT, floorY, topY, mobColorMix, mobPalette, clearSolvent, profile.fluidPalette().foamArgb(), time);
             if (!suctionVortex && mobColorMix > 0.005f && mobColorMix < 0.995f) {
                 drawThanosDissolveDust(pose, vc, floorY, topY, mobColorMix, mobPalette, time);
@@ -513,7 +513,7 @@ public final class EggCocoonRenderer {
         for (int b = 0; b < bands; b++) {
             float y0 = floorY + b * bandH;
             float y1 = (b == bands - 1) ? topY : (y0 + bandH + 0.004f);
-            int targetBandCol = mobPalette[(b + (int) (time * 0.08f)) % mobPalette.length];
+            int targetBandCol = (mobPalette[(b + (int) (time * 0.08f)) % mobPalette.length] & 0x00FFFFFF) | 0x92000000;
             int mixed = blendArgb(baseFluidArgb, targetBandCol, Math.max(0.0f, Math.min(1.0f, mobMix)));
             float inset = 0.006f * (float) Math.sin(time * 0.35f + b * 1.4f);
             float br = r - Math.abs(inset);
@@ -522,55 +522,13 @@ public final class EggCocoonRenderer {
         BlueprintHologramRenderer.drawBox(pose, vc, -r, Math.max(floorY, topY - 0.032f), -r, r, topY + 0.010f, r, foamArgb);
     }
 
-    private static void renderEggPrinterTube(
-            PoseStack.Pose pose,
-            VertexConsumer vc,
-            float ex,
-            float ey,
-            float ez,
-            EggDimensions dims,
-            float buildProgress,
-            float retractProgress,
-            EggStageVisualMath.SpeciesPalette palette,
-            float time
-    ) {
-        float r = dims.halfWidth();
-        float maxH = dims.height();
-        float curH = maxH * Math.max(0.0f, Math.min(1.0f, buildProgress));
-        float ceilingTopY = ey + 2.15f;
-        float activeTipY = ey + 0.02f + curH;
-        float tipY = activeTipY + (ceilingTopY - activeTipY) * Math.max(0.0f, Math.min(1.0f, retractProgress));
-        if (ceilingTopY <= tipY + 0.04f) {
-            return;
-        }
-        float tubeR = Math.max(0.048f, Math.min(0.11f, r * 0.62f));
-        int tubeCol = argb(0.92f, TITANIUM_RGB);
-        int cuffCol = argb(0.95f, SLATE_RGB);
-        int printGlow = argb(0.88f, palette.coreRgb());
-
-        BioSpliceMorphLayer.drawBeam(pose, vc, ex, ceilingTopY, ez, ex, tipY + 0.05f, ez, tubeR, tubeCol);
-        BlueprintHologramRenderer.drawBox(
-                pose, vc,
-                ex - tubeR * 1.35f, tipY, ez - tubeR * 1.35f,
-                ex + tubeR * 1.35f, tipY + 0.075f, ez + tubeR * 1.35f,
-                cuffCol
-        );
-        if (retractProgress < 0.05f && buildProgress < 0.995f) {
-            float pulse = 0.72f + 0.24f * (float) Math.sin(time * 0.6f);
-            BlueprintHologramRenderer.drawBox(
-                    pose, vc,
-                    ex - r * 1.10f, tipY - 0.015f, ez - r * 1.10f,
-                    ex + r * 1.10f, tipY + 0.020f, ez + r * 1.10f,
-                    argb(pulse, palette.coreRgb())
-            );
-            BioSpliceMorphLayer.drawBeam(pose, vc, ex, tipY, ez, ex, ey + curH, ez, tubeR * 0.45f, printGlow);
-        }
-    }
-
-    private static void renderEggPrinterTube(
+    private static void renderEggPrinterArm(
             PoseStack poseStack,
             SubmitNodeCollector collector,
             Vec3 cam,
+            double ax,
+            double ay,
+            double az,
             double ex,
             double ey,
             double ez,
@@ -580,11 +538,57 @@ public final class EggCocoonRenderer {
             EggStageVisualMath.SpeciesPalette palette,
             float time
     ) {
+        float clampedBuild = Math.max(0.0f, Math.min(1.0f, buildProgress));
+        float clampedRetract = Math.max(0.0f, Math.min(1.0f, retractProgress));
+        float r = dims.halfWidth();
+        float maxH = dims.height();
+        float curH = maxH * clampedBuild;
+        EggChamberRenderMath.Vec3d shoulder = new EggChamberRenderMath.Vec3d(ax, ay, az);
+        EggChamberRenderMath.Vec3d retracted = new EggChamberRenderMath.Vec3d(ax, ay - 0.16, az);
+        EggChamberRenderMath.Vec3d printHead = new EggChamberRenderMath.Vec3d(ex, ey + curH + 0.14, ez);
+        ArmDockProgress reach = ArmDockProgress.of(1.0f - clampedRetract);
+        EggChamberRenderMath.Vec3d tipGoal = EggChamberRenderMath.computeArmTipForDock(retracted, printHead, reach);
+        double span = shoulder.distanceTo(printHead);
+        double linkLen = Math.max(0.75, span * 0.62);
+        EggChamberRenderMath.ArmIKSolution ik = EggChamberRenderMath.solveTwoLinkArmIK(shoulder, tipGoal, linkLen, linkLen, true);
+
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) ->
-                renderEggPrinterTube(pose, vc, (float) ex, (float) ey, (float) ez, dims, buildProgress, retractProgress, palette, time)
-        );
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(RIG_TEX), (pose, vc) -> {
+            int armPrimary = argb(0.95f, TITANIUM_RGB);
+            int armJoint = argb(0.95f, SLATE_RGB);
+            int printGlow = argb(0.88f, palette.coreRgb());
+
+            float sx0 = (float) shoulder.x();
+            float sy0 = (float) shoulder.y();
+            float sz0 = (float) shoulder.z();
+            float elx = (float) ik.elbow().x();
+            float ely = (float) ik.elbow().y();
+            float elz = (float) ik.elbow().z();
+            float tx = (float) ik.tip().x();
+            float ty = (float) ik.tip().y();
+            float tz = (float) ik.tip().z();
+
+            BioSpliceMorphLayer.drawBeam(pose, vc, sx0, sy0, sz0, elx, ely, elz, 0.044f, armPrimary);
+            BioSpliceMorphLayer.drawBeam(pose, vc, elx, ely, elz, tx, ty, tz, 0.032f, armPrimary);
+
+            float jh = 0.054f;
+            BlueprintHologramRenderer.drawBox(pose, vc, elx - jh, ely - jh, elz - jh, elx + jh, ely + jh, elz + jh, armJoint);
+
+            float headR = Math.max(0.042f, Math.min(0.085f, r * 0.45f));
+            BlueprintHologramRenderer.drawBox(pose, vc, tx - headR, ty - 0.06f, tz - headR, tx + headR, ty + 0.02f, tz + headR, armJoint);
+
+            if (clampedRetract < 0.05f && clampedBuild < 0.995f) {
+                float pulse = 0.72f + 0.24f * (float) Math.sin(time * 0.6f);
+                BioSpliceMorphLayer.drawBeam(pose, vc, tx, ty - 0.06f, tz, (float) ex, (float) ey + curH, (float) ez, headR * 0.35f, printGlow);
+                BlueprintHologramRenderer.drawBox(
+                        pose, vc,
+                        (float) ex - r * 1.06f, (float) ey + curH - 0.012f, (float) ez - r * 1.06f,
+                        (float) ex + r * 1.06f, (float) ey + curH + 0.018f, (float) ez + r * 1.06f,
+                        argb(pulse, palette.coreRgb())
+                );
+            }
+        });
         poseStack.popPose();
     }
 

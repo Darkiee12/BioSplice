@@ -586,30 +586,32 @@ public final class ClientMorphState {
             int ownerId = access.biosplice$getShapeOwnerId();
             if (ownerId >= 0) {
                 if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && lp.getId() == ownerId) {
-                    if (isInsideChamberFor(LOCAL_STATE)
+                    if ((isInsideChamberFor(LOCAL_STATE) || ClientEggState.isSubject(lp.getUUID()))
                             && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape) {
                         return new PlayerShapeLookup.Found(lp, shape);
                     }
                 } else if (mc.level.getEntity(ownerId) instanceof net.minecraft.world.entity.player.Player p
-                        && REMOTE_PLAYER_STATES.get(ownerId) instanceof PlayerMorphState ownerState
-                        && isInsideChamberFor(ownerState)
+                        && ((REMOTE_PLAYER_STATES.get(ownerId) instanceof PlayerMorphState ownerState && isInsideChamberFor(ownerState))
+                                || ClientEggState.isSubject(p.getUUID()))
                         && dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) instanceof LivingEntity shape) {
                     return new PlayerShapeLookup.Found(p, shape);
                 }
             }
         }
-        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && isInsideChamberFor(LOCAL_STATE)) {
+        if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp
+                && (isInsideChamberFor(LOCAL_STATE) || ClientEggState.isSubject(lp.getUUID()))) {
             if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(lp) instanceof LivingEntity shape && matchesShapeState(state, lp, shape)) {
                 return new PlayerShapeLookup.Found(lp, shape);
             }
         }
-        if (!REMOTE_PLAYER_STATES.isEmpty()) {
-            for (var entry : REMOTE_PLAYER_STATES.entrySet()) {
-                if (!isInsideChamberFor(entry.getValue())) {
+        if (mc.level instanceof ClientLevel) {
+            for (var p : mc.level.players()) {
+                if (mc.player instanceof net.minecraft.client.player.LocalPlayer lp && p.getId() == lp.getId()) {
                     continue;
                 }
-                Entity raw = mc.level.getEntity(entry.getKey());
-                if (!(raw instanceof net.minecraft.world.entity.player.Player p)) {
+                boolean relevant = (REMOTE_PLAYER_STATES.get(p.getId()) instanceof PlayerMorphState st && isInsideChamberFor(st))
+                        || ClientEggState.isSubject(p.getUUID());
+                if (!relevant) {
                     continue;
                 }
                 if (dev.tocraft.walkers.api.PlayerShape.getCurrentShape(p) instanceof LivingEntity shape && matchesShapeState(state, p, shape)) {

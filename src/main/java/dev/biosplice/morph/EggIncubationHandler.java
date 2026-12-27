@@ -827,7 +827,7 @@ public final class EggIncubationHandler {
                 case ChamberEffect.ReleaseAirlocks _ -> releaseChamberAirlocks(level, active.airlockDoors());
                 case ChamberEffect.LockPlayerAtCenter(_, var anchor) -> {
                     if (player != null) {
-                        holdPlayerVisibleAtCenter(player, toBlockPos(anchor.centerPos()));
+                        holdPlayerVisibleAtCenter(player, toBlockPos(anchor.centerPos()), active.chamberState());
                     }
                 }
                 case ChamberEffect.SetCameraBlend _ -> {}
@@ -1426,15 +1426,32 @@ public final class EggIncubationHandler {
         }
     }
 
-    private static void holdPlayerVisibleAtCenter(ServerPlayer player, BlockPos pos) {
+    private static void holdPlayerVisibleAtCenter(ServerPlayer player, BlockPos pos, TransformationState chamberState) {
+        double lift = switch (chamberState) {
+            case TransformationState.SubmergeAndPartialMorph s -> {
+                double lvl = s.fluidLevel().value();
+                double norm = Math.max(0.0, (lvl - 0.10) / 0.90);
+                yield norm * 0.74 + norm * 0.05 * Math.sin(s.elapsed().value() * 0.15);
+            }
+            case TransformationState.Dissolve s -> 0.74 + 0.07 * Math.sin(s.elapsed().value() * 0.15);
+            case TransformationState.Idle _,
+                 TransformationState.LockIn _,
+                 TransformationState.Encapsulate _,
+                 TransformationState.BuildEgg _,
+                 TransformationState.PipeTransfer _,
+                 TransformationState.ArmInject _,
+                 TransformationState.IncubationDelay _,
+                 TransformationState.HatchComplete _ -> 0.0;
+        };
+        player.setNoGravity(lift > 0.01);
         player.setDeltaMovement(Vec3.ZERO);
         double tx = pos.getX() + 0.5;
-        double ty = pos.getY() + 0.05;
+        double ty = pos.getY() + 0.06 + lift;
         double tz = pos.getZ() + 0.5;
         double dx = player.getX() - tx;
         double dy = player.getY() - ty;
         double dz = player.getZ() - tz;
-        if ((dx * dx + dy * dy + dz * dz) > 0.04) {
+        if ((dx * dx + dy * dy + dz * dz) > 0.0025) {
             player.teleportTo(tx, ty, tz);
         }
     }
