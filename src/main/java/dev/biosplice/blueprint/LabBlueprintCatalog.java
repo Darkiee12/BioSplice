@@ -209,10 +209,10 @@ public final class LabBlueprintCatalog {
 
         list.add(new BlueprintEntry(
                 "dna_extractor",
-                "DNA Extractor",
+                "Genome Extractor",
                 List.of(new BlueprintVariant(
                         "3x2",
-                        "DNA Extractor (3x2 Rig)",
+                        "Genome Extractor (3x2)",
                         List.of(
                                 new BlueprintLayer("Layer 1 — Base & Pillar (Y+0)", new String[]{
                                         "...",
@@ -220,23 +220,23 @@ public final class LabBlueprintCatalog {
                                         "..."
                                 }, new String[]{
                                         "Place Alloy Casing (C) beside Genome Extractor (E) to start the 3x2 frame.",
-                                        "Shift+Right-Click the Extractor with a Sterile Vial to quick-insert it."
+                                        "Shift+Right-Click the Genome Extractor with an Empty Sample Vial to insert it."
                                 }),
                                 new BlueprintLayer("Layer 2 — Pillar & Air Gap (Y+1)", new String[]{
                                         "...",
                                         "C_.",
                                         "..."
                                 }, new String[]{
-                                        "Stack Casing/Glass/Pipe (C) on the pillar; keep above Extractor OPEN AIR!",
-                                        "The 3D glass vial sits here and catches falling titration drops."
+                                        "Stack Alloy Casing, Reinforced Glass, or Fluid Conduit on the pillar; keep above Extractor open air.",
+                                        "The glass vial sits here and catches falling titration drops."
                                 }),
-                                new BlueprintLayer("Layer 3 — Pillar & Grinder Press (Y+2)", new String[]{
+                                new BlueprintLayer("Layer 3 — Pillar & Intake Press Port (Y+2)", new String[]{
                                         "...",
                                         "CB.",
                                         "..."
                                 }, new String[]{
-                                        "Finish the 3-high pillar (C) and place the Intake Press Port (B) above air.",
-                                        "Right-click (Shift for stack) or toss samples into the Grinder to crush & drip."
+                                        "Finish the 3-high pillar (C) and place Intake Press Port (B) above the air gap.",
+                                        "Right-click (Shift for stack) or drop samples into Intake Press Port to crush and drip."
                                 })
                         ),
                         true
@@ -245,18 +245,18 @@ public final class LabBlueprintCatalog {
 
         list.add(new BlueprintEntry(
                 "blood_rig",
-                "Blood Rig",
+                "Heme Sampling Rig",
                 List.of(new BlueprintVariant(
                         "3x1",
-                        "Blood Extraction Rig",
+                        "Heme Sampling Rig (3x1)",
                         List.of(
-                                new BlueprintLayer("Layer 1 — Standalone Station & Reservoir (Y+0)", new String[]{
+                                new BlueprintLayer("Layer 1 — Station & Reservoir (Y+0)", new String[]{
                                         "...",
                                         "Xtr",
                                         "..."
                                 }, new String[]{
-                                        "Standalone: Load Sterile Vial into Heme Sampling Rig (X) & Shift+Right-Click for Human DNA.",
-                                        "Optional: Pipe (t) to Perfusion Reservoir (r) with no vial loaded to bank Blood."
+                                        "Standalone: Load Empty Sample Vial into Heme Sampling Rig (X) and Shift+Right-Click for Human DNA.",
+                                        "Optional: Connect Perfusion Line (t) to Coolant Reservoir (r) with no vial loaded to store Blood."
                                 })
                         ),
                         false
@@ -265,7 +265,7 @@ public final class LabBlueprintCatalog {
 
         list.add(new BlueprintEntry(
                 "transform_pod",
-                "Transform Pod",
+                "Morph Chamber",
                 List.of(
                         buildTransformationPodVariant(5),
                         buildTransformationPodVariant(7),
@@ -299,8 +299,8 @@ public final class LabBlueprintCatalog {
                                         "CCTCC",
                                         "CCICC"
                                 }, new String[]{
-                                        "Build a solid 5x6 Alloy Casing (C) deck with Dissolution Core (R), 3x Conveyor (T), Gate (I).",
-                                        "Compact 3x6x3 legacy layouts are also still supported automatically."
+                                        "Build a 5x6 Alloy Casing (C) deck with Dissolution Core (R), 3 Transfer Conveyors (T), and Specimen Intake Gate (I).",
+                                        "Compact 3x6x3 layouts are also supported."
                                 }),
                                 new BlueprintLayer("Layer 2 — Side Console, Windows & Emitters (Y+1)", new String[]{
                                         "CCCCC",
@@ -310,8 +310,8 @@ public final class LabBlueprintCatalog {
                                         ".....",
                                         "....."
                                 }, new String[]{
-                                        "Place Controller (K) on the left deck facing forward (toward Gate I), and 2x Emitter Arms (L) inside.",
-                                        "Frame the booth with Casing (C) back wall/pillars and Lab Glass (G) side viewing bays."
+                                        "Place Conveyor Controller (K) on the left deck facing the gate, with 2 Emitter Arms (L) inside.",
+                                        "Frame the booth with Alloy Casing (C) pillars and Reinforced Glass (G) viewing bays."
                                 }),
                                 new BlueprintLayer("Layer 3 — Upper Glass Bay & Portal Arch (Y+2)", new String[]{
                                         "CCCCC",
@@ -321,8 +321,8 @@ public final class LabBlueprintCatalog {
                                         ".....",
                                         "....."
                                 }, new String[]{
-                                        "Extend the 2-tall Lab Glass (G) side windows and front Casing (C) portal pillars.",
-                                        "Keep the 3-wide booth interior and portal opening clear so mobs ride smoothly into the presses."
+                                        "Extend the 2-tall Reinforced Glass (G) side windows and front Alloy Casing (C) portal pillars.",
+                                        "Keep the 3-wide booth interior and portal opening clear."
                                 }),
                                 new BlueprintLayer("Layer 4 — Armored Booth Roof & Skylight (Y+3)", new String[]{
                                         "CCCCC",
@@ -354,18 +354,18 @@ public final class LabBlueprintCatalog {
                                         "V.SXF",
                                         "....."
                                 }, new String[]{
-                                        "Place Intake Pump (U) touching Water (W) for infinite auto-refill.",
-                                        "Place Vessel Sterilizer (V), Splicer (S), Heme Sampling Rig (X), Cryo-Storage Unit (F)."
+                                        "Place Intake Pump (U) touching Water (W) for continuous water supply.",
+                                        "Place Vessel Sterilizer (V), Sequence Splicer (S), Heme Sampling Rig (X), and Cryo-Storage Unit (F)."
                                 }),
-                                new BlueprintLayer("Layer 2 — Pipe Routing (Y+1)", new String[]{
+                                new BlueprintLayer("Layer 2 — Conduit Routing (Y+1)", new String[]{
                                         ".....",
                                         "..P..",
                                         "PPP..",
                                         "P....",
                                         "....."
                                 }, new String[]{
-                                        "Route Intake Pump (U) to Sterilizer (V) & Chamber, or Heme Rig (X) to Genome Extractor.",
-                                        "Hoppers: Freezer (Top vials, Side ice, Bottom out) | Purifier (Top dirty, Side water bucket, Bottom out)."
+                                        "Route Intake Pump (U) to Vessel Sterilizer (V) and Chamber, or Heme Sampling Rig (X) to Genome Extractor.",
+                                        "Hoppers: Cryo-Storage Unit (top vials, side ice) and Vessel Sterilizer (top vials, side water)."
                                 })
                         ),
                         false
@@ -386,8 +386,8 @@ public final class LabBlueprintCatalog {
                                         "CkCkC",
                                         "CCvCC"
                                 }, new String[]{
-                                        "5x5 base: Core (v) front-center + Casing/Ports (k).",
-                                        "Pipe Autoclave, Deionizer, Reservoir, & Extractor to Ports."
+                                        "5x5 base: Replicator Core (v) front-center with Alloy Casing and Modular Intake Ports (k).",
+                                        "Connect Thermal Autoclave, Water Deionizer, Coolant Reservoir, and Core Sample Extractor to ports."
                                 }),
                                 new BlueprintLayer("Layer 2 — Lower Glass Wall (Y+1)", new String[]{
                                         "sssss",
@@ -396,8 +396,8 @@ public final class LabBlueprintCatalog {
                                         "s___s",
                                         "sssss"
                                 }, new String[]{
-                                        "Lab Glass or Stained Glass perimeter (48 total).",
-                                        "Keep the 3x3x3 interior (_) open for the clone."
+                                        "Reinforced Glass or Stained Glass perimeter (48 total).",
+                                        "Keep the 3x3x3 interior (_) open for the subject."
                                 }),
                                 new BlueprintLayer("Layer 3 — Mid Glass Wall (Y+2)", new String[]{
                                         "sssss",
@@ -406,7 +406,7 @@ public final class LabBlueprintCatalog {
                                         "s___s",
                                         "sssss"
                                 }, new String[]{
-                                        "Tap Core (v) with Assembly Hammer to seal",
+                                        "Right-click Replicator Core (v) with Assembly Hammer to seal",
                                         "all 48 glass blocks into a curved cylinder."
                                 }),
                                 new BlueprintLayer("Layer 4 — Upper Glass Wall (Y+3)", new String[]{
@@ -416,8 +416,8 @@ public final class LabBlueprintCatalog {
                                         "s___s",
                                         "sssss"
                                 }, new String[]{
-                                        "Needs: 206 Bones, 100 Sterile Tissue, 4 Blood, 4000 mL Saline.",
-                                        "Lyse suspended clone to fill connected Sample Extractor vials."
+                                        "Needs 206 Bones, 100 Sterile Tissue Culture, 4 Blood, and 4000 mL Saline.",
+                                        "Lyse suspended subject to fill connected Core Sample Extractor vials."
                                 }),
                                 new BlueprintLayer("Layer 5 — Suspension Rig Roof (Y+4)", new String[]{
                                         "CCCCC",
@@ -426,8 +426,8 @@ public final class LabBlueprintCatalog {
                                         "CACAC",
                                         "CCCCC"
                                 }, new String[]{
-                                        "Center Helmet (H) + 4 inner-corner Arms (A) + 20 Casings.",
-                                        "Baby + Golden Dandelion = permanent baby."
+                                        "Center Overhead Stasis Rig (H), 4 inner-corner Articulated Arms (A), and 20 Alloy Casings.",
+                                        "Baby with Golden Dandelion stays permanently baby."
                                 }),
                                 new BlueprintLayer("Layer 6 — Roof Uplink Array (Y+5)", new String[]{
                                         ".....",
@@ -436,8 +436,8 @@ public final class LabBlueprintCatalog {
                                         ".....",
                                         "....."
                                 }, new String[]{
-                                        "Mount Uplink Dish (Y) on center & Router (Z) flush behind it.",
-                                        "Powers Player & Link tabs; File works offline."
+                                        "Mount Phased-Array Uplink (Y) on center with Signal Link Router (Z) behind it.",
+                                        "Powers Player and Link tabs; File works offline."
                                 })
                         ),
                         true
@@ -574,13 +574,13 @@ public final class LabBlueprintCatalog {
                 title = "Layer " + (y + 1) + " — Sealed Ceiling (Y+" + y + ")";
                 notes = new String[]{
                         "Seal the roof completely with Alloy Casing (C) and Reinforced Glass (G).",
-                        "Load a Spliced Vial in the Chamber Controller, step inside, and hit Start!"
+                        "Load a Spliced DNA Vial in the Chamber Controller, step inside, and press Start."
                 };
             } else {
                 title = "Layer " + (y + 1) + " — Containment Walls (Y+" + y + ")";
                 notes = new String[]{
-                        "Continue the outer Casing (C) corners, Lab Glass (G) walls, and Airlock Door (D) frame.",
-                        "Larger chambers accommodate tall or wide mobs without clipping."
+                        "Continue Alloy Casing (C) corners, Reinforced Glass (G) walls, and Sealed Airlock Door (D).",
+                        "Larger chambers fit tall or wide mobs without clipping."
                 };
             }
             layers.add(new BlueprintLayer(title, rows, notes));

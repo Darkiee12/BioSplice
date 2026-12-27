@@ -3,7 +3,7 @@ package dev.biosplice.block;
 import java.util.List;
 
 public final class BioFusionBlueprint {
-    public static final String TITLE = "Bio-Fusion Twin-Chamber (9x5x6)";
+    public static final String TITLE = "Synthesis Twin-Chamber (9x5x6)";
     public static final int WIDTH = 9;
     public static final int DEPTH = 5;
     public static final int HEIGHT = 6;
@@ -21,12 +21,12 @@ public final class BioFusionBlueprint {
                             "CCCCCCCCC"
                     },
                     new String[]{
-                            "9x5 solid Bio-Lab Casing or Lab Glass floor.",
+                            "9x5 solid Alloy Casing or Reinforced Glass floor.",
                             "Supports two isolated 3x3x3 bays (Bay A Left, Bay B Right) with a center divider."
                     }
             ),
             new LayerSpec(
-                    "Layer 2 — Bays, Restraint Arms & Controller (Y+1)",
+                    "Layer 2 — Bays, Articulated Arms & Controller (Y+1)",
                     new String[]{
                             "CGGGCGGGC",
                             "G...G...G",
@@ -35,8 +35,8 @@ public final class BioFusionBlueprint {
                             "CGDGNGDGC"
                     },
                     new String[]{
-                            "Place Bio-Fusion Controller (N) flush at front center, with an Airlock Door (D) per bay (1x3 or 3x3).",
-                            "Mount 2x Restraint Arms (A) flanking each bay center and a center Glass/Casing partition wall."
+                            "Place Synthesis Controller (N) at front center with a Sealed Airlock Door (D) per bay.",
+                            "Mount 2 Articulated Arms (A) flanking each bay center with a center partition wall."
                     }
             ),
             new LayerSpec(
@@ -49,12 +49,12 @@ public final class BioFusionBlueprint {
                             "CGDGPGDGC"
                     },
                     new String[]{
-                            "Continue outer walls, center divider wall, both Airlock Doors (D), and Fluid Conduit (P) above Controller (N).",
+                            "Continue outer walls, center divider, Sealed Airlock Doors (D), and Fluid Conduit (P).",
                             "Keep both 3x3x3 bay interiors clear for players and large mobs."
                     }
             ),
             new LayerSpec(
-                    "Layer 4 — Upper Walls & Stasis Helmets (Y+3)",
+                    "Layer 4 — Upper Walls & Overhead Stasis Rigs (Y+3)",
                     new String[]{
                             "CGGGCGGGC",
                             "G...G...G",
@@ -63,12 +63,12 @@ public final class BioFusionBlueprint {
                             "CGDGPGDGC"
                     },
                     new String[]{
-                            "Mount 1x Stasis Helmet Rig (H) at the ceiling center of Bay A and 1x in Bay B.",
+                            "Mount 1 Overhead Stasis Rig (H) at the ceiling center of Bay A and Bay B.",
                             "Continue center Fluid Conduit (P) up the front pillar to meet the roof conduit."
                     }
             ),
             new LayerSpec(
-                    "Layer 5 — Sealed Roof & Pipe Ports (Y+4)",
+                    "Layer 5 — Sealed Roof & Conduit Ports (Y+4)",
                     new String[]{
                             "CCCCCCCCC",
                             "CGGGCGGGC",
@@ -77,8 +77,8 @@ public final class BioFusionBlueprint {
                             "CCCCPCCCC"
                     },
                     new String[]{
-                            "Seal the 9x5 roof with Bio-Lab Casing or Lab Glass.",
-                            "Place Fluid Conduits (P) directly above both Overhead Stasis Rigs (H) and the front center pillar."
+                            "Seal the 9x5 roof with Alloy Casing or Reinforced Glass.",
+                            "Place Fluid Conduits (P) above both Overhead Stasis Rigs (H) and the front center pillar."
                     }
             ),
             new LayerSpec(
@@ -91,8 +91,8 @@ public final class BioFusionBlueprint {
                             "....P...."
                     },
                     new String[]{
-                            "Link both bay roof ports with 5x Fluid Conduits (P) and T-branch forward into the front pillar conduit.",
-                            "Right-click Controller (N) to run zero-clipping Conduit-Transfer Fusion!"
+                            "Link both bay roof ports with 5 Fluid Conduits (P) and T-branch into the front pillar.",
+                            "Right-click Synthesis Controller (N) to start synthesis."
                     }
             )
     );

@@ -91,10 +91,24 @@ class TaxonomyAndManualSyncTest {
         String catalog = java.nio.file.Files.readString(
                 java.nio.file.Path.of("src/main/java/dev/biosplice/blueprint/LabBlueprintCatalog.java")
         );
-        org.junit.jupiter.api.Assertions.assertFalse(manual.contains("Bio-"), "LabManualScreen still contains 'Bio-'");
-        org.junit.jupiter.api.Assertions.assertFalse(catalog.contains("Bio-"), "LabBlueprintCatalog still contains 'Bio-'");
-        org.junit.jupiter.api.Assertions.assertFalse(manual.contains("Pod Controller"), "LabManualScreen still contains 'Pod Controller'");
-        org.junit.jupiter.api.Assertions.assertFalse(catalog.contains("Pod Controller"), "LabBlueprintCatalog still contains 'Pod Controller'");
+        String fusion = java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/main/java/dev/biosplice/block/BioFusionBlueprint.java")
+        );
+        String[] forbidden = {
+                "Bio-",
+                "Pod Controller",
+                "Sterile Vial",
+                "Specimen Swab",
+                "Lab Glass",
+                "Restraint Arms",
+                "Stasis Helmet",
+                "Litematica"
+        };
+        for (String term : forbidden) {
+            org.junit.jupiter.api.Assertions.assertFalse(manual.contains(term), "LabManualScreen still contains '" + term + "'");
+            org.junit.jupiter.api.Assertions.assertFalse(catalog.contains(term), "LabBlueprintCatalog still contains '" + term + "'");
+            org.junit.jupiter.api.Assertions.assertFalse(fusion.contains(term), "BioFusionBlueprint still contains '" + term + "'");
+        }
     }
 
     @Test
