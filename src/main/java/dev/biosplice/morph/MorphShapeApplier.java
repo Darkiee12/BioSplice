@@ -164,7 +164,7 @@ final class MorphShapeApplier {
     }
 
     static void resetPehkui(Entity entity) {
-        for (ScaleType type : new ScaleType[]{ScaleTypes.HEIGHT, ScaleTypes.WIDTH, ScaleTypes.EYE_HEIGHT}) {
+        for (ScaleType type : new ScaleType[]{ScaleTypes.BASE, ScaleTypes.HEIGHT, ScaleTypes.WIDTH, ScaleTypes.EYE_HEIGHT}) {
             type.getScaleData(entity).resetScale(true);
         }
     }

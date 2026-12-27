@@ -13,6 +13,11 @@ public record EggStageSyncPayload(
         int phaseOrdinal,
         String speciesId,
         BlockPos eggPos,
+        BlockPos subjectPos,
+        BlockPos helmetPos,
+        boolean hasHelmet,
+        BlockPos armPos,
+        boolean hasArm,
         int phaseTicks,
         int phaseDuration,
         int crackPercent,
@@ -29,6 +34,11 @@ public record EggStageSyncPayload(
                 buf.writeVarInt(val.phaseOrdinal);
                 buf.writeUtf(val.speciesId, 128);
                 buf.writeBlockPos(val.eggPos);
+                buf.writeBlockPos(val.subjectPos);
+                buf.writeBlockPos(val.helmetPos);
+                buf.writeBoolean(val.hasHelmet);
+                buf.writeBlockPos(val.armPos);
+                buf.writeBoolean(val.hasArm);
                 buf.writeVarInt(val.phaseTicks);
                 buf.writeVarInt(val.phaseDuration);
                 buf.writeVarInt(val.crackPercent);
@@ -42,6 +52,11 @@ public record EggStageSyncPayload(
                     buf.readVarInt(),
                     buf.readUtf(128),
                     buf.readBlockPos(),
+                    buf.readBlockPos(),
+                    buf.readBlockPos(),
+                    buf.readBoolean(),
+                    buf.readBlockPos(),
+                    buf.readBoolean(),
                     buf.readVarInt(),
                     buf.readVarInt(),
                     buf.readVarInt(),
@@ -53,7 +68,10 @@ public record EggStageSyncPayload(
     );
 
     public static EggStageSyncPayload inactive() {
-        return new EggStageSyncPayload(false, 0, "", BlockPos.ZERO, 0, 1, 0, 0, 0, false, 0);
+        return new EggStageSyncPayload(
+                false, 0, "", BlockPos.ZERO, BlockPos.ZERO, BlockPos.ZERO, false, BlockPos.ZERO, false,
+                0, 1, 0, 0, 0, false, 0
+        );
     }
 
     @Override

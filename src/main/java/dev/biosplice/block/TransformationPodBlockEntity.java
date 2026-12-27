@@ -367,9 +367,16 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
             if (eggSpeciesOpt.isPresent()) {
                 java.util.List<BlockPos> airlocks = new java.util.ArrayList<>();
                 java.util.List<BlockPos> conduits = new java.util.ArrayList<>();
+                java.util.List<BlockPos> arms = new java.util.ArrayList<>();
+                @Nullable BlockPos helmetPos = null;
                 for (BlockPos sp : chamber.structureBlocks()) {
-                    if (sl.getBlockState(sp).getBlock() instanceof AirlockDoorBlock) {
+                    Block sb = sl.getBlockState(sp).getBlock();
+                    if (sb instanceof AirlockDoorBlock) {
                         airlocks.add(sp.immutable());
+                    } else if (sb instanceof StasisHelmetRigBlock && helmetPos == null) {
+                        helmetPos = sp.immutable();
+                    } else if (sb instanceof RestraintArmBlock || sb instanceof BioEmitterArmBlock) {
+                        arms.add(sp.immutable());
                     }
                     for (Direction d : Direction.values()) {
                         BlockPos adj = sp.relative(d);
@@ -379,14 +386,43 @@ public final class TransformationPodBlockEntity extends BlockEntity implements C
                     }
                 }
                 AABB bounds = chamber.interiorBounds();
-                BlockPos eggCenter = BlockPos.containing(bounds.getCenter().x, bounds.minY, bounds.getCenter().z);
+                int floorY = (int) Math.floor(bounds.minY);
+                BlockPos subjectPos = helmetPos != null
+                        && helmetPos.getX() >= Math.floor(bounds.minX) && helmetPos.getX() < Math.ceil(bounds.maxX)
+                        && helmetPos.getZ() >= Math.floor(bounds.minZ) && helmetPos.getZ() < Math.ceil(bounds.maxZ)
+                        ? new BlockPos(helmetPos.getX(), floorY, helmetPos.getZ())
+                        : BlockPos.containing(bounds.getCenter().x, bounds.minY, bounds.getCenter().z);
+                BlockPos eggPos = subjectPos;
+                int[][] offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+                for (int[] off : offsets) {
+                    BlockPos cand = subjectPos.offset(off[0], 0, off[1]);
+                    if (cand.getX() >= Math.floor(bounds.minX) && cand.getX() < Math.ceil(bounds.maxX)
+                            && cand.getZ() >= Math.floor(bounds.minZ) && cand.getZ() < Math.ceil(bounds.maxZ)
+                            && sl.getBlockState(cand).canBeReplaced()
+                            && !sl.getBlockState(cand.below()).isAir()) {
+                        eggPos = cand.immutable();
+                        break;
+                    }
+                }
+                @Nullable BlockPos bestArm = null;
+                double bestArmDist = Double.MAX_VALUE;
+                for (BlockPos arm : arms) {
+                    double d = arm.distSqr(eggPos);
+                    if (d < bestArmDist) {
+                        bestArmDist = d;
+                        bestArm = arm;
+                    }
+                }
                 EggIncubationHandler.StartResult eggRes = EggIncubationHandler.startChamberEggSequence(
                         subject,
                         eggSpeciesOpt.get(),
                         this.worldPosition,
                         airlocks,
                         conduits,
-                        eggCenter
+                        subjectPos,
+                        eggPos,
+                        helmetPos,
+                        bestArm
                 );
                 if (eggRes instanceof EggIncubationHandler.StartResult.Started) {
                     if (!subject.isCreative()) {

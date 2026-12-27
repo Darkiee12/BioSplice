@@ -48,11 +48,18 @@ public final class EggCrackRules {
     }
 
     public static ExertionState tickCool(ExertionState state, int deltaTicks) {
+        return tickCool(state, deltaTicks, 1.0);
+    }
+
+    public static ExertionState tickCool(ExertionState state, int deltaTicks, double speedMultiplier) {
         int safeDelta = Math.max(0, deltaTicks);
         if (safeDelta == 0) {
             return state;
         }
-        int nextHeat = Math.max(0, state.heat() - safeDelta * COOL_PER_TICK);
+        double safeMult = Double.isFinite(speedMultiplier) ? Math.max(0.25, Math.min(5.0, speedMultiplier)) : 1.0;
+        double coolBoost = safeMult > 1.0 ? 1.0 + (safeMult - 1.0) * 0.35 : 1.0;
+        int coolAmount = Math.max(1, (int) Math.round(safeDelta * COOL_PER_TICK * coolBoost));
+        int nextHeat = Math.max(0, state.heat() - coolAmount);
         int nextLockout = Math.max(0, state.lockoutTicks() - safeDelta);
         return new ExertionState(
                 state.lastInputTick(),
@@ -64,6 +71,10 @@ public final class EggCrackRules {
     }
 
     public static ExertionOutcome applyExertion(ExertionState state, long currentTick) {
+        return applyExertion(state, currentTick, 1.0);
+    }
+
+    public static ExertionOutcome applyExertion(ExertionState state, long currentTick, double speedMultiplier) {
         if (state.lockoutTicks() > 0) {
             return new ExertionOutcome.Overheated(state, state.lockoutTicks());
         }
@@ -79,12 +90,13 @@ public final class EggCrackRules {
         }
         int nextInputs = inputsInWindow + 1;
 
-        double multiplier = 1.0;
+        double decayMultiplier = 1.0;
         if (nextInputs > FULL_VALUE_INPUTS_PER_WINDOW) {
             int excess = nextInputs - FULL_VALUE_INPUTS_PER_WINDOW;
-            multiplier = Math.max(MIN_DECAY_MULTIPLIER, Math.pow(DECAY_BASE, excess));
+            decayMultiplier = Math.max(MIN_DECAY_MULTIPLIER, Math.pow(DECAY_BASE, excess));
         }
-        int gain = Math.max(1, (int) Math.round(BASE_PROGRESS_PER_INPUT * multiplier));
+        double speedMult = Double.isFinite(speedMultiplier) ? Math.max(0.25, Math.min(5.0, speedMultiplier)) : 1.0;
+        int gain = Math.max(1, (int) Math.round(BASE_PROGRESS_PER_INPUT * decayMultiplier * speedMult));
 
         int rawHeat = state.heat() + HEAT_PER_INPUT;
         boolean overheated = rawHeat >= MAX_HEAT;

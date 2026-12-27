@@ -2,6 +2,7 @@ package dev.biosplice.morph;
 
 import dev.biosplice.block.AirlockDoorBlock;
 import dev.biosplice.block.TransformationPodBlockEntity;
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.dna.DnaLifeStage;
 import dev.biosplice.dna.DnaVialComponent;
 import dev.biosplice.domain.containment.BlockPosKey;
@@ -63,9 +64,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 public final class EggIncubationHandler {
-    public static final int SEALING_TICKS = 40;
-    public static final int LIQUEFYING_TICKS = 100;
-    public static final int MATERIALIZING_TICKS = 40;
+    public static final int SEALING_TICKS = 30;
+    public static final int LIQUEFYING_TICKS = 95;
+    public static final int SIPHONING_TICKS = 50;
+    public static final int MATERIALIZING_TICKS = 45;
     public static final int HATCHING_TICKS = 60;
 
     public sealed interface StartResult permits StartResult.Started, StartResult.Rejected {
@@ -86,6 +88,7 @@ public final class EggIncubationHandler {
     private enum SequencePhase {
         SEALING,
         LIQUEFYING,
+        SIPHONING,
         MATERIALIZING,
         INCUBATING,
         ITEMIZED,
@@ -95,6 +98,9 @@ public final class EggIncubationHandler {
     private record ActiveIncubation(
             ResourceKey<Level> dimension,
             BlockPos pos,
+            BlockPos subjectPos,
+            @Nullable BlockPos helmetPos,
+            @Nullable BlockPos armPos,
             @Nullable BlockPos controllerPos,
             List<BlockPos> airlockDoors,
             List<BlockPos> conduitBlocks,
@@ -258,6 +264,7 @@ public final class EggIncubationHandler {
         int pct = switch (active.phase()) {
             case SEALING -> Math.round((active.phaseTicks() / (float) SEALING_TICKS) * 100.0f);
             case LIQUEFYING -> Math.round((active.phaseTicks() / (float) LIQUEFYING_TICKS) * 100.0f);
+            case SIPHONING -> Math.round((active.phaseTicks() / (float) SIPHONING_TICKS) * 100.0f);
             case MATERIALIZING -> Math.round((active.phaseTicks() / (float) MATERIALIZING_TICKS) * 100.0f);
             case INCUBATING, ITEMIZED -> active.egg().progressPercent();
             case HATCHING -> Math.round((active.phaseTicks() / (float) HATCHING_TICKS) * 100.0f);
@@ -278,7 +285,7 @@ public final class EggIncubationHandler {
             return new StartResult.Rejected("Not in a server level");
         }
         BlockPos origin = resolvePlacementPos(level, player.blockPosition(), species);
-        return startInternal(player, species, null, List.of(), List.of(), origin, false);
+        return startInternal(player, species, null, List.of(), List.of(), origin, origin, null, null, false);
     }
 
     public static StartResult startChamberEggSequence(
@@ -287,9 +294,23 @@ public final class EggIncubationHandler {
             BlockPos controllerPos,
             List<BlockPos> airlockDoors,
             List<BlockPos> conduitBlocks,
-            BlockPos eggCenterPos
+            BlockPos subjectPos,
+            BlockPos eggPos,
+            @Nullable BlockPos helmetPos,
+            @Nullable BlockPos armPos
     ) {
-        return startInternal(player, species, controllerPos, List.copyOf(airlockDoors), List.copyOf(conduitBlocks), eggCenterPos, true);
+        return startInternal(
+                player,
+                species,
+                controllerPos,
+                List.copyOf(airlockDoors),
+                List.copyOf(conduitBlocks),
+                subjectPos,
+                eggPos,
+                helmetPos != null ? helmetPos.immutable() : null,
+                armPos != null ? armPos.immutable() : null,
+                true
+        );
     }
 
     private static StartResult startInternal(
@@ -298,7 +319,10 @@ public final class EggIncubationHandler {
             @Nullable BlockPos controllerPos,
             List<BlockPos> airlockDoors,
             List<BlockPos> conduitBlocks,
+            BlockPos subjectPos,
             BlockPos eggPos,
+            @Nullable BlockPos helmetPos,
+            @Nullable BlockPos armPos,
             boolean runChamberAnimation
     ) {
         if (!(player.level() instanceof ServerLevel level)) {
@@ -321,6 +345,9 @@ public final class EggIncubationHandler {
             ActiveIncubation sealing = new ActiveIncubation(
                     level.dimension(),
                     eggPos.immutable(),
+                    subjectPos.immutable(),
+                    helmetPos,
+                    armPos,
                     controllerPos != null ? controllerPos.immutable() : null,
                     airlockDoors,
                     conduitBlocks,
@@ -334,8 +361,8 @@ public final class EggIncubationHandler {
             );
             ACTIVE.put(player.getUUID(), sealing);
             EXERTION_PULSES.put(player.getUUID(), 0);
-            holdPlayerVisibleAtCenter(player, eggPos);
-            level.playSound(null, eggPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.7f);
+            holdPlayerVisibleAtCenter(player, subjectPos);
+            level.playSound(null, subjectPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 0.9f, 0.7f);
             syncClientEggState(player, sealing, level.getGameTime());
             return new StartResult.Started(species, eggPos);
         }
@@ -350,6 +377,9 @@ public final class EggIncubationHandler {
         ActiveIncubation active = new ActiveIncubation(
                 level.dimension(),
                 eggPos.immutable(),
+                eggPos.immutable(),
+                null,
+                null,
                 null,
                 List.of(),
                 List.of(),
@@ -378,7 +408,8 @@ public final class EggIncubationHandler {
             return;
         }
         long tick = level.getGameTime();
-        EggCrackRules.ExertionOutcome outcome = EggCrackRules.applyExertion(active.exertion(), tick);
+        double speedMult = BioSpliceConfig.get().eggCrackSpeedMultiplier;
+        EggCrackRules.ExertionOutcome outcome = EggCrackRules.applyExertion(active.exertion(), tick, speedMult);
         switch (outcome) {
             case EggCrackRules.ExertionOutcome.Cooldown _ -> {}
             case EggCrackRules.ExertionOutcome.Overheated _ -> {
@@ -473,6 +504,9 @@ public final class EggIncubationHandler {
             ACTIVE.put(boundId, new ActiveIncubation(
                     active.dimension(),
                     pos,
+                    pos,
+                    null,
+                    null,
                     null,
                     List.of(),
                     List.of(),
@@ -542,6 +576,9 @@ public final class EggIncubationHandler {
         ActiveIncubation placed = new ActiveIncubation(
                 level.dimension(),
                 placePos.immutable(),
+                placePos.immutable(),
+                null,
+                null,
                 null,
                 List.of(),
                 List.of(),
@@ -598,6 +635,7 @@ public final class EggIncubationHandler {
             switch (active.phase()) {
                 case SEALING -> tickSealing(level, player, active, entry);
                 case LIQUEFYING -> tickLiquefying(level, player, active, entry);
+                case SIPHONING -> tickSiphoning(level, player, active, entry);
                 case MATERIALIZING -> tickMaterializing(level, player, active, entry, iter);
                 case INCUBATING -> tickIncubating(level, player, active, entry, iter, tick);
                 case ITEMIZED -> tickItemized(server, player, active, entry);
@@ -612,23 +650,23 @@ public final class EggIncubationHandler {
             ActiveIncubation active,
             Map.Entry<UUID, ActiveIncubation> entry
     ) {
-        holdPlayerVisibleAtCenter(player, active.pos());
+        holdPlayerVisibleAtCenter(player, active.subjectPos());
         int nextTick = active.phaseTicks() + 1;
         if (nextTick % 8 == 0) {
             level.sendParticles(
                     ParticleTypes.ELECTRIC_SPARK,
-                    active.pos().getX() + 0.5,
-                    active.pos().getY() + 0.9,
-                    active.pos().getZ() + 0.5,
-                    6,
-                    0.35,
-                    0.45,
-                    0.35,
+                    active.subjectPos().getX() + 0.5,
+                    active.subjectPos().getY() + 1.1,
+                    active.subjectPos().getZ() + 0.5,
+                    4,
+                    0.30,
+                    0.40,
+                    0.30,
                     0.02
             );
         }
         if (nextTick >= SEALING_TICKS) {
-            level.playSound(null, active.pos(), SoundEvents.BUBBLE_COLUMN_WHIRLPOOL_INSIDE, SoundSource.BLOCKS, 0.9f, 1.1f);
+            level.playSound(null, active.subjectPos(), SoundEvents.BUBBLE_COLUMN_WHIRLPOOL_INSIDE, SoundSource.BLOCKS, 0.85f, 1.05f);
             ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.LIQUEFYING, 0);
             entry.setValue(next);
             syncClientEggState(player, next, level.getGameTime());
@@ -647,60 +685,87 @@ public final class EggIncubationHandler {
             ActiveIncubation active,
             Map.Entry<UUID, ActiveIncubation> entry
     ) {
-        holdPlayerVisibleAtCenter(player, active.pos());
+        holdPlayerVisibleAtCenter(player, active.subjectPos());
         int nextTick = active.phaseTicks() + 1;
         float t = Math.min(1.0f, nextTick / (float) LIQUEFYING_TICKS);
         float scale = EggStageVisualMath.liquefyEntityScale(t);
-        ScaleTypes.BASE.getScaleData(player).setTargetScale(scale);
+        MorphShapeApplier.applyPehkuiScale(player, scale, 2);
 
         if (nextTick % 4 == 0) {
+            double fluidTop = active.subjectPos().getY() + 0.15 + Math.min(1.0, t / 0.72) * 1.65;
             level.sendParticles(
-                    ParticleTypes.FALLING_WATER,
-                    active.pos().getX() + 0.5,
-                    active.pos().getY() + 0.4 + (1.0 - t),
-                    active.pos().getZ() + 0.5,
-                    12,
-                    0.28,
-                    0.35,
-                    0.28,
-                    0.03
+                    ParticleTypes.BUBBLE_POP,
+                    active.subjectPos().getX() + 0.5,
+                    fluidTop,
+                    active.subjectPos().getZ() + 0.5,
+                    6,
+                    0.26,
+                    0.12,
+                    0.26,
+                    0.02
             );
-            level.sendParticles(
-                    ParticleTypes.END_ROD,
-                    active.pos().getX() + 0.5,
-                    active.pos().getY() + 0.35 + (0.65 * (1.0 - t)),
-                    active.pos().getZ() + 0.5,
-                    4,
-                    0.24 * (1.0 - t * 0.4),
-                    0.25 * (1.0 - t * 0.4),
-                    0.24 * (1.0 - t * 0.4),
-                    0.015
-            );
-            for (BlockPos conduit : active.conduitBlocks()) {
+            if (t > 0.65f) {
                 level.sendParticles(
-                        ParticleTypes.BUBBLE_POP,
-                        conduit.getX() + 0.5,
-                        conduit.getY() + 0.5,
-                        conduit.getZ() + 0.5,
-                        2,
-                        0.15,
-                        0.15,
-                        0.15,
-                        0.01
+                        ParticleTypes.END_ROD,
+                        active.subjectPos().getX() + 0.5,
+                        active.subjectPos().getY() + 0.6 + (t - 0.65) * 2.5,
+                        active.subjectPos().getZ() + 0.5,
+                        4,
+                        0.18,
+                        0.28,
+                        0.18,
+                        0.02
                 );
             }
         }
-        if (nextTick % 20 == 0) {
-            level.playSound(null, active.pos(), SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.7f, 0.8f + (t * 0.5f));
+        if (nextTick % 22 == 0) {
+            level.playSound(null, active.subjectPos(), SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.65f, 0.85f + (t * 0.45f));
         }
         if (nextTick >= LIQUEFYING_TICKS) {
             player.setInvisible(true);
-            level.playSound(null, active.pos(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.85f, 1.1f);
-            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.MATERIALIZING, 0);
+            level.playSound(null, active.subjectPos(), SoundEvents.BUBBLE_COLUMN_UPWARDS_INSIDE, SoundSource.BLOCKS, 0.9f, 1.15f);
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.SIPHONING, 0);
             entry.setValue(next);
             syncClientEggState(player, next, level.getGameTime());
         } else {
             ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.LIQUEFYING, nextTick);
+            entry.setValue(next);
+            if (nextTick % 2 == 0) {
+                syncClientEggState(player, next, level.getGameTime());
+            }
+        }
+    }
+
+    private static void tickSiphoning(
+            ServerLevel level,
+            ServerPlayer player,
+            ActiveIncubation active,
+            Map.Entry<UUID, ActiveIncubation> entry
+    ) {
+        holdPlayerAtEgg(player, active.subjectPos());
+        int nextTick = active.phaseTicks() + 1;
+        float t = Math.min(1.0f, nextTick / (float) SIPHONING_TICKS);
+        if (nextTick % 5 == 0) {
+            BlockPos top = active.helmetPos() != null ? active.helmetPos() : active.subjectPos().above(2);
+            BlockPos dest = active.armPos() != null ? active.armPos() : active.pos().above(2);
+            double px = EggStageVisualMath.lerp(top.getX() + 0.5, dest.getX() + 0.5, t);
+            double py = EggStageVisualMath.lerp(top.getY() + 0.35, dest.getY() + 0.5, t);
+            double pz = EggStageVisualMath.lerp(top.getZ() + 0.5, dest.getZ() + 0.5, t);
+            level.sendParticles(ParticleTypes.DRIPPING_WATER, px, py, pz, 3, 0.08, 0.08, 0.08, 0.01);
+            for (BlockPos conduit : active.conduitBlocks()) {
+                level.sendParticles(ParticleTypes.BUBBLE_POP, conduit.getX() + 0.5, conduit.getY() + 0.5, conduit.getZ() + 0.5, 1, 0.12, 0.12, 0.12, 0.01);
+            }
+        }
+        if (nextTick == 20) {
+            level.playSound(null, active.pos(), SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.7f, 1.2f);
+        }
+        if (nextTick >= SIPHONING_TICKS) {
+            level.playSound(null, active.pos(), SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 0.85f, 1.1f);
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.MATERIALIZING, 0);
+            entry.setValue(next);
+            syncClientEggState(player, next, level.getGameTime());
+        } else {
+            ActiveIncubation next = withPhase(active, active.egg(), active.exertion(), SequencePhase.SIPHONING, nextTick);
             entry.setValue(next);
             if (nextTick % 2 == 0) {
                 syncClientEggState(player, next, level.getGameTime());
@@ -773,9 +838,24 @@ public final class EggIncubationHandler {
     ) {
         BlockPos pos = active.pos();
         holdPlayerAtEgg(player, pos);
-        EggCrackRules.ExertionState cooled = EggCrackRules.tickCool(active.exertion(), 1);
+        double speedMult = BioSpliceConfig.get().eggCrackSpeedMultiplier;
+        EggCrackRules.ExertionState cooled = EggCrackRules.tickCool(active.exertion(), 1, speedMult);
         ActiveIncubation updatedState = withPhase(active, active.egg(), cooled, SequencePhase.INCUBATING, 0);
         entry.setValue(updatedState);
+
+        if (cooled.lockoutTicks() > 0 && tick % 6L == 0L) {
+            level.sendParticles(
+                    ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                    pos.getX() + 0.5,
+                    pos.getY() + 0.45,
+                    pos.getZ() + 0.5,
+                    1,
+                    0.12,
+                    0.06,
+                    0.12,
+                    0.015
+            );
+        }
 
         if (tick % 5L == 0L && (active.exertion().heat() != cooled.heat() || active.exertion().lockoutTicks() != cooled.lockoutTicks())) {
             syncClientEggState(player, updatedState, tick);
@@ -809,7 +889,8 @@ public final class EggIncubationHandler {
         boolean onMoss = level.getBlockState(pos.below()).is(Blocks.MOSS_BLOCK);
         long dayTime = level.getOverworldClockTime() % 24000L;
         int prevStage = updatedState.egg().crackStage();
-        IncubationRules.TickOutcome outcome = IncubationRules.tick(updatedState.egg(), 20, dayTime, waterlogged, onMoss);
+        int passiveDelta = Math.max(1, (int) Math.round(20.0 * speedMult));
+        IncubationRules.TickOutcome outcome = IncubationRules.tick(updatedState.egg(), passiveDelta, dayTime, waterlogged, onMoss);
         switch (outcome) {
             case IncubationRules.TickOutcome.Incubating incubating -> {
                 BoundForm.IncubatingEgg nextEgg = incubating.updated();
@@ -843,6 +924,9 @@ public final class EggIncubationHandler {
                     entry.setValue(new ActiveIncubation(
                             active.dimension(),
                             active.pos(),
+                            active.subjectPos(),
+                            active.helmetPos(),
+                            active.armPos(),
                             active.controllerPos(),
                             active.airlockDoors(),
                             active.conduitBlocks(),
@@ -1096,6 +1180,9 @@ public final class EggIncubationHandler {
         return new ActiveIncubation(
                 active.dimension(),
                 active.pos(),
+                active.subjectPos(),
+                active.helmetPos(),
+                active.armPos(),
                 active.controllerPos(),
                 active.airlockDoors(),
                 active.conduitBlocks(),
@@ -1159,16 +1246,24 @@ public final class EggIncubationHandler {
         int duration = switch (active.phase()) {
             case SEALING -> SEALING_TICKS;
             case LIQUEFYING -> LIQUEFYING_TICKS;
+            case SIPHONING -> SIPHONING_TICKS;
             case MATERIALIZING -> MATERIALIZING_TICKS;
             case HATCHING -> HATCHING_TICKS;
             case INCUBATING, ITEMIZED -> 1;
         };
         int pulse = EXERTION_PULSES.getOrDefault(player.getUUID(), 0);
+        BlockPos helmet = active.helmetPos() != null ? active.helmetPos() : BlockPos.ZERO;
+        BlockPos arm = active.armPos() != null ? active.armPos() : BlockPos.ZERO;
         ServerPlayNetworking.send(player, new EggStageSyncPayload(
                 true,
                 active.phase().ordinal(),
                 active.egg().species().hatchedMobId(),
                 active.pos(),
+                active.subjectPos(),
+                helmet,
+                active.helmetPos() != null,
+                arm,
+                active.armPos() != null,
                 active.phaseTicks(),
                 duration,
                 active.egg().progressPercent(),

@@ -30,6 +30,8 @@ public final class BioSpliceConfig {
     public static final int MAX_PARTICLE_DENSITY = 200;
     public static final int MIN_CLONE_VAT_DURATION_SECONDS = 10;
     public static final int MAX_CLONE_VAT_DURATION_SECONDS = 300;
+    public static final double MIN_EGG_CRACK_SPEED = 0.25;
+    public static final double MAX_EGG_CRACK_SPEED = 5.0;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile BioSpliceConfig instance = new BioSpliceConfig();
@@ -128,6 +130,15 @@ public final class BioSpliceConfig {
 
         public int particleDensity() {
             return particleDensity;
+        }
+
+        public double eggCrackSpeed() {
+            return switch (this) {
+                case CINEMATIC -> 0.75;
+                case BALANCED, CUSTOM -> 1.0;
+                case SNAPPY -> 1.75;
+                case COMFORT -> 2.5;
+            };
         }
 
         private static final Preset[] SELECTABLE = {CINEMATIC, BALANCED, SNAPPY, COMFORT};
@@ -331,6 +342,7 @@ public final class BioSpliceConfig {
         copy.autoThirdPersonInPod = this.autoThirdPersonInPod;
         copy.cloneVatDurationSeconds = this.cloneVatDurationSeconds;
         copy.traitSpliceSpeed = this.traitSpliceSpeed;
+        copy.eggCrackSpeedMultiplier = this.eggCrackSpeedMultiplier;
         copy.figuraRevealMode = this.figuraRevealMode;
         copy.visionShaderMode = this.visionShaderMode;
         copy.headShakeIntensity = this.headShakeIntensity;
@@ -367,6 +379,7 @@ public final class BioSpliceConfig {
         this.bodyShakeIntensity = resolved.bodyShake();
         this.cameraShakeIntensity = resolved.cameraShake();
         this.particleDensity = resolved.particleDensity();
+        this.eggCrackSpeedMultiplier = resolved.eggCrackSpeed();
         if (resolved == Preset.COMFORT) {
             this.enableVisionTransitions = false;
             this.enableAcclimationEffect = false;
@@ -400,7 +413,8 @@ public final class BioSpliceConfig {
                     && safetyTimeoutMinutes == candidate.timeoutMinutes()
                     && bodyShakeIntensity == candidate.bodyShake()
                     && cameraShakeIntensity == candidate.cameraShake()
-                    && particleDensity == candidate.particleDensity()) {
+                    && particleDensity == candidate.particleDensity()
+                    && approx(eggCrackSpeedMultiplier, candidate.eggCrackSpeed())) {
                 return candidate;
             }
         }
@@ -435,6 +449,7 @@ public final class BioSpliceConfig {
             visionShaderMode = VisionShaderMode.FULL_SHADER;
         }
         traitSpliceSpeed = clampDouble(traitSpliceSpeed, MIN_OVERALL_SPEED, MAX_OVERALL_SPEED, 1.0);
+        eggCrackSpeedMultiplier = clampDouble(eggCrackSpeedMultiplier, MIN_EGG_CRACK_SPEED, MAX_EGG_CRACK_SPEED, 1.0);
         headShakeIntensity = clampDouble(headShakeIntensity, 0.0, 1.0, 0.75);
         baseTrainingTicks = clampInt(baseTrainingTicks, TraitDurationMath.MIN_TRAINING_TICKS, TraitDurationMath.MAX_TRAINING_TICKS);
         physicalTimeMultiplier = clampDouble(physicalTimeMultiplier, 0.1, 10.0, 1.0);
@@ -444,6 +459,8 @@ public final class BioSpliceConfig {
         sensesSocialTimeMultiplier = clampDouble(sensesSocialTimeMultiplier, 0.1, 10.0, 1.0);
         preset = detectPreset();
     }
+
+    public double eggCrackSpeedMultiplier = 1.0;
 
     public double effectiveTraitSpliceSpeed() {
         return Math.max(0.10, Math.min(8.0, overallSpeedMultiplier * traitSpliceSpeed));

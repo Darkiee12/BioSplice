@@ -323,6 +323,14 @@ public class BioSpliceConfigScreen extends Screen {
                         val -> working.traitSpliceSpeed = val,
                         "Speed multiplier for Trait Chamber animations and spine posture transitions (0.10x - 4.00x)."
                 );
+                addDoubleControl(
+                        rightX, y, sliderW, boxW, boxGap, widgetH,
+                        "Egg Crack Speed", "x",
+                        BioSpliceConfig.MIN_EGG_CRACK_SPEED, BioSpliceConfig.MAX_EGG_CRACK_SPEED, 0.25,
+                        () -> working.eggCrackSpeedMultiplier,
+                        val -> working.eggCrackSpeedMultiplier = val,
+                        "Multiplier for egg incubation and crack-exertion progress speed (0.25x - 5.00x)."
+                );
 
                 y += rowH + sectionGap;
                 CycleButton<BioSpliceConfig.FiguraRevealMode> figuraRevealModeWidget =

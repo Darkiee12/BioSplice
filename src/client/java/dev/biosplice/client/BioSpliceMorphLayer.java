@@ -612,7 +612,8 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
                 float babyScale = combinedAvatarScale;
                 float effectiveHelmetP = morphPolicy.resolveHelmetExtend(helmetP, swapPlan);
                 if (effectiveHelmetP > 0.01f) {
-                    float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subjectPlayer).getScale());
+                    float pehkuiBase = Math.max(0.08f, ScaleTypes.BASE.getScaleData(subjectPlayer).getScale());
+                    float pehkuiH = Math.max(0.08f, ScaleTypes.HEIGHT.getScaleData(subjectPlayer).getScale() * pehkuiBase);
                     float relHelmet = curHelmetY > 0.0
                             ? (float) (curHelmetY - subjectPlayer.getY())
                             : 2.8f;
@@ -1287,8 +1288,9 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         }
         net.minecraft.world.phys.Vec3 camPos = mc.gameRenderer.mainCamera().position();
 
-        float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subject).getScale()) * modelScale;
-        float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subject).getScale()) * modelScale;
+        float pehkuiBase = Math.max(0.08f, ScaleTypes.BASE.getScaleData(subject).getScale());
+        float pehkuiW = Math.max(0.08f, ScaleTypes.WIDTH.getScaleData(subject).getScale() * pehkuiBase) * modelScale;
+        float pehkuiH = Math.max(0.08f, ScaleTypes.HEIGHT.getScaleData(subject).getScale() * pehkuiBase) * modelScale;
         boolean isPlayerSubject = subject instanceof net.minecraft.world.entity.player.Player;
         boolean slimArm = isPlayerSubject
                 && mc.getConnection() instanceof net.minecraft.client.multiplayer.ClientPacketListener connection
@@ -1466,8 +1468,9 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
         double px = subject.getX();
         double py = subject.getY();
         double pz = subject.getZ();
-        float pehkuiW = Math.max(0.15f, ScaleTypes.WIDTH.getScaleData(subject).getScale()) * modelScale;
-        float pehkuiH = Math.max(0.15f, ScaleTypes.HEIGHT.getScaleData(subject).getScale()) * modelScale;
+        float pehkuiBase = Math.max(0.08f, ScaleTypes.BASE.getScaleData(subject).getScale());
+        float pehkuiW = Math.max(0.08f, ScaleTypes.WIDTH.getScaleData(subject).getScale() * pehkuiBase) * modelScale;
+        float pehkuiH = Math.max(0.08f, ScaleTypes.HEIGHT.getScaleData(subject).getScale() * pehkuiBase) * modelScale;
         double rad = Math.toRadians(bodyRot);
         float cos = (float) Math.cos(rad);
         float sin = (float) Math.sin(rad);
@@ -1583,10 +1586,13 @@ public final class BioSpliceMorphLayer extends RenderLayer<AvatarRenderState, Pl
             float wj2x = wax + (wtx - wax) * 0.70f;
             float wj2y = way + (wty - way) * 0.70f + worldBend * 0.55f;
             float wj2z = waz + (wtz - waz) * 0.70f;
+            org.joml.Vector3f scaleProbe = new org.joml.Vector3f(1.0f, 0.0f, 0.0f);
+            pose.pose().transformDirection(scaleProbe);
+            float entityWorldScale = Math.max(0.12f, Math.min(1.0f, scaleProbe.length() / 0.9375f));
             float refHalf = Math.max(boxDims.halfX(), Math.max(boxDims.halfY(), boxDims.halfZ()));
-            float rigScale = Math.max(0.28f, Math.min(1.0f, refHalf / 0.15f));
-            float rootScale = Math.max(0.45f, rigScale);
-            float midScale = Math.max(0.36f, rigScale);
+            float rigScale = Math.max(0.12f, Math.min(1.0f, (refHalf / 0.15f) * entityWorldScale));
+            float rootScale = Math.max(0.20f, Math.min(1.0f, Math.max(0.45f * entityWorldScale, rigScale)));
+            float midScale = Math.max(0.16f, Math.min(1.0f, Math.max(0.36f * entityWorldScale, rigScale)));
             RestraintBoxRenderer.renderWallAperture(
                     worldPose, vc, wax, way, waz, wfx, wfy, wfz,
                     resolvedRig.apertureOpen(), primaryFluid, injecting && limbP > 0.45f, rootScale

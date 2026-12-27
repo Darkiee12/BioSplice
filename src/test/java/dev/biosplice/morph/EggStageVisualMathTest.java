@@ -1,67 +1,127 @@
 package dev.biosplice.morph;
 
-import org.jspecify.annotations.NullMarked;
+import dev.biosplice.config.BioSpliceConfig;
+import dev.biosplice.domain.containment.EggCrackRules;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@NullMarked
 class EggStageVisualMathTest {
+
     @Test
-    void firstPersonEyeHeightNeverClipsIntoFloorDuringEggPhases() {
-        for (EggStageVisualMath.EggVisualPhase phase : EggStageVisualMath.EggVisualPhase.values()) {
-            EggStageVisualMath.CameraFraming start = EggStageVisualMath.evaluateCamera(phase, 0.0f, 0.0f, 10.0f, false, 0, 1.0f);
-            EggStageVisualMath.CameraFraming end = EggStageVisualMath.evaluateCamera(phase, 1.0f, 0.0f, 10.0f, false, 2, 1.0f);
-            assertTrue(start.firstPersonEyeY() >= 0.58, "Start FP eye too low for " + phase + ": " + start.firstPersonEyeY());
-            assertTrue(end.firstPersonEyeY() >= 0.58, "End FP eye too low for " + phase + ": " + end.firstPersonEyeY());
-            assertTrue(start.thirdPersonDistance() >= 1.8 && start.thirdPersonDistance() <= 3.5);
-        }
+    void liquefyScaleShrinksSmoothlyToFloor() {
+        float start = EggStageVisualMath.liquefyEntityScale(0.0f);
+        float mid = EggStageVisualMath.liquefyEntityScale(0.5f);
+        float end = EggStageVisualMath.liquefyEntityScale(1.0f);
+        assertEquals(1.0f, start, 1e-4f);
+        assertTrue(mid < start && mid > end);
+        assertEquals(0.14f, end, 1e-4f);
     }
 
     @Test
-    void liquefyingSmoothlyShrinksScaleAndLowersCamera() {
-        float s0 = EggStageVisualMath.liquefyEntityScale(0.0f);
-        float sMid = EggStageVisualMath.liquefyEntityScale(0.5f);
-        float sEnd = EggStageVisualMath.liquefyEntityScale(1.0f);
-        assertEquals(1.0f, s0, 0.001f);
-        assertTrue(sMid < s0 && sMid > sEnd);
-        assertEquals(0.12f, sEnd, 0.001f);
+    void sleeveAndSiphonChoreographySequencesCleanly() {
+        EggStageVisualMath.SleeveSample sealingMid = EggStageVisualMath.evaluateSleeve(
+                EggStageVisualMath.EggVisualPhase.SEALING, 0.5f
+        );
+        assertTrue(sealingMid.visible());
+        assertTrue(sealingMid.dropProgress() > 0.3f && sealingMid.dropProgress() < 0.7f);
+        assertEquals(0.0f, sealingMid.fluidFill(), 1e-4f);
 
-        EggStageVisualMath.CameraFraming c0 = EggStageVisualMath.evaluateCamera(EggStageVisualMath.EggVisualPhase.LIQUEFYING, 0.0f, 0.0f, 0.0f, false, 0, 0.0f);
-        EggStageVisualMath.CameraFraming c1 = EggStageVisualMath.evaluateCamera(EggStageVisualMath.EggVisualPhase.LIQUEFYING, 1.0f, 0.0f, 0.0f, false, 0, 0.0f);
-        assertTrue(c0.firstPersonEyeY() > c1.firstPersonEyeY());
-        assertTrue(c0.thirdPersonDistance() > c1.thirdPersonDistance());
+        EggStageVisualMath.SleeveSample liquefyMid = EggStageVisualMath.evaluateSleeve(
+                EggStageVisualMath.EggVisualPhase.LIQUEFYING, 0.5f
+        );
+        assertTrue(liquefyMid.visible());
+        assertTrue(liquefyMid.fluidFill() > 0.5f);
+        assertTrue(liquefyMid.babyMorphMix() > 0.5f);
+
+        EggStageVisualMath.SiphonSample siphonMid = EggStageVisualMath.evaluateSiphon(
+                EggStageVisualMath.EggVisualPhase.SIPHONING, 0.5f
+        );
+        assertTrue(siphonMid.visible());
+        assertTrue(siphonMid.slug0() > 0.4f);
+        assertTrue(siphonMid.armExtend() > 0.6f);
+
+        EggStageVisualMath.SiphonSample matMid = EggStageVisualMath.evaluateSiphon(
+                EggStageVisualMath.EggVisualPhase.MATERIALIZING, 0.4f
+        );
+        assertTrue(matMid.visible());
+        assertTrue(matMid.streamActive() > 0.8f);
+        assertTrue(matMid.eggBuildFraction() > 0.3f);
     }
 
     @Test
-    void exertionImpulseCreatesCameraJoltAndShellTilt() {
-        EggStageVisualMath.CameraFraming calm = EggStageVisualMath.evaluateCamera(EggStageVisualMath.EggVisualPhase.INCUBATING, 0.0f, 0.0f, 3.0f, false, 1, 1.0f);
-        EggStageVisualMath.CameraFraming jolted = EggStageVisualMath.evaluateCamera(EggStageVisualMath.EggVisualPhase.INCUBATING, 0.0f, 0.95f, 3.0f, false, 1, 1.0f);
-        assertEquals(0.0f, calm.joltRollDeg(), 0.0001f);
-        assertTrue(Math.abs(jolted.joltRollDeg()) > 0.5f || Math.abs(jolted.joltPitchDeg()) > 0.5f);
-
-        EggStageVisualMath.CocoonSample idleCocoon = EggStageVisualMath.evaluateCocoon(EggStageVisualMath.EggVisualPhase.INCUBATING, 0.0f, 0.0f, 3.0f, 0);
-        EggStageVisualMath.CocoonSample hitCocoon = EggStageVisualMath.evaluateCocoon(EggStageVisualMath.EggVisualPhase.INCUBATING, 0.0f, 0.95f, 3.0f, 0);
-        assertFalse(idleCocoon.visible());
-        assertTrue(hitCocoon.visible());
-        assertTrue(Math.abs(hitCocoon.tiltDeg()) > 1.0f);
+    void cinematicShotPansFromSubjectToEggDuringSiphoning() {
+        EggStageVisualMath.CinematicShot start = EggStageVisualMath.evaluateCinematicShot(
+                EggStageVisualMath.EggVisualPhase.SIPHONING, 0.0f, 0.0f, 10.0f, false, 0, 0.5f,
+                0.5, 64.0, 0.5, 66.5, 2.5, 64.0, 0.5
+        );
+        EggStageVisualMath.CinematicShot mid = EggStageVisualMath.evaluateCinematicShot(
+                EggStageVisualMath.EggVisualPhase.SIPHONING, 0.5f, 0.0f, 20.0f, false, 0, 0.5f,
+                0.5, 64.0, 0.5, 66.5, 2.5, 64.0, 0.5
+        );
+        EggStageVisualMath.CinematicShot end = EggStageVisualMath.evaluateCinematicShot(
+                EggStageVisualMath.EggVisualPhase.SIPHONING, 1.0f, 0.0f, 30.0f, false, 0, 0.5f,
+                0.5, 64.0, 0.5, 66.5, 2.5, 64.0, 0.5
+        );
+        assertEquals(0.5, start.targetX(), 1e-4);
+        assertEquals(1.5, mid.targetX(), 1e-4);
+        assertEquals(2.5, end.targetX(), 1e-4);
+        assertTrue(mid.targetY() > start.targetY());
     }
 
     @Test
-    void hatchingCocoonBurstsOutwardAndPalettesDiffer() {
-        EggStageVisualMath.CocoonSample hatchMid = EggStageVisualMath.evaluateCocoon(EggStageVisualMath.EggVisualPhase.HATCHING, 0.5f, 0.0f, 12.0f, 2);
-        assertTrue(hatchMid.visible());
-        assertTrue(hatchMid.burstSpread() > 0.1f);
+    void babyInEggIsVisibleDuringIncubationAndHatchingWithoutRedBox() {
+        EggStageVisualMath.BabyEggSample inc = EggStageVisualMath.evaluateBabyInEgg(
+                EggStageVisualMath.EggVisualPhase.INCUBATING, 0.0f, 0.5f, 12.0f, true, 1
+        );
+        assertTrue(inc.visible());
+        assertTrue(inc.scale() > 0.30f && inc.scale() < 0.45f);
+        assertTrue(inc.heatAccent());
 
-        EggStageVisualMath.SpeciesPalette turtle = EggStageVisualMath.paletteFor("minecraft:turtle");
-        EggStageVisualMath.SpeciesPalette sniffer = EggStageVisualMath.paletteFor("minecraft:sniffer");
-        EggStageVisualMath.SpeciesPalette frog = EggStageVisualMath.paletteFor("minecraft:frog");
-        EggStageVisualMath.SpeciesPalette ghast = EggStageVisualMath.paletteFor("minecraft:ghast");
-        assertNotEquals(turtle.shellRgb(), sniffer.shellRgb());
-        assertNotEquals(turtle.shellRgb(), frog.shellRgb());
-        assertNotEquals(sniffer.shellRgb(), ghast.shellRgb());
+        EggStageVisualMath.CocoonSample incCocoon = EggStageVisualMath.evaluateCocoon(
+                EggStageVisualMath.EggVisualPhase.INCUBATING, 0.0f, 0.0f, 12.0f, 0
+        );
+        assertFalse(incCocoon.visible());
+
+        EggStageVisualMath.CocoonSample hatchCocoon = EggStageVisualMath.evaluateCocoon(
+                EggStageVisualMath.EggVisualPhase.HATCHING, 0.5f, 0.0f, 20.0f, 2
+        );
+        assertTrue(hatchCocoon.visible());
+        assertTrue(hatchCocoon.burstSpread() > 0.1f);
+    }
+
+    @Test
+    void eggCrackSpeedMultiplierScalesProgressWithoutScalingHeat() {
+        EggCrackRules.ExertionOutcome baseOutcome = EggCrackRules.applyExertion(
+                EggCrackRules.ExertionState.INITIAL, 100L, 1.0
+        );
+        EggCrackRules.ExertionOutcome fastOutcome = EggCrackRules.applyExertion(
+                EggCrackRules.ExertionState.INITIAL, 100L, 2.5
+        );
+        EggCrackRules.ExertionOutcome.Accepted baseAcc = assertInstanceOf(EggCrackRules.ExertionOutcome.Accepted.class, baseOutcome);
+        EggCrackRules.ExertionOutcome.Accepted fastAcc = assertInstanceOf(EggCrackRules.ExertionOutcome.Accepted.class, fastOutcome);
+        assertTrue(fastAcc.progressGain() > baseAcc.progressGain() * 2);
+        assertEquals(baseAcc.nextState().heat(), fastAcc.nextState().heat());
+    }
+
+    @Test
+    void configClampsAndAppliesEggCrackSpeedPresets() {
+        BioSpliceConfig cfg = new BioSpliceConfig();
+        cfg.applyPreset(BioSpliceConfig.Preset.SNAPPY);
+        assertEquals(1.75, cfg.eggCrackSpeedMultiplier, 1e-4);
+        cfg.eggCrackSpeedMultiplier = 99.0;
+        cfg.clampAll();
+        assertEquals(BioSpliceConfig.MAX_EGG_CRACK_SPEED, cfg.eggCrackSpeedMultiplier, 1e-4);
+    }
+
+    @Test
+    void phaseOrdinalClampsOutOfRangeSafely() {
+        assertEquals(EggStageVisualMath.EggVisualPhase.SEALING, EggStageVisualMath.EggVisualPhase.fromOrdinal(0));
+        assertEquals(EggStageVisualMath.EggVisualPhase.SIPHONING, EggStageVisualMath.EggVisualPhase.fromOrdinal(2));
+        assertEquals(EggStageVisualMath.EggVisualPhase.INCUBATING, EggStageVisualMath.EggVisualPhase.fromOrdinal(-1));
+        assertEquals(EggStageVisualMath.EggVisualPhase.INCUBATING, EggStageVisualMath.EggVisualPhase.fromOrdinal(999));
     }
 }

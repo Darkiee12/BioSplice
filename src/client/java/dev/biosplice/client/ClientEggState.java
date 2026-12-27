@@ -1,7 +1,9 @@
 package dev.biosplice.client;
 
+import dev.biosplice.config.BioSpliceConfig;
 import dev.biosplice.morph.EggStageVisualMath;
 import dev.biosplice.network.EggStageSyncPayload;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import org.jspecify.annotations.NullMarked;
@@ -15,6 +17,11 @@ public final class ClientEggState {
                 EggStageVisualMath.EggVisualPhase phase,
                 String speciesId,
                 BlockPos eggPos,
+                BlockPos subjectPos,
+                BlockPos helmetPos,
+                boolean hasHelmet,
+                BlockPos armPos,
+                boolean hasArm,
                 int phaseTicks,
                 int phaseDuration,
                 int crackPercent,
@@ -37,6 +44,10 @@ public final class ClientEggState {
     private static float prevExertionImpulse = 0.0f;
     private static float overheatFlash = 0.0f;
     private static int animTicks = 0;
+    private static CameraType savedCameraType = CameraType.FIRST_PERSON;
+    private static CameraType lastObservedCameraType = CameraType.FIRST_PERSON;
+    private static boolean autoSwitchedThirdPerson = false;
+    private static boolean userCameraOverride = false;
 
     private ClientEggState() {
     }
@@ -46,6 +57,7 @@ public final class ClientEggState {
             reset();
             return;
         }
+        boolean wasInactive = !(current instanceof EggView.Active);
         int prevPulse = current instanceof EggView.Active active ? active.exertionPulse() : -1;
         boolean wasOverheated = current instanceof EggView.Active active && active.overheated();
         EggStageVisualMath.EggVisualPhase phase = EggStageVisualMath.EggVisualPhase.fromOrdinal(payload.phaseOrdinal());
@@ -53,6 +65,11 @@ public final class ClientEggState {
                 phase,
                 payload.speciesId(),
                 payload.eggPos(),
+                payload.subjectPos(),
+                payload.helmetPos(),
+                payload.hasHelmet(),
+                payload.armPos(),
+                payload.hasArm(),
                 payload.phaseTicks(),
                 Math.max(1, payload.phaseDuration()),
                 Math.max(0, Math.min(100, payload.crackPercent())),
@@ -61,6 +78,22 @@ public final class ClientEggState {
                 payload.overheated(),
                 payload.exertionPulse()
         );
+        if (wasInactive && BioSpliceConfig.get().autoThirdPersonInPod) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.options != null) {
+                savedCameraType = mc.options.getCameraType();
+                if (savedCameraType.isFirstPerson()) {
+                    mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    autoSwitchedThirdPerson = true;
+                    userCameraOverride = false;
+                    lastObservedCameraType = CameraType.THIRD_PERSON_BACK;
+                } else {
+                    autoSwitchedThirdPerson = false;
+                    userCameraOverride = false;
+                    lastObservedCameraType = savedCameraType;
+                }
+            }
+        }
         if (prevPulse >= 0 && payload.exertionPulse() > prevPulse) {
             exertionImpulse = Math.max(exertionImpulse, 0.92f);
         }
@@ -89,6 +122,13 @@ public final class ClientEggState {
             reset();
             return;
         }
+        if (mc.options != null) {
+            CameraType curCam = mc.options.getCameraType();
+            if (autoSwitchedThirdPerson && !userCameraOverride && curCam != lastObservedCameraType) {
+                userCameraOverride = true;
+            }
+            lastObservedCameraType = curCam;
+        }
         animTicks++;
         prevExertionImpulse = exertionImpulse;
         exertionImpulse = Math.max(0.0f, exertionImpulse * 0.76f - 0.02f);
@@ -103,6 +143,11 @@ public final class ClientEggState {
                     active.phase(),
                     active.speciesId(),
                     active.eggPos(),
+                    active.subjectPos(),
+                    active.helmetPos(),
+                    active.hasHelmet(),
+                    active.armPos(),
+                    active.hasArm(),
                     nextTicks,
                     active.phaseDuration(),
                     active.crackPercent(),
@@ -115,6 +160,14 @@ public final class ClientEggState {
     }
 
     public static void reset() {
+        if (autoSwitchedThirdPerson && !userCameraOverride) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.options != null) {
+                mc.options.setCameraType(savedCameraType);
+            }
+        }
+        autoSwitchedThirdPerson = false;
+        userCameraOverride = false;
         current = EggView.Inactive.INSTANCE;
         exertionImpulse = 0.0f;
         prevExertionImpulse = 0.0f;

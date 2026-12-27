@@ -238,6 +238,15 @@ public abstract class CameraMixin {
         float shakeScale = cfg.preset == BioSpliceConfig.Preset.COMFORT
                 ? 0.25f
                 : Math.max(0.0f, Math.min(1.0f, cfg.cameraShakeIntensity / 100.0f));
+        boolean itemized = active.phase() == EggStageVisualMath.EggVisualPhase.ITEMIZED;
+        double sx = itemized ? this.entity.getX() : active.subjectPos().getX() + 0.5;
+        double sy = itemized ? this.entity.getY() : active.subjectPos().getY();
+        double sz = itemized ? this.entity.getZ() : active.subjectPos().getZ() + 0.5;
+        double ex = itemized ? this.entity.getX() : active.eggPos().getX() + 0.5;
+        double ey = itemized ? this.entity.getY() : active.eggPos().getY();
+        double ez = itemized ? this.entity.getZ() : active.eggPos().getZ() + 0.5;
+        double helmetY = active.hasHelmet() ? active.helmetPos().getY() : sy + 2.4;
+
         EggStageVisualMath.CameraFraming framing = EggStageVisualMath.evaluateCamera(
                 active.phase(),
                 active.phaseProgress(partialTicks),
@@ -248,14 +257,14 @@ public abstract class CameraMixin {
                 shakeScale
         );
 
-        boolean itemized = active.phase() == EggStageVisualMath.EggVisualPhase.ITEMIZED;
-        double cx = itemized ? this.entity.getX() : active.eggPos().getX() + 0.5;
-        double baseY = itemized ? this.entity.getY() : active.eggPos().getY();
-        double cz = itemized ? this.entity.getZ() : active.eggPos().getZ() + 0.5;
-
         CameraType type = this.minecraft.options.getCameraType();
         if (type.isFirstPerson()) {
             this.detached = false;
+            boolean atSubject = active.phase() == EggStageVisualMath.EggVisualPhase.SEALING
+                    || active.phase() == EggStageVisualMath.EggVisualPhase.LIQUEFYING;
+            double cx = atSubject ? sx : ex;
+            double baseY = atSubject ? sy : ey;
+            double cz = atSubject ? sz : ez;
             double camX = cx + framing.joltOffsetX();
             double camY = baseY + framing.firstPersonEyeY() + framing.joltOffsetY();
             double camZ = cz + framing.joltOffsetZ();
@@ -269,13 +278,35 @@ public abstract class CameraMixin {
             return;
         }
 
+        EggStageVisualMath.CinematicShot shot = EggStageVisualMath.evaluateCinematicShot(
+                active.phase(),
+                active.phaseProgress(partialTicks),
+                ClientEggState.exertionImpulse(partialTicks),
+                ClientEggState.timeTicks(partialTicks),
+                active.overheated(),
+                active.crackStage(),
+                shakeScale,
+                sx,
+                sy,
+                sz,
+                helmetY,
+                ex,
+                ey,
+                ez
+        );
+
         this.detached = true;
-        double targetY = baseY + framing.thirdPersonTargetY();
+        double cx = shot.targetX();
+        double targetY = shot.targetY();
+        double cz = shot.targetZ();
         float viewYaw = this.entity.getYRot() + (type == CameraType.THIRD_PERSON_FRONT ? 180.0f : 0.0f);
-        float viewPitch = Math.max(-28.0f, Math.min(65.0f, this.entity.getXRot()));
+        float viewPitch = Math.max(-24.0f, Math.min(58.0f, this.entity.getXRot()));
+        if (active.phase().isTransforming() && Math.abs(this.entity.getXRot()) > 45.0f) {
+            viewPitch = 18.0f;
+        }
         double yawRad = Math.toRadians(viewYaw);
         double pitchRad = Math.toRadians(viewPitch);
-        double dist = framing.thirdPersonDistance();
+        double dist = shot.distance();
         double horizDist = dist * Math.cos(pitchRad);
         double camX = cx + Math.sin(yawRad) * horizDist;
         double camY = targetY + Math.sin(pitchRad) * dist;
@@ -297,9 +328,9 @@ public abstract class CameraMixin {
             }
         }
 
-        camX += Math.cos(yawRad) * framing.joltOffsetX() - Math.sin(yawRad) * framing.joltOffsetZ();
-        camZ += Math.sin(yawRad) * framing.joltOffsetX() + Math.cos(yawRad) * framing.joltOffsetZ();
-        camY += framing.joltOffsetY();
+        camX += Math.cos(yawRad) * shot.joltOffsetX() - Math.sin(yawRad) * shot.joltOffsetZ();
+        camZ += Math.sin(yawRad) * shot.joltOffsetX() + Math.cos(yawRad) * shot.joltOffsetZ();
+        camY += shot.joltOffsetY();
 
         double dx = cx - camX;
         double dy = targetY - camY;
@@ -310,8 +341,8 @@ public abstract class CameraMixin {
 
         this.setPosition(camX, camY, camZ);
         this.setRotation(lookYaw, lookPitch);
-        if (Math.abs(framing.joltRollDeg()) > 0.001f) {
-            this.rotation.rotateZ((float) Math.toRadians(framing.joltRollDeg() * 0.65f));
+        if (Math.abs(shot.joltRollDeg()) > 0.001f) {
+            this.rotation.rotateZ((float) Math.toRadians(shot.joltRollDeg() * 0.65f));
         }
     }
 }
