@@ -313,7 +313,8 @@ public abstract class CameraMixin {
         }
         double yawRad = Math.toRadians(viewYaw);
         double pitchRad = Math.toRadians(viewPitch);
-        double dist = shot.distance();
+        double zoomScale = ClientCctvController.subjectZoom() / 2.5;
+        double dist = Math.max(1.15, Math.min(6.0, shot.distance() * zoomScale));
         double horizDist = dist * Math.cos(pitchRad);
         double camX = cx + Math.sin(yawRad) * horizDist;
         double camY = targetY + Math.sin(pitchRad) * dist;
@@ -371,21 +372,26 @@ public abstract class CameraMixin {
         double ey = active.eggPos().getY() + 0.55;
         double ez = active.eggPos().getZ() + 0.5;
 
-        double targetX = (sx + ex) * 0.5;
-        double targetY = (sy + ey) * 0.5 + 0.35;
-        double targetZ = (sz + ez) * 0.5;
-
         double sepX = ex - sx;
         double sepZ = ez - sz;
         double sepLen = Math.sqrt(sepX * sepX + sepZ * sepZ);
         double sideX = sepLen > 0.05 ? -sepZ / sepLen : 0.707;
         double sideZ = sepLen > 0.05 ? sepX / sepLen : 0.707;
-        double dist = Math.max(3.6, sepLen * 1.45 + 2.4);
+        double zoomRatio = ClientCctvController.subjectZoom() / 2.5;
+        boolean focusTube = state instanceof TransformationState.SubmergeAndPartialMorph
+                || state instanceof TransformationState.Dissolve;
+
+        double targetX = focusTube ? sx : (sx + ex) * 0.5;
+        double targetY = focusTube ? active.subjectPos().getY() + 0.92 : (sy + ey) * 0.5 + 0.25;
+        double targetZ = focusTube ? sz : (sz + ez) * 0.5;
+        double baseDist = focusTube ? 2.15 : Math.max(2.75, sepLen * 1.25 + 1.85);
+        double dist = Math.max(1.15, Math.min(6.5, baseDist * zoomRatio));
+        double heightOffset = (focusTube ? 0.35 : 0.75) * zoomRatio;
 
         EggChamberRenderMath.Vec3d target = new EggChamberRenderMath.Vec3d(targetX, targetY, targetZ);
         EggChamberRenderMath.Vec3d idealCam = new EggChamberRenderMath.Vec3d(
                 targetX + sideX * dist,
-                targetY + 1.15,
+                targetY + heightOffset,
                 targetZ + sideZ * dist
         );
         Vec3 targetVec = new Vec3(target.x(), target.y(), target.z());

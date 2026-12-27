@@ -3,7 +3,9 @@ package dev.biosplice.client.mixin;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.biosplice.client.BlueprintHologramRenderer;
 import dev.biosplice.client.ClientCctvController;
+import dev.biosplice.client.ClientEggState;
 import dev.biosplice.client.ClientMorphState;
+import dev.biosplice.domain.eggchamber.TransformationState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import org.spongepowered.asm.mixin.Final;
@@ -47,7 +49,11 @@ public abstract class MouseHandlerMixin {
                 return;
             }
         }
-        if (ClientMorphState.isInsideChamber() && !this.minecraft.options.getCameraType().isFirstPerson()) {
+        boolean eggDetached = ClientEggState.view() instanceof ClientEggState.EggView.Active eggActive
+                && (!(eggActive.chamberState() instanceof TransformationState.Idle)
+                || !this.minecraft.options.getCameraType().isFirstPerson());
+        if ((ClientMorphState.isInsideChamber() && !this.minecraft.options.getCameraType().isFirstPerson())
+                || eggDetached) {
             ClientCctvController.adjustSubjectZoom((float) (-yOffset * 0.25));
             ci.cancel();
         }
