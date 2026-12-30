@@ -170,6 +170,56 @@ public final class RegionVoxelCarveGrid {
     }
 
     private static final float MIN_PLANAR_AXIS_EXTENT = 0.04f;
+    private static final float UPPER_CUFF_BAND_START = 0.72f;
+    private static final float UPPER_CUFF_BAND_END = 0.92f;
+    private static final float LOWER_CUFF_BAND_START = 0.64f;
+    private static final float LOWER_CUFF_BAND_END = 0.79f;
+    private static final int MIN_CUFF_BAND_SAMPLES = 4;
+
+    public static MorphProportionMath.PartBounds measureCuffCrossSectionBounds(
+            MorphProportionMath.PartBounds fullBounds,
+            List<SamplePoint> samples,
+            boolean isUpper,
+            int alphaOpaqueThreshold
+    ) {
+        if (!fullBounds.isValid() || samples.size() < MIN_CUFF_BAND_SAMPLES) {
+            return fullBounds;
+        }
+        float sizeY = fullBounds.sizeY();
+        if (sizeY < 0.08f) {
+            return fullBounds;
+        }
+        float bandStart = fullBounds.minY() + sizeY * (isUpper ? UPPER_CUFF_BAND_START : LOWER_CUFF_BAND_START);
+        float bandEnd = fullBounds.minY() + sizeY * (isUpper ? UPPER_CUFF_BAND_END : LOWER_CUFF_BAND_END);
+        float minX = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float minZ = Float.POSITIVE_INFINITY;
+        float maxZ = Float.NEGATIVE_INFINITY;
+        int count = 0;
+        for (SamplePoint sp : samples) {
+            if (((sp.argb() >>> 24) & 0xFF) < alphaOpaqueThreshold) {
+                continue;
+            }
+            if (sp.y() >= bandStart && sp.y() <= bandEnd) {
+                minX = Math.min(minX, sp.x());
+                maxX = Math.max(maxX, sp.x());
+                minZ = Math.min(minZ, sp.z());
+                maxZ = Math.max(maxZ, sp.z());
+                count++;
+            }
+        }
+        if (count < MIN_CUFF_BAND_SAMPLES || !Float.isFinite(minX) || (maxX - minX) < 0.02f || (maxZ - minZ) < 0.02f) {
+            return fullBounds;
+        }
+        return new MorphProportionMath.PartBounds(
+                minX,
+                fullBounds.minY(),
+                minZ,
+                maxX,
+                fullBounds.maxY(),
+                maxZ
+        );
+    }
 
     public static RegionCarveVolume build(
             MorphProportionMath.PartBounds bounds,

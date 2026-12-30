@@ -100,7 +100,7 @@ public final class RegionScanlineSweep {
             List<ColoredBox> out
     ) {
         float t = resizeProgress.value();
-        if (region == BodyRegion.TORSO
+        if ((region == BodyRegion.TORSO || region == BodyRegion.HEAD)
                 && grid.slabGeometry() instanceof RegionVoxelCarveGrid.SlabGeometry.SteppedSlabs(List<RegionVoxelCarveGrid.SlabBounds> slabs)) {
             int slabCount = slabs.size();
             float startH = (vanillaStart.maxY() - vanillaStart.minY()) / slabCount;
@@ -184,17 +184,52 @@ public final class RegionScanlineSweep {
         return switch (dir) {
             case TOP_TO_BOTTOM -> {
                 float sweepY = grid.minY() + sizeY * p;
-                BoxBounds rem = new BoxBounds(grid.minX(), sweepY, grid.minZ(), grid.maxX(), grid.maxY(), grid.maxZ());
-                List<ColoredBox> remList = rem.isVisible() ? List.of(new ColoredBox(rem, proxyArgb)) : List.of();
-                BoxBounds band = new BoxBounds(
-                        grid.minX() - bandPad,
-                        Math.max(grid.minY(), sweepY - SCAN_BAND_HALF_THICKNESS),
-                        grid.minZ() - bandPad,
-                        grid.maxX() + bandPad,
-                        Math.min(grid.maxY(), sweepY + SCAN_BAND_HALF_THICKNESS),
-                        grid.maxZ() + bandPad
-                );
-                yield new SweepState.Scanning(dir, full, remList, List.of(band), sweepY, proxyArgb, carveProgress);
+                yield switch (grid.slabGeometry()) {
+                    case RegionVoxelCarveGrid.SlabGeometry.SteppedSlabs(List<RegionVoxelCarveGrid.SlabBounds> slabs) -> {
+                        java.util.ArrayList<ColoredBox> remSlabs = new java.util.ArrayList<>(slabs.size());
+                        float bandMinX = grid.minX();
+                        float bandMaxX = grid.maxX();
+                        float bandMinZ = grid.minZ();
+                        float bandMaxZ = grid.maxZ();
+                        for (RegionVoxelCarveGrid.SlabBounds slab : slabs) {
+                            if (sweepY >= slab.minY() && sweepY <= slab.maxY()) {
+                                bandMinX = slab.minX();
+                                bandMaxX = slab.maxX();
+                                bandMinZ = slab.minZ();
+                                bandMaxZ = slab.maxZ();
+                            }
+                            float clippedMinY = Math.max(slab.minY(), sweepY);
+                            if (slab.maxY() > clippedMinY + MIN_REMAINING_EXTENT) {
+                                BoxBounds rem = new BoxBounds(slab.minX(), clippedMinY, slab.minZ(), slab.maxX(), slab.maxY(), slab.maxZ());
+                                if (rem.isVisible()) {
+                                    remSlabs.add(new ColoredBox(rem, slab.argb() | 0xFF000000));
+                                }
+                            }
+                        }
+                        BoxBounds band = new BoxBounds(
+                                bandMinX - bandPad,
+                                Math.max(grid.minY(), sweepY - SCAN_BAND_HALF_THICKNESS),
+                                bandMinZ - bandPad,
+                                bandMaxX + bandPad,
+                                Math.min(grid.maxY(), sweepY + SCAN_BAND_HALF_THICKNESS),
+                                bandMaxZ + bandPad
+                        );
+                        yield new SweepState.Scanning(dir, full, List.copyOf(remSlabs), List.of(band), sweepY, proxyArgb, carveProgress);
+                    }
+                    case RegionVoxelCarveGrid.SlabGeometry.SingleBox _ -> {
+                        BoxBounds rem = new BoxBounds(grid.minX(), sweepY, grid.minZ(), grid.maxX(), grid.maxY(), grid.maxZ());
+                        List<ColoredBox> remList = rem.isVisible() ? List.of(new ColoredBox(rem, proxyArgb)) : List.of();
+                        BoxBounds band = new BoxBounds(
+                                grid.minX() - bandPad,
+                                Math.max(grid.minY(), sweepY - SCAN_BAND_HALF_THICKNESS),
+                                grid.minZ() - bandPad,
+                                grid.maxX() + bandPad,
+                                Math.min(grid.maxY(), sweepY + SCAN_BAND_HALF_THICKNESS),
+                                grid.maxZ() + bandPad
+                        );
+                        yield new SweepState.Scanning(dir, full, remList, List.of(band), sweepY, proxyArgb, carveProgress);
+                    }
+                };
             }
             case BOTTOM_TO_TOP -> {
                 float sweepY = grid.maxY() - sizeY * p;

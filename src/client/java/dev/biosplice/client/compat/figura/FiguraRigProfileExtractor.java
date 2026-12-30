@@ -480,13 +480,14 @@ final class FiguraRigProfileExtractor {
             ExtractionState state,
             int fallbackArgb
     ) {
+        int headRes = Math.min(6, RegionVoxelCarveGrid.DEFAULT_GRID_RES + 2);
         return new RegionVoxelCarveGrid.AvatarCarveVolumes(
                 RegionVoxelCarveGrid.build(state.leftLeg, state.leftLegSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
                 RegionVoxelCarveGrid.build(state.rightLeg, state.rightLegSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
                 RegionVoxelCarveGrid.build(state.leftArm, state.leftArmSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
                 RegionVoxelCarveGrid.build(state.rightArm, state.rightArmSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
                 RegionVoxelCarveGrid.build(state.torso, state.torsoSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES),
-                RegionVoxelCarveGrid.build(state.head, state.headSamples, fallbackArgb, RegionVoxelCarveGrid.DEFAULT_GRID_RES)
+                RegionVoxelCarveGrid.build(state.head, state.headSamples, fallbackArgb, headRes)
         );
     }
 
@@ -838,6 +839,11 @@ final class FiguraRigProfileExtractor {
         float tcz = hasTorso ? state.torso.centerZ() : 0.0f;
 
         int legCount = (state.leftLeg.isValid() ? 1 : 0) + (state.rightLeg.isValid() ? 1 : 0);
+        MorphProportionMath.PartBounds heightRef = state.coreWhole.isValid() && state.coreWhole.sizeY() >= 0.15f
+                ? state.coreWhole
+                : state.whole;
+        float modelBottomY = heightRef.maxY();
+        float modelHeight = Math.max(0.25f, heightRef.sizeY());
 
         return new MorphProportionMath.TargetProportions(
                 true,
@@ -845,8 +851,8 @@ final class FiguraRigProfileExtractor {
                 tx, ty, tz,
                 ax, ay, az,
                 lx, ly, lz,
-                MorphProportionMath.PLAYER_FLOOR_Y,
-                MorphProportionMath.PLAYER_HEIGHT,
+                modelBottomY,
+                modelHeight,
                 hcx, hcy, hcz,
                 hasHead,
                 hasTorso,
@@ -868,17 +874,25 @@ final class FiguraRigProfileExtractor {
     private static RestraintAnchorMapper.TargetLimbLayout buildLimbLayout(ExtractionState state) {
         Map<String, MorphProportionMath.PartBounds> arms = new HashMap<>(2);
         if (state.rightArm.isValid()) {
-            arms.put("right_arm", state.rightArm);
+            arms.put("right_arm", RegionVoxelCarveGrid.measureCuffCrossSectionBounds(
+                    state.rightArm, state.rightArmSamples, true, ALPHA_OPAQUE_THRESHOLD
+            ));
         }
         if (state.leftArm.isValid()) {
-            arms.put("left_arm", state.leftArm);
+            arms.put("left_arm", RegionVoxelCarveGrid.measureCuffCrossSectionBounds(
+                    state.leftArm, state.leftArmSamples, true, ALPHA_OPAQUE_THRESHOLD
+            ));
         }
         Map<String, MorphProportionMath.PartBounds> legs = new HashMap<>(2);
         if (state.rightLeg.isValid()) {
-            legs.put("right_leg", state.rightLeg);
+            legs.put("right_leg", RegionVoxelCarveGrid.measureCuffCrossSectionBounds(
+                    state.rightLeg, state.rightLegSamples, false, ALPHA_OPAQUE_THRESHOLD
+            ));
         }
         if (state.leftLeg.isValid()) {
-            legs.put("left_leg", state.leftLeg);
+            legs.put("left_leg", RegionVoxelCarveGrid.measureCuffCrossSectionBounds(
+                    state.leftLeg, state.leftLegSamples, false, ALPHA_OPAQUE_THRESHOLD
+            ));
         }
         if (arms.isEmpty() && legs.isEmpty()) {
             return RestraintAnchorMapper.TargetLimbLayout.EMPTY;

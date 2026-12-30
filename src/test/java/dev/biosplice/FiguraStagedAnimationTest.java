@@ -1190,4 +1190,116 @@ class FiguraStagedAnimationTest {
         assertTrue(absorbedArmOwners.vanillaHiddenMask().contains(BodyRegion.LEFT_ARM));
         assertTrue(absorbedArmOwners.vanillaOuterHiddenMask().contains(BodyRegion.LEFT_ARM));
     }
+
+    @Test
+    void contouredHeadResizeAndTopDownCarvePreserveSteppedSlabsContinuity() {
+        MorphProportionMath.PartBounds falcoHeadBounds = new MorphProportionMath.PartBounds(
+                -0.18f, -0.50f, -0.38f,
+                0.18f, 0.08f, 0.23f
+        );
+        List<RegionVoxelCarveGrid.SamplePoint> headSamples = List.of(
+                new RegionVoxelCarveGrid.SamplePoint(-0.10f, -0.46f, -0.12f, 0xFF1E3A8A),
+                new RegionVoxelCarveGrid.SamplePoint(0.10f, -0.46f, 0.14f, 0xFF1E3A8A),
+                new RegionVoxelCarveGrid.SamplePoint(-0.16f, -0.26f, -0.22f, 0xFFDC2626),
+                new RegionVoxelCarveGrid.SamplePoint(0.16f, -0.26f, 0.20f, 0xFFDC2626),
+                new RegionVoxelCarveGrid.SamplePoint(-0.15f, -0.08f, -0.38f, 0xFFEAB308),
+                new RegionVoxelCarveGrid.SamplePoint(0.15f, -0.08f, 0.10f, 0xFFEAB308),
+                new RegionVoxelCarveGrid.SamplePoint(-0.12f, 0.04f, -0.16f, 0xFFF8FAFC),
+                new RegionVoxelCarveGrid.SamplePoint(0.12f, 0.04f, 0.12f, 0xFFF8FAFC)
+        );
+        int headRes = Math.min(6, RegionVoxelCarveGrid.DEFAULT_GRID_RES + 2);
+        RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid grid = assertInstanceOf(
+                RegionVoxelCarveGrid.RegionCarveVolume.VoxelGrid.class,
+                RegionVoxelCarveGrid.build(falcoHeadBounds, headSamples, 0xFF1E3A8A, headRes)
+        );
+        RegionVoxelCarveGrid.SlabGeometry.SteppedSlabs stepped = assertInstanceOf(
+                RegionVoxelCarveGrid.SlabGeometry.SteppedSlabs.class,
+                grid.slabGeometry()
+        );
+        assertEquals(6, stepped.slabs().size());
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds vanillaHead =
+                new dev.biosplice.domain.rig.RegionScanlineSweep.BoxBounds(-0.25f, -0.50f, -0.25f, 0.25f, 0.0f, 0.25f);
+        java.util.ArrayList<dev.biosplice.domain.rig.RegionScanlineSweep.ColoredBox> resizedEnd = new java.util.ArrayList<>();
+        dev.biosplice.domain.rig.RegionScanlineSweep.collectResizeBoxes(
+                BodyRegion.HEAD, vanillaHead, dev.biosplice.type.UnitInterval.ONE, grid, resizedEnd
+        );
+        assertEquals(stepped.slabs().size(), resizedEnd.size());
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning carveStart = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.HEAD,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        grid,
+                        dev.biosplice.type.UnitInterval.ZERO,
+                        0.008f
+                )
+        );
+        assertEquals(resizedEnd.size(), carveStart.remainingBoxes().size());
+        for (int i = 0; i < resizedEnd.size(); i++) {
+            var expected = resizedEnd.get(i).bounds();
+            var actual = carveStart.remainingBoxes().get(i).bounds();
+            assertEquals(expected.minX(), actual.minX(), 1e-5f);
+            assertEquals(expected.minY(), actual.minY(), 1e-5f);
+            assertEquals(expected.minZ(), actual.minZ(), 1e-5f);
+            assertEquals(expected.maxX(), actual.maxX(), 1e-5f);
+            assertEquals(expected.maxY(), actual.maxY(), 1e-5f);
+            assertEquals(expected.maxZ(), actual.maxZ(), 1e-5f);
+            assertEquals(resizedEnd.get(i).argb(), carveStart.remainingBoxes().get(i).argb());
+        }
+
+        dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning carveMid = assertInstanceOf(
+                dev.biosplice.domain.rig.RegionScanlineSweep.SweepState.Scanning.class,
+                dev.biosplice.domain.rig.RegionScanlineSweep.evaluate(
+                        BodyRegion.HEAD,
+                        dev.biosplice.domain.rig.RegionScanlineSweep.SpineOrientation.VERTICAL_STANDING,
+                        grid,
+                        dev.biosplice.type.UnitInterval.ofClamped(0.55f),
+                        0.008f
+                )
+        );
+        assertEquals(dev.biosplice.domain.rig.RegionScanlineSweep.CarveDirection.TOP_TO_BOTTOM, carveMid.direction());
+        assertTrue(carveMid.remainingBoxes().size() < stepped.slabs().size());
+        assertFalse(carveMid.remainingBoxes().isEmpty());
+        assertEquals(carveMid.sweepCoord(), carveMid.remainingBoxes().getFirst().bounds().minY(), 1e-4f);
+        assertEquals(stepped.slabs().getLast().maxY(), carveMid.remainingBoxes().getLast().bounds().maxY(), 1e-4f);
+        assertTrue(carveMid.scanBands().getFirst().maxX() - carveMid.scanBands().getFirst().minX()
+                < (falcoHeadBounds.maxX() - falcoHeadBounds.minX()) + 0.02f);
+    }
+
+    @Test
+    void cuffCrossSectionBoundsHugSlimAnkleAndExcludeHolsterAndBootToe() {
+        MorphProportionMath.PartBounds fullRightLeg = new MorphProportionMath.PartBounds(
+                0.001f, 0.503f, -0.420f,
+                0.314f, 1.504f, 0.148f
+        );
+        List<RegionVoxelCarveGrid.SamplePoint> legSamples = List.of(
+                new RegionVoxelCarveGrid.SamplePoint(0.21f, 0.65f, -0.10f, 0xFF334155),
+                new RegionVoxelCarveGrid.SamplePoint(0.31f, 0.85f, 0.14f, 0xFF334155),
+                new RegionVoxelCarveGrid.SamplePoint(0.06f, 1.20f, -0.11f, 0xFF1D4ED8),
+                new RegionVoxelCarveGrid.SamplePoint(0.18f, 1.22f, 0.05f, 0xFF1D4ED8),
+                new RegionVoxelCarveGrid.SamplePoint(0.07f, 1.26f, -0.12f, 0xFF1D4ED8),
+                new RegionVoxelCarveGrid.SamplePoint(0.19f, 1.28f, 0.05f, 0xFF1D4ED8),
+                new RegionVoxelCarveGrid.SamplePoint(0.01f, 1.25f, -0.40f, 0x00000000),
+                new RegionVoxelCarveGrid.SamplePoint(0.02f, 1.42f, -0.42f, 0xFF1E293B),
+                new RegionVoxelCarveGrid.SamplePoint(0.23f, 1.48f, 0.08f, 0xFF1E293B)
+        );
+        MorphProportionMath.PartBounds cuffBounds = RegionVoxelCarveGrid.measureCuffCrossSectionBounds(
+                fullRightLeg, legSamples, false, 24
+        );
+        assertEquals(fullRightLeg.minY(), cuffBounds.minY(), 1e-5f);
+        assertEquals(fullRightLeg.maxY(), cuffBounds.maxY(), 1e-5f);
+        assertEquals(0.06f, cuffBounds.minX(), 1e-4f);
+        assertEquals(0.19f, cuffBounds.maxX(), 1e-4f);
+        assertEquals(-0.12f, cuffBounds.minZ(), 1e-4f);
+        assertEquals(0.05f, cuffBounds.maxZ(), 1e-4f);
+        assertTrue(cuffBounds.sizeX() < fullRightLeg.sizeX() * 0.6f);
+        assertTrue(cuffBounds.sizeZ() < fullRightLeg.sizeZ() * 0.4f);
+
+        MorphProportionMath.PartBounds sparseFallback = RegionVoxelCarveGrid.measureCuffCrossSectionBounds(
+                fullRightLeg, legSamples.subList(0, 2), false, 24
+        );
+        assertEquals(fullRightLeg, sparseFallback);
+    }
 }

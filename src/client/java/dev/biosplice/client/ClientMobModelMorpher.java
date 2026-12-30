@@ -153,8 +153,9 @@ public final class ClientMobModelMorpher {
             return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
         }
         Identifier mobId = Identifier.tryParse(mobIdStr);
+        boolean isCustomAvatar = mobId instanceof Identifier && DnaVialComponent.AVATAR_DNA_ID.equals(mobId);
         dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout raw;
-        if (mobId instanceof Identifier && DnaVialComponent.AVATAR_DNA_ID.equals(mobId)) {
+        if (isCustomAvatar) {
             raw = dev.biosplice.client.compat.figura.ClientAvatarMorphController.activeTargetLimbLayout();
         } else {
             String key = mobIdStr + (isBaby ? "#baby" : "#adult") + "#" + variant;
@@ -165,6 +166,12 @@ public final class ClientMobModelMorpher {
         }
         if (!raw.valid()) {
             return dev.biosplice.morph.RestraintAnchorMapper.TargetLimbLayout.EMPTY;
+        }
+        if (isCustomAvatar) {
+            return raw.scaledToUpright(
+                    MorphProportionMath.PLAYER_FLOOR_Y,
+                    MorphProportionMath.ModelNormalization.forStanding(MorphProportionMath.PLAYER_HEIGHT, 1.0f)
+            );
         }
         float babyMul = (isBaby && babyScaleProgress > 0.02f) ? Math.max(0.25f, 1.0f - 0.50f * babyScaleProgress) : 1.0f;
         MorphProportionMath.ModelNormalization baseNorm = MorphProportionMath.resolveNormalization(props, babyMul);
